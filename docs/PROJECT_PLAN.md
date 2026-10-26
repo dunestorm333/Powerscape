@@ -41,35 +41,41 @@ Q1 2026           Q2 2026           Q3 2026           Q4 2026
 - **Projects** have: name, description, start date, predicted end date, actual end date, status, color tag, **singular owner**.
 - **Timeline view** (primary): horizontal scrollable Gantt-style canvas.
 - **Drag-to-move**: grab a project bar and slide it — dependent projects follow.
+- **Pinned projects**: a project can be pinned (`is_pinned`) so auto-shift never moves it; a shift that would violate a pinned project's constraints is reported as a conflict instead.
 - **Zoom levels**: quarter, month, week.
+- **Dates**: all dates are calendar dates (no time component) stored as ISO `YYYY-MM-DD`; durations derived from hours use a working calendar (Mon–Fri, 8h/day by default, configurable per workspace).
 
 ### 2.2 Dependencies
 
 - Directed acyclic graph (DAG) of project-to-project links.
 - Types: Finish-to-Start (default), Start-to-Start, Finish-to-Finish.
+- Optional **lag** (positive) or **lead** (negative) in working days per link.
 - Visual dependency arrows on the timeline.
-- Circular-dependency detection on creation.
+- Circular-dependency and self-dependency detection on creation.
 
 ### 2.3 Auto-Shift Engine
 
 When a project's dates change:
 
-1. Traverse all downstream projects (BFS/DFS on the DAG).
-2. Recalculate earliest start dates respecting dependency constraints.
-3. Animate the transition (smooth slide, not jump).
-4. Flag conflicts (overlapping constrained projects).
+1. Collect every project downstream of the moved one.
+2. Visit them in **topological order**, so each project is computed only after *all* of its predecessors.
+3. For each, compute the earliest dates that satisfy *every* incoming constraint (FS/SS constrain the start, FF constrains the end). A project is pushed **later only when a constraint is violated** — moving a project earlier never pulls its dependents back.
+4. Report conflicts (a pinned project that would need to move) instead of moving it.
+5. Before committing, show "this will move N projects" for confirmation; then animate the transition (smooth slide, not jump).
+
+The engine is a pure function in `packages/shared`, used by the frontend for live drag previews and by the backend as the source of truth.
 
 ### 2.4 Tasks
 
 Each project contains tasks:
 
-- Task fields: title, description, **singular owner**, status, priority, due date, **predicted end date**.
+- Task fields: title, description, **singular owner**, status, priority, start date, due date, estimated hours, **predicted end date**.
 - Tasks appear as sub-items when a project is expanded.
 - Owners are users (local or Entra-identity-linked).
-- **Predicted end date** is computed from task start + estimated hours; displayed on the timeline.
+- **Predicted end date** is computed from start date + estimated hours using the working calendar; if no estimate is set, it is entered manually. Displayed on the timeline.
 - **Stakeholders** assigned to the parent project are also assignable to each task (e.g. "review", "notify", "approve" roles).
 
-### 2.6 Stakeholders
+### 2.5 Stakeholders
 
 Every project has **stakeholders** — users who are accountable or need visibility, but are not the project owner.
 
@@ -77,28 +83,23 @@ Every project has **stakeholders** — users who are accountable or need visibil
 - Each stakeholder gets a **stakeholder role**: `reviewer`, `approver`, `notify`, `cc`.
 - Stakeholders can be assigned to individual tasks within the project:
   - Task-level stakeholder assignment **inherits** from the project by default.
-  - Task-level overrides are allowed (add/remove specific stakeholders on a per-task basis).
+  - Task-level overrides are allowed: add a stakeholder (or change their role) for one task, or exclude an inherited project stakeholder from one task.
+- A user has one stakeholder role per project (and per task override).
 - Stakeholder badges appear on the timeline and in project detail views.
-- Notifications can be sent to stakeholders at milestone events (project started, completed, delayed).
+- **Notifications** go to stakeholders at milestone events (project started, completed, delayed by auto-shift). MVP delivery is in-app (a `notifications` table + bell icon in the header); email is a post-MVP extension.
 
-### 2.7 Checklist Items + Eisenhower Matrix
+### 2.6 Checklist Items + Eisenhower Matrix
 
 Every task has a checklist. Each checklist item is classified on the
 **Eisenhower Matrix** (Urgent × Important):
 
 ```
-                    Important
-                  ┌───────────┼───────────┐
-                  │  Do First  │  Schedule  │
-                  │  (Urgent   │  (Not
-                  │   + Imp.) │  Urgent +
-                  │           │   Imp.)    │
-    ──────────────┼───────────┼───────────┼─────────────
-                  │  Delegate  │  Neither    │
-                  │  (Urgent   │           │
-                  │   + N.I.) │           │
-                  └───────────┴───────────┘
-               Not Urgent
+                       Urgent          Not urgent
+                  ┌───────────────┬───────────────┐
+    Important     │   Do First    │   Schedule    │
+                  ├───────────────┼───────────────┤
+    Not important │   Delegate    │   Eliminate   │
+                  └───────────────┴───────────────┘
 ```
 
 - Each item gets a quadrant label: **Do**, **Schedule**, **Delegate**, **Eliminate**.
@@ -117,58 +118,80 @@ Every task has a checklist. Each checklist item is classified on the
 
 ```
 ┌─────────────────────────────────────────────────────┐
-│                    Frontend                         │
-│  React 19 + TypeScript + Vite                     │
-│  Motion.dev (animations)                         │
-│  TanStack Router (routing)                         │
-│  TanStack Query (server state)                     │
-│  Zustand (client state)                            │
-│  React Flow / D3 (timeline rendering)              │
-│  Radix UI (accessible primitives)                  │
+│               Frontend (static SPA)                 │
+│  React 19 + TypeScript + Vite                       │
+│  Motion.dev (animations)                            │
+│  TanStack Router (routing)                          │
+│  TanStack Query (server state)                      │
+│  Zustand (UI-only state)                            │
+│  Custom SVG timeline                                │
+│  Radix UI + Tailwind (accessible primitives)        │
 └──────────────────────┬──────────────────────────────┘
-                       │ REST / GraphQL
+                       │ REST (JSON), same origin
 ┌──────────────────────▼──────────────────────────────┐
 │                    Backend                          │
-│  Node.js + TypeScript (or Rust actix)              │
-│  SQLite (SQLite WAL mode, possibly libsql/faster)  │
-│  Auth: Local bcrypt + Microsoft Entra (OIDC)       │
-│  Redis (optional caching / session store)          │
+│  Node.js + TypeScript + Fastify                     │
+│  Serves /api/* and the built frontend               │
+│  SQLite (WAL mode) via better-sqlite3               │
+│  Auth: local (bcrypt) + Microsoft Entra (OIDC)      │
+│  Server-side sessions stored in SQLite              │
 └─────────────────────────────────────────────────────┘
+        ▲
+        │ shared types + scheduler (packages/shared)
 ```
 
 ### 3.2 Technology Decisions
 
 | Layer | Choice | Rationale |
 |-------|--------|-----------|
-| Frontend framework | **React 19** (Server Components optional) | Mature ecosystem, great animation library support |
+| Frontend framework | **React 19** (client-rendered SPA) | Mature ecosystem, great animation library support |
 | Language | **TypeScript** | Type safety across frontend + backend |
 | Build tool | **Vite** | Fast HMR, great DX |
 | Animations | **Motion.dev** | Declarative, spring physics, layout animations; the modern evolution of Framer Motion |
-| State management | **Zustand** (client) + **TanStack Query** (server) | Minimal boilerplate, great devtools |
+| State management | **TanStack Query** (all server data) + **Zustand** (UI-only: zoom, selection, drag state) | Server data lives in one cache; never duplicated into Zustand |
 | Routing | **TanStack Router** | Type-safe routing, file-based codegen |
 | UI primitives | **Radix UI** + **Tailwind CSS** | Accessible, composable, customizable |
-| Timeline rendering | **React Flow** (nodes = projects) or custom SVG | Canvas-level control for dependency arrows |
-| Backend | **Node.js + Fastify** or **Rust + Actix-web** | Node for speed of dev; Rust if performance is critical |
-| Database | **SQLite** (with `libsql` or `better-sqlite3`) | Zero-config, file-based, easy backup, fast for local |
-| Auth (local) | **bcrypt** hashed passwords + HTTP-only JWT cookies | Standard, secure |
-| Auth (SSO) | **Microsoft Entra ID** via OpenID Connect | Enterprise SSO, SAML/OIDC support |
-| File attachments | Local filesystem, stored in workspace dir | Simple, no external dependency |
+| Timeline rendering | **Custom SVG** | A Gantt chart is a time axis, not a node graph; full control over bars, arrows and animation. (React Flow is node-graph oriented and fights a fixed time axis.) |
+| API style | **REST** | Simple, cacheable, fits TanStack Query; no GraphQL layer needed |
+| Backend | **Node.js + Fastify** | Same language as the frontend; shared types and scheduler code |
+| Database | **SQLite** via **better-sqlite3** | Zero-config, file-based, synchronous API, built-in online backup |
+| Sessions | **Server-side sessions** in SQLite, opaque ID in an HTTP-only cookie | Revocable on logout; permissions always read fresh; no Redis needed |
+| Auth (local) | **bcrypt** (cost 12) + rate-limited login | Standard, secure |
+| Auth (SSO) | **Microsoft Entra ID** via OpenID Connect | Enterprise SSO |
+| Shared code | **`packages/shared`** workspace | Types, validation schemas and the auto-shift engine used by both sides |
 
 ### 3.3 Docker Container Deployment
 
-The entire application ships as a single Docker image, deployable on any container
-runtime (Docker Engine, Kubernetes, Nomad, etc.).
+The entire application ships as a **single Docker image**: Fastify serves both the
+REST API and the built frontend from the same origin. This avoids CORS, cross-origin
+cookie issues, and build-time API URL configuration. Deployable on any container
+runtime (Docker Engine, Kubernetes, Nomad, etc.) as a single replica.
 
-#### Multi-Stage Dockerfile (Frontend)
+#### Multi-Stage Dockerfile
 
 ```dockerfile
 # ---- Build stage ----
 FROM node:22-alpine AS build
 WORKDIR /app
+# Toolchain for better-sqlite3's native module
+RUN apk add --no-cache python3 make g++
 COPY package.json package-lock.json ./
+COPY packages/shared/package.json packages/shared/
+COPY frontend/package.json frontend/
+COPY backend/package.json backend/
 RUN npm ci
 COPY . .
-RUN npm run build
+RUN npm run build   # builds shared, frontend (→ frontend/dist) and backend (→ backend/dist)
+
+# ---- Production dependencies ----
+FROM node:22-alpine AS deps
+WORKDIR /app
+RUN apk add --no-cache python3 make g++
+COPY package.json package-lock.json ./
+COPY packages/shared/package.json packages/shared/
+COPY frontend/package.json frontend/
+COPY backend/package.json backend/
+RUN npm ci --omit=dev --workspace backend --include-workspace-root
 
 # ---- Production stage ----
 FROM node:22-alpine AS production
@@ -178,121 +201,50 @@ ENV NODE_ENV=production
 # Non-root user for security
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
-COPY --from=build /app/dist ./dist
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/package.json ./package.json
-
-USER appuser
-EXPOSE 3000
-CMD ["node", "dist/index.js"]
-```
-
-#### Multi-Stage Dockerfile (Backend)
-
-```dockerfile
-# ---- Build stage ----
-FROM node:22-alpine AS build
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci
-COPY . .
-RUN npm run build
-
-# ---- Production stage ----
-FROM node:22-alpine AS production
-WORKDIR /app
-ENV NODE_ENV=production
-
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup
-
-COPY --from=build /app/dist ./dist
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/package.json ./package.json
+COPY --from=deps  /app/node_modules ./node_modules
+COPY --from=build /app/packages/shared/dist ./packages/shared/dist
+COPY --from=build /app/packages/shared/package.json ./packages/shared/
+COPY --from=build /app/backend/dist ./backend/dist
+COPY --from=build /app/backend/package.json ./backend/
+COPY --from=build /app/frontend/dist ./public
 
 # SQLite data directory
 RUN mkdir -p /data && chown appuser:appgroup /data
 VOLUME ["/data"]
 
 USER appuser
+ENV DATABASE_PATH=/data/powerscape.db STATIC_DIR=/app/public PORT=8080
 EXPOSE 8080
-CMD ["node", "dist/server.js"]
+CMD ["node", "backend/dist/server.js"]
 ```
 
-#### docker-compose.yml (Local Development)
-
-```yaml
-services:
-  frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-    ports:
-      - "3000:3000"
-    environment:
-      - API_URL=http://backend:8080
-    depends_on:
-      - backend
-    restart: unless-stopped
-
-  backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    ports:
-      - "8080:8080"
-    environment:
-      - DATABASE_PATH=/data/powerscape.db
-      - JWT_SECRET=${JWT_SECRET}
-      - ENTRA_TENANT_ID=${ENTRA_TENANT_ID}
-      - ENTRA_CLIENT_ID=${ENTRA_CLIENT_ID}
-      - ENTRA_CLIENT_SECRET=${ENTRA_CLIENT_SECRET}
-    volumes:
-      - sqlite-data:/data
-    restart: unless-stopped
-
-volumes:
-  sqlite-data:
-```
+In local development the image is not used: `npm run dev` runs the Vite dev server
+with a proxy from `/api` to the Fastify process, keeping everything same-origin.
 
 #### Deployment Considerations
 
 | Concern | Approach |
 |---------|----------|
-| **State persistence** | SQLite file mounted as a named Docker volume (`sqlite-data`) |
-| **Secrets** | Injected via environment variables at runtime (JWT_SECRET, Entra credentials) |
-| **Health checks** | `/api/health` endpoint returning `{ status: "ok" }` |
-| **Horizontal scaling** | Single-node by design (SQLite file lock); for multi-node, swap SQLite for libsql/Turso |
-| **Rolling updates** | Standard Docker/Kubernetes rolling update; SQLite WAL mode handles concurrent reads fine |
-| **Backups** | `sqlite3 powerscape.db ".backup '/backup/path'"` — scheduled via cron or sidecar |
-| **Resource limits** | Frontend: 256 MB RAM; Backend: 512 MB RAM + 1 CPU core (sensible defaults) |
+| **State persistence** | SQLite file on a named Docker volume (`sqlite-data`). The volume must be **local block storage**: WAL mode does not work on network filesystems (NFS, SMB, most RWX volumes). |
+| **Secrets** | Injected via environment variables at runtime (SESSION_SECRET, Entra credentials) |
+| **Health checks** | `/api/health` endpoint returning `{ status: "ok" }` after a trivial DB query |
+| **Scaling** | **Exactly one replica.** SQLite allows one writer process; scaling out requires moving to libsql/Turso or Postgres (post-MVP). |
+| **Updates** | **Stop-then-start** (Kubernetes `strategy: Recreate`), never rolling updates — two containers must never open the same database file. Expect a few seconds of downtime. |
+| **Migrations** | Run automatically at startup inside a transaction, before the server starts listening |
+| **Backups** | better-sqlite3's online `db.backup()` API, run on a schedule inside the app (e.g. nightly to `/data/backups`, keeping N copies). No `sqlite3` CLI is needed in the image. |
+| **Resource limits** | 512 MB RAM + 1 CPU core (sensible default) |
 
-#### Docker Compose (Production) — with health checks
+#### docker-compose.yml
 
 ```yaml
 services:
-  frontend:
-    build: ./frontend
-    ports:
-      - "3000:3000"
-    environment:
-      - API_URL=http://backend:8080
-    depends_on:
-      backend:
-        condition: service_healthy
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "wget", "--spider", "http://localhost:3000"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-
-  backend:
-    build: ./backend
+  app:
+    build: .
     ports:
       - "8080:8080"
     environment:
-      - DATABASE_PATH=/data/powerscape.db
-      - JWT_SECRET=${JWT_SECRET}
+      - SESSION_SECRET=${SESSION_SECRET}
+      - PUBLIC_URL=${PUBLIC_URL:-http://localhost:8080}
       - ENTRA_TENANT_ID=${ENTRA_TENANT_ID}
       - ENTRA_CLIENT_ID=${ENTRA_CLIENT_ID}
       - ENTRA_CLIENT_SECRET=${ENTRA_CLIENT_SECRET}
@@ -300,7 +252,7 @@ services:
       - sqlite-data:/data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "--spider", "http://localhost:8080/api/health"]
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/api/health"]
       interval: 15s
       timeout: 3s
       retries: 3
@@ -310,90 +262,140 @@ volumes:
   sqlite-data:
 ```
 
+`docker-compose.prod.yml` adds resource limits and log rotation on top of this file.
+
 ---
 
 ## 4. Data Model
 
 ### 4.1 Entity-Relationship
 
+All dates are ISO `YYYY-MM-DD` text; timestamps are ISO-8601 UTC text. Foreign keys
+are enforced (`PRAGMA foreign_keys = ON`). Users are **deactivated, never deleted**,
+so `owner_id NOT NULL` references always resolve; reassign ownership before deactivating.
+
 ```
 users
 ├── id (PK)
-├── email (unique)
+├── email (unique, case-insensitive)
 ├── display_name
 ├── password_hash (nullable — null for Entra-only)
-├── is_entra_user (boolean)
-├── entra_id (nullable)
+├── system_role (enum: admin, member)  — admins manage users, SSO and settings
+├── is_active (boolean, default true)  — deactivated users cannot sign in
 ├── avatar_url (nullable)
 └── created_at
 
+user_identities (external SSO identities)
+├── id (PK)
+├── user_id (FK → users, ON DELETE CASCADE)
+├── provider (enum: entra)
+├── tenant_id                      — Entra `tid` claim
+├── subject_id                     — Entra `oid` claim (immutable)
+├── created_at
+└── UNIQUE(provider, tenant_id, subject_id)
+
+sessions
+├── id (PK, random 256-bit token, stored hashed)
+├── user_id (FK → users, ON DELETE CASCADE)
+├── created_at
+├── last_seen_at
+└── expires_at                     — sliding 7-day expiry, absolute 30-day cap
+
+invitations
+├── id (PK)
+├── email
+├── token_hash
+├── invited_by (FK → users)
+├── system_role (enum: admin, member)
+├── expires_at
+└── accepted_at (nullable)
+
 projects
 ├── id (PK)
-├── owner_id (FK → users)          — **singular owner, NOT NULL**
+├── owner_id (FK → users, ON DELETE RESTRICT) — **singular owner, NOT NULL**
 ├── name
 ├── description (TEXT)
 ├── color_tag (string)
 ├── status (enum: planning, active, on_hold, completed, archived)
-├── start_date (date)
-├── predicted_end_date (date)       — **NOT NULL**
+├── start_date (date, NOT NULL)
+├── predicted_end_date (date, NOT NULL) — CHECK(predicted_end_date >= start_date)
 ├── actual_end_date (date, nullable) — set when status = completed
+├── is_pinned (boolean, default false) — auto-shift never moves pinned projects
 ├── created_at
 └── updated_at
 
 dependencies
 ├── id (PK)
-├── source_project_id (FK → projects)
-├── target_project_id (FK → projects)
+├── source_project_id (FK → projects, ON DELETE CASCADE)  — predecessor
+├── target_project_id (FK → projects, ON DELETE CASCADE)  — successor
 ├── dependency_type (enum: FS, SS, FF)
+├── lag_days (integer, default 0)  — working days; negative = lead
+├── CHECK(source_project_id <> target_project_id)
 └── UNIQUE(source_project_id, target_project_id)
 
 tasks
 ├── id (PK)
-├── project_id (FK → projects)
-├── owner_id (FK → users)          — **singular owner, NOT NULL**
+├── project_id (FK → projects, ON DELETE CASCADE)
+├── owner_id (FK → users, ON DELETE RESTRICT) — **singular owner, NOT NULL**
 ├── title
 ├── description (TEXT)
 ├── status (enum: todo, in_progress, review, done)
 ├── priority (enum: low, medium, high, critical)
+├── start_date (date, NOT NULL)
 ├── due_date (date, nullable)
-├── predicted_end_date (date)       — **NOT NULL, computed from start + estimated_hours**
-├── actual_end_date (date, nullable)
 ├── estimated_hours (decimal, nullable)
+├── predicted_end_date (date, NOT NULL) — computed from start_date + estimated_hours
+│                                         (working calendar) when an estimate exists,
+│                                         otherwise entered manually
+├── actual_end_date (date, nullable)
 ├── created_at
 └── updated_at
 
 checklist_items
 ├── id (PK)
-├── task_id (FK → tasks)
+├── task_id (FK → tasks, ON DELETE CASCADE)
 ├── title
 ├── completed (boolean)
 ├── eisenhower_quadrant (enum: do, schedule, delegate, eliminate)
 ├── order_index (integer)
 └── created_at
 
-stakeholders (join table)
-├── id (PK)
-├── project_id (FK → projects)
-├── user_id (FK → users)
-├── stakeholder_role (enum: reviewer, approver, notify, cc)
-└── UNIQUE(project_id, user_id)
-
-task_stakeholders (join table)
-├── id (PK)
-├── task_id (FK → tasks)
-├── user_id (FK → users)
-├── stakeholder_role (enum: reviewer, approver, notify, cc)
-└── UNIQUE(task_id, user_id)
-
-project_members (join table)
-├── project_id (FK → projects)
+project_members (join table — access control)
+├── project_id (FK → projects, ON DELETE CASCADE)
 ├── user_id (FK → users)
 ├── role (enum: viewer, editor, admin)
+└── PRIMARY KEY(project_id, user_id)
+
+stakeholders (join table — accountability/visibility, not access)
+├── id (PK)
+├── project_id (FK → projects, ON DELETE CASCADE)
+├── user_id (FK → users)
+├── stakeholder_role (enum: reviewer, approver, notify, cc)
 └── UNIQUE(project_id, user_id)
 
-audit_log (optional, for undo)
+task_stakeholders (per-task overrides of project stakeholders)
+├── id (PK)
+├── task_id (FK → tasks, ON DELETE CASCADE)
+├── user_id (FK → users)
+├── stakeholder_role (enum, nullable) — NULL when is_excluded
+├── is_excluded (boolean, default false) — true removes an inherited stakeholder
+└── UNIQUE(task_id, user_id)
+
+notifications
+├── id (PK)
+├── user_id (FK → users, ON DELETE CASCADE)  — recipient
+├── type (enum: project_started, project_completed, project_delayed, ...)
+├── entity_type
+├── entity_id
+├── payload (JSON)
+├── read_at (nullable)
+└── created_at
+
+audit_log (also backs undo)
 ├── id (PK)
 ├── user_id (FK → users)
+├── batch_id                       — groups the rows written by one action
+│                                    (e.g. a move plus all its auto-shifts) for undo
 ├── action (enum: project_moved, dependency_added, task_created, ...)
 ├── entity_type
 ├── entity_id
@@ -402,9 +404,23 @@ audit_log (optional, for undo)
 └── created_at
 ```
 
+#### Access rules
+
+- **System admins** can see and manage everything.
+- A project's **owner** is always treated as a project `admin` (stored as a `project_members` row, kept in sync on ownership change).
+- **Project members** get access by role: `viewer` reads, `editor` edits projects/tasks/checklists, `admin` also manages members, stakeholders and dependencies.
+- **Stakeholders** get read access to the project and receive notifications, but no edit rights unless they are also members.
+- Dependencies between two projects require `editor` on both.
+
+#### Stakeholder resolution (per task)
+
+Effective stakeholders = project stakeholders − task rows with `is_excluded = true`
+\+ task rows with `is_excluded = false` (a task row's role overrides the project role).
+
 ### 4.2 SQLite Schema (DDL)
 
-See `schema/powerscape.sql` for the full DDL.
+The full DDL, with indexes on every foreign key, lives in `schema/powerscape.sql`
+(created in Phase 1). Schema changes are applied by numbered migrations in `backend/src/db/migrations/`.
 
 ---
 
@@ -428,13 +444,17 @@ See `schema/powerscape.sql` for the full DDL.
 ```
 User grabs Project A's bar
   ↓
-Motion.dev springs the bar to new position
+Motion.dev springs the bar to new position; the shared scheduler previews
+dependent shifts as ghost bars while dragging
   ↓
-On release, auto-shift engine computes new dates
+On release, if other projects would move, show "This will move N projects"
+(listing any conflicts with pinned projects) and ask for confirmation
+  ↓
+On confirm, the server applies the move in one transaction
   ↓
 Dependent projects (B, C) animate forward with staggered delays
   ↓
-If a conflict exists (e.g., Project D is fixed), show a warning toast
+An "Undo" toast reverts the whole move in one click
 ```
 
 #### Eisenhower Quadrant Drag
@@ -469,7 +489,7 @@ App
 │   ├── Header (search, user menu, notifications)
 │   └── MainContent
 │       ├── TimelineView
-│       │   ├── TimelineCanvas (SVG/React Flow)
+│       │   ├── TimelineCanvas (SVG)
 │       │   │   ├── ProjectBar (draggable)
 │       │   │   ├── DependencyArrow
 │       │   │   └── TimelineGrid (months, quarters)
@@ -503,12 +523,18 @@ App
 
 ```
 AUTH
-  POST   /api/auth/local/register
-  POST   /api/auth/local/login
-  POST   /api/auth/local/logout
-  POST   /api/auth/entra/authorize     → redirects to Microsoft
-  POST   /api/auth/entra/callback      ← Microsoft OIDC callback
+  POST   /api/auth/local/register      → accept an invitation (token + password)
+  POST   /api/auth/local/login         → rate-limited
+  POST   /api/auth/logout              → deletes the server-side session
+  GET    /api/auth/entra/authorize     → 302 to Microsoft (sets state/nonce/PKCE cookie)
+  GET    /api/auth/entra/callback      ← Microsoft OIDC callback (response_mode=query)
+  POST   /api/auth/entra/link          → link Entra identity to the signed-in local account
   GET    /api/auth/me                  → current user info
+
+INVITATIONS (system admin)
+  GET    /api/invitations
+  POST   /api/invitations
+  DELETE /api/invitations/:id
 
 PROJECTS
   GET    /api/projects                    → list (with query filters)
@@ -516,7 +542,9 @@ PROJECTS
   POST   /api/projects                    → create
   PATCH  /api/projects/:id                → update
   DELETE /api/projects/:id                → archive/delete
-  POST   /api/projects/:id/move           → batch move (triggers auto-shift)
+  POST   /api/projects/:id/move/preview   → dry run: returns changes + conflicts, writes nothing
+  POST   /api/projects/:id/move           → apply move + auto-shift in one transaction
+                                            (rejected with 409 if the preview's conflicts remain)
 
 DEPENDENCIES
   POST   /api/projects/:id/dependencies   → add
@@ -549,93 +577,198 @@ STAKEHOLDERS
   POST   /api/tasks/:taskId/stakeholders         → add task-level stakeholder override
   DELETE /api/tasks/:taskId/stakeholders/:userId → remove task-level stakeholder override
 
-AUDIT
+NOTIFICATIONS
+  GET    /api/notifications               → current user's notifications
+  PATCH  /api/notifications/:id           → mark read
+
+AUDIT / UNDO
   GET    /api/audit?entityType=&entityId=
+  POST   /api/audit/batches/:batchId/undo → revert one action (incl. its auto-shifts)
 ```
+
+All request bodies are validated with schemas from `packages/shared` (e.g. Zod), so
+the frontend and backend agree on shapes.
 
 ### 6.2 Auto-Shift Algorithm
 
+Lives in `packages/shared/src/scheduler.ts`. It is a pure function: it never mutates
+its inputs, so the frontend can call it on every drag frame for a live preview and
+the backend can call it again as the source of truth.
+
 ```typescript
-function autoShiftProjects(movedProject: Project, allProjects: Project[],
-                           dependencies: Dependency[]): Map<ProjectId, DateChange> {
-  const changes = new Map<ProjectId, DateChange>();
+type ISODate = string; // "YYYY-MM-DD" — compares correctly as a string
 
-  // BFS from moved project through downstream dependencies
-  const queue = [movedProject.id];
-  const visited = new Set([movedProject.id]);
+interface ScheduledProject { id: ProjectId; startDate: ISODate; endDate: ISODate; isPinned: boolean }
+interface Dependency { sourceProjectId: ProjectId; targetProjectId: ProjectId;
+                       type: "FS" | "SS" | "FF"; lagDays: number }
+interface DateChange { oldStart: ISODate; oldEnd: ISODate; newStart: ISODate; newEnd: ISODate }
+interface Conflict { projectId: ProjectId; requiredStart: ISODate }
 
-  while (queue.length > 0) {
-    const currentId = queue.shift()!;
-    const current = projects.get(currentId);
+/**
+ * `projects` must already contain the moved project's new dates.
+ * Dependents are only ever pushed later, never pulled earlier.
+ */
+export function autoShift(
+  movedId: ProjectId,
+  projects: ReadonlyMap<ProjectId, ScheduledProject>,
+  dependencies: readonly Dependency[],
+  cal: WorkingCalendar,
+): { changes: Map<ProjectId, DateChange>; conflicts: Conflict[] } {
+  const outgoing = groupBy(dependencies, d => d.sourceProjectId);
+  const incoming = groupBy(dependencies, d => d.targetProjectId);
 
-    // Find all projects that depend on current
-    const downstream = dependencies.filter(d => d.sourceProjectId === currentId);
-
-    for (const dep of downstream) {
-      const target = projects.get(dep.targetProjectId);
-      if (!target || visited.has(target.id)) continue;
-
-      // Recalculate earliest start based on dependency type
-      const newStart = calculateNewStart(current, target, dep);
-      if (newStart !== target.startDate) {
-        changes.set(target.id, {
-          oldStart: target.startDate,
-          oldEnd: target.endDate,
-          newStart,
-          newEnd: calculateNewEnd(newStart, target),
-        });
-        target.startDate = newStart;
-        target.endDate = calculateNewEnd(newStart, target);
+  // 1. Everything downstream of the moved project.
+  const affected = new Set<ProjectId>();
+  const stack = [movedId];
+  while (stack.length > 0) {
+    for (const d of outgoing.get(stack.pop()!) ?? []) {
+      if (!affected.has(d.targetProjectId)) {
+        affected.add(d.targetProjectId);
+        stack.push(d.targetProjectId);
       }
-
-      visited.add(target.id);
-      queue.push(target.id);
     }
   }
 
-  return changes;
+  // 2. Topological order of the affected subgraph (Kahn's algorithm), so a project
+  //    is processed only after every affected predecessor has its final dates.
+  const inDegree = new Map<ProjectId, number>();
+  for (const id of affected) {
+    inDegree.set(id, (incoming.get(id) ?? []).filter(d => affected.has(d.sourceProjectId)).length);
+  }
+  const ready = [...affected].filter(id => inDegree.get(id) === 0);
+
+  // Working copy of dates; inputs are never mutated.
+  const dates = new Map([...projects].map(([id, p]) => [id, { start: p.startDate, end: p.endDate }]));
+  const changes = new Map<ProjectId, DateChange>();
+  const conflicts: Conflict[] = [];
+  let processed = 0;
+
+  while (ready.length > 0) {
+    const id = ready.shift()!;
+    processed++;
+    const p = projects.get(id)!;
+    const duration = cal.workingDaysBetween(p.startDate, p.endDate);
+
+    // 3. Earliest start satisfying *all* incoming constraints; never earlier than today's start.
+    let earliestStart = p.startDate;
+    for (const d of incoming.get(id) ?? []) {
+      const pred = dates.get(d.sourceProjectId)!;
+      const required =
+        d.type === "FS" ? cal.addWorkingDays(pred.end, 1 + d.lagDays)
+      : d.type === "SS" ? cal.addWorkingDays(pred.start, d.lagDays)
+      : /* FF: end >= pred.end + lag */ cal.addWorkingDays(pred.end, d.lagDays - duration);
+      if (required > earliestStart) earliestStart = required;
+    }
+
+    if (earliestStart > p.startDate) {
+      if (p.isPinned) {
+        // 4. Pinned projects don't move; report instead.
+        conflicts.push({ projectId: id, requiredStart: earliestStart });
+      } else {
+        const newEnd = cal.addWorkingDays(earliestStart, duration);
+        dates.set(id, { start: earliestStart, end: newEnd });
+        changes.set(id, { oldStart: p.startDate, oldEnd: p.endDate, newStart: earliestStart, newEnd });
+      }
+    }
+
+    for (const d of outgoing.get(id) ?? []) {
+      const next = d.targetProjectId;
+      inDegree.set(next, inDegree.get(next)! - 1);
+      if (inDegree.get(next) === 0) ready.push(next);
+    }
+  }
+
+  // Cycles are rejected when dependencies are created, so this is an invariant check.
+  if (processed !== affected.size) throw new Error("Dependency cycle detected");
+
+  return { changes, conflicts };
 }
 ```
+
+The whole move (the user's change plus every shifted project) is written in one
+SQLite transaction and one `audit_log` batch, so a single undo reverts it. Required
+unit tests: diamond dependencies (A→C, B→C), each dependency type, lag/lead, moving
+earlier (no pull-back), pinned conflicts, and 100+ project performance.
 
 ---
 
 ## 7. Authentication
 
-### 7.1 Local Accounts
+### 7.1 Sessions
 
-- Registration with email + password (bcrypt hashed, salt rounds = 12).
-- Login returns HTTP-only, Secure, SameSite=Strict JWT cookie.
-- JWT payload: `{ userId, email, displayName, permissions }`.
-- Token expiry: 24 hours (refresh token: 7 days).
+- After any successful sign-in, the server creates a row in `sessions` and sets an
+  **opaque random session ID** in a cookie: `HttpOnly; Secure; SameSite=Lax; Path=/`.
+  - `Lax`, not `Strict`: the Entra callback is a cross-site navigation, and a `Strict`
+    cookie would not be sent on it or on the redirect that follows, leaving the user
+    looking signed out until they refresh. `Lax` still blocks cross-site POSTs.
+- Sliding expiry of 7 days, absolute cap of 30 days. Logout deletes the row, so it
+  takes effect immediately; admins can revoke all of a user's sessions.
+- Permissions are read from the database on each request, so role changes apply instantly.
+- State-changing requests must be JSON (`Content-Type: application/json`) and pass an
+  `Origin` check, as defence-in-depth against CSRF.
 
-### 7.2 Microsoft Entra SSO
+### 7.2 Local Accounts
 
-- Register app as OAuth 2.0 / OpenID Connect provider in Entra.
-- Flow:
-  1. User clicks "Sign in with Microsoft" → redirect to `https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize`.
-  2. Microsoft redirects back with `code` to `/api/auth/entra/callback`.
-  3. Exchange code for ID token + access token.
-  4. Extract `email`, `name`, and Entra `object_id`.
-  5. If user exists locally (matched by email), link the Entra identity.
-  6. If new, create a local user record linked to Entra.
-  7. Issue session JWT.
+- **Invite-only**: a system admin creates an invitation; the invitee sets their
+  password via the invitation link. The very first user is created by a one-time
+  bootstrap (`INITIAL_ADMIN_EMAIL` env var) and becomes a system admin.
+- Passwords hashed with bcrypt (cost 12); minimum length 12, checked against a
+  common-password list.
+- Login is **rate-limited** per IP and per account (e.g. `@fastify/rate-limit`, with
+  backoff after repeated failures). Error messages don't reveal whether an email exists.
 
-### 7.3 Auth Middleware
+### 7.3 Microsoft Entra SSO
+
+- Register the app in Entra as an OpenID Connect client (single tenant by default;
+  allowed tenants are configured explicitly if multi-tenant is enabled).
+- Flow (authorization code + PKCE):
+  1. User clicks "Sign in with Microsoft" → `GET /api/auth/entra/authorize` stores
+     `state`, `nonce` and the PKCE verifier in a short-lived signed cookie and redirects
+     to `https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize`.
+  2. Microsoft redirects back with `code` to `GET /api/auth/entra/callback`.
+  3. Verify `state`, exchange the code, validate the ID token (signature, issuer,
+     audience, `nonce`, and that `tid` is an allowed tenant).
+  4. Look up `user_identities` by **(`tid`, `oid`)** — the immutable Entra identifiers.
+     **Never match accounts by email**: the email claim can be changed and is not
+     guaranteed to be verified, so matching on it would allow account takeover.
+  5. If an identity row exists → sign in that user.
+  6. If not, and there is a pending invitation for the token's email → create the
+     user and identity, mark the invitation accepted. Otherwise → reject ("ask an admin
+     to invite you").
+  7. An existing local user links Entra explicitly: while signed in locally, they start
+     the flow from Settings, which calls `POST /api/auth/entra/link` after the callback.
+  8. Create a server-side session (7.1).
+
+### 7.4 Auth Middleware
 
 ```
-Request → Check JWT cookie
-         → Validate signature + expiry
+Request → Read session cookie
+         → Look up unexpired session + active user (else 401)
+         → Refresh last_seen_at / sliding expiry
          → Attach user to request context
-         → Check permissions (RBAC on project)
-         → Proceed or 401/403
+         → Check permissions (system role, then project role — see §4.1 Access rules)
+         → Proceed or 403
 ```
 
 ---
 
 ## 8. Project Structure
 
+npm workspaces monorepo with three packages: `packages/shared`, `frontend`, `backend`.
+
 ```
 powerscape/
+├── packages/
+│   └── shared/                  # Used by both frontend and backend
+│       ├── src/
+│       │   ├── types/           # Project, Task, Stakeholder, API DTOs
+│       │   ├── schemas/         # Zod request/response schemas
+│       │   ├── scheduler.ts     # Auto-shift engine (pure, see §6.2)
+│       │   ├── calendar.ts      # Working-day arithmetic
+│       │   ├── stakeholders.ts  # Inheritance resolution (project → task)
+│       │   └── eisenhower.ts
+│       └── package.json
+│
 ├── frontend/                    # React + TypeScript app
 │   ├── src/
 │   │   ├── components/          # Reusable UI
@@ -649,34 +782,25 @@ powerscape/
 │   │   │   └── shared/          # Modal, Tooltip, Avatar, Badge
 │   │   ├── hooks/               # Custom React hooks
 │   │   │   ├── useTimeline.ts
-│   │   │   ├── useAutoShift.ts
-│   │   │   ├── useStakeholders.ts
+│   │   │   ├── useAutoShift.ts  # Live drag preview via shared scheduler
 │   │   │   └── useAuth.ts
-│   │   ├── stores/              # Zustand stores
-│   │   │   ├── projectStore.ts
-│   │   │   ├── taskStore.ts
-│   │   │   └── uiStore.ts
-│   │   ├── queries/             # TanStack Query hooks
+│   │   ├── stores/              # Zustand — UI state only (no server data)
+│   │   │   └── uiStore.ts       # Zoom, selection, drag state, open panels
+│   │   ├── queries/             # TanStack Query hooks (all server data)
 │   │   │   ├── useProjects.ts
 │   │   │   ├── useTasks.ts
 │   │   │   ├── useStakeholders.ts
+│   │   │   ├── useNotifications.ts
 │   │   │   └── useAuth.ts
 │   │   ├── api/                 # API client
 │   │   │   ├── client.ts
 │   │   │   └── endpoints.ts
-│   │   ├── lib/                 # Utilities
-│   │   │   ├── eisenhower.ts
-│   │   │   ├── scheduler.ts
-│   │   │   ├── stakeholders.ts   — resolve inheritance (project → task)
+│   │   ├── lib/
 │   │   │   └── animations.ts
-│   │   ├── types/               # TypeScript types
-│   │   │   ├── project.ts
-│   │   │   ├── task.ts
-│   │   │   ├── stakeholder.ts  — StakeholderRole, StakeholderAssignment
-│   │   │   └── index.ts
 │   │   ├── styles/              # Tailwind config, global CSS
 │   │   └── App.tsx
-│   ├── vite.config.ts
+│   ├── tests/                   # Component tests (colocated *.test.tsx also fine)
+│   ├── vite.config.ts           # Dev proxy: /api → backend
 │   ├── tailwind.config.ts
 │   └── package.json
 │
@@ -686,20 +810,27 @@ powerscape/
 │   │   │   ├── auth.ts
 │   │   │   ├── projects.ts
 │   │   │   ├── tasks.ts
-│   │   │   └── team.ts
+│   │   │   ├── team.ts
+│   │   │   └── notifications.ts
 │   │   ├── middleware/          # Auth, validation, error handling
 │   │   │   ├── auth.ts
 │   │   │   └── errorHandler.ts
 │   │   ├── services/            # Business logic
-│   │   │   ├── scheduler.ts     # Auto-shift engine
+│   │   │   ├── moveService.ts   # Calls shared scheduler, writes in one transaction
 │   │   │   ├── authService.ts
+│   │   │   ├── notificationService.ts
+│   │   │   ├── backupService.ts # Scheduled db.backup()
 │   │   │   └── projectService.ts
 │   │   ├── db/                  # Database layer
-│   │   │   ├── sqlite.ts        # Connection, migrations
+│   │   │   ├── sqlite.ts        # Connection, pragmas (WAL, foreign_keys)
+│   │   │   ├── migrations/      # Numbered SQL migrations
 │   │   │   └── queries.ts       # SQL queries
-│   │   └── index.ts
+│   │   └── server.ts            # Also serves frontend/dist in production
+│   ├── tests/                   # Unit + integration tests
 │   ├── package.json
 │   └── tsconfig.json
+│
+├── e2e/                         # Playwright tests against the Docker image
 │
 ├── schema/
 │   └── powerscape.sql           # Full DDL with indexes
@@ -708,20 +839,12 @@ powerscape/
 │   ├── PROJECT_PLAN.md          # This file
 │   └── API_SPEC.md              # Detailed API documentation
 │
-├── tests/
-│   ├── backend/                 # Backend unit + integration tests
-│   └── frontend/                # Component + E2E tests
-│
-├── frontend/
-│   ├── Dockerfile               # Frontend multi-stage build
-│   └── ...
-├── backend/
-│   ├── Dockerfile               # Backend multi-stage build
-│   └── ...
-├── docker-compose.yml           # Local dev + production (health checks)
-├── docker-compose.prod.yml      # Production overrides (resource limits, etc.)
-├── package.json                 # Workspace root (monorepo)
-├── tsconfig.json
+├── Dockerfile                   # Single multi-stage image (§3.3)
+├── docker-compose.yml
+├── docker-compose.prod.yml      # Production overrides (resource limits, log rotation)
+├── package.json                 # Workspace root
+├── package-lock.json            # Committed
+├── tsconfig.base.json
 └── README.md
 ```
 
@@ -729,74 +852,89 @@ powerscape/
 
 ## 9. Development Phases
 
+Tests are written alongside each feature, not saved for the end: every phase's
+deliverable includes passing unit/integration tests for what it adds, and CI runs
+them (plus a Docker build) on every push from Phase 1.
+
+The scope grew to include stakeholders, notifications, undo and all six views, so the
+timeline is **18 weeks** (up from 16).
+
 ### Phase 1: Foundation (Weeks 1–3)
 
-- [ ] Scaffold monorepo (frontend + backend)
-- [ ] Set up SQLite schema, migrations
-- [ ] Implement user registration / login (local)
-- [ ] Build JWT auth middleware
-- [ ] Create basic project CRUD API
-- [ ] Scaffold React app with Tailwind + Radix UI
-- [ ] Implement sidebar + navigation shell
+- [ ] Scaffold npm workspaces monorepo (`packages/shared`, `frontend`, `backend`), commit lockfile
+- [ ] CI pipeline: typecheck, lint, test, Docker build
+- [ ] Single-image Dockerfile + docker-compose.yml; `docker compose up` works from day one
+- [ ] SQLite connection, pragmas, migration runner, initial schema
+- [ ] Server-side sessions, auth middleware, rate-limited local login
+- [ ] Admin bootstrap + invitation flow
+- [ ] Basic project CRUD API with access rules
+- [ ] Scaffold React app with Tailwind + Radix UI; Vite dev proxy
+- [ ] Sidebar + navigation shell
+- [ ] Tests: auth, sessions, access rules, project CRUD
 
-**Deliverable**: Users can register, log in, and create/read/update/delete projects.
+**Deliverable**: An admin can invite users; users can sign in and create/read/update/delete projects, running from the Docker image.
 
 ### Phase 2: Timeline & Dependencies (Weeks 4–7)
 
-- [ ] Build TimelineView with React Flow / SVG
-- [ ] Implement draggable project bars
-- [ ] Build dependency graph (add/edit/remove links)
-- [ ] Implement auto-shift engine (BFS downstream recalculation)
-- [ ] Add visual dependency arrows
-- [ ] Circular dependency detection
+- [ ] Working calendar (`packages/shared/calendar.ts`)
+- [ ] Auto-shift engine (topological, §6.2) with the full unit-test list
+- [ ] Custom SVG TimelineView with draggable project bars and live preview
+- [ ] Dependency links (add/edit/remove, lag/lead), visual arrows
+- [ ] Cycle and self-dependency detection
+- [ ] Pinned projects + conflict reporting; move preview/confirm dialog
+- [ ] Transactional move endpoint + audit batches + undo
 
-**Deliverable**: Drag a project and see dependents shift automatically with animation.
+**Deliverable**: Drag a project, see dependents shift (correctly for multi-predecessor graphs), confirm, and undo.
 
-### Phase 3: Tasks & Checklists (Weeks 8–10)
+### Phase 3: Tasks, Checklists & Stakeholders (Weeks 8–11)
 
-- [ ] Task CRUD within projects
-- [ ] Task assignment (owner selection)
-- [ ] Checklist items per task
-- [ ] Eisenhower quadrant classification UI
-- [ ] Drag-to-reclassify between quadrants
+- [ ] Task CRUD within projects, owner selection, predicted end date
+- [ ] Checklist items per task with Eisenhower classification + drag-to-reclassify
+- [ ] Project stakeholders + task-level overrides (add / exclude)
+- [ ] In-app notifications for stakeholder milestone events
+- [ ] Tests: stakeholder resolution, notifications, task/checklist APIs
 
-**Deliverable**: Full task + checklist management with Eisenhower matrix.
+**Deliverable**: Full task + checklist management with Eisenhower matrix and stakeholders.
 
-### Phase 4: Microsoft Entra SSO (Weeks 11–12)
+### Phase 4: Views (Weeks 12–13)
 
-- [ ] Register app in Azure Portal (obtain client ID, tenant ID)
-- [ ] Implement OIDC authorize + callback flow
-- [ ] Link Entra users to local accounts
-- [ ] Add SSO button to login page
-- [ ] Test with multiple Entra tenants
+- [ ] Task Board (Kanban) — per project and across projects
+- [ ] Eisenhower Overview — all checklist items by quadrant
+- [ ] Team Overview — per-user workload (tasks, estimated hours)
+- [ ] Settings — account, team management, invitations
+
+**Deliverable**: All six views from §5.1 are usable.
+
+### Phase 5: Microsoft Entra SSO (Weeks 14–15)
+
+- [ ] Register app in Entra (client ID, tenant ID, redirect URI)
+- [ ] OIDC authorize + callback with PKCE, `state` and `nonce`
+- [ ] Identity lookup by (`tid`, `oid`); invitation-gated first sign-in
+- [ ] Explicit account linking from Settings
+- [ ] SSO button on login page
+- [ ] Tests: callback validation, rejected tenants, no email-based linking
 
 **Deliverable**: Users can sign in via Microsoft Entra SSO.
 
-### Phase 5: Polish & Animations (Weeks 13–14)
+### Phase 6: Polish & Animations (Weeks 16–17)
 
 - [ ] Motion.dev spring animations on timeline
 - [ ] Staggered dependent project shifts
 - [ ] Micro-interactions (hover, click, completion)
 - [ ] Dark mode theming
-- [ ] Responsive design (tablet, mobile)
+- [ ] Responsive layout: full editing on desktop and tablet; read-only timeline and task views on mobile
 - [ ] Keyboard shortcuts
 
 **Deliverable**: A polished, delightful user experience.
 
-### Phase 6: Testing & Launch Prep (Weeks 15–16)
+### Phase 7: Launch Prep (Week 18)
 
-- [ ] Backend unit tests (services, auth)
-- [ ] Integration tests (API endpoints)
-- [ ] Frontend component tests (React Testing Library)
-- [ ] E2E tests (Playwright)
-- [ ] Performance audit (Lighthouse)
+- [ ] E2E tests (Playwright) against the Docker image
+- [ ] Performance audit (Lighthouse; auto-shift benchmark with 100+ projects)
 - [ ] Accessibility audit (axe-core, keyboard nav)
-- [ ] Documentation (README, API docs, user guide)
-- [ ] Dockerfile for frontend (multi-stage, non-root user)
-- [ ] Dockerfile for backend (multi-stage, non-root user, volume for SQLite)
-- [ ] docker-compose.yml (local dev + production with health checks)
-- [ ] docker-compose.prod.yml (resource limits, restart policies)
-- [ ] Containerized end-to-end test: `docker compose up` → full app running
+- [ ] Backup/restore drill
+- [ ] docker-compose.prod.yml (resource limits, log rotation)
+- [ ] Documentation (README, API docs, deployment guide, user guide)
 
 **Deliverable**: Production-ready app with tests, docs, and a single `docker compose up` command that runs everything.
 
@@ -806,11 +944,13 @@ powerscape/
 
 | Risk | Impact | Likelihood | Mitigation |
 |------|--------|------------|------------|
-| SQLite concurrency limits | Medium | Low | Use WAL mode; if team > 5 concurrent users, switch to libsql/Turso |
+| SQLite write concurrency | Medium | Low | WAL mode, short transactions, single replica. Comfortable for teams of dozens to low hundreds; migrate to libsql/Turso or Postgres if write contention shows up in monitoring |
+| Database on a network filesystem / two replicas | High | Medium | Document local-volume requirement and `Recreate` strategy; refuse to start if the DB is locked by another process |
 | Circular dependencies | High | Medium | Detect and block on creation; show clear error |
 | Animation performance with many projects | Medium | Medium | Virtualize timeline; cap visible window; use `will-change` |
 | Entra SSO configuration complexity | Medium | High | Provide clear setup wizard; fallback to local auth |
-| Auto-shift cascading too far | High | Low | Cap recursion depth; show "this will affect N projects" before confirming |
+| Entra account takeover via email matching | High | Medium | Match identities on (`tid`, `oid`) only; explicit linking (§7.3) |
+| Auto-shift cascading too far | High | Low | Show "this will move N projects" preview and require confirmation; one-click undo. (No depth cap: a cap would leave constraints violated.) |
 
 ---
 
@@ -830,6 +970,7 @@ powerscape/
 
 ## 12. Future Extensions (Post-MVP)
 
+- [ ] **Email notifications** — deliver stakeholder notifications by email as well as in-app
 - [ ] **Real-time collaboration** — WebSockets for live timeline editing
 - [ ] **Cloud sync** — Optional hosted backend (libsql/Turso)
 - [ ] **Reporting** — Burndown charts, velocity, resource allocation
@@ -839,6 +980,17 @@ powerscape/
 - [ ] **Custom views** — User-defined dashboard widgets
 - [ ] **File attachments** — Attach documents/images to tasks
 - [ ] **Time tracking** — Log actual hours per task
+
+---
+
+## 13. Open Questions
+
+- **Task priority vs. Eisenhower quadrants**: tasks carry a `priority` field while
+  checklist items carry an Eisenhower quadrant, giving two prioritisation systems.
+  Should quadrants move to the task level (and replace `priority`), or stay on
+  checklist items? Decide before Phase 3.
+- **Working calendar**: is a single workspace-wide calendar enough, or do holidays
+  and per-user availability matter for predicted end dates?
 
 ---
 
