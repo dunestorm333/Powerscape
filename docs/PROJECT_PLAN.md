@@ -19,7 +19,7 @@ forward automatically.
 | **Roadmap-first** | The primary view is a visual timeline, not a backlog. |
 | **Dependency-aware scheduling** | Moving a project auto-shifts all downstream projects. |
 | **Tasks inside projects** | Every project contains its own tasks with owners. |
-| **Eisenhower integration** | Every checklist item is classified by urgency × importance. |
+| **Eisenhower integration** | Every task is classified by urgency × importance, and each quadrant carries an SLA. |
 | **Fluid & delightful** | Animations, micro-interactions, and sound-free joy. |
 | **Local-first data** | SQLite on disk; sync-ready architecture. |
 | **Secure access** | Local accounts + Microsoft Entra SSO. |
@@ -69,7 +69,8 @@ The engine is a pure function in `packages/shared`, used by the frontend for liv
 
 Each project contains tasks:
 
-- Task fields: title, description, **singular owner**, status, priority, start date, due date, estimated hours, **predicted end date**.
+- Task fields: title, description, **singular owner**, status, **Eisenhower quadrant** (this replaces a separate priority field — see §2.6), start date, due date, estimated hours, **predicted end date**.
+- Each task has a **checklist** of simple to-do items (title, done, order). Checklist items are not prioritised individually; the task's quadrant covers them.
 - Tasks appear as sub-items when a project is expanded.
 - Owners are users (local or Entra-identity-linked).
 - **Predicted end date** is computed from start date + estimated hours using the working calendar; if no estimate is set, it is entered manually. Displayed on the timeline.
@@ -88,10 +89,10 @@ Every project has **stakeholders** — users who are accountable or need visibil
 - Stakeholder badges appear on the timeline and in project detail views.
 - **Notifications** go to stakeholders at milestone events (project started, completed, delayed by auto-shift). MVP delivery is in-app (a `notifications` table + bell icon in the header); email is a post-MVP extension.
 
-### 2.6 Checklist Items + Eisenhower Matrix
+### 2.6 Eisenhower Matrix + SLAs
 
-Every task has a checklist. Each checklist item is classified on the
-**Eisenhower Matrix** (Urgent × Important):
+Every task is classified on the **Eisenhower Matrix** (Urgent × Important). The quadrant
+is the task's only priority: there is no separate low/medium/high/critical field.
 
 ```
                        Urgent          Not urgent
@@ -102,13 +103,36 @@ Every task has a checklist. Each checklist item is classified on the
                   └───────────────┴───────────────┘
 ```
 
-- Each item gets a quadrant label: **Do**, **Schedule**, **Delegate**, **Eliminate**.
+- Each task gets a quadrant label: **Do**, **Schedule**, **Delegate**, **Eliminate**. New tasks default to **Schedule**.
 - Visual quadrant badges with color coding:
   - 🔴 Do First (urgent + important)
   - 🟡 Schedule (not urgent + important)
   - 🔵 Delegate (urgent + not important)
   - ⚪ Eliminate (neither)
-- Users can drag items between quadrants to reclassify.
+- Users can drag tasks between quadrants to reclassify. Moving a task into **Delegate** prompts (optionally) to reassign its owner.
+
+#### SLA presets
+
+Each quadrant has an SLA: a target number of **working days** (per the working calendar)
+from the moment a task enters the quadrant until it is done.
+
+| Quadrant | Preset SLA | Target |
+|----------|-----------|--------|
+| **Do** | 1 working day | Done |
+| **Delegate** | 3 working days | Done (by whoever it was handed to) |
+| **Schedule** | 10 working days | Done |
+| **Eliminate** | 20 working days | Done, deleted, or reclassified — a review deadline so these don't linger |
+
+- The presets ship as defaults. System admins can change them in Settings; a change applies to tasks classified afterwards (existing SLA due dates are kept).
+- **SLA clock**: starts when the task is created or moved into a quadrant. Reclassifying restarts it with the new quadrant's SLA, so promoting Schedule → Do gives 1 working day from that moment.
+- **SLA due date** = `addWorkingDays(quadrant_set_at, sla_days)`. A task can still have its own `due_date`; the UI shows whichever is earlier as the effective deadline.
+- **SLA status** (shown on task cards, the matrix and the board):
+  - *On track* — more than 25% of the SLA left.
+  - *At risk* — on the SLA due date itself, or once 25% or less of the SLA's working days remain (whichever comes first).
+  - *Breached* — past the SLA due date and not done.
+  - *Met* / *Missed* — recorded when the task is marked done.
+- **Notifications**: the task owner is notified when a task becomes at risk; the owner and the project owner are notified when it breaches. A background job checks SLAs every 15 minutes.
+- Completed tasks keep their met/missed result for reporting (Team Overview shows SLA compliance per person).
 
 ---
 
@@ -339,7 +363,11 @@ tasks
 ├── title
 ├── description (TEXT)
 ├── status (enum: todo, in_progress, review, done)
-├── priority (enum: low, medium, high, critical)
+├── eisenhower_quadrant (enum: do, schedule, delegate, eliminate; default schedule)
+├── quadrant_set_at (timestamp, NOT NULL) — SLA clock start; reset on reclassification
+├── sla_due_date (date, NOT NULL)        — quadrant_set_at + that quadrant's SLA (working days)
+├── sla_breached_at (timestamp, nullable) — set by the SLA job; drives breach notifications
+├── sla_met (boolean, nullable)          — set when status becomes done
 ├── start_date (date, NOT NULL)
 ├── due_date (date, nullable)
 ├── estimated_hours (decimal, nullable)
@@ -355,9 +383,14 @@ checklist_items
 ├── task_id (FK → tasks, ON DELETE CASCADE)
 ├── title
 ├── completed (boolean)
-├── eisenhower_quadrant (enum: do, schedule, delegate, eliminate)
 ├── order_index (integer)
 └── created_at
+
+quadrant_slas (SLA presets; one row per quadrant, editable by system admins)
+├── quadrant (PK, enum: do, schedule, delegate, eliminate)
+├── target_working_days (integer, > 0) — presets: do 1, delegate 3, schedule 10, eliminate 20
+├── updated_by (FK → users, nullable)
+└── updated_at
 
 project_members (join table — access control)
 ├── project_id (FK → projects, ON DELETE CASCADE)
@@ -383,7 +416,7 @@ task_stakeholders (per-task overrides of project stakeholders)
 notifications
 ├── id (PK)
 ├── user_id (FK → users, ON DELETE CASCADE)  — recipient
-├── type (enum: project_started, project_completed, project_delayed, ...)
+├── type (enum: project_started, project_completed, project_delayed, task_sla_at_risk, task_sla_breached, ...)
 ├── entity_type
 ├── entity_id
 ├── payload (JSON)
@@ -405,7 +438,7 @@ audit_log (also backs undo)
 
 #### Access rules
 
-- **System admins** can see and manage everything.
+- **System admins** can see and manage everything, including the SLA presets.
 - A project's **owner** is always treated as a project `admin` (stored as a `project_members` row, kept in sync on ownership change).
 - **Project members** get access by role: `viewer` reads, `editor` edits projects/tasks/checklists, `admin` also manages members, stakeholders and dependencies.
 - **Stakeholders** get read access to the project and receive notifications, but no edit rights unless they are also members.
@@ -417,6 +450,11 @@ Effective stakeholders = project stakeholders − task rows with `is_excluded = 
 \+ task rows with `is_excluded = false` (a task row's role overrides the project role).
 
 ### 4.2 SQLite Schema (DDL)
+
+> **Schema change for Phase 3.** Migration `001` was written before this decision and still has
+> `tasks.priority` and `checklist_items.eisenhower_quadrant`. Phase 3 adds a migration that
+> drops both, adds the task quadrant/SLA columns above (with an index on `sla_due_date` for the
+> SLA job), and creates and seeds `quadrant_slas`. No tasks exist yet, so nothing needs converting.
 
 The full DDL, with indexes on every foreign key, is the first migration:
 `backend/src/db/migrations/001_init.sql`. Later schema changes are new numbered
@@ -431,11 +469,11 @@ migrations in the same folder, applied automatically at startup.
 | View | Description |
 |------|-------------|
 | **Roadmap (Timeline)** | Primary view — horizontal scrollable Gantt chart with project bars, dependency arrows, and drag handles. |
-| **Project Detail** | Expanded project showing tasks, checklist items (Eisenhower grid), members, **stakeholders (project + task level)**, dependency graph, **predicted end dates**. |
+| **Project Detail** | Expanded project showing tasks (with quadrant badges, SLA status and checklists), the project's Eisenhower grid, members, **stakeholders (project + task level)**, dependency graph, **predicted end dates**. |
 | **Task Board** | Kanban-style board filtered by project or across all projects. |
-| **Eisenhower Matrix** | Dedicated quadrant view showing all checklist items sorted by urgency/importance. |
-| **Team Overview** | Per-user workload view (tasks assigned, hours estimated). |
-| **Settings** | Account, SSO configuration, team management. |
+| **Eisenhower Matrix** | Dedicated quadrant view of all your tasks (filterable by project/owner), sorted within each quadrant by SLA due date, with at-risk and breached tasks highlighted. |
+| **Team Overview** | Per-user workload view (tasks assigned, hours estimated, tasks per quadrant, SLA compliance). |
+| **Settings** | Account, appearance, SSO configuration, team management, SLA presets (admins). |
 
 ### 5.2 Interaction Design
 
@@ -460,11 +498,13 @@ An "Undo" toast reverts the whole move in one click
 #### Eisenhower Quadrant Drag
 
 ```
-User drags a checklist item between quadrants
+User drags a task card between quadrants
   ↓
 Spring animation follows the cursor
   ↓
-On drop, reclassify and re-sort within the quadrant
+On drop, reclassify, restart the SLA clock, and re-sort by SLA due date
+  ↓
+Dropping into Delegate offers to reassign the owner
   ↓
 Subtle haptic-style visual feedback (color pulse)
 ```
@@ -497,21 +537,22 @@ App
 │       ├── ProjectDetail
 │       │   ├── ProjectHeader
 │       │   ├── TaskList
-│       │   │   └── TaskCard (expandable)
-│       │   │       └── ChecklistPanel
-│       │   │           └── EisenhowerMatrix
-│       │   │               ├── DoQuadrant
-│       │   │               ├── ScheduleQuadrant
-│       │   │               ├── DelegateQuadrant
-│       │   │               └── EliminateQuadrant
+│       │   │   └── TaskCard (expandable; QuadrantBadge, SlaStatus)
+│       │   │       └── ChecklistPanel (plain to-dos)
+│       │   ├── EisenhowerMatrix (this project's tasks)
+│       │   │   ├── DoQuadrant
+│       │   │   ├── ScheduleQuadrant
+│       │   │   ├── DelegateQuadrant
+│       │   │   └── EliminateQuadrant
 │       │   └── MembersPanel
 │       │   └── StakeholdersPanel
 │       │       ├── ProjectStakeholders (inherited from project)
 │       │       ├── TaskStakeholders (inherited + per-task overrides)
 │       │       └── StakeholderBadge (with role indicator)
 │       ├── TaskBoard (Kanban)
-│       ├── EisenhowerOverview
+│       ├── EisenhowerOverview (all tasks, reuses EisenhowerMatrix)
 │       └── Settings
+│           └── SlaPresetsPanel (admins)
 └── Modals (Add Project, Add Task, Confirm Shift, Assign Stakeholder, etc.)
 ```
 
@@ -552,9 +593,15 @@ DEPENDENCIES
 
 TASKS
   GET    /api/projects/:projectId/tasks
-  POST   /api/projects/:projectId/tasks
-  PATCH  /api/tasks/:id
+  POST   /api/projects/:projectId/tasks       → quadrant optional (default schedule); SLA computed
+  PATCH  /api/tasks/:id                       → changing quadrant restarts the SLA clock
   DELETE /api/tasks/:id
+  GET    /api/tasks?quadrant=&projectId=&ownerId=&sla=at_risk|breached
+                                              → cross-project list for the Eisenhower overview
+
+SLA PRESETS
+  GET    /api/sla-presets                     → current target per quadrant
+  PUT    /api/sla-presets                     → system admin; applies to future classifications
 
 CHECKLIST
   GET    /api/tasks/:taskId/checklist
@@ -766,7 +813,7 @@ powerscape/
 │       │   ├── scheduler.ts     # Auto-shift engine (pure, see §6.2)
 │       │   ├── calendar.ts      # Working-day arithmetic
 │       │   ├── stakeholders.ts  # Inheritance resolution (project → task)
-│       │   └── eisenhower.ts
+│       │   └── eisenhower.ts    # Quadrants, SLA presets, SLA due date + status
 │       └── package.json
 │
 ├── frontend/                    # React + TypeScript app
@@ -775,7 +822,8 @@ powerscape/
 │   │   │   ├── timeline/        # TimelineView, ProjectBar, DependencyArrow
 │   │   │   ├── projects/        # ProjectDetail, ProjectHeader
 │   │   │   ├── tasks/           # TaskCard, TaskList
-│   │   │   ├── checklist/       # ChecklistPanel, EisenhowerMatrix
+│   │   │   ├── checklist/       # ChecklistPanel
+│   │   │   ├── eisenhower/      # EisenhowerMatrix, QuadrantBadge, SlaStatus
 │   │   │   ├── stakeholders/    # StakeholdersPanel, ProjectStakeholders,
 │   │   │   │   │               #   TaskStakeholders, StakeholderBadge
 │   │   │   ├── auth/            # LoginForm, SSOButton
@@ -819,6 +867,7 @@ powerscape/
 │   │   │   ├── moveService.ts   # Calls shared scheduler, writes in one transaction
 │   │   │   ├── authService.ts
 │   │   │   ├── notificationService.ts
+│   │   │   ├── slaService.ts    # Every 15 min: flag at-risk/breached tasks, notify
 │   │   │   ├── backupService.ts # Scheduled db.backup()
 │   │   │   └── projectService.ts
 │   │   ├── db/                  # Database layer
@@ -885,19 +934,23 @@ timeline is **18 weeks** (up from 16).
 
 ### Phase 3: Tasks, Checklists & Stakeholders (Weeks 8–11)
 
+- [ ] Migration: drop `tasks.priority` and `checklist_items.eisenhower_quadrant`; add task quadrant/SLA columns; seed `quadrant_slas`
 - [ ] Task CRUD within projects, owner selection, predicted end date
-- [ ] Checklist items per task with Eisenhower classification + drag-to-reclassify
+- [ ] Eisenhower quadrant per task with drag-to-reclassify (Delegate offers reassignment)
+- [ ] SLA presets, SLA due date/status, background SLA job with at-risk and breach notifications
+- [ ] Checklist items per task (plain to-dos)
 - [ ] Project stakeholders + task-level overrides (add / exclude)
 - [ ] In-app notifications for stakeholder milestone events
-- [ ] Tests: stakeholder resolution, notifications, task/checklist APIs
+- [ ] Tests: SLA due dates across weekends, reclassification resets, at-risk/breach transitions, met/missed; stakeholder resolution; notifications; task/checklist APIs
 
-**Deliverable**: Full task + checklist management with Eisenhower matrix and stakeholders.
+**Deliverable**: Tasks prioritised on the Eisenhower matrix with SLAs and notifications, checklists, and stakeholders.
 
 ### Phase 4: Views (Weeks 12–13)
 
 - [ ] Task Board (Kanban) — per project and across projects
-- [ ] Eisenhower Overview — all checklist items by quadrant
-- [ ] Team Overview — per-user workload (tasks, estimated hours)
+- [ ] Eisenhower Overview — all tasks by quadrant, sorted by SLA due date, at-risk/breached highlighted
+- [ ] Team Overview — per-user workload (tasks, estimated hours, SLA compliance)
+- [ ] SLA presets editor in Settings (admins)
 - [x] Settings — account, team management, invitations
 
 **Deliverable**: All six views from §5.1 are usable.
@@ -982,12 +1035,15 @@ timeline is **18 weeks** (up from 16).
 
 ## 13. Open Questions
 
-- **Task priority vs. Eisenhower quadrants**: tasks carry a `priority` field while
-  checklist items carry an Eisenhower quadrant, giving two prioritisation systems.
-  Should quadrants move to the task level (and replace `priority`), or stay on
-  checklist items? Decide before Phase 3.
 - **Working calendar**: is a single workspace-wide calendar enough, or do holidays
   and per-user availability matter for predicted end dates?
+
+## 14. Decisions
+
+- **2026-10-26 — Eisenhower quadrants replace task priority.** Quadrants live on tasks
+  (not checklist items), and the separate `priority` field is dropped, so there is one
+  prioritisation system. Each quadrant has a preset SLA (§2.6): Do 1, Delegate 3,
+  Schedule 10, Eliminate 20 working days, editable by admins.
 
 ---
 
