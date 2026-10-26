@@ -14,7 +14,7 @@ import { motion, type Transition } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { useMoveProject } from "../../hooks/useMoveProject";
 import { barSpring, instant, shiftTransition } from "../../lib/animations";
-import { computeRange, Scale, ticks, type Zoom } from "../../lib/timelineScale";
+import { bands, computeRange, Scale, shortDate, ticks, type Zoom } from "../../lib/timelineScale";
 import { useProjects } from "../../queries/useProjects";
 import { useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText } from "../shared/ui";
@@ -23,6 +23,15 @@ const ROW_H = 52;
 const BAR_H = 30;
 const BAR_Y = (ROW_H - BAR_H) / 2;
 const HEADER_H = 56;
+const HEADER_ROW = 28;
+
+// Grid colours, tuned for contrast on the zinc-950 page background.
+const GRID = {
+  band: "rgb(255 255 255 / 0.035)",
+  major: "#52525b",
+  minor: "#2e2e33",
+  row: "#232327",
+};
 const LABEL_W = 240;
 
 interface DragState {
@@ -45,6 +54,10 @@ interface BarHandlers {
   onPointerCancel: () => void;
   onClick: () => void;
   onKeyDown: (e: KeyboardEvent<SVGGElement>) => void;
+  onPointerEnter: () => void;
+  onPointerLeave: () => void;
+  onFocus: () => void;
+  onBlur: () => void;
 }
 
 const canEdit = (p: ProjectDTO) => p.myRole !== "viewer" && p.status !== "archived";
@@ -161,6 +174,7 @@ function TimelineCanvas({
   const navigate = useNavigate();
   const shiftOrder = useUiStore((s) => s.shiftOrder);
   const [drag, setDrag] = useState<DragState | null>(null);
+  const [hoverId, setHoverId] = useState<number | null>(null);
   const justDragged = useRef(false);
 
   const byId = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
@@ -256,18 +270,22 @@ function TimelineCanvas({
         void move.requestMove(p, addDays(p.startDate, step), addDays(p.predictedEndDate, step));
       }
     },
+    onPointerEnter: () => setHoverId(p.id),
+    onPointerLeave: () => setHoverId((id) => (id === p.id ? null : id)),
+    onFocus: () => setHoverId(p.id),
+    onBlur: () => setHoverId((id) => (id === p.id ? null : id)),
   });
 
   const { major, minor } = ticks(scale, zoom);
+  const periodBands = bands(major, scale.width);
   const bodyHeight = projects.length * ROW_H;
-  const weekends = useMemo(() => {
-    if (zoom !== "week") return [];
-    const days: ISODate[] = [];
-    for (let d = scale.range.start; d < scale.range.end; d = addDays(d, 1)) {
-      if (!defaultCalendar.isWorkingDay(d)) days.push(d);
-    }
-    return days;
-  }, [scale, zoom]);
+  const todayX = scale.x(today);
+
+  // The hovered, focused or dragged bar's dates, shown on the header with guide lines.
+  const activeProject = byId.get(drag?.projectId ?? hoverId ?? -1);
+  const active = activeProject
+    ? { project: activeProject, dates: display(activeProject), ...scale.bar(display(activeProject).start, display(activeProject).end) }
+    : null;
 
   return (
     <div ref={scrollRef} className={`relative flex-1 overflow-auto ${drag?.moved ? "cursor-grabbing select-none" : ""}`}>
@@ -275,25 +293,56 @@ function TimelineCanvas({
         {/* Header */}
         <div className="sticky top-0 z-20 flex" style={{ height: HEADER_H }}>
           <div
-            className="sticky left-0 z-30 flex items-end border-r border-b border-zinc-800 bg-zinc-950 px-4 pb-2 text-xs font-medium tracking-wide text-zinc-500 uppercase"
+            className="sticky left-0 z-30 flex items-end border-r border-b border-zinc-700 bg-zinc-950 px-4 pb-2 text-xs font-medium tracking-wide text-zinc-400 uppercase"
             style={{ width: LABEL_W, minWidth: LABEL_W }}
           >
             Project
           </div>
-          <svg width={scale.width} height={HEADER_H} className="shrink-0 border-b border-zinc-800 bg-zinc-950" aria-hidden>
+          <svg width={scale.width} height={HEADER_H} className="shrink-0 border-b border-zinc-700 bg-zinc-950" aria-hidden>
+            {periodBands.map((b) =>
+              b.shaded ? <rect key={b.x} x={b.x} y={0} width={b.width} height={HEADER_H} fill={GRID.band} /> : null,
+            )}
+            <line x1={0} x2={scale.width} y1={HEADER_ROW} y2={HEADER_ROW} stroke={GRID.minor} />
             {major.map((t) => (
               <g key={t.date}>
-                <line x1={t.x} x2={t.x} y1={0} y2={HEADER_H} stroke="#27272a" />
-                <text x={t.x + 8} y={20} className="fill-zinc-300 text-xs font-medium">
+                <line x1={t.x} x2={t.x} y1={0} y2={HEADER_H} stroke={GRID.major} />
+                <text x={t.x + 8} y={19} className="fill-zinc-100 text-[13px] font-semibold">
                   {t.label}
                 </text>
               </g>
             ))}
             {minor.map((t) => (
-              <text key={t.date} x={t.x + 4} y={44} className="fill-zinc-500 text-[10px]">
-                {t.label}
-              </text>
+              <g key={t.date}>
+                <line x1={t.x} x2={t.x} y1={HEADER_ROW} y2={HEADER_H} stroke={GRID.minor} />
+                <text x={t.x + 5} y={46} className="fill-zinc-400 text-[11px] tabular-nums">
+                  {t.label}
+                </text>
+              </g>
             ))}
+            <line x1={todayX} x2={todayX} y1={HEADER_ROW} y2={HEADER_H} stroke="#818cf8" strokeWidth={1.5} />
+            {active && (
+              <g>
+                <rect
+                  x={active.x}
+                  y={HEADER_ROW + 4}
+                  width={active.width}
+                  height={HEADER_H - HEADER_ROW - 8}
+                  rx={4}
+                  fill={active.project.colorTag}
+                  fillOpacity={0.9}
+                />
+                <text
+                  x={active.x + active.width / 2}
+                  y={46}
+                  textAnchor="middle"
+                  className="fill-white text-[11px] font-semibold tabular-nums"
+                >
+                  {active.dates.start === active.dates.end
+                    ? shortDate(active.dates.start)
+                    : `${shortDate(active.dates.start)} – ${shortDate(active.dates.end)}`}
+                </text>
+              </g>
+            )}
           </svg>
         </div>
 
@@ -307,7 +356,7 @@ function TimelineCanvas({
                 key={p.id}
                 type="button"
                 onClick={() => openProject(p)}
-                className="flex w-full items-center gap-2.5 border-b border-zinc-900 px-4 text-left hover:bg-zinc-900"
+                className={`flex w-full items-center gap-2.5 border-b border-zinc-800/70 px-4 text-left hover:bg-zinc-900 ${active?.project.id === p.id ? "bg-zinc-900" : ""}`}
                 style={{ height: ROW_H }}
               >
                 <span className="size-2.5 shrink-0 rounded-full" style={{ background: p.colorTag }} />
@@ -325,20 +374,38 @@ function TimelineCanvas({
               </marker>
             </defs>
 
-            {weekends.map((d) => (
-              <rect key={d} x={scale.x(d)} y={0} width={scale.pxPerDay} height={bodyHeight} fill="#18181b" />
-            ))}
+            {periodBands.map((b) =>
+              b.shaded ? <rect key={`b${b.x}`} x={b.x} y={0} width={b.width} height={bodyHeight} fill={GRID.band} /> : null,
+            )}
             {minor.map((t) => (
-              <line key={`m${t.date}`} x1={t.x} x2={t.x} y1={0} y2={bodyHeight} stroke="#18181b" />
+              <line key={`m${t.date}`} x1={t.x} x2={t.x} y1={0} y2={bodyHeight} stroke={GRID.minor} />
             ))}
             {major.map((t) => (
-              <line key={`M${t.date}`} x1={t.x} x2={t.x} y1={0} y2={bodyHeight} stroke="#27272a" />
+              <line key={`M${t.date}`} x1={t.x} x2={t.x} y1={0} y2={bodyHeight} stroke={GRID.major} />
             ))}
             {projects.map((_, i) => (
-              <line key={`r${i}`} x1={0} x2={scale.width} y1={(i + 1) * ROW_H} y2={(i + 1) * ROW_H} stroke="#18181b" />
+              <line key={`r${i}`} x1={0} x2={scale.width} y1={(i + 1) * ROW_H} y2={(i + 1) * ROW_H} stroke={GRID.row} />
             ))}
+            {active && (
+              <rect x={0} y={rowOf.get(active.project.id)! * ROW_H} width={scale.width} height={ROW_H} fill="rgb(255 255 255 / 0.03)" />
+            )}
 
-            <line x1={scale.x(today)} x2={scale.x(today)} y1={0} y2={bodyHeight} stroke="#818cf8" strokeWidth={1.5} strokeDasharray="4 4" />
+            <line x1={todayX} x2={todayX} y1={0} y2={bodyHeight} stroke="#818cf8" strokeWidth={1.5} strokeDasharray="4 4" />
+
+            {active &&
+              [active.x, active.x + active.width].map((x) => (
+                <line
+                  key={`guide${x}`}
+                  x1={x}
+                  x2={x}
+                  y1={0}
+                  y2={bodyHeight}
+                  stroke={active.project.colorTag}
+                  strokeOpacity={0.7}
+                  strokeDasharray="3 3"
+                  pointerEvents="none"
+                />
+              ))}
 
             {dependencies.map((d) => {
               const pred = byId.get(d.sourceProjectId);

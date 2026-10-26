@@ -63,6 +63,28 @@ export interface Tick {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+/** ISO-8601 week number (weeks start on Monday; week 1 contains the first Thursday). */
+export function isoWeek(date: ISODate): number {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  const yearStart = Date.UTC(d.getUTCFullYear(), 0, 1);
+  return Math.ceil(((d.getTime() - yearStart) / 86_400_000 + 1) / 7);
+}
+
+/** "5 Jan" */
+export function shortDate(date: ISODate): string {
+  return `${Number(date.slice(8, 10))} ${MONTHS[Number(date.slice(5, 7)) - 1]}`;
+}
+
+/** Alternating background bands, one per major period. */
+export function bands(major: Tick[], width: number): { x: number; width: number; shaded: boolean }[] {
+  return major.map((t, i) => ({
+    x: t.x,
+    width: (major[i + 1]?.x ?? width) - t.x,
+    shaded: i % 2 === 1,
+  }));
+}
+
 /** Major ticks (labelled bands in the header) and minor grid lines for a zoom level. */
 export function ticks(scale: Scale, zoom: Zoom): { major: Tick[]; minor: Tick[] } {
   const { start, end } = scale.range;
@@ -84,9 +106,12 @@ export function ticks(scale: Scale, zoom: Zoom): { major: Tick[]; minor: Tick[] 
 
   const major = months.map((d) => ({ date: d, x: scale.x(d), label: monthLabel(d) }));
   const minor: Tick[] = [];
-  // Mondays for month/week zoom.
+  // Mondays for month/week zoom, labelled with the ISO week number (plus the date when there's room).
   let d = start;
   while (new Date(`${d}T00:00:00Z`).getUTCDay() !== 1) d = addDays(d, 1);
-  for (; d < end; d = addDays(d, 7)) minor.push({ date: d, x: scale.x(d), label: String(Number(d.slice(8, 10))) });
+  for (; d < end; d = addDays(d, 7)) {
+    const week = `W${isoWeek(d)}`;
+    minor.push({ date: d, x: scale.x(d), label: zoom === "week" ? `${week} · ${shortDate(d)}` : week });
+  }
   return { major, minor };
 }
