@@ -25,12 +25,12 @@ const BAR_Y = (ROW_H - BAR_H) / 2;
 const HEADER_H = 56;
 const HEADER_ROW = 28;
 
-// Grid colours, tuned for contrast on the zinc-950 page background.
+// Grid colours as Tailwind classes, so they follow the light/dark palette (see styles/index.css).
 const GRID = {
-  band: "rgb(255 255 255 / 0.035)",
-  major: "#52525b",
-  minor: "#2e2e33",
-  row: "#232327",
+  band: "fill-zinc-50/[0.035]",
+  major: "stroke-zinc-600",
+  minor: "stroke-zinc-800",
+  row: "stroke-zinc-800/70",
 };
 const LABEL_W = 240;
 
@@ -138,7 +138,7 @@ function TimelineControls({ onToday, onCreate }: { onToday: () => void; onCreate
               role="radio"
               aria-checked={zoom === z}
               onClick={() => setZoom(z)}
-              className={`relative rounded px-3 py-1 text-xs font-medium capitalize transition-colors ${zoom === z ? "text-white" : "text-zinc-400 hover:text-zinc-200"}`}
+              className={`relative rounded px-3 py-1 text-xs font-medium capitalize transition-colors ${zoom === z ? "text-zinc-50" : "text-zinc-400 hover:text-zinc-200"}`}
             >
               {zoom === z && <motion.span layoutId="zoom-pill" className="absolute inset-0 rounded bg-zinc-700" transition={barSpring} />}
               <span className="relative">{z}</span>
@@ -300,12 +300,12 @@ function TimelineCanvas({
           </div>
           <svg width={scale.width} height={HEADER_H} className="shrink-0 border-b border-zinc-700 bg-zinc-950" aria-hidden>
             {periodBands.map((b) =>
-              b.shaded ? <rect key={b.x} x={b.x} y={0} width={b.width} height={HEADER_H} fill={GRID.band} /> : null,
+              b.shaded ? <rect key={b.x} x={b.x} y={0} width={b.width} height={HEADER_H} className={GRID.band} /> : null,
             )}
-            <line x1={0} x2={scale.width} y1={HEADER_ROW} y2={HEADER_ROW} stroke={GRID.minor} />
+            <line x1={0} x2={scale.width} y1={HEADER_ROW} y2={HEADER_ROW} className={GRID.minor} />
             {major.map((t) => (
               <g key={t.date}>
-                <line x1={t.x} x2={t.x} y1={0} y2={HEADER_H} stroke={GRID.major} />
+                <line x1={t.x} x2={t.x} y1={0} y2={HEADER_H} className={GRID.major} />
                 <text x={t.x + 8} y={19} className="fill-zinc-100 text-[13px] font-semibold">
                   {t.label}
                 </text>
@@ -313,13 +313,13 @@ function TimelineCanvas({
             ))}
             {minor.map((t) => (
               <g key={t.date}>
-                <line x1={t.x} x2={t.x} y1={HEADER_ROW} y2={HEADER_H} stroke={GRID.minor} />
+                <line x1={t.x} x2={t.x} y1={HEADER_ROW} y2={HEADER_H} className={GRID.minor} />
                 <text x={t.x + 5} y={46} className="fill-zinc-400 text-[11px] tabular-nums">
                   {t.label}
                 </text>
               </g>
             ))}
-            <line x1={todayX} x2={todayX} y1={HEADER_ROW} y2={HEADER_H} stroke="#818cf8" strokeWidth={1.5} />
+            <line x1={todayX} x2={todayX} y1={HEADER_ROW} y2={HEADER_H} className="stroke-indigo-400" strokeWidth={1.5} />
             {active && (
               <g>
                 <rect
@@ -329,7 +329,6 @@ function TimelineCanvas({
                   height={HEADER_H - HEADER_ROW - 8}
                   rx={4}
                   fill={active.project.colorTag}
-                  fillOpacity={0.9}
                 />
                 <text
                   x={active.x + active.width / 2}
@@ -370,27 +369,27 @@ function TimelineCanvas({
           <svg width={scale.width} height={bodyHeight} className="shrink-0" role="list" aria-label="Project timeline">
             <defs>
               <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
-                <path d="M0,0 L8,4 L0,8 z" fill="#71717a" />
+                <path d="M0,0 L8,4 L0,8 z" className="fill-zinc-500" />
               </marker>
             </defs>
 
             {periodBands.map((b) =>
-              b.shaded ? <rect key={`b${b.x}`} x={b.x} y={0} width={b.width} height={bodyHeight} fill={GRID.band} /> : null,
+              b.shaded ? <rect key={`b${b.x}`} x={b.x} y={0} width={b.width} height={bodyHeight} className={GRID.band} /> : null,
             )}
             {minor.map((t) => (
-              <line key={`m${t.date}`} x1={t.x} x2={t.x} y1={0} y2={bodyHeight} stroke={GRID.minor} />
+              <line key={`m${t.date}`} x1={t.x} x2={t.x} y1={0} y2={bodyHeight} className={GRID.minor} />
             ))}
             {major.map((t) => (
-              <line key={`M${t.date}`} x1={t.x} x2={t.x} y1={0} y2={bodyHeight} stroke={GRID.major} />
+              <line key={`M${t.date}`} x1={t.x} x2={t.x} y1={0} y2={bodyHeight} className={GRID.major} />
             ))}
             {projects.map((_, i) => (
-              <line key={`r${i}`} x1={0} x2={scale.width} y1={(i + 1) * ROW_H} y2={(i + 1) * ROW_H} stroke={GRID.row} />
+              <line key={`r${i}`} x1={0} x2={scale.width} y1={(i + 1) * ROW_H} y2={(i + 1) * ROW_H} className={GRID.row} />
             ))}
             {active && (
-              <rect x={0} y={rowOf.get(active.project.id)! * ROW_H} width={scale.width} height={ROW_H} fill="rgb(255 255 255 / 0.03)" />
+              <rect x={0} y={rowOf.get(active.project.id)! * ROW_H} width={scale.width} height={ROW_H} className="fill-zinc-50/[0.03]" />
             )}
 
-            <line x1={todayX} x2={todayX} y1={0} y2={bodyHeight} stroke="#818cf8" strokeWidth={1.5} strokeDasharray="4 4" />
+            <line x1={todayX} x2={todayX} y1={0} y2={bodyHeight} className="stroke-indigo-400" strokeWidth={1.5} strokeDasharray="4 4" />
 
             {active &&
               [active.x, active.x + active.width].map((x) => (
@@ -511,7 +510,7 @@ function ProjectBar({
           rx={7}
           fill={p.colorTag}
           fillOpacity={p.status === "completed" ? 0.35 : 0.88}
-          stroke={conflict ? "#fb7185" : p.isPinned ? "#fafafa" : "transparent"}
+          className={conflict ? "stroke-rose-400" : p.isPinned ? "stroke-zinc-50" : "stroke-transparent"}
           strokeOpacity={conflict ? 1 : 0.5}
           strokeWidth={conflict ? 2 : 1}
           strokeDasharray={p.isPinned && !conflict ? "3 2" : undefined}
@@ -567,7 +566,7 @@ function DependencyArrow({
       animate={{ d: path }}
       transition={instantly ? instant : barSpring}
       fill="none"
-      stroke="#71717a"
+      className="stroke-zinc-500"
       strokeWidth={1.5}
       markerEnd="url(#arrow)"
     >

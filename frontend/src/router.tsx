@@ -7,10 +7,14 @@ import { AppShell } from "./components/layout/AppShell";
 import { ProjectDetail } from "./components/projects/ProjectDetail";
 import { SettingsPage } from "./components/settings/SettingsPage";
 import { TimelineView } from "./components/timeline/TimelineView";
+import { useThemeSync } from "./lib/theme";
 import { meQuery } from "./queries/useAuth";
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  component: Outlet,
+  component: function Root() {
+    useThemeSync();
+    return <Outlet />;
+  },
   errorComponent: function RootError({ error, reset }) {
     const router = useRouter();
     return (

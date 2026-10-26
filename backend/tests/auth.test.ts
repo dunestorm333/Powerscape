@@ -22,6 +22,19 @@ describe("bootstrap and invitations", () => {
     expect(res.json()).toMatchObject({ email: "admin@example.com", systemRole: "admin" });
   });
 
+  it("defaults to the device theme and saves each user's own preference", async () => {
+    const member = await createUser(ctx, "member@example.com");
+    expect((await as(ctx, member.cookie, { method: "GET", url: "/api/auth/me" })).json()).toMatchObject({
+      themePreference: "system",
+    });
+    const res = await as(ctx, member.cookie, { method: "PATCH", url: "/api/auth/me", payload: { themePreference: "light" } });
+    expect(res.json()).toMatchObject({ themePreference: "light" });
+    const admin = await as(ctx, ctx.admin, { method: "GET", url: "/api/auth/me" });
+    expect(admin.json()).toMatchObject({ themePreference: "system" });
+    const bad = await as(ctx, member.cookie, { method: "PATCH", url: "/api/auth/me", payload: { themePreference: "sepia" } });
+    expect(bad.statusCode).toBe(400);
+  });
+
   it("does not create a bootstrap invitation once users exist", async () => {
     const { bootstrapAdminInvitation } = await import("../src/services/authService.js");
     expect(bootstrapAdminInvitation(ctx.db, "other@example.com")).toBeNull();

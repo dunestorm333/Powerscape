@@ -10,6 +10,7 @@ import type {
   MemberDTO,
   MoveInput,
   MoveResultDTO,
+  ProfileUpdateInput,
   ProjectCreateInput,
   ProjectDetailDTO,
   ProjectDTO,
@@ -25,6 +26,7 @@ import { api } from "./client";
 export const endpoints = {
   // Auth
   me: () => api<UserDTO>("/api/auth/me"),
+  updateMe: (body: ProfileUpdateInput) => api<UserDTO>("/api/auth/me", { method: "PATCH", body }),
   login: (body: LoginInput) => api<UserDTO>("/api/auth/local/login", { method: "POST", body }),
   logout: () => api<void>("/api/auth/logout", { method: "POST" }),
   lookupInvitation: (token: string) => api<InvitationLookupDTO>(`/api/auth/invitations/${encodeURIComponent(token)}`),

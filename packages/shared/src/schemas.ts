@@ -11,6 +11,7 @@ export const email = z
   .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Must be a valid email address");
 
 export const systemRole = z.enum(["admin", "member"]);
+export const themePreference = z.enum(["system", "light", "dark"]);
 export const projectRole = z.enum(["viewer", "editor", "admin"]);
 export const projectStatus = z.enum(["planning", "active", "on_hold", "completed", "archived"]);
 export const dependencyType = z.enum(["FS", "SS", "FF"]);
@@ -29,6 +30,14 @@ export const registerSchema = z.object({
   displayName: z.string().trim().min(1).max(100),
   password,
 });
+
+/** Changes the signed-in user makes to their own account. */
+export const profileUpdateSchema = z
+  .object({
+    displayName: z.string().trim().min(1).max(100),
+    themePreference,
+  })
+  .partial();
 
 export const invitationCreateSchema = z.object({
   email,
@@ -93,6 +102,7 @@ export const memberAddSchema = z.object({
 export type LoginInput = z.input<typeof loginSchema>;
 export type RegisterInput = z.input<typeof registerSchema>;
 export type InvitationCreateInput = z.input<typeof invitationCreateSchema>;
+export type ProfileUpdateInput = z.input<typeof profileUpdateSchema>;
 export type UserUpdateInput = z.input<typeof userUpdateSchema>;
 export type ProjectCreateInput = z.input<typeof projectCreateSchema>;
 export type ProjectUpdateInput = z.input<typeof projectUpdateSchema>;

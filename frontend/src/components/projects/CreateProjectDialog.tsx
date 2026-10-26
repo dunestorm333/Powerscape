@@ -18,7 +18,7 @@ export function ColorPicker({ value, onChange }: { value: string; onChange: (col
           aria-checked={value === c}
           aria-label={c}
           onClick={() => onChange(c)}
-          className={`size-6 rounded-full transition-transform hover:scale-110 ${value === c ? "ring-2 ring-white ring-offset-2 ring-offset-zinc-900" : ""}`}
+          className={`size-6 rounded-full transition-transform hover:scale-110 ${value === c ? "ring-2 ring-zinc-50 ring-offset-2 ring-offset-zinc-900" : ""}`}
           style={{ background: c }}
         />
       ))}

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
-import type { SystemRole, UserDTO } from "@powerscape/shared";
+import type { SystemRole, ThemePreference, UserDTO } from "@powerscape/shared";
 import { nowISO, type DB } from "../db/sqlite.js";
 
 const DAY_MS = 86_400_000;
@@ -17,6 +17,7 @@ export interface UserRow {
   system_role: SystemRole;
   is_active: number;
   avatar_url: string | null;
+  theme_preference: ThemePreference;
   created_at: string;
 }
 
@@ -28,6 +29,7 @@ export function toUserDTO(row: UserRow): UserDTO {
     systemRole: row.system_role,
     isActive: row.is_active === 1,
     avatarUrl: row.avatar_url,
+    themePreference: row.theme_preference,
   };
 }
 

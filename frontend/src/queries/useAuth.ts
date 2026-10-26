@@ -1,5 +1,5 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { LoginInput, RegisterInput, UserDTO } from "@powerscape/shared";
+import type { LoginInput, ProfileUpdateInput, RegisterInput, UserDTO } from "@powerscape/shared";
 import { ApiError } from "../api/client";
 import { endpoints } from "../api/endpoints";
 
@@ -47,5 +47,22 @@ export function useLogout() {
       qc.clear();
       qc.setQueryData(meQuery.queryKey, null);
     },
+  });
+}
+
+export function useUpdateProfile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ProfileUpdateInput) => endpoints.updateMe(input),
+    // Apply straight away; roll back if the server rejects it.
+    onMutate: (input) => {
+      const previous = qc.getQueryData(meQuery.queryKey);
+      if (previous) qc.setQueryData(meQuery.queryKey, { ...previous, ...input });
+      return { previous };
+    },
+    onError: (_err, _input, context) => {
+      if (context?.previous) qc.setQueryData(meQuery.queryKey, context.previous);
+    },
+    onSuccess: (user) => qc.setQueryData(meQuery.queryKey, user),
   });
 }

@@ -1,9 +1,10 @@
 import type { z } from "zod";
 import type { ISODate } from "./calendar.js";
 import type { Conflict, DateChange, DependencyType, ProjectId } from "./scheduler.js";
-import type { projectRole, projectStatus, systemRole } from "./schemas.js";
+import type { projectRole, projectStatus, systemRole, themePreference } from "./schemas.js";
 
 export type SystemRole = z.infer<typeof systemRole>;
+export type ThemePreference = z.infer<typeof themePreference>;
 export type ProjectRole = z.infer<typeof projectRole>;
 export type ProjectStatus = z.infer<typeof projectStatus>;
 
@@ -14,6 +15,7 @@ export interface UserDTO {
   systemRole: SystemRole;
   isActive: boolean;
   avatarUrl: string | null;
+  themePreference: ThemePreference;
 }
 
 export interface ProjectDTO {

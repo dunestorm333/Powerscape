@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { loginSchema, registerSchema, type InvitationLookupDTO } from "@powerscape/shared";
+import { loginSchema, profileUpdateSchema, registerSchema, type InvitationLookupDTO } from "@powerscape/shared";
 import type { Config } from "../config.js";
 import { nowISO, type DB } from "../db/sqlite.js";
 import { badRequest, conflict, HttpError, notFound, unauthorized } from "../errors.js";
@@ -103,4 +103,16 @@ export function authRoutes(app: FastifyInstance, { config, db }: { config: Confi
   });
 
   app.get("/api/auth/me", async (req) => toUserDTO(requireUser(req)));
+
+  app.patch("/api/auth/me", async (req) => {
+    const user = requireUser(req);
+    const data = profileUpdateSchema.parse(req.body);
+    if (data.displayName !== undefined) {
+      db.prepare("UPDATE users SET display_name = ? WHERE id = ?").run(data.displayName, user.id);
+    }
+    if (data.themePreference !== undefined) {
+      db.prepare("UPDATE users SET theme_preference = ? WHERE id = ?").run(data.themePreference, user.id);
+    }
+    return toUserDTO(db.prepare("SELECT * FROM users WHERE id = ?").get(user.id) as UserRow);
+  });
 }

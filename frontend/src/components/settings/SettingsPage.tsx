@@ -1,8 +1,10 @@
-import type { SystemRole } from "@powerscape/shared";
-import { Check, Copy, MailPlus, Trash2 } from "lucide-react";
+import type { SystemRole, ThemePreference } from "@powerscape/shared";
+import { Check, Copy, MailPlus, Monitor, Moon, Sun, Trash2 } from "lucide-react";
+import { motion } from "motion/react";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
-import { useMe } from "../../queries/useAuth";
+import { barSpring } from "../../lib/animations";
+import { useMe, useUpdateProfile } from "../../queries/useAuth";
 import { useCreateInvitation, useInvitations, useRevokeInvitation, useUpdateUser, useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { Badge, Button, ErrorText, Field, formatDate } from "../shared/ui";
@@ -26,9 +28,58 @@ export function SettingsPage() {
           </dd>
         </dl>
       </section>
+      <AppearanceSection />
       {isAdmin && <InvitationsSection />}
       {isAdmin && <UsersSection />}
     </div>
+  );
+}
+
+const THEME_OPTIONS: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+  { value: "system", label: "Device", icon: Monitor },
+];
+
+function AppearanceSection() {
+  const me = useMe();
+  const update = useUpdateProfile();
+  const toast = useUiStore((s) => s.toast);
+  return (
+    <section className="card space-y-3">
+      <div>
+        <h2 className="font-semibold">Appearance</h2>
+        <p className="text-xs text-zinc-500">
+          Saved to your account. Device follows your operating system's light or dark setting.
+        </p>
+      </div>
+      <div role="radiogroup" aria-label="Theme" className="inline-flex rounded-lg border border-zinc-800 bg-zinc-900 p-1">
+        {THEME_OPTIONS.map(({ value, label, icon: Icon }) => {
+          const selected = me.themePreference === value;
+          return (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() =>
+                update.mutate(
+                  { themePreference: value },
+                  { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) },
+                )
+              }
+              className={`relative flex items-center gap-2 rounded-md px-4 py-1.5 font-medium transition-colors ${selected ? "text-zinc-50" : "text-zinc-400 hover:text-zinc-200"}`}
+            >
+              {selected && (
+                <motion.span layoutId="theme-pill" className="absolute inset-0 rounded-md bg-zinc-700/70" transition={barSpring} />
+              )}
+              <Icon size={15} className="relative" />
+              <span className="relative">{label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

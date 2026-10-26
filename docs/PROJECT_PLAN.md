@@ -918,7 +918,7 @@ timeline is **18 weeks** (up from 16).
 - [x] Motion.dev spring animations on timeline
 - [x] Staggered dependent project shifts
 - [ ] Micro-interactions (hover, click, completion)
-- [ ] Dark mode theming
+- [x] Light, dark and device (follow OS) themes, saved per user
 - [ ] Responsive layout: full editing on desktop and tablet; read-only timeline and task views on mobile
 - [ ] Keyboard shortcuts
 
