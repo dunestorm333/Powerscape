@@ -133,6 +133,55 @@ from the moment a task enters the quadrant until it is done.
   - *Met* / *Missed* — recorded when the task is marked done.
 - **Notifications**: the task owner is notified when a task becomes at risk; the owner and the project owner are notified when it breaches. A background job checks SLAs every 15 minutes.
 - Completed tasks keep their met/missed result for reporting (Team Overview shows SLA compliance per person).
+- Tasks in a **paused project** have their SLA clocks paused too (§2.7).
+
+### 2.7 Pausing Projects
+
+A project can be **paused** when work stops for a while (blocked, deprioritised, waiting on
+someone). A paused project doesn't freeze on the timeline; it **slips one working day for
+every working day it stays paused**, so the roadmap always shows when it can realistically
+finish, and its dependents slip with it.
+
+- **Pause = the "On hold" status.** Pausing sets the status to `on_hold` and remembers the
+  previous status; resuming restores it. Choosing "On hold" in the status menu runs the same
+  pause flow, so there is one concept, not two. Editors can pause and resume; completed and
+  archived projects can't be paused.
+- **Daily slip.** At the start of each working day (workspace timezone, `WORKSPACE_TIMEZONE`,
+  default UTC) a background job pushes every paused project back by one working day:
+  - *Not started yet* (today is before its start date): start and end both move one working day later.
+  - *In progress*: the start stays (work already happened) and the end moves one working day
+    later, so the remaining work keeps its length.
+  - Dependents are then shifted with the normal auto-shift engine (§2.3), so FS/SS/FF links
+    and lags are respected exactly as for a manual move.
+  - The job records how far it has shifted each project (`pause_shifted_through`), so if the
+    server was down it catches up by the number of working days missed, and running it twice
+    on the same day does nothing.
+- **Pinned and completed projects never move.** A manual move that would push them is
+  refused, but a pause can't be refused by the passage of time. Instead the paused project and
+  any other movable dependents keep slipping, the pinned project stays put, and the violated
+  link is flagged as a **schedule conflict**: the arrow turns red on the timeline, both
+  projects show a conflict badge, and both owners are notified. Conflicts aren't stored: any
+  link whose constraint isn't met by the current dates is a conflict, so it clears as soon as
+  it's resolved (dates moved, link removed, or the project unpinned).
+- **Pause preview.** Before pausing, the dialog shows what will slip each day (this project
+  plus N dependents) and the **slack**: how many working days of pause are left before it
+  reaches a pinned or completed project ("Launch event is reached after 5 working days").
+- **Resuming** stops the slip. It does **not** pull anything back: the time really passed.
+  The project keeps its slipped dates; users can then drag it earlier if they catch up.
+- **While paused**, the project can still be edited and dragged manually; the daily slip
+  continues from wherever it is.
+- **Tasks**: SLA clocks of the project's open tasks pause too. Each slipped working day
+  also extends their `sla_due_date` by one working day, and no at-risk or breach
+  notifications are sent for them until the project resumes.
+- **Notifications**: members and stakeholders are told when a project is paused and resumed
+  (with the total slip). Owners of dependent projects are told once, when the pause starts,
+  that their project will now slip a day per day, rather than every day.
+- **Timeline**: paused bars are drawn hatched with a pause icon, and the slipped portion
+  since pausing is shaded so the accumulated delay is visible. A "Paused N days" badge
+  shows in the label column.
+- **History**: pausing, resuming and each daily slip are written to the audit log
+  (`project_paused`, `project_resumed`, `project_pause_slipped`). Pause and resume can be
+  undone like other actions; the daily slips can't, because they reflect elapsed time.
 
 ---
 
@@ -339,11 +388,15 @@ projects
 ├── name
 ├── description (TEXT)
 ├── color_tag (string)
-├── status (enum: planning, active, on_hold, completed, archived)
+├── status (enum: planning, active, on_hold, completed, archived) — on_hold = paused (§2.7)
 ├── start_date (date, NOT NULL)
 ├── predicted_end_date (date, NOT NULL) — CHECK(predicted_end_date >= start_date)
 ├── actual_end_date (date, nullable) — set when status = completed
 ├── is_pinned (boolean, default false) — auto-shift never moves pinned projects
+├── paused_at (timestamp, nullable)    — set while paused (status = on_hold); §2.7
+├── paused_by (FK → users, nullable)
+├── status_before_pause (enum, nullable) — restored on resume
+├── pause_shifted_through (date, nullable) — last working day the daily slip was applied
 ├── created_at
 └── updated_at
 
@@ -416,7 +469,7 @@ task_stakeholders (per-task overrides of project stakeholders)
 notifications
 ├── id (PK)
 ├── user_id (FK → users, ON DELETE CASCADE)  — recipient
-├── type (enum: project_started, project_completed, project_delayed, task_sla_at_risk, task_sla_breached, ...)
+├── type (enum: project_started, project_completed, project_delayed, project_paused, project_resumed, project_schedule_conflict, task_sla_at_risk, task_sla_breached, ...)
 ├── entity_type
 ├── entity_id
 ├── payload (JSON)
@@ -495,6 +548,23 @@ Dependent projects (B, C) animate forward with staggered delays
 An "Undo" toast reverts the whole move in one click
 ```
 
+#### Pausing a Project
+
+```
+User clicks Pause (project page or the bar's menu), or sets status to On hold
+  ↓
+Pause dialog: "Each working day paused pushes this project and N dependents back
+one day. Launch event (pinned) is reached after 5 working days."
+  ↓
+On confirm, the bar turns hatched with a pause icon
+  ↓
+Each working day, the bar (and dependents) slide one day later; the slipped
+portion is shaded and the label shows "Paused N days"
+  ↓
+Resume: hatching clears, dates stay where they slipped to; toast summarises
+the total slip with Undo (reverts the resume, not the slip)
+```
+
 #### Eisenhower Quadrant Drag
 
 ```
@@ -553,7 +623,7 @@ App
 │       ├── EisenhowerOverview (all tasks, reuses EisenhowerMatrix)
 │       └── Settings
 │           └── SlaPresetsPanel (admins)
-└── Modals (Add Project, Add Task, Confirm Shift, Assign Stakeholder, etc.)
+└── Modals (Add Project, Add Task, Confirm Shift, Pause Project, Assign Stakeholder, etc.)
 ```
 
 ---
@@ -586,6 +656,10 @@ PROJECTS
   POST   /api/projects/:id/move/preview   → dry run: returns changes + conflicts, writes nothing
   POST   /api/projects/:id/move           → apply move + auto-shift in one transaction
                                             (rejected with 409 if the preview's conflicts remain)
+  POST   /api/projects/:id/pause/preview  → daily slip impact: dependents affected, slack before a
+                                            pinned/completed project is reached
+  POST   /api/projects/:id/pause          → editor; status → on_hold, starts the daily slip
+  POST   /api/projects/:id/resume         → editor; restores previous status, stops the slip
 
 DEPENDENCIES
   POST   /api/projects/:id/dependencies   → add
@@ -865,6 +939,7 @@ powerscape/
 │   │   │   └── errorHandler.ts
 │   │   ├── services/            # Business logic
 │   │   │   ├── moveService.ts   # Calls shared scheduler, writes in one transaction
+│   │   │   ├── pauseService.ts  # Pause/resume + daily slip job (catch-up aware, idempotent)
 │   │   │   ├── authService.ts
 │   │   │   ├── notificationService.ts
 │   │   │   ├── slaService.ts    # Every 15 min: flag at-risk/breached tasks, notify
@@ -902,8 +977,8 @@ Tests are written alongside each feature, not saved for the end: every phase's
 deliverable includes passing unit/integration tests for what it adds, and CI runs
 them (plus a Docker build) on every push from Phase 1.
 
-The scope grew to include stakeholders, notifications, undo and all six views, so the
-timeline is **18 weeks** (up from 16).
+The scope grew to include stakeholders, notifications, undo, all six views and project
+pausing, so the timeline is **19 weeks** (up from 16).
 
 ### Phase 1: Foundation (Weeks 1–3)
 
@@ -945,17 +1020,22 @@ timeline is **18 weeks** (up from 16).
 
 **Deliverable**: Tasks prioritised on the Eisenhower matrix with SLAs and notifications, checklists, and stakeholders.
 
-### Phase 4: Views (Weeks 12–13)
+### Phase 4: Views & Pausing (Weeks 12–14)
 
 - [ ] Task Board (Kanban) — per project and across projects
 - [ ] Eisenhower Overview — all tasks by quadrant, sorted by SLA due date, at-risk/breached highlighted
 - [ ] Team Overview — per-user workload (tasks, estimated hours, SLA compliance)
 - [ ] SLA presets editor in Settings (admins)
 - [x] Settings — account, team management, invitations
+- [ ] Project pausing (§2.7): pause/resume API and dialog with slack preview, daily slip job with
+      catch-up, schedule-conflict flagging, paused task SLA clocks, hatched timeline bars. The
+      migration treats any project already "On hold" as paused from the day it runs.
+- [ ] Tests: slip before vs after start, catch-up after downtime, idempotent reruns, pinned
+      conflicts, SLA extension, resume doesn't pull back, undo of pause/resume
 
-**Deliverable**: All six views from §5.1 are usable.
+**Deliverable**: All six views from §5.1 are usable, and projects can be paused and resumed.
 
-### Phase 5: Microsoft Entra SSO (Weeks 14–15)
+### Phase 5: Microsoft Entra SSO (Weeks 15–16)
 
 - [ ] Register app in Entra (client ID, tenant ID, redirect URI)
 - [ ] OIDC authorize + callback with PKCE, `state` and `nonce`
@@ -966,7 +1046,7 @@ timeline is **18 weeks** (up from 16).
 
 **Deliverable**: Users can sign in via Microsoft Entra SSO.
 
-### Phase 6: Polish & Animations (Weeks 16–17)
+### Phase 6: Polish & Animations (Weeks 17–18)
 
 - [x] Motion.dev spring animations on timeline
 - [x] Staggered dependent project shifts
@@ -977,7 +1057,7 @@ timeline is **18 weeks** (up from 16).
 
 **Deliverable**: A polished, delightful user experience.
 
-### Phase 7: Launch Prep (Week 18)
+### Phase 7: Launch Prep (Week 19)
 
 - [ ] E2E tests (Playwright) against the Docker image
 - [ ] Performance audit (Lighthouse; auto-shift benchmark with 100+ projects)
@@ -1000,6 +1080,7 @@ timeline is **18 weeks** (up from 16).
 | Animation performance with many projects | Medium | Medium | Virtualize timeline; cap visible window; use `will-change` |
 | Entra SSO configuration complexity | Medium | High | Provide clear setup wizard; fallback to local auth |
 | Entra account takeover via email matching | High | Medium | Match identities on (`tid`, `oid`) only; explicit linking (§7.3) |
+| Forgotten paused projects silently push the roadmap back | Medium | Medium | Pause preview shows slack; dependent owners are notified at pause; "Paused N days" badge; pinned projects are never moved and clashes are flagged as conflicts |
 | Auto-shift cascading too far | High | Low | Show "this will move N projects" preview and require confirmation; one-click undo. (No depth cap: a cap would leave constraints violated.) |
 
 ---
@@ -1044,6 +1125,10 @@ timeline is **18 weeks** (up from 16).
   (not checklist items), and the separate `priority` field is dropped, so there is one
   prioritisation system. Each quadrant has a preset SLA (§2.6): Do 1, Delegate 3,
   Schedule 10, Eliminate 20 working days, editable by admins.
+- **2026-10-26 — Projects can be paused.** Pausing reuses the On hold status and slips the
+  project one working day per working day paused (the start too if it hasn't started),
+  shifting dependents through auto-shift. Resuming stops the slip without pulling dates
+  back. Pinned projects are never moved; clashes become flagged schedule conflicts (§2.7).
 
 ---
 
