@@ -1,0 +1,52 @@
+# Dependencies
+node_modules/
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+*.secrets
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs
+*.log
+logs/
+
+# SQLite database (keep in Docker volume, not in repo)
+*.db
+*.sqlite
+*.sqlite3
+
+# Docker volumes & data
+sqlite-data/
+
+# Temporary files
+*.tmp
+*.bak
+*.cache
+
+# Test coverage
+coverage/
+
+# TypeScript build artifacts
+*.tsbuildinfo
