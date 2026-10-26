@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { DependencyType, ProjectDetailDTO, ProjectDTO, ProjectRole, ProjectStatus } from "@powerscape/shared";
-import { ArrowLeft, Archive, Link2, Pin, Trash2, UserPlus } from "lucide-react";
+import { Archive, Link2, Trash2, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { useMoveProject } from "../../hooks/useMoveProject";
@@ -8,7 +8,6 @@ import {
   useAddDependency,
   useAddMember,
   useArchiveProject,
-  useProject,
   useProjects,
   useRemoveDependency,
   useRemoveMember,
@@ -17,7 +16,7 @@ import {
 } from "../../queries/useProjects";
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
-import { Badge, Button, ErrorText, Field, formatDate, STATUS_LABEL, STATUS_TONE } from "../shared/ui";
+import { Badge, Button, ErrorText, Field, STATUS_LABEL } from "../shared/ui";
 import { ColorPicker } from "./CreateProjectDialog";
 
 const DEPENDENCY_LABEL: Record<DependencyType, string> = {
@@ -26,72 +25,27 @@ const DEPENDENCY_LABEL: Record<DependencyType, string> = {
   FF: "Finish → finish",
 };
 
-export function ProjectDetail({ projectId }: { projectId: number }) {
-  const { data, isLoading, error } = useProject(projectId);
-  if (isLoading) return <div className="p-8 text-zinc-400">Loading…</div>;
-  if (error || !data) {
-    return (
-      <div className="space-y-4 p-8">
-        <ErrorText error={error ?? new Error("Project not found")} />
-        <Link to="/" className="text-indigo-300 hover:underline">
-          Back to roadmap
-        </Link>
-      </div>
-    );
-  }
-  return <ProjectDetailLoaded detail={data} />;
-}
-
-function ProjectDetailLoaded({ detail }: { detail: ProjectDetailDTO }) {
+/** The project's working sections, shown inside the focus panel (§5.5). */
+export function ProjectSections({ detail }: { detail: ProjectDetailDTO }) {
   const { project } = detail;
-  const { data: users = [] } = useUsers();
-  const owner = users.find((u) => u.id === project.ownerId);
   const canEdit = project.myRole !== "viewer" && project.status !== "archived";
   const isAdmin = project.myRole === "admin";
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-6">
-      <Link to="/" className="inline-flex items-center gap-1.5 text-zinc-400 hover:text-zinc-100">
-        <ArrowLeft size={14} /> Roadmap
-      </Link>
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <span className="mt-1.5 size-4 shrink-0 rounded" style={{ background: project.colorTag }} />
-          <div>
-            <h1 className="text-2xl font-semibold">{project.name}</h1>
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-zinc-400">
-              <Badge tone={STATUS_TONE[project.status]}>{STATUS_LABEL[project.status]}</Badge>
-              {project.isPinned && (
-                <Badge>
-                  <Pin size={11} /> Pinned
-                </Badge>
-              )}
-              <span>
-                {formatDate(project.startDate)} – {formatDate(project.predictedEndDate)}
-              </span>
-              {owner && <span>· Owner: {owner.displayName}</span>}
-              <span>· Your role: {project.myRole}</span>
-            </div>
-          </div>
-        </div>
-        {isAdmin && project.status !== "archived" && <ArchiveButton project={project} />}
-      </header>
-
-      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-        <div className="space-y-6">
-          <DetailsCard project={project} canEdit={canEdit} isAdmin={isAdmin} />
-          <DependenciesCard detail={detail} canEdit={canEdit} />
-        </div>
-        <div className="space-y-6">
-          <ScheduleCard project={project} canEdit={canEdit} />
-          <MembersCard detail={detail} isAdmin={isAdmin && project.status !== "archived"} />
-        </div>
+    <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+      <div className="space-y-6">
+        <DetailsCard project={project} canEdit={canEdit} isAdmin={isAdmin} />
+        <DependenciesCard detail={detail} canEdit={canEdit} />
+      </div>
+      <div className="space-y-6">
+        <ScheduleCard project={project} canEdit={canEdit} />
+        <MembersCard detail={detail} isAdmin={isAdmin && project.status !== "archived"} />
       </div>
     </div>
   );
 }
 
-function ArchiveButton({ project }: { project: ProjectDTO }) {
+export function ArchiveButton({ project }: { project: ProjectDTO }) {
   const archive = useArchiveProject();
   const navigate = useNavigate();
   const toast = useUiStore((s) => s.toast);

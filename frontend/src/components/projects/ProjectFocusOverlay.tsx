@@ -1,0 +1,210 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import { useNavigate } from "@tanstack/react-router";
+import { Pin, X } from "lucide-react";
+import { motion, useReducedMotion, type Transition, type Variants } from "motion/react";
+import { useEffect, useState, type CSSProperties } from "react";
+import { contrastText } from "../../lib/color";
+import { useProject, useProjects } from "../../queries/useProjects";
+import { useUsers } from "../../queries/useTeam";
+import { ErrorText, formatDate, STATUS_LABEL } from "../shared/ui";
+import { HEADER_H, LABEL_W } from "../timeline/TimelineView";
+import { ArchiveButton, ProjectSections } from "./ProjectDetail";
+
+/*
+ * Project focus view (PROJECT_PLAN.md §5.5): the project's bar zooms out into a large panel
+ * that inherits the project colour, while the roadmap behind is blurred and desaturated.
+ * Mounted by the roadmap layout inside <AnimatePresence>, so closing (by route change)
+ * plays the zoom in reverse back into the bar.
+ */
+
+const INSET = 24;
+const MAX_WIDTH = 1600;
+const FALLBACK_COLOR = "#6366f1";
+
+interface Rect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+function panelRect(): Rect {
+  const width = Math.min(window.innerWidth - INSET * 2, MAX_WIDTH);
+  return { left: (window.innerWidth - width) / 2, top: INSET, width, height: window.innerHeight - INSET * 2 };
+}
+
+/** The visible part of a project's bar on the timeline, or null if it isn't on screen. */
+function barRect(projectId: number): Rect | null {
+  const bar = document.querySelector(`[data-project-bar="${projectId}"]`);
+  const scroller = bar?.closest("[data-timeline-scroll]");
+  if (!bar || !scroller) return null;
+  const r = bar.getBoundingClientRect();
+  const b = scroller.getBoundingClientRect();
+  // The sticky label column and header cover the edges of the scroll area.
+  const left = Math.max(r.left, b.left + LABEL_W);
+  const right = Math.min(r.right, b.right);
+  const top = Math.max(r.top, b.top + HEADER_H);
+  const bottom = Math.min(r.bottom, b.bottom);
+  if (right - left < 4 || bottom - top < 4) return null;
+  return { left, top, width: right - left, height: bottom - top };
+}
+
+interface ZoomContext {
+  projectId: number;
+  reduced: boolean;
+}
+
+const zoomSpring: Transition = { type: "spring", stiffness: 260, damping: 30, mass: 0.9 };
+
+const panelVariants: Variants = {
+  // Evaluated on open and again on close, so closing zooms into the bar's current position.
+  bar: ({ projectId, reduced }: ZoomContext) => {
+    const from = reduced ? null : barRect(projectId);
+    if (!from) return { x: 0, y: 0, scaleX: 0.97, scaleY: 0.97, opacity: 0, transition: { duration: 0.2 } };
+    const to = panelRect();
+    return {
+      x: from.left + from.width / 2 - (to.left + to.width / 2),
+      y: from.top + from.height / 2 - (to.top + to.height / 2),
+      scaleX: from.width / to.width,
+      scaleY: from.height / to.height,
+      opacity: 1,
+      transition: zoomSpring,
+    };
+  },
+  open: ({ reduced }: ZoomContext) => ({
+    x: 0,
+    y: 0,
+    scaleX: 1,
+    scaleY: 1,
+    opacity: 1,
+    transition: reduced ? { duration: 0.2 } : zoomSpring,
+  }),
+};
+
+export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
+  const navigate = useNavigate();
+  const reduced = useReducedMotion() ?? false;
+  const [rect, setRect] = useState(panelRect);
+  const { data: list } = useProjects();
+  const { data: detail, error, isLoading } = useProject(projectId);
+  const { data: users = [] } = useUsers();
+
+  useEffect(() => {
+    const onResize = () => setRect(panelRect());
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const project = detail?.project ?? list?.projects.find((p) => p.id === projectId);
+  const color = project?.colorTag ?? FALLBACK_COLOR;
+  const onColor = contrastText(color);
+  const owner = users.find((u) => u.id === project?.ownerId);
+  const close = () => void navigate({ to: "/" });
+  const zoom: ZoomContext = { projectId, reduced };
+
+  return (
+    <Dialog.Root open onOpenChange={(open) => !open && close()}>
+      <Dialog.Portal forceMount>
+        {/* Defocus everything behind: blur, desaturate, wash slightly. */}
+        <Dialog.Overlay asChild forceMount>
+          <motion.div
+            className="fixed inset-0 z-30 bg-zinc-950/30 backdrop-blur-[10px] backdrop-saturate-[.25]"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: { duration: reduced ? 0.15 : 0.35 } }}
+            exit={{ opacity: 0, transition: { duration: reduced ? 0.15 : 0.3 } }}
+          />
+        </Dialog.Overlay>
+
+        <Dialog.Content asChild forceMount aria-describedby={undefined}>
+          <motion.div
+            className="project-accent fixed z-[35] outline-none"
+            style={
+              {
+                ...rect,
+                transformOrigin: "50% 50%",
+                "--project-color": color,
+                "--on-accent": onColor,
+              } as CSSProperties
+            }
+            custom={zoom}
+            variants={panelVariants}
+            initial="bar"
+            animate="open"
+            exit="bar"
+          >
+            {/* The block: starts as the bar's solid colour, then settles into a tinted surface. */}
+            <div className="absolute inset-0 overflow-hidden rounded-2xl bg-zinc-950 shadow-2xl ring-1 ring-zinc-50/10">
+              <div
+                className="absolute inset-0"
+                style={{ background: "color-mix(in oklab, var(--project-color) 9%, var(--color-zinc-950))" }}
+              />
+              <motion.div
+                className="absolute inset-0"
+                style={{ background: color }}
+                initial={{ opacity: reduced ? 0 : 1 }}
+                animate={{ opacity: 0, transition: { delay: 0.22, duration: 0.4 } }}
+                exit={{ opacity: reduced ? 0 : 1, transition: { duration: 0.12 } }}
+              />
+            </div>
+
+            {/* Contents arrive once the shape has nearly settled, and leave first. */}
+            <motion.div
+              className="relative flex h-full flex-col overflow-hidden rounded-2xl"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0, transition: { delay: reduced ? 0 : 0.28, duration: 0.3 } }}
+              exit={{ opacity: 0, transition: { duration: 0.1 } }}
+            >
+              <header
+                className="flex shrink-0 flex-wrap items-start justify-between gap-4 px-6 py-5"
+                style={{ background: color, color: onColor }}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold tracking-wide uppercase opacity-70">Project</div>
+                  <Dialog.Title className="truncate text-2xl font-semibold">{project?.name ?? "Loading…"}</Dialog.Title>
+                  {project && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm opacity-85">
+                      <span className="rounded-full bg-black/15 px-2 py-0.5 text-xs font-semibold">
+                        {STATUS_LABEL[project.status]}
+                      </span>
+                      {project.isPinned && (
+                        <span className="inline-flex items-center gap-1">
+                          <Pin size={13} /> Pinned
+                        </span>
+                      )}
+                      <span>
+                        {formatDate(project.startDate)} – {formatDate(project.predictedEndDate)}
+                      </span>
+                      {owner && <span>Owner: {owner.displayName}</span>}
+                      <span>Your role: {project.myRole}</span>
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  {project?.myRole === "admin" && project.status !== "archived" && <ArchiveButton project={project} />}
+                  <Dialog.Close
+                    className="rounded-md p-1.5 opacity-80 transition hover:bg-black/15 hover:opacity-100"
+                    aria-label="Close project"
+                  >
+                    <X size={20} />
+                  </Dialog.Close>
+                </div>
+              </header>
+
+              <div className="min-h-0 flex-1 overflow-y-auto p-6">
+                <div className="mx-auto max-w-6xl">
+                  {detail ? (
+                    <ProjectSections detail={detail} />
+                  ) : isLoading ? (
+                    <p className="text-zinc-400">Loading…</p>
+                  ) : (
+                    <ErrorText error={error ?? new Error("Project not found")} />
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

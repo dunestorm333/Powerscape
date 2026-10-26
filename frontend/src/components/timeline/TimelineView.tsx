@@ -22,7 +22,7 @@ import { Button, ErrorText } from "../shared/ui";
 const ROW_H = 52;
 const BAR_H = 30;
 const BAR_Y = (ROW_H - BAR_H) / 2;
-const HEADER_H = 56;
+export const HEADER_H = 56;
 const HEADER_ROW = 28;
 
 // Grid colours as Tailwind classes, so they follow the light/dark palette (see styles/index.css).
@@ -32,7 +32,7 @@ const GRID = {
   minor: "stroke-zinc-800",
   row: "stroke-zinc-800/70",
 };
-const LABEL_W = 240;
+export const LABEL_W = 240;
 
 interface DragState {
   projectId: number;
@@ -288,7 +288,7 @@ function TimelineCanvas({
     : null;
 
   return (
-    <div ref={scrollRef} className={`relative flex-1 overflow-auto ${drag?.moved ? "cursor-grabbing select-none" : ""}`}>
+    <div ref={scrollRef} data-timeline-scroll className={`relative flex-1 overflow-auto ${drag?.moved ? "cursor-grabbing select-none" : ""}`}>
       <div className="relative" style={{ width: LABEL_W + scale.width, minHeight: "100%" }}>
         {/* Header */}
         <div className="sticky top-0 z-20 flex" style={{ height: HEADER_H }}>
@@ -503,6 +503,7 @@ function ProjectBar({
         {...handlers}
       >
         <motion.rect
+          data-project-bar={p.id}
           initial={false}
           animate={{ width, scale: dragging ? 1.03 : 1 }}
           transition={transition}

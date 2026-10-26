@@ -1,10 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect, useRouter } from "@tanstack/react-router";
+import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect, useParams, useRouter } from "@tanstack/react-router";
+import { AnimatePresence } from "motion/react";
 import { ApiError, errorMessage } from "./api/client";
 import { Button } from "./components/shared/ui";
 import { AcceptInvitePage, LoginPage } from "./components/auth/AuthPages";
 import { AppShell } from "./components/layout/AppShell";
-import { ProjectDetail } from "./components/projects/ProjectDetail";
+import { ProjectFocusOverlay } from "./components/projects/ProjectFocusOverlay";
 import { SettingsPage } from "./components/settings/SettingsPage";
 import { TimelineView } from "./components/timeline/TimelineView";
 import { useThemeSync } from "./lib/theme";
@@ -67,20 +68,40 @@ const appRoute = createRoute({
   component: AppShell,
 });
 
-const timelineRoute = createRoute({
+/**
+ * The roadmap stays mounted under project URLs: opening a project shows it as a focus panel
+ * over the (defocused) roadmap rather than navigating to another page (PROJECT_PLAN.md §5.5).
+ */
+const roadmapRoute = createRoute({
   getParentRoute: () => appRoute,
+  id: "roadmap",
+  component: function RoadmapLayout() {
+    const { projectId } = useParams({ strict: false }) as { projectId?: string };
+    const focused = projectId ? Number(projectId) : null;
+    return (
+      <>
+        <TimelineView />
+        <AnimatePresence>
+          {/* Keyed per project so forms reset and switching projects zooms out and back in. */}
+          {focused !== null && <ProjectFocusOverlay key={focused} projectId={focused} />}
+        </AnimatePresence>
+        <Outlet />
+      </>
+    );
+  },
+});
+
+// URL matchers only; the roadmap layout renders what's on screen.
+const timelineRoute = createRoute({
+  getParentRoute: () => roadmapRoute,
   path: "/",
-  component: TimelineView,
+  component: () => null,
 });
 
 const projectRoute = createRoute({
-  getParentRoute: () => appRoute,
+  getParentRoute: () => roadmapRoute,
   path: "/projects/$projectId",
-  component: function ProjectRoute() {
-    const { projectId } = projectRoute.useParams();
-    // Remount per project so forms reset.
-    return <ProjectDetail key={projectId} projectId={Number(projectId)} />;
-  },
+  component: () => null,
 });
 
 const settingsRoute = createRoute({
@@ -92,7 +113,7 @@ const settingsRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   loginRoute,
   inviteRoute,
-  appRoute.addChildren([timelineRoute, projectRoute, settingsRoute]),
+  appRoute.addChildren([roadmapRoute.addChildren([timelineRoute, projectRoute]), settingsRoute]),
 ]);
 
 export function createAppRouter(queryClient: QueryClient) {

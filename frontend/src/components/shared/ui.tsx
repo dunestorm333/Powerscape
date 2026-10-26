@@ -7,7 +7,8 @@ import { useUiStore } from "../../stores/uiStore";
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 const VARIANTS: Record<Variant, string> = {
-  primary: "bg-indigo-500 text-white hover:bg-indigo-400 disabled:hover:bg-indigo-500",
+  // --on-accent lets a project-coloured context (the focus view) pick readable button text.
+  primary: "bg-indigo-500 text-[color:var(--on-accent,#fff)] hover:bg-indigo-400 disabled:hover:bg-indigo-500",
   secondary: "border border-zinc-700 bg-zinc-800/60 text-zinc-100 hover:bg-zinc-800",
   ghost: "text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100",
   danger: "bg-rose-600/90 text-white hover:bg-rose-500",

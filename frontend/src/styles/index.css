@@ -63,6 +63,23 @@
   --color-emerald-700: oklch(84.5% 0.143 164.978);
 }
 
+/*
+ * Inside a project's focus view (§5.5) the accent colour becomes the project's colour:
+ * primary buttons, links, badges and focus rings all use the indigo scale, so remapping it
+ * here is enough. Lighter/darker steps are mixed toward the theme's text colour for contrast.
+ */
+.project-accent {
+  accent-color: var(--project-color);
+  --color-indigo-500: var(--project-color);
+  --color-indigo-400: color-mix(in oklab, var(--project-color) 82%, white);
+  --color-indigo-300: color-mix(in oklab, var(--project-color) 65%, white);
+}
+
+:root[data-theme="light"] .project-accent {
+  --color-indigo-400: color-mix(in oklab, var(--project-color) 82%, black);
+  --color-indigo-300: color-mix(in oklab, var(--project-color) 65%, black);
+}
+
 @layer base {
   html,
   body,
