@@ -43,7 +43,7 @@ Q1 2026           Q2 2026           Q3 2026           Q4 2026
 - **Drag-to-move**: grab a project bar and slide it — dependent projects follow.
 - **Pinned projects**: a project can be pinned (`is_pinned`) so auto-shift never moves it; a shift that would violate a pinned project's constraints is reported as a conflict instead.
 - **Zoom levels**: quarter, month, week.
-- **Dates**: all dates are calendar dates (no time component) stored as ISO `YYYY-MM-DD`; durations derived from hours use a working calendar (Mon–Fri, 8h/day by default, configurable per workspace).
+- **Dates**: all dates are calendar dates (no time component) stored as ISO `YYYY-MM-DD`. Durations, shifts and SLAs are counted in working days using a working calendar (Mon–Fri by default, configurable per workspace). Only projects and project phases have start/end dates; tasks don't (§2.4).
 
 ### 2.2 Dependencies
 
@@ -69,12 +69,82 @@ The engine is a pure function in `packages/shared`, used by the frontend for liv
 
 Each project contains tasks:
 
-- Task fields: title, description, **singular owner**, status, **Eisenhower quadrant** (this replaces a separate priority field — see §2.6), start date, due date, estimated hours, **predicted end date**.
-- Each task has a **checklist** of simple to-do items (title, done, order). Checklist items are not prioritised individually; the task's quadrant covers them.
-- Tasks appear as sub-items when a project is expanded.
+- Task fields: title, description, **singular owner**, status, **Eisenhower quadrant** (this replaces a separate priority field — see §2.6).
+- **Tasks have no dates of their own.** Scheduling happens at the phase level: each phase has a start and end date, and its tasks are the checklist that measures how far through it is. (A task's SLA deadline is still shown, but it's derived from the SLA rules, not entered — §2.6.)
+- Every task belongs to exactly one **project phase** (below). Phases are the project's checklists; tasks are the items on them. There are no separate per-task checklists.
 - Owners are users (local or Entra-identity-linked).
-- **Predicted end date** is computed from start date + estimated hours using the working calendar; if no estimate is set, it is entered manually. Displayed on the timeline.
 - **Stakeholders** assigned to the parent project are also assignable to each task (e.g. "review", "notify", "approve" roles).
+
+#### Project phases
+
+> **Terminology.** *Project phases* are the stages inside a project (Research, Design, …).
+> They're unrelated to the *development phases* of this plan (§9, "Phase 1: Foundation", …).
+
+Tasks are organised into **phases**, and each phase works as its own checklist: a named list
+of tasks that are ticked off as they're done (e.g. "Research", "Design", "Build", "Launch").
+
+- A project can have any number of phases, in a user-defined order. Every project starts
+  with one phase, **General**, spanning the project's dates, so tasks always have somewhere to go.
+- **Dates live on phases.** Each phase has a **start date** and an **end date**, set by the user
+  (defaulting to the project's dates). Phases should sit within their project's dates; if a
+  phase would end after the project, the user is offered to extend the project (a normal
+  project move, with its own auto-shift and confirmation).
+- Each task is in exactly one phase. Tasks can be dragged to reorder them within a phase or
+  to move them to another phase.
+- **Progress.** A phase's tasks act as its progress bar:
+  `progress = done tasks ÷ all tasks`. For example, 8 of 10 tasks done in *Research* shows
+  **80%** complete. Adding a task lowers the percentage; reopening one lowers it again.
+  A phase with no tasks shows "No tasks" rather than a percentage.
+- A phase is **complete** at 100% (every task done). An empty phase counts as complete for
+  dependencies, so it never blocks anything.
+- **Project progress** rolls up the same way across all its phases (done tasks ÷ all tasks in
+  the project), so a project with phases at 8/10 and 2/10 is 50% complete.
+- On the timeline, expanding a project shows its phases as sub-bars between their start and
+  end dates, each filled to its progress percentage, with the project bar filled to the
+  project's overall progress. A phase whose progress is behind schedule (less done than the
+  share of its date range already elapsed) is marked *behind*.
+- A phase can't be deleted while it still has tasks: move or delete them first (the delete
+  dialog offers to move them to another phase).
+- Each task still has its own Eisenhower quadrant and SLA. Phases also have an escalating
+  priority of their own (below).
+
+#### Phase escalation (approach to be decided)
+
+A phase's priority should **escalate the closer it gets to its end date and the more of its
+tasks are still open**. A phase with plenty of time and most tasks done stays calm; a phase
+near or past its end date with many tasks open is the most urgent.
+
+- This is a requirement, not yet a design. *How* escalation is calculated, what levels exist,
+  how it's shown, and what it triggers are open (§13).
+- Whatever the approach, it uses only data the phase already has (start/end dates, open vs
+  done tasks), so it needs no extra input from users.
+
+#### Phase dependencies
+
+Phases can depend on other phases **in the same project** (ordering across projects is
+handled by project dependencies, §2.2):
+
+- Dependencies are **finish → start**: phase B depending on phase A means B's work starts
+  only when every task in A is done. A phase can depend on several phases; it's waiting until
+  all of them are complete.
+- **Blocked phases.** While any predecessor phase is incomplete, the phase is shown as
+  *Waiting on: A, …* with a lock. Its tasks can be created, edited and reclassified, but can't
+  move past **To do** (can't be started or completed) until the phase is unblocked.
+- **Dates follow dependencies.** Phase dependencies are scheduled with the same auto-shift
+  engine as projects (§2.3), applied to the phases within a project: if a predecessor phase's
+  end date moves later, dependent phases move later too (start and end, by working days), with
+  the same "this will move N phases" confirmation and undo. Dragging or editing a phase's dates
+  works like dragging a project bar. If a phase would be pushed past the project's end date,
+  the dialog says so and offers to extend the project.
+- **SLA clocks of tasks in a blocked or not-yet-started phase don't run.** A task's SLA clock
+  starts at the latest of: when it's classified, when its phase becomes unblocked, and the
+  phase's start date. Nobody is penalised for waiting on another phase or for work that isn't
+  scheduled to begin yet.
+- Circular phase dependencies are rejected, using the same cycle check as projects.
+- When a phase becomes unblocked, the owners of its tasks are notified that they can start.
+- **Re-blocking.** If a predecessor becomes incomplete again (a task is added to it or a done
+  task is reopened), the dependent phase shows as waiting again, but tasks already started or
+  finished there keep their status and SLA clocks; only tasks still in To do are held back.
 
 ### 2.5 Stakeholders
 
@@ -124,8 +194,8 @@ from the moment a task enters the quadrant until it is done.
 | **Eliminate** | 20 working days | Done, deleted, or reclassified — a review deadline so these don't linger |
 
 - The presets ship as defaults. System admins can change them in Settings; a change applies to tasks classified afterwards (existing SLA due dates are kept).
-- **SLA clock**: starts when the task is created or moved into a quadrant. Reclassifying restarts it with the new quadrant's SLA, so promoting Schedule → Do gives 1 working day from that moment.
-- **SLA due date** = `addWorkingDays(quadrant_set_at, sla_days)`. A task can still have its own `due_date`; the UI shows whichever is earlier as the effective deadline.
+- **SLA clock**: starts when the task is created or moved into a quadrant (or, if its phase is blocked or hasn't reached its start date, when that changes — §2.4). Reclassifying restarts it with the new quadrant's SLA, so promoting Schedule → Do gives 1 working day from that moment.
+- **SLA due date** = `addWorkingDays(sla_started_at, sla_days)`. Tasks have no dates of their own; the UI shows the earlier of the SLA due date and the phase's end date as the task's effective deadline.
 - **SLA status** (shown on task cards, the matrix and the board):
   - *On track* — more than 25% of the SLA left.
   - *At risk* — on the SLA due date itself, or once 25% or less of the SLA's working days remain (whichever comes first).
@@ -133,7 +203,8 @@ from the moment a task enters the quadrant until it is done.
   - *Met* / *Missed* — recorded when the task is marked done.
 - **Notifications**: the task owner is notified when a task becomes at risk; the owner and the project owner are notified when it breaches. A background job checks SLAs every 15 minutes.
 - Completed tasks keep their met/missed result for reporting (Team Overview shows SLA compliance per person).
-- Tasks in a **paused project** have their SLA clocks paused too (§2.7).
+- Tasks in a **paused project** have their SLA clocks paused too (§2.7), and tasks in a
+  **blocked phase** don't start their SLA clock until the phase is unblocked (§2.4).
 
 ### 2.7 Pausing Projects
 
@@ -151,6 +222,8 @@ finish, and its dependents slip with it.
   - *Not started yet* (today is before its start date): start and end both move one working day later.
   - *In progress*: the start stays (work already happened) and the end moves one working day
     later, so the remaining work keeps its length.
+  - The project's unfinished phases slip the same way (not started: start and end move;
+    in progress: only the end moves). Completed phases keep their dates.
   - Dependents are then shifted with the normal auto-shift engine (§2.3), so FS/SS/FF links
     and lags are respected exactly as for a manual move.
   - The job records how far it has shifted each project (`pause_shifted_through`), so if the
@@ -412,32 +485,47 @@ dependencies
 tasks
 ├── id (PK)
 ├── project_id (FK → projects, ON DELETE CASCADE)
+├── phase_id (FK → project_phases, ON DELETE RESTRICT, NOT NULL) — must belong to the same project
+├── order_index (integer)                 — position within the phase's checklist
 ├── owner_id (FK → users, ON DELETE RESTRICT) — **singular owner, NOT NULL**
 ├── title
 ├── description (TEXT)
 ├── status (enum: todo, in_progress, review, done)
 ├── eisenhower_quadrant (enum: do, schedule, delegate, eliminate; default schedule)
-├── quadrant_set_at (timestamp, NOT NULL) — SLA clock start; reset on reclassification
-├── sla_due_date (date, NOT NULL)        — quadrant_set_at + that quadrant's SLA (working days)
+├── quadrant_set_at (timestamp, NOT NULL) — when the task entered its quadrant
+├── sla_started_at (timestamp, nullable)  — SLA clock start: latest of quadrant_set_at, the phase
+│                                          unblocking and the phase's start date; NULL until then
+├── sla_due_date (date, nullable)        — sla_started_at + that quadrant's SLA (working days);
+│                                          NULL until the clock starts
 ├── sla_breached_at (timestamp, nullable) — set by the SLA job; drives breach notifications
 ├── sla_met (boolean, nullable)          — set when status becomes done
-├── start_date (date, NOT NULL)
-├── due_date (date, nullable)
-├── estimated_hours (decimal, nullable)
-├── predicted_end_date (date, NOT NULL) — computed from start_date + estimated_hours
-│                                         (working calendar) when an estimate exists,
-│                                         otherwise entered manually
-├── actual_end_date (date, nullable)
+├── completed_at (timestamp, nullable)   — set when status becomes done (no task dates otherwise)
 ├── created_at
 └── updated_at
 
-checklist_items
+project_phases (each phase is a checklist of tasks)
 ├── id (PK)
-├── task_id (FK → tasks, ON DELETE CASCADE)
-├── title
-├── completed (boolean)
+├── project_id (FK → projects, ON DELETE CASCADE)
+├── name
+├── description (TEXT)
 ├── order_index (integer)
-└── created_at
+├── start_date (date, NOT NULL)
+├── end_date (date, NOT NULL)            — CHECK(end_date >= start_date)
+│                                          (progress is computed from its tasks, not stored)
+│                                          (escalation fields, if any, are added once the
+│                                          approach in §13 is decided)
+├── unblocked_at (timestamp, nullable)   — when its last predecessor completed; drives
+│                                          SLA starts and "you can start" notifications
+├── created_at
+└── updated_at
+
+phase_dependencies (finish → start, within one project)
+├── id (PK)
+├── source_phase_id (FK → project_phases, ON DELETE CASCADE) — predecessor
+├── target_phase_id (FK → project_phases, ON DELETE CASCADE) — successor
+├── CHECK(source_phase_id <> target_phase_id)
+└── UNIQUE(source_phase_id, target_phase_id)
+     (same-project and no-cycles rules are enforced by the service layer)
 
 quadrant_slas (SLA presets; one row per quadrant, editable by system admins)
 ├── quadrant (PK, enum: do, schedule, delegate, eliminate)
@@ -469,7 +557,7 @@ task_stakeholders (per-task overrides of project stakeholders)
 notifications
 ├── id (PK)
 ├── user_id (FK → users, ON DELETE CASCADE)  — recipient
-├── type (enum: project_started, project_completed, project_delayed, project_paused, project_resumed, project_schedule_conflict, task_sla_at_risk, task_sla_breached, ...)
+├── type (enum: project_started, project_completed, project_delayed, phase_unblocked, project_paused, project_resumed, project_schedule_conflict, task_sla_at_risk, task_sla_breached, ...)
 ├── entity_type
 ├── entity_id
 ├── payload (JSON)
@@ -479,7 +567,7 @@ notifications
 audit_log (also backs undo)
 ├── id (PK)
 ├── user_id (FK → users)
-├── batch_id                       — groups the rows written by one action
+├── batch_id                       — phases the rows written by one action
 │                                    (e.g. a move plus all its auto-shifts) for undo
 ├── action (enum: project_moved, dependency_added, task_created, ...)
 ├── entity_type
@@ -493,7 +581,7 @@ audit_log (also backs undo)
 
 - **System admins** can see and manage everything, including the SLA presets.
 - A project's **owner** is always treated as a project `admin` (stored as a `project_members` row, kept in sync on ownership change).
-- **Project members** get access by role: `viewer` reads, `editor` edits projects/tasks/checklists, `admin` also manages members, stakeholders and dependencies.
+- **Project members** get access by role: `viewer` reads, `editor` edits projects, project phases (including phase dependencies) and tasks, `admin` also manages members, stakeholders and project dependencies.
 - **Stakeholders** get read access to the project and receive notifications, but no edit rights unless they are also members.
 - Dependencies between two projects require `editor` on both.
 
@@ -504,10 +592,14 @@ Effective stakeholders = project stakeholders − task rows with `is_excluded = 
 
 ### 4.2 SQLite Schema (DDL)
 
-> **Schema change for Phase 3.** Migration `001` was written before this decision and still has
-> `tasks.priority` and `checklist_items.eisenhower_quadrant`. Phase 3 adds a migration that
-> drops both, adds the task quadrant/SLA columns above (with an index on `sla_due_date` for the
-> SLA job), and creates and seeds `quadrant_slas`. No tasks exist yet, so nothing needs converting.
+> **Schema change for Phase 3.** Migration `001` was written before these decisions: its
+> `tasks` table has `priority` and date columns (`start_date`, `due_date`, `estimated_hours`,
+> `predicted_end_date`, `actual_end_date`), and it has a `checklist_items` table. Phase 3 adds a
+> migration that drops `checklist_items` and **rebuilds** `tasks` with the columns above (SQLite
+> can't drop columns used in a table CHECK, and no tasks exist yet, so nothing needs
+> converting). It also creates `project_phases` (with dates) and `phase_dependencies`, adds an
+> index on `sla_due_date` for the SLA job, creates a **General** phase spanning each existing
+> project's dates, and creates and seeds `quadrant_slas`.
 
 The full DDL, with indexes on every foreign key, is the first migration:
 `backend/src/db/migrations/001_init.sql`. Later schema changes are new numbered
@@ -522,10 +614,10 @@ migrations in the same folder, applied automatically at startup.
 | View | Description |
 |------|-------------|
 | **Roadmap (Timeline)** | Primary view — horizontal scrollable Gantt chart with project bars, dependency arrows, and drag handles. |
-| **Project Detail** | Expanded project showing tasks (with quadrant badges, SLA status and checklists), the project's Eisenhower grid, members, **stakeholders (project + task level)**, dependency graph, **predicted end dates**. |
+| **Project Detail** | Expanded project showing project phases as checklists (dates, progress bar and percentage, "Waiting on" badges for blocked phases, phase dependencies), tasks with quadrant badges and SLA status, overall project progress, the project's Eisenhower grid, members, **stakeholders (project + task level)**, and the project dependency graph. |
 | **Task Board** | Kanban-style board filtered by project or across all projects. |
 | **Eisenhower Matrix** | Dedicated quadrant view of all your tasks (filterable by project/owner), sorted within each quadrant by SLA due date, with at-risk and breached tasks highlighted. |
-| **Team Overview** | Per-user workload view (tasks assigned, hours estimated, tasks per quadrant, SLA compliance). |
+| **Team Overview** | Per-user workload view (open tasks assigned, tasks per quadrant, SLA compliance). |
 | **Settings** | Account, appearance, SSO configuration, team management, SLA presets (admins). |
 
 ### 5.2 Interaction Design
@@ -565,6 +657,24 @@ Resume: hatching clears, dates stay where they slipped to; toast summarises
 the total slip with Undo (reverts the resume, not the slip)
 ```
 
+#### Task Phases
+
+```
+User ticks a task in a phase's checklist
+  ↓
+Checkbox animates; the phase's progress bar fills to the new percentage
+("5 / 7 · 71%"), and the project's overall progress updates
+  ↓
+When the last task in a phase is ticked, the phase collapses to a "Complete" state,
+and any phases that depended on it unlock with a brief highlight
+  ↓
+Owners of tasks in the unlocked phases are notified that they can start
+
+User drags a phase's dates, or adds a "Depends on" phase
+  ↓
+If other phases must shift, the same "this will move N phases" confirmation as the timeline
+```
+
 #### Eisenhower Quadrant Drag
 
 ```
@@ -600,15 +710,17 @@ App
 │   └── MainContent
 │       ├── TimelineView
 │       │   ├── TimelineCanvas (SVG)
-│       │   │   ├── ProjectBar (draggable)
+│       │   │   ├── ProjectBar (draggable; filled to overall progress, expands to PhaseBars)
+│       │   │   ├── PhaseBar (draggable; filled to phase progress, "behind" marker)
 │       │   │   ├── DependencyArrow
 │       │   │   └── TimelineGrid (months, quarters)
 │       │   └── TimelineControls (zoom, today button)
 │       ├── ProjectDetail
 │       │   ├── ProjectHeader
-│       │   ├── TaskList
-│       │   │   └── TaskCard (expandable; QuadrantBadge, SlaStatus)
-│       │   │       └── ChecklistPanel (plain to-dos)
+│       │   ├── ProjectPhases
+│       │   │   └── ProjectPhase (a checklist: dates, ProgressBar, blocked state, drag to reorder)
+│       │   │       ├── PhaseDependencies ("Waiting on" chips, add/remove links)
+│       │   │       └── TaskRow (checkbox; QuadrantBadge, SlaStatus, owner; expands to TaskDetail)
 │       │   ├── EisenhowerMatrix (this project's tasks)
 │       │   │   ├── DoQuadrant
 │       │   │   ├── ScheduleQuadrant
@@ -665,10 +777,25 @@ DEPENDENCIES
   POST   /api/projects/:id/dependencies   → add
   DELETE /api/projects/:id/dependencies/:depId
 
+TASK PHASES
+  GET    /api/projects/:projectId/phases      → phases in order, with dates, tasks, progress
+                                                (done/total and %), blocked state and dependencies
+  POST   /api/projects/:projectId/phases      → name, startDate, endDate (default: project dates)
+  PATCH  /api/phases/:id                      → rename, describe, reorder
+  POST   /api/phases/:id/move/preview         → change a phase's dates: returns other phases that
+                                                would shift (and whether the project must extend)
+  POST   /api/phases/:id/move                 → apply in one transaction, with an undo batch
+  DELETE /api/phases/:id?moveTasksTo=:phaseId → refused while it has tasks, unless moving them
+  POST   /api/phases/:id/dependencies         → add a predecessor phase (same project, no cycles);
+                                                may shift phases (returns changes + undo batch)
+  DELETE /api/phases/:id/dependencies/:depId
+
 TASKS
   GET    /api/projects/:projectId/tasks
-  POST   /api/projects/:projectId/tasks       → quadrant optional (default schedule); SLA computed
-  PATCH  /api/tasks/:id                       → changing quadrant restarts the SLA clock
+  POST   /api/projects/:projectId/tasks       → phaseId required; quadrant optional (default
+                                                schedule); SLA computed (or deferred if blocked)
+  PATCH  /api/tasks/:id                       → changing quadrant restarts the SLA clock; phaseId /
+                                                orderIndex move it; can't leave To do while blocked
   DELETE /api/tasks/:id
   GET    /api/tasks?quadrant=&projectId=&ownerId=&sla=at_risk|breached
                                               → cross-project list for the Eisenhower overview
@@ -676,12 +803,6 @@ TASKS
 SLA PRESETS
   GET    /api/sla-presets                     → current target per quadrant
   PUT    /api/sla-presets                     → system admin; applies to future classifications
-
-CHECKLIST
-  GET    /api/tasks/:taskId/checklist
-  POST   /api/tasks/:taskId/checklist
-  PATCH  /api/checklist/:id
-  DELETE /api/checklist/:id
 
 TEAM
   GET    /api/users
@@ -887,6 +1008,7 @@ powerscape/
 │       │   ├── scheduler.ts     # Auto-shift engine (pure, see §6.2)
 │       │   ├── calendar.ts      # Working-day arithmetic
 │       │   ├── stakeholders.ts  # Inheritance resolution (project → task)
+│       │   ├── phases.ts        # Phase progress, blocked state, phase-level scheduling
 │       │   └── eisenhower.ts    # Quadrants, SLA presets, SLA due date + status
 │       └── package.json
 │
@@ -896,7 +1018,7 @@ powerscape/
 │   │   │   ├── timeline/        # TimelineView, ProjectBar, DependencyArrow
 │   │   │   ├── projects/        # ProjectDetail, ProjectHeader
 │   │   │   ├── tasks/           # TaskCard, TaskList
-│   │   │   ├── checklist/       # ChecklistPanel
+│   │   │   ├── phases/          # ProjectPhases, ProjectPhase, PhaseDependencies, TaskRow
 │   │   │   ├── eisenhower/      # EisenhowerMatrix, QuadrantBadge, SlaStatus
 │   │   │   ├── stakeholders/    # StakeholdersPanel, ProjectStakeholders,
 │   │   │   │   │               #   TaskStakeholders, StakeholderBadge
@@ -977,8 +1099,8 @@ Tests are written alongside each feature, not saved for the end: every phase's
 deliverable includes passing unit/integration tests for what it adds, and CI runs
 them (plus a Docker build) on every push from Phase 1.
 
-The scope grew to include stakeholders, notifications, undo, all six views and project
-pausing, so the timeline is **19 weeks** (up from 16).
+The scope grew to include stakeholders, notifications, undo, all six views, project phases
+with dependencies and project pausing, so the timeline is **20 weeks** (up from 16).
 
 ### Phase 1: Foundation (Weeks 1–3)
 
@@ -1007,24 +1129,33 @@ pausing, so the timeline is **19 weeks** (up from 16).
 
 **Deliverable**: Drag a project, see dependents shift (correctly for multi-predecessor graphs), confirm, and undo.
 
-### Phase 3: Tasks, Checklists & Stakeholders (Weeks 8–11)
+### Phase 3: Tasks, Project Phases & Stakeholders (Weeks 8–12)
 
-- [ ] Migration: drop `tasks.priority` and `checklist_items.eisenhower_quadrant`; add task quadrant/SLA columns; seed `quadrant_slas`
-- [ ] Task CRUD within projects, owner selection, predicted end date
+- [ ] Migration: drop `checklist_items`, rebuild `tasks` without priority or dates; add dated project phases and phase dependencies; create a General phase per project; seed `quadrant_slas`
+- [ ] Task CRUD within phases, owner selection
 - [ ] Eisenhower quadrant per task with drag-to-reclassify (Delegate offers reassignment)
 - [ ] SLA presets, SLA due date/status, background SLA job with at-risk and breach notifications
-- [ ] Checklist items per task (plain to-dos)
+- [ ] Project phases as checklists: create/rename/reorder/delete, start/end dates, progress bar
+      (done ÷ total), project roll-up, drag tasks within and between phases
+- [ ] Phase escalation (approach to be decided first — §13)
+- [ ] Phase dependencies: finish → start, cycle check, blocked state, To-do gate, deferred SLA start,
+      phase date moves and shifting via the shared scheduler with confirm/undo, unblock notifications
+- [ ] Timeline: expandable projects with phase sub-bars filled to progress; project bars filled to
+      overall progress; "behind" marker
 - [ ] Project stakeholders + task-level overrides (add / exclude)
 - [ ] In-app notifications for stakeholder milestone events
-- [ ] Tests: SLA due dates across weekends, reclassification resets, at-risk/breach transitions, met/missed; stakeholder resolution; notifications; task/checklist APIs
+- [ ] Tests: SLA due dates across weekends, reclassification resets, at-risk/breach transitions, met/missed;
+      progress maths (incl. empty phases and roll-up), phase completion and blocking, multi-predecessor
+      phases, cycle rejection, deferred SLA start, phase date shifting and project extension;
+      stakeholder resolution; notifications; task/phase APIs
 
-**Deliverable**: Tasks prioritised on the Eisenhower matrix with SLAs and notifications, checklists, and stakeholders.
+**Deliverable**: Tasks organised into dependent phases (checklists), prioritised on the Eisenhower matrix with SLAs and notifications, and stakeholders.
 
-### Phase 4: Views & Pausing (Weeks 12–14)
+### Phase 4: Views & Pausing (Weeks 13–15)
 
 - [ ] Task Board (Kanban) — per project and across projects
 - [ ] Eisenhower Overview — all tasks by quadrant, sorted by SLA due date, at-risk/breached highlighted
-- [ ] Team Overview — per-user workload (tasks, estimated hours, SLA compliance)
+- [ ] Team Overview — per-user workload (open tasks, tasks per quadrant, SLA compliance)
 - [ ] SLA presets editor in Settings (admins)
 - [x] Settings — account, team management, invitations
 - [ ] Project pausing (§2.7): pause/resume API and dialog with slack preview, daily slip job with
@@ -1035,7 +1166,7 @@ pausing, so the timeline is **19 weeks** (up from 16).
 
 **Deliverable**: All six views from §5.1 are usable, and projects can be paused and resumed.
 
-### Phase 5: Microsoft Entra SSO (Weeks 15–16)
+### Phase 5: Microsoft Entra SSO (Weeks 16–17)
 
 - [ ] Register app in Entra (client ID, tenant ID, redirect URI)
 - [ ] OIDC authorize + callback with PKCE, `state` and `nonce`
@@ -1046,7 +1177,7 @@ pausing, so the timeline is **19 weeks** (up from 16).
 
 **Deliverable**: Users can sign in via Microsoft Entra SSO.
 
-### Phase 6: Polish & Animations (Weeks 17–18)
+### Phase 6: Polish & Animations (Weeks 18–19)
 
 - [x] Motion.dev spring animations on timeline
 - [x] Staggered dependent project shifts
@@ -1057,7 +1188,7 @@ pausing, so the timeline is **19 weeks** (up from 16).
 
 **Deliverable**: A polished, delightful user experience.
 
-### Phase 7: Launch Prep (Week 19)
+### Phase 7: Launch Prep (Week 20)
 
 - [ ] E2E tests (Playwright) against the Docker image
 - [ ] Performance audit (Lighthouse; auto-shift benchmark with 100+ projects)
@@ -1110,14 +1241,21 @@ pausing, so the timeline is **19 weeks** (up from 16).
 - [ ] **Mobile app** — React Native wrapper
 - [ ] **Custom views** — User-defined dashboard widgets
 - [ ] **File attachments** — Attach documents/images to tasks
-- [ ] **Time tracking** — Log actual hours per task
+- [ ] **Time tracking** — Log actual hours per task (tasks have no estimates; progress is task-count based)
 
 ---
 
 ## 13. Open Questions
 
+- **Phase escalation** (§2.4): how should a project phase's priority rise as its end date
+  approaches and tasks remain open? To decide before Phase 3:
+  - the inputs and how they combine (time left vs. progress, open task count vs. share open);
+  - the escalation levels and how they appear (badge, colour, sorting, timeline);
+  - what escalation triggers, if anything (notifications, effects on task quadrants or SLAs);
+  - how it behaves for blocked phases, paused projects, and phases already past their end date.
+
 - **Working calendar**: is a single workspace-wide calendar enough, or do holidays
-  and per-user availability matter for predicted end dates?
+  and per-user availability matter for phase dates and SLA deadlines?
 
 ## 14. Decisions
 
@@ -1129,6 +1267,17 @@ pausing, so the timeline is **19 weeks** (up from 16).
   project one working day per working day paused (the start too if it hasn't started),
   shifting dependents through auto-shift. Resuming stops the slip without pulling dates
   back. Pinned projects are never moved; clashes become flagged schedule conflicts (§2.7).
+- **2026-10-26 — Tasks live in project phases (first called groups), and phases can depend on each other.** Each project's
+  tasks are organised into phases that act as separate checklists; per-task checklists are
+  dropped. Phases can depend on other phases in the same project (finish → start): blocked
+  phases can't start their tasks, their SLA clocks wait, and their dates shift with the
+  shared scheduler (§2.4). Phase 3 grows by a week; the timeline is now 20 weeks.
+- **2026-10-26 — Dates live on phases; tasks measure progress.** Only projects and project phases
+  have start/end dates. Tasks have no dates or estimates; a phase's progress is the share of
+  its tasks that are done (8/10 → 80%), and project progress rolls up across its phases.
+- **2026-10-26 — "Groups" are renamed "project phases", and phases escalate in priority.** A
+  phase's priority rises as its end date approaches and the more tasks remain open. The
+  mechanism is still to be decided (§13).
 
 ---
 
