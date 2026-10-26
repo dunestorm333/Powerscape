@@ -47,3 +47,6 @@ coverage/
 
 # TypeScript build artifacts
 *.tsbuildinfo
+
+# Local SQLite data
+data/

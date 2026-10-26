@@ -173,25 +173,24 @@ runtime (Docker Engine, Kubernetes, Nomad, etc.) as a single replica.
 # ---- Build stage ----
 FROM node:22-alpine AS build
 WORKDIR /app
-# Toolchain for better-sqlite3's native module
-RUN apk add --no-cache python3 make g++
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
 COPY frontend/package.json frontend/
 COPY backend/package.json backend/
-RUN npm ci
+RUN npm ci --ignore-scripts
 COPY . .
 RUN npm run build   # builds shared, frontend (→ frontend/dist) and backend (→ backend/dist)
 
 # ---- Production dependencies ----
 FROM node:22-alpine AS deps
 WORKDIR /app
-RUN apk add --no-cache python3 make g++
+# better-sqlite3 ships prebuilt linuxmusl binaries, so install scripts are skipped
+# and no compiler toolchain is needed.
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
 COPY frontend/package.json frontend/
 COPY backend/package.json backend/
-RUN npm ci --omit=dev --workspace backend --include-workspace-root
+RUN npm ci --ignore-scripts --omit=dev --workspace backend --include-workspace-root
 
 # ---- Production stage ----
 FROM node:22-alpine AS production
@@ -305,7 +304,7 @@ invitations
 ├── id (PK)
 ├── email
 ├── token_hash
-├── invited_by (FK → users)
+├── invited_by (FK → users, nullable — NULL for the bootstrap invitation)
 ├── system_role (enum: admin, member)
 ├── expires_at
 └── accepted_at (nullable)
@@ -419,8 +418,9 @@ Effective stakeholders = project stakeholders − task rows with `is_excluded = 
 
 ### 4.2 SQLite Schema (DDL)
 
-The full DDL, with indexes on every foreign key, lives in `schema/powerscape.sql`
-(created in Phase 1). Schema changes are applied by numbered migrations in `backend/src/db/migrations/`.
+The full DDL, with indexes on every foreign key, is the first migration:
+`backend/src/db/migrations/001_init.sql`. Later schema changes are new numbered
+migrations in the same folder, applied automatically at startup.
 
 ---
 
@@ -832,9 +832,6 @@ powerscape/
 │
 ├── e2e/                         # Playwright tests against the Docker image
 │
-├── schema/
-│   └── powerscape.sql           # Full DDL with indexes
-│
 ├── docs/
 │   ├── PROJECT_PLAN.md          # This file
 │   └── API_SPEC.md              # Detailed API documentation
@@ -861,28 +858,28 @@ timeline is **18 weeks** (up from 16).
 
 ### Phase 1: Foundation (Weeks 1–3)
 
-- [ ] Scaffold npm workspaces monorepo (`packages/shared`, `frontend`, `backend`), commit lockfile
-- [ ] CI pipeline: typecheck, lint, test, Docker build
-- [ ] Single-image Dockerfile + docker-compose.yml; `docker compose up` works from day one
-- [ ] SQLite connection, pragmas, migration runner, initial schema
-- [ ] Server-side sessions, auth middleware, rate-limited local login
-- [ ] Admin bootstrap + invitation flow
-- [ ] Basic project CRUD API with access rules
-- [ ] Scaffold React app with Tailwind + Radix UI; Vite dev proxy
-- [ ] Sidebar + navigation shell
-- [ ] Tests: auth, sessions, access rules, project CRUD
+- [x] Scaffold npm workspaces monorepo (`packages/shared`, `frontend`, `backend`), commit lockfile
+- [ ] CI pipeline: typecheck, lint, test, Docker build *(workflow written without lint; not yet run on GitHub)*
+- [ ] Single-image Dockerfile + docker-compose.yml; `docker compose up` works from day one *(written; image build not yet verified)*
+- [x] SQLite connection, pragmas, migration runner, initial schema
+- [x] Server-side sessions, auth middleware, rate-limited local login
+- [x] Admin bootstrap + invitation flow
+- [x] Basic project CRUD API with access rules
+- [x] Scaffold React app with Tailwind + Radix UI; Vite dev proxy
+- [x] Sidebar + navigation shell
+- [x] Tests: auth, sessions, access rules, project CRUD
 
 **Deliverable**: An admin can invite users; users can sign in and create/read/update/delete projects, running from the Docker image.
 
 ### Phase 2: Timeline & Dependencies (Weeks 4–7)
 
-- [ ] Working calendar (`packages/shared/calendar.ts`)
-- [ ] Auto-shift engine (topological, §6.2) with the full unit-test list
-- [ ] Custom SVG TimelineView with draggable project bars and live preview
-- [ ] Dependency links (add/edit/remove, lag/lead), visual arrows
-- [ ] Cycle and self-dependency detection
-- [ ] Pinned projects + conflict reporting; move preview/confirm dialog
-- [ ] Transactional move endpoint + audit batches + undo
+- [x] Working calendar (`packages/shared/calendar.ts`)
+- [x] Auto-shift engine (topological, §6.2) with the full unit-test list
+- [x] Custom SVG TimelineView with draggable project bars and live preview
+- [x] Dependency links (add/edit/remove, lag/lead), visual arrows
+- [x] Cycle and self-dependency detection
+- [x] Pinned projects + conflict reporting; move preview/confirm dialog
+- [x] Transactional move endpoint + audit batches + undo
 
 **Deliverable**: Drag a project, see dependents shift (correctly for multi-predecessor graphs), confirm, and undo.
 
@@ -901,7 +898,7 @@ timeline is **18 weeks** (up from 16).
 - [ ] Task Board (Kanban) — per project and across projects
 - [ ] Eisenhower Overview — all checklist items by quadrant
 - [ ] Team Overview — per-user workload (tasks, estimated hours)
-- [ ] Settings — account, team management, invitations
+- [x] Settings — account, team management, invitations
 
 **Deliverable**: All six views from §5.1 are usable.
 
@@ -918,8 +915,8 @@ timeline is **18 weeks** (up from 16).
 
 ### Phase 6: Polish & Animations (Weeks 16–17)
 
-- [ ] Motion.dev spring animations on timeline
-- [ ] Staggered dependent project shifts
+- [x] Motion.dev spring animations on timeline
+- [x] Staggered dependent project shifts
 - [ ] Micro-interactions (hover, click, completion)
 - [ ] Dark mode theming
 - [ ] Responsive layout: full editing on desktop and tablet; read-only timeline and task views on mobile
@@ -933,7 +930,7 @@ timeline is **18 weeks** (up from 16).
 - [ ] Performance audit (Lighthouse; auto-shift benchmark with 100+ projects)
 - [ ] Accessibility audit (axe-core, keyboard nav)
 - [ ] Backup/restore drill
-- [ ] docker-compose.prod.yml (resource limits, log rotation)
+- [x] docker-compose.prod.yml (resource limits, log rotation)
 - [ ] Documentation (README, API docs, deployment guide, user guide)
 
 **Deliverable**: Production-ready app with tests, docs, and a single `docker compose up` command that runs everything.

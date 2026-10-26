@@ -1,0 +1,71 @@
+import type { FastifyInstance, InjectOptions } from "fastify";
+import { buildApp } from "../src/app.js";
+import { loadConfig } from "../src/config.js";
+import { openDatabase, type DB } from "../src/db/sqlite.js";
+import { bootstrapAdminInvitation } from "../src/services/authService.js";
+
+export const PASSWORD = "correct horse battery staple";
+
+export interface TestContext {
+  app: FastifyInstance;
+  db: DB;
+  /** Session cookie for the bootstrap admin. */
+  admin: string;
+}
+
+export async function setup(): Promise<TestContext> {
+  const config = { ...loadConfig({ NODE_ENV: "test" }), bcryptCost: 4, publicUrl: "http://localhost:8080" };
+  const db = openDatabase(":memory:");
+  const app = await buildApp(config, db);
+  const token = bootstrapAdminInvitation(db, "admin@example.com")!;
+  const res = await app.inject({
+    method: "POST",
+    url: "/api/auth/local/register",
+    payload: { token, displayName: "Ada Admin", password: PASSWORD },
+  });
+  return { app, db, admin: sessionCookie(res.headers["set-cookie"]) };
+}
+
+export function sessionCookie(header: string | string[] | undefined): string {
+  const value = [header ?? []].flat().find((c) => c.startsWith("ps_session="));
+  if (!value) throw new Error("No session cookie set");
+  return value.split(";")[0]!;
+}
+
+/** Inject as a signed-in user. */
+export function as(ctx: TestContext, cookie: string, options: InjectOptions) {
+  return ctx.app.inject({ ...options, headers: { ...options.headers, cookie } });
+}
+
+/** Invites a user as admin and registers them; returns their session cookie and id. */
+export async function createUser(
+  ctx: TestContext,
+  email: string,
+  systemRole: "admin" | "member" = "member",
+): Promise<{ cookie: string; id: number }> {
+  const invite = await as(ctx, ctx.admin, { method: "POST", url: "/api/invitations", payload: { email, systemRole } });
+  const token = (invite.json() as { inviteUrl: string }).inviteUrl.split("/invite/")[1];
+  const res = await ctx.app.inject({
+    method: "POST",
+    url: "/api/auth/local/register",
+    payload: { token, displayName: email.split("@")[0], password: PASSWORD },
+  });
+  return { cookie: sessionCookie(res.headers["set-cookie"]), id: (res.json() as { id: number }).id };
+}
+
+export async function createProject(
+  ctx: TestContext,
+  cookie: string,
+  name: string,
+  startDate: string,
+  predictedEndDate: string,
+  extra: Record<string, unknown> = {},
+): Promise<number> {
+  const res = await as(ctx, cookie, {
+    method: "POST",
+    url: "/api/projects",
+    payload: { name, startDate, predictedEndDate, ...extra },
+  });
+  if (res.statusCode !== 201) throw new Error(`createProject failed: ${res.body}`);
+  return (res.json() as { id: number }).id;
+}

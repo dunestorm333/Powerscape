@@ -1,0 +1,178 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import { X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { useUiStore } from "../../stores/uiStore";
+
+type Variant = "primary" | "secondary" | "ghost" | "danger";
+
+const VARIANTS: Record<Variant, string> = {
+  primary: "bg-indigo-500 text-white hover:bg-indigo-400 disabled:hover:bg-indigo-500",
+  secondary: "border border-zinc-700 bg-zinc-800/60 text-zinc-100 hover:bg-zinc-800",
+  ghost: "text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100",
+  danger: "bg-rose-600/90 text-white hover:bg-rose-500",
+};
+
+export function Button({
+  variant = "secondary",
+  className = "",
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
+  return (
+    <button
+      type="button"
+      className={`inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${VARIANTS[variant]} ${className}`}
+      {...props}
+    />
+  );
+}
+
+export function Modal({
+  open,
+  onOpenChange,
+  title,
+  description,
+  children,
+  wide = false,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  description?: string;
+  children: ReactNode;
+  wide?: boolean;
+}) {
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <AnimatePresence>
+        {open && (
+          <Dialog.Portal forceMount>
+            <Dialog.Overlay asChild>
+              <motion.div
+                className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+              />
+            </Dialog.Overlay>
+            <Dialog.Content asChild {...(description ? {} : { "aria-describedby": undefined })}>
+              <motion.div
+                className={`fixed top-1/2 left-1/2 z-50 max-h-[85vh] w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-900 p-6 shadow-2xl ${wide ? "max-w-xl" : "max-w-md"}`}
+                initial={{ opacity: 0, scale: 0.96, x: "-50%", y: "-48%" }}
+                animate={{ opacity: 1, scale: 1, x: "-50%", y: "-50%" }}
+                exit={{ opacity: 0, scale: 0.96, x: "-50%", y: "-48%" }}
+                transition={{ type: "spring", stiffness: 420, damping: 32 }}
+              >
+                <div className="mb-4 flex items-start justify-between gap-4">
+                  <div>
+                    <Dialog.Title className="text-base font-semibold">{title}</Dialog.Title>
+                    {description && (
+                      <Dialog.Description className="mt-1 text-zinc-400">{description}</Dialog.Description>
+                    )}
+                  </div>
+                  <Dialog.Close className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100" aria-label="Close">
+                    <X size={16} />
+                  </Dialog.Close>
+                </div>
+                {children}
+              </motion.div>
+            </Dialog.Content>
+          </Dialog.Portal>
+        )}
+      </AnimatePresence>
+    </Dialog.Root>
+  );
+}
+
+export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+  return (
+    <label className="block">
+      <span className="label">{label}</span>
+      {children}
+      {hint && <span className="mt-1 block text-xs text-zinc-500">{hint}</span>}
+    </label>
+  );
+}
+
+export function ErrorText({ error }: { error: unknown }) {
+  if (!error) return null;
+  return (
+    <p role="alert" className="rounded-md border border-rose-900/60 bg-rose-950/50 px-3 py-2 text-rose-200">
+      {error instanceof Error ? error.message : String(error)}
+    </p>
+  );
+}
+
+export function Badge({ children, tone = "zinc" }: { children: ReactNode; tone?: "zinc" | "indigo" | "amber" | "emerald" | "rose" }) {
+  const tones = {
+    zinc: "bg-zinc-800 text-zinc-300",
+    indigo: "bg-indigo-500/15 text-indigo-300",
+    amber: "bg-amber-500/15 text-amber-300",
+    emerald: "bg-emerald-500/15 text-emerald-300",
+    rose: "bg-rose-500/15 text-rose-300",
+  };
+  return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${tones[tone]}`}>{children}</span>;
+}
+
+export function Toaster() {
+  const toasts = useUiStore((s) => s.toasts);
+  const dismiss = useUiStore((s) => s.dismissToast);
+  return (
+    <div className="pointer-events-none fixed right-4 bottom-4 z-50 flex flex-col items-end gap-2" aria-live="polite">
+      <AnimatePresence>
+        {toasts.map((t) => (
+          <motion.div
+            key={t.id}
+            layout
+            initial={{ opacity: 0, y: 16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, x: 24 }}
+            transition={{ type: "spring", stiffness: 420, damping: 32 }}
+            className={`pointer-events-auto flex items-center gap-3 rounded-lg border px-4 py-2.5 shadow-xl ${
+              t.tone === "error" ? "border-rose-900 bg-rose-950 text-rose-100" : "border-zinc-700 bg-zinc-800 text-zinc-100"
+            }`}
+          >
+            <span>{t.message}</span>
+            {t.action && (
+              <button
+                type="button"
+                className="font-semibold text-indigo-300 hover:text-indigo-200"
+                onClick={() => {
+                  t.action!.onClick();
+                  dismiss(t.id);
+                }}
+              >
+                {t.action.label}
+              </button>
+            )}
+          </motion.div>
+        ))}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+export const STATUS_LABEL = {
+  planning: "Planning",
+  active: "Active",
+  on_hold: "On hold",
+  completed: "Completed",
+  archived: "Archived",
+} as const;
+
+export const STATUS_TONE = {
+  planning: "zinc",
+  active: "indigo",
+  on_hold: "amber",
+  completed: "emerald",
+  archived: "zinc",
+} as const;
+
+export function formatDate(date: string): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}

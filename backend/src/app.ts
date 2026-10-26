@@ -1,0 +1,68 @@
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import cookie from "@fastify/cookie";
+import rateLimit from "@fastify/rate-limit";
+import fastifyStatic from "@fastify/static";
+import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
+import { ZodError } from "zod";
+import type { ApiErrorDTO } from "@powerscape/shared";
+import type { Config } from "./config.js";
+import type { DB } from "./db/sqlite.js";
+import { HttpError } from "./errors.js";
+import { registerAuth } from "./middleware/auth.js";
+import { authRoutes } from "./routes/auth.js";
+import { projectRoutes } from "./routes/projects.js";
+import { teamRoutes } from "./routes/team.js";
+
+export async function buildApp(
+  config: Config,
+  db: DB,
+  logger: FastifyServerOptions["logger"] = false,
+): Promise<FastifyInstance> {
+  const app = Fastify({ logger, trustProxy: process.env.TRUST_PROXY === "1" });
+
+  await app.register(cookie, { secret: config.sessionSecret });
+  await app.register(rateLimit, { global: false });
+
+  app.setErrorHandler((err, req, reply) => {
+    let status = 500;
+    let body: ApiErrorDTO = { error: "Something went wrong" };
+    if (err instanceof ZodError) {
+      status = 400;
+      body = { error: err.issues[0]?.message ?? "Invalid request", details: err.issues };
+    } else if (err instanceof HttpError) {
+      status = err.statusCode;
+      body = { error: err.message, details: err.details };
+    } else if (typeof (err as { statusCode?: unknown }).statusCode === "number") {
+      status = (err as { statusCode: number }).statusCode;
+      body = { error: status >= 500 ? "Something went wrong" : (err as Error).message };
+    }
+    if (status >= 500) req.log.error({ err }, "request failed");
+    reply.code(status).send(body);
+  });
+
+  registerAuth(app, { config, db });
+
+  app.get("/api/health", async () => {
+    db.prepare("SELECT 1").get();
+    return { status: "ok" };
+  });
+
+  authRoutes(app, { config, db });
+  teamRoutes(app, { config, db });
+  projectRoutes(app, { db });
+
+  const staticDir = config.staticDir ? resolve(config.staticDir) : null;
+  if (staticDir && existsSync(join(staticDir, "index.html"))) {
+    await app.register(fastifyStatic, { root: staticDir, wildcard: false });
+    // Client-side routes fall back to the SPA; unknown API paths stay JSON 404s.
+    app.setNotFoundHandler((req, reply) => {
+      if (req.method === "GET" && !req.url.startsWith("/api/")) return reply.sendFile("index.html");
+      return reply.code(404).send({ error: "Not found" } satisfies ApiErrorDTO);
+    });
+  } else {
+    app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: "Not found" } satisfies ApiErrorDTO));
+  }
+
+  return app;
+}

@@ -1,0 +1,21 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      - SESSION_SECRET=${SESSION_SECRET:?Set SESSION_SECRET (at least 32 characters)}
+      - PUBLIC_URL=${PUBLIC_URL:-http://localhost:8080}
+      - INITIAL_ADMIN_EMAIL=${INITIAL_ADMIN_EMAIL:-}
+    volumes:
+      - sqlite-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/api/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  sqlite-data:

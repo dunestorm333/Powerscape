@@ -1,0 +1,113 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  DependencyCreateInput,
+  MemberAddInput,
+  ProjectChangeDTO,
+  ProjectCreateInput,
+  ProjectListDTO,
+  ProjectUpdateInput,
+} from "@powerscape/shared";
+import { endpoints } from "../api/endpoints";
+
+export const projectKeys = {
+  all: ["projects"] as const,
+  list: () => [...projectKeys.all, "list"] as const,
+  detail: (id: number) => [...projectKeys.all, "detail", id] as const,
+};
+
+export function useProjects() {
+  return useQuery({ queryKey: projectKeys.list(), queryFn: endpoints.projects });
+}
+
+export function useProject(id: number) {
+  return useQuery({ queryKey: projectKeys.detail(id), queryFn: () => endpoints.project(id) });
+}
+
+function useInvalidateProjects() {
+  const qc = useQueryClient();
+  return () => qc.invalidateQueries({ queryKey: projectKeys.all });
+}
+
+/** Writes date changes into the cached list straight away so bars animate without waiting for a refetch. */
+export function useApplyDateChanges() {
+  const qc = useQueryClient();
+  return (changes: ProjectChangeDTO[]) => {
+    qc.setQueryData<ProjectListDTO>(projectKeys.list(), (data) => {
+      if (!data) return data;
+      const byId = new Map(changes.map((c) => [c.projectId, c]));
+      return {
+        ...data,
+        projects: data.projects.map((p) => {
+          const c = byId.get(p.id);
+          return c ? { ...p, startDate: c.newStart, predictedEndDate: c.newEnd } : p;
+        }),
+      };
+    });
+  };
+}
+
+export function useCreateProject() {
+  const invalidate = useInvalidateProjects();
+  return useMutation({ mutationFn: (input: ProjectCreateInput) => endpoints.createProject(input), onSuccess: invalidate });
+}
+
+export function useUpdateProject(id: number) {
+  const invalidate = useInvalidateProjects();
+  return useMutation({
+    mutationFn: (input: ProjectUpdateInput) => endpoints.updateProject(id, input),
+    onSuccess: invalidate,
+  });
+}
+
+export function useArchiveProject() {
+  const invalidate = useInvalidateProjects();
+  return useMutation({ mutationFn: (id: number) => endpoints.archiveProject(id), onSuccess: invalidate });
+}
+
+export function useAddDependency(successorId: number) {
+  const invalidate = useInvalidateProjects();
+  const apply = useApplyDateChanges();
+  return useMutation({
+    mutationFn: (input: DependencyCreateInput) => endpoints.addDependency(successorId, input),
+    onSuccess: (result) => {
+      apply(result.changes);
+      return invalidate();
+    },
+  });
+}
+
+export function useRemoveDependency(projectId: number) {
+  const invalidate = useInvalidateProjects();
+  return useMutation({
+    mutationFn: (depId: number) => endpoints.removeDependency(projectId, depId),
+    onSuccess: invalidate,
+  });
+}
+
+export function useAddMember(projectId: number) {
+  const invalidate = useInvalidateProjects();
+  return useMutation({
+    mutationFn: (input: MemberAddInput) => endpoints.addMember(projectId, input),
+    onSuccess: invalidate,
+  });
+}
+
+export function useRemoveMember(projectId: number) {
+  const invalidate = useInvalidateProjects();
+  return useMutation({
+    mutationFn: (userId: number) => endpoints.removeMember(projectId, userId),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUndo() {
+  const invalidate = useInvalidateProjects();
+  const apply = useApplyDateChanges();
+  return useMutation({
+    mutationFn: (batchId: string) => endpoints.undo(batchId),
+    onSuccess: (result) => {
+      apply(result.changes);
+      return invalidate();
+    },
+  });
+}

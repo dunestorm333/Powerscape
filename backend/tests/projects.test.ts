@@ -1,0 +1,210 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { MoveResultDTO, ProjectDTO, ProjectListDTO } from "@powerscape/shared";
+import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
+
+let ctx: TestContext;
+beforeEach(async () => {
+  ctx = await setup();
+});
+afterEach(async () => {
+  await ctx.app.close();
+});
+
+async function getProject(cookie: string, id: number): Promise<ProjectDTO> {
+  return ((await as(ctx, cookie, { method: "GET", url: `/api/projects/${id}` })).json() as { project: ProjectDTO }).project;
+}
+
+async function link(cookie: string, predecessorId: number, successorId: number, extra: Record<string, unknown> = {}) {
+  return as(ctx, cookie, {
+    method: "POST",
+    url: `/api/projects/${successorId}/dependencies`,
+    payload: { predecessorId, ...extra },
+  });
+}
+
+describe("project CRUD and access", () => {
+  it("validates input", async () => {
+    const res = await as(ctx, ctx.admin, {
+      method: "POST",
+      url: "/api/projects",
+      payload: { name: "Backwards", startDate: "2026-01-09", predictedEndDate: "2026-01-05" },
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("makes the owner a project admin and hides projects from non-members", async () => {
+    const alice = await createUser(ctx, "alice@example.com");
+    const bob = await createUser(ctx, "bob@example.com");
+    const id = await createProject(ctx, alice.cookie, "Alpha", "2026-01-05", "2026-01-09");
+
+    expect((await getProject(alice.cookie, id)).myRole).toBe("admin");
+    expect((await as(ctx, bob.cookie, { method: "GET", url: `/api/projects/${id}` })).statusCode).toBe(404);
+    const bobList = (await as(ctx, bob.cookie, { method: "GET", url: "/api/projects" })).json() as ProjectListDTO;
+    expect(bobList.projects).toHaveLength(0);
+    // System admins see everything.
+    expect((await getProject(ctx.admin, id)).myRole).toBe("admin");
+  });
+
+  it("enforces viewer / editor / admin roles", async () => {
+    const alice = await createUser(ctx, "alice@example.com");
+    const bob = await createUser(ctx, "bob@example.com");
+    const id = await createProject(ctx, alice.cookie, "Alpha", "2026-01-05", "2026-01-09");
+
+    await as(ctx, alice.cookie, { method: "POST", url: `/api/projects/${id}/members`, payload: { userId: bob.id, role: "viewer" } });
+    const viewerEdit = await as(ctx, bob.cookie, { method: "PATCH", url: `/api/projects/${id}`, payload: { name: "Nope" } });
+    expect(viewerEdit.statusCode).toBe(403);
+
+    await as(ctx, alice.cookie, { method: "POST", url: `/api/projects/${id}/members`, payload: { userId: bob.id, role: "editor" } });
+    const editorEdit = await as(ctx, bob.cookie, { method: "PATCH", url: `/api/projects/${id}`, payload: { name: "Renamed" } });
+    expect(editorEdit.json()).toMatchObject({ name: "Renamed", myRole: "editor" });
+
+    const editorArchive = await as(ctx, bob.cookie, { method: "DELETE", url: `/api/projects/${id}` });
+    expect(editorArchive.statusCode).toBe(403);
+    const ownerRemoval = await as(ctx, bob.cookie, { method: "DELETE", url: `/api/projects/${id}/members/${alice.id}` });
+    expect(ownerRemoval.statusCode).toBe(403);
+  });
+
+  it("transfers ownership and refuses to remove the owner", async () => {
+    const alice = await createUser(ctx, "alice@example.com");
+    const bob = await createUser(ctx, "bob@example.com");
+    const id = await createProject(ctx, alice.cookie, "Alpha", "2026-01-05", "2026-01-09");
+    await as(ctx, alice.cookie, { method: "PATCH", url: `/api/projects/${id}`, payload: { ownerId: bob.id } });
+    expect((await getProject(bob.cookie, id)).ownerId).toBe(bob.id);
+    const res = await as(ctx, alice.cookie, { method: "DELETE", url: `/api/projects/${id}/members/${bob.id}` });
+    expect(res.statusCode).toBe(409);
+  });
+
+  it("archives instead of deleting and hides archived projects by default", async () => {
+    const id = await createProject(ctx, ctx.admin, "Alpha", "2026-01-05", "2026-01-09");
+    await as(ctx, ctx.admin, { method: "DELETE", url: `/api/projects/${id}` });
+    const list = (await as(ctx, ctx.admin, { method: "GET", url: "/api/projects" })).json() as ProjectListDTO;
+    expect(list.projects).toHaveLength(0);
+    const all = (await as(ctx, ctx.admin, { method: "GET", url: "/api/projects?includeArchived=1" })).json() as ProjectListDTO;
+    expect(all.projects[0]?.status).toBe("archived");
+  });
+
+  it("won't deactivate a user who still owns projects", async () => {
+    const alice = await createUser(ctx, "alice@example.com");
+    await createProject(ctx, alice.cookie, "Alpha", "2026-01-05", "2026-01-09");
+    const res = await as(ctx, ctx.admin, { method: "PATCH", url: `/api/users/${alice.id}`, payload: { isActive: false } });
+    expect(res.statusCode).toBe(409);
+  });
+});
+
+describe("dependencies and auto-shift", () => {
+  it("rejects cycles and self links", async () => {
+    const a = await createProject(ctx, ctx.admin, "A", "2026-01-05", "2026-01-09");
+    const b = await createProject(ctx, ctx.admin, "B", "2026-01-12", "2026-01-16");
+    expect((await link(ctx.admin, a, b)).statusCode).toBe(201);
+    expect((await link(ctx.admin, b, a)).statusCode).toBe(400);
+    expect((await link(ctx.admin, a, a)).statusCode).toBe(400);
+    expect((await link(ctx.admin, a, b)).statusCode).toBe(409);
+  });
+
+  it("shifts a successor when a new link is already violated", async () => {
+    const a = await createProject(ctx, ctx.admin, "A", "2026-01-05", "2026-01-09");
+    const b = await createProject(ctx, ctx.admin, "B", "2026-01-07", "2026-01-08");
+    const res = await link(ctx.admin, a, b);
+    expect(res.json()).toMatchObject({ changes: [{ projectId: b, newStart: "2026-01-12", newEnd: "2026-01-13" }] });
+  });
+
+  it("requires editor rights on both ends of a link", async () => {
+    const alice = await createUser(ctx, "alice@example.com");
+    const a = await createProject(ctx, ctx.admin, "A", "2026-01-05", "2026-01-09");
+    const b = await createProject(ctx, alice.cookie, "B", "2026-01-12", "2026-01-16");
+    expect((await link(alice.cookie, a, b)).statusCode).toBe(404);
+  });
+
+  it("previews without writing, then moves a diamond in one transaction", async () => {
+    const a = await createProject(ctx, ctx.admin, "A", "2026-01-05", "2026-01-09");
+    const b = await createProject(ctx, ctx.admin, "B", "2026-01-12", "2026-01-16");
+    const c = await createProject(ctx, ctx.admin, "C", "2026-01-19", "2026-01-23");
+    await link(ctx.admin, a, c);
+    await link(ctx.admin, a, b);
+    await link(ctx.admin, b, c);
+
+    const move = { startDate: "2026-01-12", predictedEndDate: "2026-01-16" };
+    const preview = (
+      await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${a}/move/preview`, payload: move })
+    ).json() as MoveResultDTO;
+    expect(preview.changes.map((c) => c.projectId)).toEqual([a, b, c]);
+    expect((await getProject(ctx.admin, a)).startDate).toBe("2026-01-05");
+
+    const applied = (
+      await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${a}/move`, payload: move })
+    ).json() as MoveResultDTO;
+    expect(applied.batchId).toBeTruthy();
+    expect((await getProject(ctx.admin, c)).startDate).toBe("2026-01-26");
+  });
+
+  it("refuses moves that would push a pinned project and writes nothing", async () => {
+    const a = await createProject(ctx, ctx.admin, "A", "2026-01-05", "2026-01-09");
+    const b = await createProject(ctx, ctx.admin, "B", "2026-01-12", "2026-01-16", { isPinned: true });
+    await link(ctx.admin, a, b);
+    const res = await as(ctx, ctx.admin, {
+      method: "POST",
+      url: `/api/projects/${a}/move`,
+      payload: { startDate: "2026-01-12", predictedEndDate: "2026-01-16" },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ details: { conflicts: [{ projectId: b, requiredStart: "2026-01-19" }] } });
+    expect((await getProject(ctx.admin, a)).startDate).toBe("2026-01-05");
+  });
+
+  it("undoes a move with all its shifts, and redoes it by undoing the undo", async () => {
+    const a = await createProject(ctx, ctx.admin, "A", "2026-01-05", "2026-01-09");
+    const b = await createProject(ctx, ctx.admin, "B", "2026-01-12", "2026-01-16");
+    await link(ctx.admin, a, b);
+    const moved = (
+      await as(ctx, ctx.admin, {
+        method: "POST",
+        url: `/api/projects/${a}/move`,
+        payload: { startDate: "2026-01-12", predictedEndDate: "2026-01-16" },
+      })
+    ).json() as MoveResultDTO;
+
+    const undo = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${moved.batchId}/undo` });
+    expect(undo.statusCode).toBe(200);
+    expect((await getProject(ctx.admin, a)).startDate).toBe("2026-01-05");
+    expect((await getProject(ctx.admin, b)).startDate).toBe("2026-01-12");
+
+    const again = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${moved.batchId}/undo` });
+    expect(again.statusCode).toBe(409);
+
+    const redo = await as(ctx, ctx.admin, {
+      method: "POST",
+      url: `/api/audit/batches/${(undo.json() as { batchId: string }).batchId}/undo`,
+    });
+    expect(redo.statusCode).toBe(200);
+    expect((await getProject(ctx.admin, b)).startDate).toBe("2026-01-19");
+  });
+
+  it("undoes adding a link, including the shift it caused", async () => {
+    const a = await createProject(ctx, ctx.admin, "A", "2026-01-05", "2026-01-09");
+    const b = await createProject(ctx, ctx.admin, "B", "2026-01-07", "2026-01-08");
+    const { batchId } = (await link(ctx.admin, a, b)).json() as { batchId: string };
+    await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${batchId}/undo` });
+    const detail = (await as(ctx, ctx.admin, { method: "GET", url: `/api/projects/${b}` })).json() as {
+      project: ProjectDTO;
+      dependencies: unknown[];
+    };
+    expect(detail.project.startDate).toBe("2026-01-07");
+    expect(detail.dependencies).toHaveLength(0);
+  });
+
+  it("only lets the author or an admin undo", async () => {
+    const alice = await createUser(ctx, "alice@example.com");
+    const bob = await createUser(ctx, "bob@example.com");
+    const a = await createProject(ctx, alice.cookie, "A", "2026-01-05", "2026-01-09");
+    await as(ctx, alice.cookie, { method: "POST", url: `/api/projects/${a}/members`, payload: { userId: bob.id, role: "editor" } });
+    const moved = (
+      await as(ctx, alice.cookie, {
+        method: "POST",
+        url: `/api/projects/${a}/move`,
+        payload: { startDate: "2026-01-12", predictedEndDate: "2026-01-16" },
+      })
+    ).json() as MoveResultDTO;
+    const res = await as(ctx, bob.cookie, { method: "POST", url: `/api/audit/batches/${moved.batchId}/undo` });
+    expect(res.statusCode).toBe(403);
+  });
+});

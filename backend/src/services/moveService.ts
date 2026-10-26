@@ -1,0 +1,209 @@
+import { randomUUID } from "node:crypto";
+import {
+  autoShift,
+  defaultCalendar,
+  dependencyCreateSchema,
+  moveSchema,
+  previewMove,
+  wouldCreateCycle,
+  type DateChange,
+  type DependencyResultDTO,
+  type MoveResultDTO,
+  type ProjectChangeDTO,
+  type ProjectId,
+  type ScheduleDependency,
+  type ScheduledProject,
+  type ShiftResult,
+  type UndoResultDTO,
+} from "@powerscape/shared";
+import { nowISO, type DB } from "../db/sqlite.js";
+import { badRequest, conflict, forbidden, notFound } from "../errors.js";
+import { requireProjectRole } from "./accessService.js";
+import { writeAudit, type AuditRow } from "./auditService.js";
+import type { UserRow } from "./authService.js";
+import { getProjectRow, toDependencyDTO, type DependencyRow, type ProjectRow } from "./projectService.js";
+
+const cal = defaultCalendar;
+
+/** The whole graph, regardless of who can see it: the server is the source of truth. */
+function loadSchedule(db: DB): { projects: Map<ProjectId, ScheduledProject>; dependencies: ScheduleDependency[] } {
+  const rows = db.prepare("SELECT id, start_date, predicted_end_date, is_pinned, status FROM projects").all() as Pick<
+    ProjectRow,
+    "id" | "start_date" | "predicted_end_date" | "is_pinned" | "status"
+  >[];
+  const projects = new Map(
+    rows.map((r) => [
+      r.id,
+      {
+        id: r.id,
+        startDate: r.start_date,
+        endDate: r.predicted_end_date,
+        // Finished or archived work is history; treat it as fixed.
+        isPinned: r.is_pinned === 1 || r.status === "completed" || r.status === "archived",
+      },
+    ]),
+  );
+  const dependencies = (db.prepare("SELECT * FROM dependencies").all() as DependencyRow[]).map((d) => ({
+    sourceProjectId: d.source_project_id,
+    targetProjectId: d.target_project_id,
+    type: d.dependency_type,
+    lagDays: d.lag_days,
+  }));
+  return { projects, dependencies };
+}
+
+function toChangeList(changes: Map<ProjectId, DateChange>): ProjectChangeDTO[] {
+  return [...changes].map(([projectId, change]) => ({ projectId, ...change }));
+}
+
+function applyDateChanges(db: DB, userId: number, batchId: string, changes: ProjectChangeDTO[]): void {
+  const update = db.prepare("UPDATE projects SET start_date = ?, predicted_end_date = ?, updated_at = ? WHERE id = ?");
+  for (const c of changes) {
+    update.run(c.newStart, c.newEnd, nowISO(), c.projectId);
+    writeAudit(
+      db,
+      userId,
+      batchId,
+      "project_moved",
+      "project",
+      c.projectId,
+      { startDate: c.oldStart, predictedEndDate: c.oldEnd },
+      { startDate: c.newStart, predictedEndDate: c.newEnd },
+    );
+  }
+}
+
+function conflictError(result: ShiftResult) {
+  return conflict("This change would move a pinned or completed project. Unpin it or adjust the dates first.", {
+    conflicts: result.conflicts,
+  });
+}
+
+export function previewProjectMove(db: DB, user: UserRow, projectId: number, input: unknown): MoveResultDTO {
+  const data = moveSchema.parse(input);
+  requireProjectRole(db, user, projectId, "editor");
+  const { projects, dependencies } = loadSchedule(db);
+  const result = previewMove(projectId, data.startDate, data.predictedEndDate, projects, dependencies, cal);
+  return { changes: toChangeList(result.changes), conflicts: result.conflicts };
+}
+
+export function moveProject(db: DB, user: UserRow, projectId: number, input: unknown): MoveResultDTO {
+  const data = moveSchema.parse(input);
+  requireProjectRole(db, user, projectId, "editor");
+  return db.transaction(() => {
+    const { projects, dependencies } = loadSchedule(db);
+    const result = previewMove(projectId, data.startDate, data.predictedEndDate, projects, dependencies, cal);
+    if (result.conflicts.length > 0) throw conflictError(result);
+    const batchId = randomUUID();
+    const changes = toChangeList(result.changes);
+    applyDateChanges(db, user.id, batchId, changes);
+    return { changes, conflicts: [], batchId };
+  })();
+}
+
+export function addDependency(db: DB, user: UserRow, successorId: number, input: unknown): DependencyResultDTO {
+  const data = dependencyCreateSchema.parse(input);
+  requireProjectRole(db, user, successorId, "editor");
+  requireProjectRole(db, user, data.predecessorId, "editor");
+
+  return db.transaction(() => {
+    const existing = db.prepare("SELECT source_project_id, target_project_id FROM dependencies").all() as DependencyRow[];
+    if (existing.some((d) => d.source_project_id === data.predecessorId && d.target_project_id === successorId)) {
+      throw conflict("These projects are already linked");
+    }
+    const edges = existing.map((d) => ({ sourceProjectId: d.source_project_id, targetProjectId: d.target_project_id }));
+    if (wouldCreateCycle(edges, data.predecessorId, successorId)) {
+      throw badRequest("That link would create a circular dependency");
+    }
+
+    const insert = db
+      .prepare("INSERT INTO dependencies (source_project_id, target_project_id, dependency_type, lag_days) VALUES (?, ?, ?, ?)")
+      .run(data.predecessorId, successorId, data.type, data.lagDays);
+    const dependency = toDependencyDTO(
+      db.prepare("SELECT * FROM dependencies WHERE id = ?").get(insert.lastInsertRowid) as DependencyRow,
+    );
+    const batchId = randomUUID();
+    writeAudit(db, user.id, batchId, "dependency_added", "dependency", dependency.id, null, dependency);
+
+    // A new link may already be violated; shift everything downstream of the predecessor.
+    const { projects, dependencies } = loadSchedule(db);
+    const result = autoShift(data.predecessorId, projects, dependencies, cal);
+    if (result.conflicts.length > 0) throw conflictError(result);
+    const changes = toChangeList(result.changes);
+    applyDateChanges(db, user.id, batchId, changes);
+    return { dependency, changes, batchId };
+  })();
+}
+
+export function removeDependency(db: DB, user: UserRow, projectId: number, dependencyId: number): string {
+  const row = db.prepare("SELECT * FROM dependencies WHERE id = ?").get(dependencyId) as DependencyRow | undefined;
+  if (!row || (row.source_project_id !== projectId && row.target_project_id !== projectId)) {
+    throw notFound("Dependency not found");
+  }
+  requireProjectRole(db, user, row.source_project_id, "editor");
+  requireProjectRole(db, user, row.target_project_id, "editor");
+  const batchId = randomUUID();
+  db.transaction(() => {
+    db.prepare("DELETE FROM dependencies WHERE id = ?").run(dependencyId);
+    writeAudit(db, user.id, batchId, "dependency_removed", "dependency", dependencyId, toDependencyDTO(row), null);
+  })();
+  return batchId;
+}
+
+const UNDOABLE = new Set(["project_moved", "dependency_added", "dependency_removed"]);
+
+/**
+ * Reverts one audit batch (e.g. a move plus all of its auto-shifts) and records the
+ * reversal as a new batch, so undoing the undo works as redo.
+ */
+export function undoBatch(db: DB, user: UserRow, batchId: string): UndoResultDTO {
+  return db.transaction(() => {
+    const rows = db.prepare("SELECT * FROM audit_log WHERE batch_id = ? ORDER BY id DESC").all(batchId) as AuditRow[];
+    if (rows.length === 0) throw notFound("Nothing to undo");
+    if (rows[0]!.user_id !== user.id && user.system_role !== "admin") throw forbidden("You can only undo your own changes");
+    if (rows.some((r) => !UNDOABLE.has(r.action))) throw badRequest("This change can't be undone");
+
+    const undoBatchId = randomUUID();
+    const changes: ProjectChangeDTO[] = [];
+    for (const row of rows) {
+      if (row.action === "project_moved") {
+        const from = JSON.parse(row.new_values!) as { startDate: string; predictedEndDate: string };
+        const to = JSON.parse(row.old_values!) as { startDate: string; predictedEndDate: string };
+        const current = getProjectRow(db, row.entity_id);
+        if (current.start_date !== from.startDate || current.predicted_end_date !== from.predictedEndDate) {
+          throw conflict("Some of these projects have changed since, so this can't be undone");
+        }
+        changes.push({
+          projectId: row.entity_id,
+          oldStart: from.startDate,
+          oldEnd: from.predictedEndDate,
+          newStart: to.startDate,
+          newEnd: to.predictedEndDate,
+        });
+      } else if (row.action === "dependency_added") {
+        const dep = db.prepare("SELECT * FROM dependencies WHERE id = ?").get(row.entity_id) as DependencyRow | undefined;
+        if (!dep) throw conflict("That link has already been removed");
+        db.prepare("DELETE FROM dependencies WHERE id = ?").run(row.entity_id);
+        writeAudit(db, user.id, undoBatchId, "dependency_removed", "dependency", dep.id, toDependencyDTO(dep), null);
+      } else {
+        const old = JSON.parse(row.old_values!) as ReturnType<typeof toDependencyDTO>;
+        const edges = (db.prepare("SELECT * FROM dependencies").all() as DependencyRow[]).map((d) => ({
+          sourceProjectId: d.source_project_id,
+          targetProjectId: d.target_project_id,
+        }));
+        if (wouldCreateCycle(edges, old.sourceProjectId, old.targetProjectId)) {
+          throw conflict("Restoring that link would now create a circular dependency");
+        }
+        const insert = db
+          .prepare("INSERT INTO dependencies (source_project_id, target_project_id, dependency_type, lag_days) VALUES (?, ?, ?, ?)")
+          .run(old.sourceProjectId, old.targetProjectId, old.type, old.lagDays);
+        const restored = toDependencyDTO(
+          db.prepare("SELECT * FROM dependencies WHERE id = ?").get(insert.lastInsertRowid) as DependencyRow,
+        );
+        writeAudit(db, user.id, undoBatchId, "dependency_added", "dependency", restored.id, null, restored);
+      }
+    }
+    applyDateChanges(db, user.id, undoBatchId, changes);
+    return { batchId: undoBatchId, changes };
+  })();
+}

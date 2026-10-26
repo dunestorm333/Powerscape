@@ -1,0 +1,137 @@
+import { useMutation } from "@tanstack/react-query";
+import type { ISODate, MoveResultDTO, ProjectDTO } from "@powerscape/shared";
+import { AlertTriangle, ArrowRight, Pin } from "lucide-react";
+import { useState } from "react";
+import { errorMessage } from "../api/client";
+import { endpoints } from "../api/endpoints";
+import { Button, ErrorText, formatDate, Modal } from "../components/shared/ui";
+import { useApplyDateChanges, useProjects, useUndo } from "../queries/useProjects";
+import { useUiStore } from "../stores/uiStore";
+
+export interface PendingMove {
+  projectId: number;
+  startDate: ISODate;
+  predictedEndDate: ISODate;
+  preview: MoveResultDTO;
+}
+
+/**
+ * Preview → (confirm when other projects move) → apply → undo toast.
+ * Used by timeline drags, keyboard nudges and the project schedule form.
+ */
+export function useMoveProject() {
+  const [pending, setPending] = useState<PendingMove | null>(null);
+  const [checking, setChecking] = useState<{ projectId: number; startDate: ISODate; predictedEndDate: ISODate } | null>(null);
+  const { data } = useProjects();
+  const applyChanges = useApplyDateChanges();
+  const undo = useUndo();
+  const toast = useUiStore((s) => s.toast);
+  const setShiftOrder = useUiStore((s) => s.setShiftOrder);
+
+  const names = new Map((data?.projects ?? []).map((p) => [p.id, p.name]));
+  const nameOf = (id: number) => names.get(id) ?? `Project #${id}`;
+
+  const apply = useMutation({
+    mutationFn: (move: Omit<PendingMove, "preview">) =>
+      endpoints.move(move.projectId, { startDate: move.startDate, predictedEndDate: move.predictedEndDate }),
+    onSuccess: (result, move) => {
+      setShiftOrder(result.changes.filter((c) => c.projectId !== move.projectId).map((c) => c.projectId));
+      applyChanges(result.changes);
+      setPending(null);
+      const others = result.changes.length - 1;
+      toast({
+        message: `Moved ${nameOf(move.projectId)}${others > 0 ? ` and ${others} dependent project${others === 1 ? "" : "s"}` : ""}`,
+        action: result.batchId
+          ? {
+              label: "Undo",
+              onClick: () =>
+                undo.mutate(result.batchId!, {
+                  onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
+                }),
+            }
+          : undefined,
+      });
+    },
+    onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
+    onSettled: () => setChecking(null),
+  });
+
+  async function requestMove(project: ProjectDTO, startDate: ISODate, predictedEndDate: ISODate) {
+    if (startDate === project.startDate && predictedEndDate === project.predictedEndDate) return;
+    const move = { projectId: project.id, startDate, predictedEndDate };
+    setChecking(move);
+    try {
+      const preview = await endpoints.previewMove(project.id, { startDate, predictedEndDate });
+      if (preview.changes.length <= 1 && preview.conflicts.length === 0) {
+        apply.mutate(move);
+      } else {
+        setPending({ ...move, preview });
+        setChecking(null);
+      }
+    } catch (err) {
+      toast({ message: errorMessage(err), tone: "error" });
+      setChecking(null);
+    }
+  }
+
+  const dialog = (
+    <Modal
+      open={pending !== null}
+      onOpenChange={(open) => !open && !apply.isPending && setPending(null)}
+      title={pending?.preview.conflicts.length ? "This move is blocked" : "Confirm schedule change"}
+      description={
+        pending
+          ? pending.preview.conflicts.length
+            ? "Moving this project would push a pinned or completed project. Unpin it or choose different dates."
+            : `This will move ${pending.preview.changes.length} projects.`
+          : undefined
+      }
+      wide
+    >
+      {pending && (
+        <div className="space-y-4">
+          <ul className="divide-y divide-zinc-800 overflow-hidden rounded-lg border border-zinc-800">
+            {pending.preview.changes.map((c) => (
+              <li key={c.projectId} className="flex items-center justify-between gap-3 px-3 py-2">
+                <span className="truncate font-medium">{nameOf(c.projectId)}</span>
+                <span className="flex shrink-0 items-center gap-2 text-xs text-zinc-400 tabular-nums">
+                  {formatDate(c.oldStart)}
+                  <ArrowRight size={12} />
+                  <span className="text-zinc-100">{formatDate(c.newStart)}</span>
+                </span>
+              </li>
+            ))}
+            {pending.preview.conflicts.map((c) => (
+              <li key={`conflict-${c.projectId}`} className="flex items-center justify-between gap-3 bg-rose-950/40 px-3 py-2">
+                <span className="flex items-center gap-2 truncate font-medium text-rose-200">
+                  <Pin size={13} /> {nameOf(c.projectId)}
+                </span>
+                <span className="flex shrink-0 items-center gap-1.5 text-xs text-rose-300">
+                  <AlertTriangle size={12} /> would need to start {formatDate(c.requiredStart)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <ErrorText error={apply.error} />
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setPending(null)} disabled={apply.isPending}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              disabled={pending.preview.conflicts.length > 0 || apply.isPending}
+              onClick={() => apply.mutate(pending)}
+            >
+              {apply.isPending ? "Moving…" : `Move ${pending.preview.changes.length} projects`}
+            </Button>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+
+  /** Dates the UI should hold a project at while a move is being checked or confirmed. */
+  const held = pending ?? checking;
+
+  return { requestMove, dialog, held, busy: checking !== null || apply.isPending };
+}

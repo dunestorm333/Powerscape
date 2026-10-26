@@ -1,0 +1,35 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { InvitationCreateInput, UserUpdateInput } from "@powerscape/shared";
+import { endpoints } from "../api/endpoints";
+
+export function useUsers() {
+  return useQuery({ queryKey: ["users"], queryFn: endpoints.users, staleTime: 60_000 });
+}
+
+export function useUpdateUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...input }: UserUpdateInput & { id: number }) => endpoints.updateUser(id, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
+  });
+}
+
+export function useInvitations(enabled: boolean) {
+  return useQuery({ queryKey: ["invitations"], queryFn: endpoints.invitations, enabled });
+}
+
+export function useCreateInvitation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: InvitationCreateInput) => endpoints.createInvitation(input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["invitations"] }),
+  });
+}
+
+export function useRevokeInvitation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => endpoints.revokeInvitation(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["invitations"] }),
+  });
+}

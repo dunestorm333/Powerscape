@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+.git
+.github
+data
+*.db
+*.db-*
+.env
+.env.*
+!.env.example
+docs
+**/*.test.ts

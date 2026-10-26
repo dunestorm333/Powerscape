@@ -1,0 +1,488 @@
+import { Link, useNavigate } from "@tanstack/react-router";
+import type { DependencyType, ProjectDetailDTO, ProjectDTO, ProjectRole, ProjectStatus } from "@powerscape/shared";
+import { ArrowLeft, Archive, Link2, Pin, Trash2, UserPlus } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { errorMessage } from "../../api/client";
+import { useMoveProject } from "../../hooks/useMoveProject";
+import {
+  useAddDependency,
+  useAddMember,
+  useArchiveProject,
+  useProject,
+  useProjects,
+  useRemoveDependency,
+  useRemoveMember,
+  useUndo,
+  useUpdateProject,
+} from "../../queries/useProjects";
+import { useUsers } from "../../queries/useTeam";
+import { useUiStore } from "../../stores/uiStore";
+import { Badge, Button, ErrorText, Field, formatDate, STATUS_LABEL, STATUS_TONE } from "../shared/ui";
+import { ColorPicker } from "./CreateProjectDialog";
+
+const DEPENDENCY_LABEL: Record<DependencyType, string> = {
+  FS: "Finish → start",
+  SS: "Start → start",
+  FF: "Finish → finish",
+};
+
+export function ProjectDetail({ projectId }: { projectId: number }) {
+  const { data, isLoading, error } = useProject(projectId);
+  if (isLoading) return <div className="p-8 text-zinc-400">Loading…</div>;
+  if (error || !data) {
+    return (
+      <div className="space-y-4 p-8">
+        <ErrorText error={error ?? new Error("Project not found")} />
+        <Link to="/" className="text-indigo-300 hover:underline">
+          Back to roadmap
+        </Link>
+      </div>
+    );
+  }
+  return <ProjectDetailLoaded detail={data} />;
+}
+
+function ProjectDetailLoaded({ detail }: { detail: ProjectDetailDTO }) {
+  const { project } = detail;
+  const { data: users = [] } = useUsers();
+  const owner = users.find((u) => u.id === project.ownerId);
+  const canEdit = project.myRole !== "viewer" && project.status !== "archived";
+  const isAdmin = project.myRole === "admin";
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6 p-6">
+      <Link to="/" className="inline-flex items-center gap-1.5 text-zinc-400 hover:text-zinc-100">
+        <ArrowLeft size={14} /> Roadmap
+      </Link>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <span className="mt-1.5 size-4 shrink-0 rounded" style={{ background: project.colorTag }} />
+          <div>
+            <h1 className="text-2xl font-semibold">{project.name}</h1>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-zinc-400">
+              <Badge tone={STATUS_TONE[project.status]}>{STATUS_LABEL[project.status]}</Badge>
+              {project.isPinned && (
+                <Badge>
+                  <Pin size={11} /> Pinned
+                </Badge>
+              )}
+              <span>
+                {formatDate(project.startDate)} – {formatDate(project.predictedEndDate)}
+              </span>
+              {owner && <span>· Owner: {owner.displayName}</span>}
+              <span>· Your role: {project.myRole}</span>
+            </div>
+          </div>
+        </div>
+        {isAdmin && project.status !== "archived" && <ArchiveButton project={project} />}
+      </header>
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+        <div className="space-y-6">
+          <DetailsCard project={project} canEdit={canEdit} isAdmin={isAdmin} />
+          <DependenciesCard detail={detail} canEdit={canEdit} />
+        </div>
+        <div className="space-y-6">
+          <ScheduleCard project={project} canEdit={canEdit} />
+          <MembersCard detail={detail} isAdmin={isAdmin && project.status !== "archived"} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ArchiveButton({ project }: { project: ProjectDTO }) {
+  const archive = useArchiveProject();
+  const navigate = useNavigate();
+  const toast = useUiStore((s) => s.toast);
+  return (
+    <Button
+      onClick={() => {
+        if (!window.confirm(`Archive ${project.name}? It will be hidden from the roadmap.`)) return;
+        archive.mutate(project.id, {
+          onSuccess: () => {
+            toast({ message: `Archived ${project.name}` });
+            void navigate({ to: "/" });
+          },
+          onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
+        });
+      }}
+    >
+      <Archive size={14} /> Archive
+    </Button>
+  );
+}
+
+function DetailsCard({ project, canEdit, isAdmin }: { project: ProjectDTO; canEdit: boolean; isAdmin: boolean }) {
+  const update = useUpdateProject(project.id);
+  const { data: users = [] } = useUsers();
+  const toast = useUiStore((s) => s.toast);
+  const [form, setForm] = useState({
+    name: project.name,
+    description: project.description,
+    colorTag: project.colorTag,
+    status: project.status,
+    ownerId: project.ownerId,
+    isPinned: project.isPinned,
+  });
+  const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((f) => ({ ...f, [key]: value }));
+  const dirty =
+    form.name !== project.name ||
+    form.description !== project.description ||
+    form.colorTag !== project.colorTag ||
+    form.status !== project.status ||
+    form.ownerId !== project.ownerId ||
+    form.isPinned !== project.isPinned;
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    update.mutate(
+      { ...form, ownerId: form.ownerId !== project.ownerId ? form.ownerId : undefined },
+      { onSuccess: () => toast({ message: "Saved" }) },
+    );
+  }
+
+  return (
+    <form onSubmit={submit} className="card space-y-4">
+      <h2 className="font-semibold">Details</h2>
+      <fieldset disabled={!canEdit} className="space-y-4">
+        <Field label="Name">
+          <input className="input" required value={form.name} onChange={(e) => set("name", e.target.value)} />
+        </Field>
+        <Field label="Description">
+          <textarea className="input min-h-24" value={form.description} onChange={(e) => set("description", e.target.value)} />
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Status">
+            <select className="input" value={form.status} onChange={(e) => set("status", e.target.value as ProjectStatus)}>
+              {(["planning", "active", "on_hold", "completed"] as const).map((s) => (
+                <option key={s} value={s}>
+                  {STATUS_LABEL[s]}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Owner" hint={isAdmin ? undefined : "Only project admins can change the owner"}>
+            <select
+              className="input"
+              value={form.ownerId}
+              disabled={!isAdmin}
+              onChange={(e) => set("ownerId", Number(e.target.value))}
+            >
+              {users
+                .filter((u) => u.isActive || u.id === project.ownerId)
+                .map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.displayName}
+                  </option>
+                ))}
+            </select>
+          </Field>
+        </div>
+        <div>
+          <span className="label">Colour</span>
+          <ColorPicker value={form.colorTag} onChange={(c) => set("colorTag", c)} />
+        </div>
+        <label className="flex items-center gap-2 text-zinc-300">
+          <input type="checkbox" checked={form.isPinned} onChange={(e) => set("isPinned", e.target.checked)} />
+          Pinned — auto-shift never moves this project
+        </label>
+      </fieldset>
+      <ErrorText error={update.error} />
+      {canEdit && (
+        <div className="flex justify-end">
+          <Button type="submit" variant="primary" disabled={!dirty || update.isPending}>
+            {update.isPending ? "Saving…" : "Save changes"}
+          </Button>
+        </div>
+      )}
+    </form>
+  );
+}
+
+function ScheduleCard({ project, canEdit }: { project: ProjectDTO; canEdit: boolean }) {
+  const move = useMoveProject();
+  const [start, setStart] = useState(project.startDate);
+  const [end, setEnd] = useState(project.predictedEndDate);
+  const [synced, setSynced] = useState({ start: project.startDate, end: project.predictedEndDate });
+  // Follow server-side changes (e.g. after an auto-shift or undo).
+  if (synced.start !== project.startDate || synced.end !== project.predictedEndDate) {
+    setSynced({ start: project.startDate, end: project.predictedEndDate });
+    setStart(project.startDate);
+    setEnd(project.predictedEndDate);
+  }
+  const dirty = start !== project.startDate || end !== project.predictedEndDate;
+  return (
+    <form
+      className="card space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void move.requestMove(project, start, end);
+      }}
+    >
+      <div>
+        <h2 className="font-semibold">Schedule</h2>
+        <p className="text-xs text-zinc-500">Changing dates shifts dependent projects. You'll see what moves before it happens.</p>
+      </div>
+      <fieldset disabled={!canEdit} className="grid grid-cols-2 gap-3">
+        <Field label="Start">
+          <input type="date" className="input" required value={start} onChange={(e) => setStart(e.target.value)} />
+        </Field>
+        <Field label="Predicted end">
+          <input type="date" className="input" required min={start} value={end} onChange={(e) => setEnd(e.target.value)} />
+        </Field>
+      </fieldset>
+      {canEdit && (
+        <div className="flex justify-end">
+          <Button type="submit" variant="primary" disabled={!dirty || end < start || move.busy}>
+            {move.busy ? "Checking…" : "Reschedule"}
+          </Button>
+        </div>
+      )}
+      {move.dialog}
+    </form>
+  );
+}
+
+function DependenciesCard({ detail, canEdit }: { detail: ProjectDetailDTO; canEdit: boolean }) {
+  const { project, dependencies } = detail;
+  const { data: list } = useProjects();
+  const add = useAddDependency(project.id);
+  const remove = useRemoveDependency(project.id);
+  const undo = useUndo();
+  const toast = useUiStore((s) => s.toast);
+  const projects = list?.projects ?? [];
+  const nameOf = (id: number) => projects.find((p) => p.id === id)?.name ?? `Project #${id}`;
+  const predecessors = dependencies.filter((d) => d.targetProjectId === project.id);
+  const successors = dependencies.filter((d) => d.sourceProjectId === project.id);
+  const linked = new Set(predecessors.map((d) => d.sourceProjectId));
+  const candidates = projects.filter((p) => p.id !== project.id && !linked.has(p.id) && p.myRole !== "viewer");
+
+  const [form, setForm] = useState<{ predecessorId: number | ""; type: DependencyType; lagDays: number }>({
+    predecessorId: "",
+    type: "FS",
+    lagDays: 0,
+  });
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (form.predecessorId === "") return;
+    add.mutate(
+      { predecessorId: form.predecessorId, type: form.type, lagDays: form.lagDays },
+      {
+        onSuccess: (result) => {
+          setForm({ predecessorId: "", type: "FS", lagDays: 0 });
+          const shifted = result.changes.length;
+          toast({
+            message: shifted ? `Linked, and shifted ${shifted} project${shifted === 1 ? "" : "s"}` : "Linked",
+            action: { label: "Undo", onClick: () => undo.mutate(result.batchId) },
+          });
+        },
+      },
+    );
+  }
+
+  const row = (d: (typeof dependencies)[number], otherId: number) => (
+    <li key={d.id} className="flex items-center justify-between gap-3 py-2">
+      <div className="min-w-0">
+        <Link
+          to="/projects/$projectId"
+          params={{ projectId: String(otherId) }}
+          className="block truncate font-medium hover:text-indigo-300"
+        >
+          {nameOf(otherId)}
+        </Link>
+        <span className="text-xs text-zinc-500">
+          {DEPENDENCY_LABEL[d.type]}
+          {d.lagDays !== 0 && ` · ${d.lagDays > 0 ? "+" : ""}${d.lagDays} working day${Math.abs(d.lagDays) === 1 ? "" : "s"}`}
+        </span>
+      </div>
+      {canEdit && (
+        <Button
+          variant="ghost"
+          aria-label={`Remove link with ${nameOf(otherId)}`}
+          onClick={() =>
+            remove.mutate(d.id, {
+              onSuccess: ({ batchId }) =>
+                toast({ message: "Link removed", action: { label: "Undo", onClick: () => undo.mutate(batchId) } }),
+              onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
+            })
+          }
+        >
+          <Trash2 size={14} />
+        </Button>
+      )}
+    </li>
+  );
+
+  return (
+    <div className="card space-y-4">
+      <h2 className="font-semibold">Dependencies</h2>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <h3 className="label">Depends on</h3>
+          {predecessors.length ? (
+            <ul className="divide-y divide-zinc-800">{predecessors.map((d) => row(d, d.sourceProjectId))}</ul>
+          ) : (
+            <p className="text-zinc-500">Nothing</p>
+          )}
+        </div>
+        <div>
+          <h3 className="label">Blocks</h3>
+          {successors.length ? (
+            <ul className="divide-y divide-zinc-800">{successors.map((d) => row(d, d.targetProjectId))}</ul>
+          ) : (
+            <p className="text-zinc-500">Nothing</p>
+          )}
+        </div>
+      </div>
+      {canEdit && (
+        <form onSubmit={submit} className="space-y-3 border-t border-zinc-800 pt-4">
+          <div className="grid gap-3 sm:grid-cols-[1fr_150px_90px]">
+            <Field label="Add a project this depends on">
+              <select
+                className="input"
+                value={form.predecessorId}
+                onChange={(e) => setForm((f) => ({ ...f, predecessorId: e.target.value ? Number(e.target.value) : "" }))}
+              >
+                <option value="">Choose a project…</option>
+                {candidates.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Type">
+              <select
+                className="input"
+                value={form.type}
+                onChange={(e) => setForm((f) => ({ ...f, type: e.target.value as DependencyType }))}
+              >
+                {(Object.keys(DEPENDENCY_LABEL) as DependencyType[]).map((t) => (
+                  <option key={t} value={t}>
+                    {DEPENDENCY_LABEL[t]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Lag (days)">
+              <input
+                type="number"
+                className="input"
+                min={-365}
+                max={365}
+                value={form.lagDays}
+                onChange={(e) => setForm((f) => ({ ...f, lagDays: Number(e.target.value) }))}
+              />
+            </Field>
+          </div>
+          <ErrorText error={add.error} />
+          <div className="flex justify-end">
+            <Button type="submit" variant="primary" disabled={form.predecessorId === "" || add.isPending}>
+              <Link2 size={14} /> Add dependency
+            </Button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isAdmin: boolean }) {
+  const { project, members } = detail;
+  const { data: users = [] } = useUsers();
+  const add = useAddMember(project.id);
+  const remove = useRemoveMember(project.id);
+  const toast = useUiStore((s) => s.toast);
+  const memberIds = new Set(members.map((m) => m.userId));
+  const candidates = users.filter((u) => u.isActive && !memberIds.has(u.id));
+  const [newMember, setNewMember] = useState<{ userId: number | ""; role: ProjectRole }>({ userId: "", role: "editor" });
+
+  return (
+    <div className="card space-y-4">
+      <h2 className="font-semibold">Members</h2>
+      <ul className="divide-y divide-zinc-800">
+        {members.map((m) => (
+          <li key={m.userId} className="flex items-center justify-between gap-2 py-2">
+            <div className="min-w-0">
+              <div className="truncate font-medium">{m.displayName}</div>
+              <div className="truncate text-xs text-zinc-500">{m.email}</div>
+            </div>
+            {isAdmin && m.userId !== project.ownerId ? (
+              <div className="flex shrink-0 items-center gap-1">
+                <select
+                  aria-label={`Role for ${m.displayName}`}
+                  className="input w-auto py-1 text-xs"
+                  value={m.role}
+                  onChange={(e) =>
+                    add.mutate(
+                      { userId: m.userId, role: e.target.value as ProjectRole },
+                      { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) },
+                    )
+                  }
+                >
+                  <option value="viewer">Viewer</option>
+                  <option value="editor">Editor</option>
+                  <option value="admin">Admin</option>
+                </select>
+                <Button
+                  variant="ghost"
+                  aria-label={`Remove ${m.displayName}`}
+                  onClick={() => remove.mutate(m.userId, { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) })}
+                >
+                  <Trash2 size={14} />
+                </Button>
+              </div>
+            ) : (
+              <Badge tone={m.userId === project.ownerId ? "indigo" : "zinc"}>
+                {m.userId === project.ownerId ? "Owner" : m.role}
+              </Badge>
+            )}
+          </li>
+        ))}
+      </ul>
+      {isAdmin && candidates.length > 0 && (
+        <form
+          className="flex gap-2 border-t border-zinc-800 pt-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (newMember.userId === "") return;
+            add.mutate(
+              { userId: newMember.userId, role: newMember.role },
+              { onSuccess: () => setNewMember({ userId: "", role: "editor" }) },
+            );
+          }}
+        >
+          <select
+            aria-label="User"
+            className="input min-w-0 flex-1"
+            value={newMember.userId}
+            onChange={(e) => setNewMember((m) => ({ ...m, userId: e.target.value ? Number(e.target.value) : "" }))}
+          >
+            <option value="">Add someone…</option>
+            {candidates.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.displayName}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Role"
+            className="input w-24"
+            value={newMember.role}
+            onChange={(e) => setNewMember((m) => ({ ...m, role: e.target.value as ProjectRole }))}
+          >
+            <option value="viewer">Viewer</option>
+            <option value="editor">Editor</option>
+            <option value="admin">Admin</option>
+          </select>
+          <Button type="submit" variant="primary" aria-label="Add member" disabled={newMember.userId === "" || add.isPending}>
+            <UserPlus size={14} />
+          </Button>
+        </form>
+      )}
+      <ErrorText error={add.error ?? remove.error} />
+    </div>
+  );
+}
