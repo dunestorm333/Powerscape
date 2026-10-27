@@ -19,8 +19,8 @@ import { useProjects } from "../../queries/useProjects";
 import { useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText } from "../shared/ui";
 
-const ROW_H = 52;
-const BAR_H = 30;
+const ROW_H = 96;
+const BAR_H = 44;
 const BAR_Y = (ROW_H - BAR_H) / 2;
 export const HEADER_H = 56;
 const HEADER_ROW = 28;
@@ -355,13 +355,18 @@ function TimelineCanvas({
                 key={p.id}
                 type="button"
                 onClick={() => openProject(p)}
-                className={`flex w-full items-center gap-2.5 border-b border-zinc-800/70 px-4 text-left hover:bg-zinc-900 ${active?.project.id === p.id ? "bg-zinc-900" : ""}`}
+                className={`flex w-full flex-col justify-center gap-1 border-b border-zinc-800/70 px-4 text-left hover:bg-zinc-900 ${active?.project.id === p.id ? "bg-zinc-900" : ""}`}
                 style={{ height: ROW_H }}
               >
-                <span className="size-2.5 shrink-0 rounded-full" style={{ background: p.colorTag }} />
-                <span className={`truncate font-medium ${p.status === "completed" ? "text-zinc-500" : ""}`}>{p.name}</span>
-                {p.isPinned && <Pin size={12} className="shrink-0 text-zinc-500" aria-label="Pinned" />}
-                {!canEdit(p) && <Lock size={12} className="shrink-0 text-zinc-600" aria-label="Read only" />}
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="size-2.5 shrink-0 rounded-full" style={{ background: p.colorTag }} />
+                  <span className={`truncate font-medium ${p.status === "completed" ? "text-zinc-500" : ""}`}>{p.name}</span>
+                  {p.isPinned && <Pin size={12} className="shrink-0 text-zinc-500" aria-label="Pinned" />}
+                  {!canEdit(p) && <Lock size={12} className="shrink-0 text-zinc-600" aria-label="Read only" />}
+                </span>
+                {p.description.trim() !== "" && (
+                  <span className="line-clamp-3 pl-[18px] text-xs leading-tight text-zinc-500">{p.description}</span>
+                )}
               </motion.button>
             ))}
           </div>

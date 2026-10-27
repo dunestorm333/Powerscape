@@ -12,7 +12,7 @@ import { ArchiveButton, ProjectSections } from "./ProjectDetail";
 
 /*
  * Project focus view (PROJECT_PLAN.md §5.5): the project's bar zooms out into a large panel
- * that inherits the project colour, while the roadmap behind is blurred and desaturated.
+ * that inherits the project colour, while the roadmap behind dims and desaturates.
  * Mounted by the roadmap layout inside <AnimatePresence>, so closing (by route change)
  * plays the zoom in reverse back into the bar.
  */
@@ -105,10 +105,10 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
   return (
     <Dialog.Root open onOpenChange={(open) => !open && close()}>
       <Dialog.Portal forceMount>
-        {/* Defocus everything behind: blur, desaturate, wash slightly. */}
+        {/* Recede the roadmap behind: dim and desaturate, no blur. */}
         <Dialog.Overlay asChild forceMount>
           <motion.div
-            className="fixed inset-0 z-30 bg-zinc-950/30 backdrop-blur-[10px] backdrop-saturate-[.25]"
+            className="fixed inset-0 z-30 bg-zinc-950/30 backdrop-saturate-[.25]"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1, transition: { duration: reduced ? 0.15 : 0.35 } }}
             exit={{ opacity: 0, transition: { duration: reduced ? 0.15 : 0.3 } }}

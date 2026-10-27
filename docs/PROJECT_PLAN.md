@@ -40,6 +40,7 @@ Q1 2026           Q2 2026           Q3 2026           Q4 2026
 
 - **Projects** have: name, description, start date, predicted end date, actual end date, status, color tag, **singular owner**.
 - **Timeline view** (primary): horizontal scrollable Gantt-style canvas.
+- **Project labels** are a block to the left of each bar: the project's colour dot, its title, and — when one is set — its description wrapping below the title over up to three lines (longer text fades with an ellipsis; the full description is in the focus panel).
 - **Drag-to-move**: grab a project bar and slide it — dependent projects follow.
 - **Pinned projects**: a project can be pinned (`is_pinned`) so auto-shift never moves it; a shift that would violate a pinned project's constraints is reported as a conflict instead.
 - **Zoom levels**: quarter, month, week.
@@ -613,8 +614,8 @@ migrations in the same folder, applied automatically at startup.
 
 | View | Description |
 |------|-------------|
-| **Roadmap (Timeline)** | Primary view — horizontal scrollable Gantt chart with project bars, dependency arrows, and drag handles. |
-| **Project Focus** | Opening a project zooms its bar out into a large panel over the roadmap, in the project's colour, with the roadmap blurred and desaturated behind it (§5.5). Shows the project's phases laid out across its dates, each with its tasks as a checklist (progress bar and percentage, "Waiting on" badges, phase dependencies, quadrant badges, SLA status), overall project progress, the project's Eisenhower grid, and an inspector for details, members, **stakeholders (project + task level)** and project dependencies. Replaces a separate project page. |
+| **Roadmap (Timeline)** | Primary view — horizontal scrollable Gantt chart with project bars, dependency arrows, and drag handles. Each project row is a label block to the left of its bar: colour dot, title, and up to three lines of description when one is set (§2.1). |
+| **Project Focus** | Opening a project zooms its bar out into a large panel over the roadmap, in the project's colour, with the roadmap dimmed and desaturated behind it (§5.5). Shows the project's phases laid out across its dates, each with its tasks as a checklist (progress bar and percentage, "Waiting on" badges, phase dependencies, quadrant badges, SLA status), overall project progress, the project's Eisenhower grid, and an inspector for details, members, **stakeholders (project + task level)** and project dependencies. Replaces a separate project page. |
 | **Task Board** | Kanban-style board filtered by project or across all projects. |
 | **Eisenhower Matrix** | Dedicated quadrant view of all your tasks (filterable by project/owner), sorted within each quadrant by SLA due date, with at-risk and breached tasks highlighted. |
 | **Team Overview** | Per-user workload view (open tasks assigned, tasks per quadrant, SLA compliance). |
@@ -630,11 +631,11 @@ User clicks a project bar (or its name in the sidebar, or presses Enter on it)
 The bar lifts and expands from its exact position into a large panel; its colour
 floods the panel, then settles into a tinted surface with a header in the project colour
   ↓
-At the same time the roadmap behind blurs, desaturates and recedes slightly
+At the same time the roadmap behind dims, desaturates and recedes slightly
   ↓
 The panel's contents fade in, staggered: header → phases (left to right) → tasks
   ↓
-Esc, the close button, a click on the blurred roadmap or browser Back reverses it:
+Esc, the close button, a click on the dimmed roadmap or browser Back reverses it:
 the panel shrinks back into the bar and the roadmap comes back into focus
 ```
 
@@ -715,10 +716,10 @@ Subtle haptic-style visual feedback (color pulse)
   - Staggered animations for dependent project shifts.
   - Micro-interactions on hover, click, and completion.
   - **Focus, don't navigate**: drilling into something (a project, then a task) zooms it
-    forward from where it sits and pushes its context back (blur, desaturate, recede), so users
+    forward from where it sits and pushes its context back (desaturate, dim, recede), so users
     never lose their place. Closing reverses the same motion.
-  - Respect `prefers-reduced-motion`: zooms become short cross-fades and the background is
-    dimmed without animating blur.
+  - Respect `prefers-reduced-motion`: zooms become short cross-fades and the background
+    dims and desaturates without motion.
 - **Iconography**: Lucide React (clean, consistent).
 
 ### 5.4 Component Hierarchy (Frontend)
@@ -737,7 +738,7 @@ App
 │       │   │   └── TimelineGrid (months, quarters)
 │       │   └── TimelineControls (zoom, today button)
 │       ├── ProjectFocusOverlay (route /projects/:id, rendered over TimelineView; §5.5)
-│       │   ├── FocusBackdrop (blurs/desaturates the roadmap; click to close)
+│       │   ├── FocusBackdrop (dims/desaturates the roadmap; click to close)
 │       │   ├── FocusPanel (shared-element zoom from ProjectBar; project-colour theme)
 │       │   ├── ProjectFocusHeader (status, dates, progress, badges, actions)
 │       │   ├── PhaseCanvas (Phases | Eisenhower | List toggle)
@@ -786,10 +787,10 @@ its bar** into a large working panel, and the roadmap stays visible behind it, o
     colour, so it works in light and dark themes);
   - the project colour as the accent for progress bars, checkboxes, focus rings and
     phase/task highlights inside the panel.
-- **Defocus the roadmap.** While the panel is open the roadmap behind it is blurred
-  (≈8–12 px), desaturated (≈20–30% saturation), dimmed slightly and scaled to ≈98%, all
-  animated together with the zoom. The roadmap stays mounted but is inert (no hover, drag or
-  keyboard focus) and stops animating, so the blur stays cheap.
+- **Defocus the roadmap.** While the panel is open the roadmap behind it is desaturated
+  (≈20–30% saturation) and dimmed slightly, all animated together with the zoom — no blur, so
+  the backdrop stays cheap and the roadmap keeps its legibility. The roadmap stays mounted but
+  is inert (no hover, drag or keyboard focus) and stops animating while defocused.
 - **Contents arrive after the shape.** Header, then phases left to right, then tasks fade and
   rise in with a short stagger once the panel has nearly reached full size, so the zoom stays
   smooth.
@@ -799,7 +800,7 @@ its bar** into a large working panel, and the roadmap stays visible behind it, o
 #### Layout
 
 The panel takes almost the whole viewport (e.g. 24–32 px inset on desktop, up to ~1600 px
-wide), leaving a sliver of blurred roadmap visible around it as context and as the click
+wide), leaving a sliver of dimmed roadmap visible around it as context and as the click
 target to close. Inside:
 
 - **Header** (project colour): name, status, dates, owner, overall progress (bar + "64%"),
@@ -844,10 +845,10 @@ detail sheet inside the panel, and the phase canvas behind it defocuses. Closing
 
 #### Performance
 
-- Blur is applied to a single wrapper around the roadmap with `will-change: filter`, and the
-  roadmap's own animations and live drag previews are paused while defocused.
+- The dim + desaturate backdrop is a single fixed `backdrop-filter` element; the roadmap's
+  own animations and live drag previews are paused while defocused.
 - If a device can't hold 60 fps during the transition (measured on first use, or when the
-  OS asks to reduce transparency), fall back to dim + desaturate without blur.
+  OS asks to reduce transparency), fall back to dim only.
 
 ---
 
@@ -1296,8 +1297,8 @@ with dependencies and project pausing, so the timeline is **20 weeks** (up from 
 - [x] Motion.dev spring animations on timeline
 - [x] Staggered dependent project shifts
 - [ ] Micro-interactions (hover, click, completion)
-- [ ] Focus transitions (§5.5): shared-element zoom from the bar, colour flood, roadmap blur /
-      desaturate / recede, staggered content, task-level zoom, reduced-motion and low-power fallbacks
+- [ ] Focus transitions (§5.5): shared-element zoom from the bar, colour flood, roadmap
+      desaturate / dim / recede, staggered content, task-level zoom, reduced-motion and low-power fallbacks
 - [x] Light, dark and device (follow OS) themes, saved per user
 - [ ] Responsive layout: full editing on desktop and tablet; read-only timeline and task views on mobile
 - [ ] Keyboard shortcuts
@@ -1325,7 +1326,7 @@ with dependencies and project pausing, so the timeline is **20 weeks** (up from 
 | Database on a network filesystem / two replicas | High | Medium | Document local-volume requirement and `Recreate` strategy; refuse to start if the DB is locked by another process |
 | Circular dependencies | High | Medium | Detect and block on creation; show clear error |
 | Animation performance with many projects | Medium | Medium | Virtualize timeline; cap visible window; use `will-change` |
-| Focus-view blur is janky on large roadmaps or low-end devices | Medium | Medium | Blur one wrapper, pause roadmap animations while defocused, measure frame rate and fall back to dim + desaturate; reduced-motion users get cross-fades |
+| Focus-view backdrop effect is janky on large roadmaps or low-end devices | Medium | Medium | Apply dim + desaturate to a single backdrop element, pause roadmap animations while defocused, measure frame rate and fall back to dim only; reduced-motion users get cross-fades |
 | Entra SSO configuration complexity | Medium | High | Provide clear setup wizard; fallback to local auth |
 | Entra account takeover via email matching | High | Medium | Match identities on (`tid`, `oid`) only; explicit linking (§7.3) |
 | Forgotten paused projects silently push the roadmap back | Medium | Medium | Pause preview shows slack; dependent owners are notified at pause; "Paused N days" badge; pinned projects are never moved and clashes are flagged as conflicts |
@@ -1376,6 +1377,7 @@ with dependencies and project pausing, so the timeline is **20 weeks** (up from 
 
 ## 14. Decisions
 
+- **2026-10-27 — Timeline rows are taller and show the project description.** The label column now shows the description below the title, wrapping over several lines — longer text fades with an ellipsis, with the full description in the focus panel (§2.1).
 - **2026-10-26 — Eisenhower quadrants replace task priority.** Quadrants live on tasks
   (not checklist items), and the separate `priority` field is dropped, so there is one
   prioritisation system. Each quadrant has a preset SLA (§2.6): Do 1, Delegate 3,
@@ -1394,11 +1396,11 @@ with dependencies and project pausing, so the timeline is **20 weeks** (up from 
   its tasks that are done (8/10 → 80%), and project progress rolls up across its phases.
 - **2026-10-26 — Projects open as a focus view over the roadmap.** Opening a project zooms its
   bar into a large panel in the project's colour, with tasks laid out by phase, while the roadmap
-  blurs and desaturates behind it (§5.5). This replaces a separate project page.
+  dims and desaturates behind it (§5.5). This replaces a separate project page.
 - **2026-10-26 — "Groups" are renamed "project phases", and phases escalate in priority.** A
   phase's priority rises as its end date approaches and the more tasks remain open. The
   mechanism is still to be decided (§13).
 
 ---
 
-*Last updated: 2026-10-26*
+*Last updated: 2026-10-27*
