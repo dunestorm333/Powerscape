@@ -76,6 +76,7 @@ export function AddTaskRow({ phase }: { phase: PhaseDTO }) {
     return (
       <button
         ref={openButton}
+        data-add-task
         type="button"
         onClick={start}
         className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"

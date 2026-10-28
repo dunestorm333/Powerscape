@@ -9,6 +9,7 @@ import { usePhaseList } from "../../queries/usePhases";
 import { useProject, useProjects } from "../../queries/useProjects";
 import { useUsers } from "../../queries/useTeam";
 import { MenuPortal } from "../shared/Menu";
+import { useUiStore } from "../../stores/uiStore";
 import { ErrorText, formatDate, STATUS_LABEL } from "../shared/ui";
 import { PhaseCanvas } from "./PhaseCanvas";
 import { HEADER_H, LABEL_W } from "../timeline/TimelineView";
@@ -95,6 +96,16 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
   const { data: phaseList } = usePhaseList(projectId);
   const [view, setView] = useState<"phases" | "details">("phases");
   const [portal, setPortal] = useState<HTMLDivElement | null>(null);
+  const [toastHost, setToastHostEl] = useState<HTMLDivElement | null>(null);
+  const setToastHost = useUiStore((s) => s.setToastHost);
+
+  // While the panel is open the app's toast region renders inside it: a modal dialog traps focus
+  // and aria-hides everything outside, which would leave Undo unreachable and toasts unannounced.
+  useEffect(() => {
+    if (!toastHost) return;
+    setToastHost(toastHost);
+    return () => setToastHost(null);
+  }, [toastHost, setToastHost]);
 
   useEffect(() => {
     const onResize = () => setRect(panelRect());
@@ -130,7 +141,7 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
           onEscapeKeyDown={(e) => {
             if ((document.activeElement as HTMLElement | null)?.closest("[data-esc-local]")) e.preventDefault();
           }}
-          // Toasts (and their Undo) live outside the panel; using them must not close it.
+          // Toasts render inside the panel while it's open; this guards any shown before it opened.
           onInteractOutside={(e) => {
             if ((e.target as HTMLElement | null)?.closest?.("[data-toaster]")) e.preventDefault();
           }}
@@ -276,6 +287,9 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
                 </MenuPortal>
               </div>
             </motion.div>
+
+            {/* The app's toast region renders here while the panel is open (see setToastHost). */}
+            <div ref={setToastHostEl} className="pointer-events-none absolute inset-0 z-50" />
           </motion.div>
         </Dialog.Content>
       </Dialog.Portal>

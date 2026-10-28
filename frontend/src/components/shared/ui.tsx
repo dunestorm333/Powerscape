@@ -1,7 +1,8 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useUiStore } from "../../stores/uiStore";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
@@ -115,16 +116,43 @@ export function Badge({ children, tone = "zinc" }: { children: ReactNode; tone?:
   return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${tones[tone]}`}>{children}</span>;
 }
 
+/**
+ * The app's single toast region. It renders into `toastHost` while a modal sets one (the
+ * project focus panel), so toasts stay reachable by keyboard and announced by screen readers
+ * there; otherwise in place, in the app shell. A toast doesn't time out while it is hovered or
+ * has focus, and choosing its action returns focus to where it came from.
+ */
 export function Toaster() {
   const toasts = useUiStore((s) => s.toasts);
   const dismiss = useUiStore((s) => s.dismissToast);
-  return (
+  const pause = useUiStore((s) => s.pauseToast);
+  const resume = useUiStore((s) => s.resumeToast);
+  const host = useUiStore((s) => s.toastHost);
+  const returnFocus = useRef<HTMLElement | null>(null);
+
+  const region = (
     // data-toaster: dialogs treat clicks here (e.g. Undo) as inside, so they don't close.
-    <div data-toaster className="pointer-events-none fixed right-4 bottom-4 z-50 flex flex-col items-end gap-2" aria-live="polite">
+    <div
+      data-toaster
+      role="region"
+      aria-label="Notifications"
+      className={`pointer-events-none ${host ? "absolute" : "fixed"} right-4 bottom-4 z-50 flex flex-col items-end gap-2`}
+      onFocus={(e) => {
+        const from = e.relatedTarget as HTMLElement | null;
+        if (from && !e.currentTarget.contains(from)) returnFocus.current = from;
+      }}
+    >
+      <div aria-live="polite" className="flex flex-col items-end gap-2">
       <AnimatePresence>
         {toasts.map((t) => (
           <motion.div
             key={t.id}
+            onMouseEnter={() => pause(t.id, "hover")}
+            onMouseLeave={() => resume(t.id, "hover")}
+            onFocus={() => pause(t.id, "focus")}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) resume(t.id, "focus");
+            }}
             layout
             initial={{ opacity: 0, y: 16, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -142,6 +170,10 @@ export function Toaster() {
                 onClick={() => {
                   t.action!.onClick();
                   dismiss(t.id);
+                  // The button is going away; hand focus back to where the user was.
+                  const back = returnFocus.current;
+                  if (back?.isConnected) back.focus();
+                  returnFocus.current = null;
                 }}
               >
                 {t.action.label}
@@ -150,8 +182,10 @@ export function Toaster() {
           </motion.div>
         ))}
       </AnimatePresence>
+      </div>
     </div>
   );
+  return host ? createPortal(region, host) : region;
 }
 
 export const STATUS_LABEL = {

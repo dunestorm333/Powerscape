@@ -119,8 +119,24 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
       else patch(task, { quadrant }, `“${task.title}” is now ${QUADRANT_LABELS[quadrant]}`);
     },
     editTask: setEditing,
-    deleteTask: (task) =>
-      deleteTask.mutate(task.id, { onSuccess: (result) => writeToast(`Deleted “${task.title}”`, result), onError: fail }),
+    // Confirmed first: the row (and focus with it) goes away, so the Undo toast may be a long
+    // Tab away for keyboard users.
+    deleteTask: (task) => {
+      if (!window.confirm(`Delete “${task.title}”? You can undo this from the notification.`)) return;
+      deleteTask.mutate(task.id, {
+        onSuccess: (result) => {
+          writeToast(`Deleted “${task.title}”`, result);
+          // The row (and its focused menu button) is gone: keep focus in its phase, not on the panel.
+          if (!document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected ||
+            document.activeElement.getAttribute("role") === "dialog") {
+            scrollRef.current
+              ?.querySelector<HTMLElement>(`[data-phase-col="${task.phaseId}"] [data-add-task]`)
+              ?.focus();
+          }
+        },
+        onError: fail,
+      });
+    },
     createTask: (input) =>
       createTask.mutateAsync(input).then((result) => {
         if (result.phaseChanges.length > 0 || result.exceedsProjectEnd) writeToast(`Added “${result.task.title}”`, result);

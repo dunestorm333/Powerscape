@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { createDismissTimer, type DismissTimer } from "../lib/dismissTimer";
 import type { Zoom } from "../lib/timelineScale";
 
 export interface Toast {
@@ -19,9 +20,20 @@ interface UiState {
   toasts: Toast[];
   toast: (toast: Omit<Toast, "id">) => void;
   dismissToast: (id: number) => void;
+  /** Holds a toast open (e.g. while focused or hovered); `resumeToast` with the same reason releases it. */
+  pauseToast: (id: number, reason: string) => void;
+  resumeToast: (id: number, reason: string) => void;
+  /**
+   * Where the single toast region renders. A modal (the project focus panel) sets this to an
+   * element inside itself, so toasts stay inside its focus trap and aren't aria-hidden; null
+   * renders them in the app shell.
+   */
+  toastHost: HTMLElement | null;
+  setToastHost: (host: HTMLElement | null) => void;
 }
 
 let nextToastId = 1;
+const timers = new Map<number, DismissTimer>();
 
 export const useUiStore = create<UiState>((set, get) => ({
   zoom: "month",
@@ -37,7 +49,15 @@ export const useUiStore = create<UiState>((set, get) => ({
   toast: (toast) => {
     const id = nextToastId++;
     set({ toasts: [...get().toasts, { ...toast, id }] });
-    setTimeout(() => get().dismissToast(id), toast.action ? 8000 : 4000);
+    timers.set(id, createDismissTimer(toast.action ? 8000 : 4000, () => get().dismissToast(id)));
   },
-  dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
+  dismissToast: (id) => {
+    timers.get(id)?.cancel();
+    timers.delete(id);
+    set({ toasts: get().toasts.filter((t) => t.id !== id) });
+  },
+  pauseToast: (id, reason) => timers.get(id)?.pause(reason),
+  resumeToast: (id, reason) => timers.get(id)?.resume(reason),
+  toastHost: null,
+  setToastHost: (toastHost) => set({ toastHost }),
 }));
