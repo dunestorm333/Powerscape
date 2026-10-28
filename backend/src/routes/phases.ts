@@ -1,0 +1,78 @@
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { quadrant } from "@powerscape/shared";
+import type { DB } from "../db/sqlite.js";
+import { badRequest } from "../errors.js";
+import { requireUser } from "../middleware/auth.js";
+import { createPhase, deletePhase, listPhases, reorderPhases, updatePhase } from "../services/phaseService.js";
+import { createTask, deleteTask, getTask, listProjectTasks, listTasks, updateTask } from "../services/taskService.js";
+
+function parseId(value: string): number {
+  const id = Number(value);
+  if (!Number.isInteger(id) || id <= 0) throw badRequest("Invalid id");
+  return id;
+}
+
+const taskFilterSchema = z.object({
+  quadrant: quadrant.optional(),
+  projectId: z.coerce.number().int().positive().optional(),
+  ownerId: z.coerce.number().int().positive().optional(),
+  sla: z.enum(["at_risk", "breached"]).optional(),
+});
+
+export function phaseRoutes(app: FastifyInstance, { db }: { db: DB }): void {
+  // ---- Phases ----
+
+  app.get<{ Params: { projectId: string } }>("/api/projects/:projectId/phases", async (req) =>
+    listPhases(db, requireUser(req), parseId(req.params.projectId)),
+  );
+
+  app.post<{ Params: { projectId: string } }>("/api/projects/:projectId/phases", async (req, reply) => {
+    const phase = createPhase(db, requireUser(req), parseId(req.params.projectId), req.body);
+    reply.code(201);
+    return phase;
+  });
+
+  app.post<{ Params: { projectId: string } }>("/api/projects/:projectId/phases/reorder", async (req) =>
+    reorderPhases(db, requireUser(req), parseId(req.params.projectId), req.body),
+  );
+
+  app.patch<{ Params: { id: string } }>("/api/phases/:id", async (req) =>
+    updatePhase(db, requireUser(req), parseId(req.params.id), req.body),
+  );
+
+  app.delete<{ Params: { id: string }; Querystring: { moveTasksTo?: string } }>("/api/phases/:id", async (req) =>
+    deletePhase(
+      db,
+      requireUser(req),
+      parseId(req.params.id),
+      req.query.moveTasksTo === undefined ? null : parseId(req.query.moveTasksTo),
+    ),
+  );
+
+  // ---- Tasks ----
+
+  app.get<{ Params: { projectId: string } }>("/api/projects/:projectId/tasks", async (req) =>
+    listProjectTasks(db, requireUser(req), parseId(req.params.projectId)),
+  );
+
+  app.post<{ Params: { projectId: string } }>("/api/projects/:projectId/tasks", async (req, reply) => {
+    const result = createTask(db, requireUser(req), parseId(req.params.projectId), req.body);
+    reply.code(201);
+    return result;
+  });
+
+  app.get("/api/tasks", async (req) => listTasks(db, requireUser(req), taskFilterSchema.parse(req.query)));
+
+  app.get<{ Params: { id: string } }>("/api/tasks/:id", async (req) =>
+    getTask(db, requireUser(req), parseId(req.params.id)),
+  );
+
+  app.patch<{ Params: { id: string } }>("/api/tasks/:id", async (req) =>
+    updateTask(db, requireUser(req), parseId(req.params.id), req.body),
+  );
+
+  app.delete<{ Params: { id: string } }>("/api/tasks/:id", async (req) =>
+    deleteTask(db, requireUser(req), parseId(req.params.id)),
+  );
+}

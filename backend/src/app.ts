@@ -11,6 +11,7 @@ import type { DB } from "./db/sqlite.js";
 import { HttpError } from "./errors.js";
 import { registerAuth } from "./middleware/auth.js";
 import { authRoutes } from "./routes/auth.js";
+import { phaseRoutes } from "./routes/phases.js";
 import { projectRoutes } from "./routes/projects.js";
 import { teamRoutes } from "./routes/team.js";
 
@@ -51,6 +52,7 @@ export async function buildApp(
   authRoutes(app, { config, db });
   teamRoutes(app, { config, db });
   projectRoutes(app, { db });
+  phaseRoutes(app, { db });
 
   const staticDir = config.staticDir ? resolve(config.staticDir) : null;
   if (staticDir && existsSync(join(staticDir, "index.html"))) {

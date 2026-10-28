@@ -16,6 +16,7 @@ import { badRequest, conflict, notFound } from "../errors.js";
 import { requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
+import { createGeneralPhase } from "./phaseService.js";
 
 export interface ProjectRow {
   id: number;
@@ -154,6 +155,7 @@ export function createProject(db: DB, user: UserRow, input: ProjectCreateInput):
     // The owner is always a project admin; so is the creator, so they can keep managing it.
     upsertMember(db, id, ownerId, "admin");
     if (user.id !== ownerId) upsertMember(db, id, user.id, "admin");
+    createGeneralPhase(db, id, data.startDate);
     const row = getProjectRow(db, id);
     writeAudit(db, user.id, randomUUID(), "project_created", "project", id, null, toProjectDTO(row, "admin"));
     return toProjectDTO(row, requireProjectRole(db, user, id, "viewer"));

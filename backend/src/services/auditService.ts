@@ -6,7 +6,13 @@ export type AuditAction =
   | "project_updated"
   | "project_moved"
   | "dependency_added"
-  | "dependency_removed";
+  | "dependency_removed"
+  | "phase_created"
+  | "phase_updated"
+  | "phase_deleted"
+  | "task_created"
+  | "task_updated"
+  | "task_deleted";
 
 export interface AuditRow {
   id: number;

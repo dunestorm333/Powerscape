@@ -21,6 +21,8 @@ import { badRequest, conflict, forbidden, notFound } from "../errors.js";
 import { requireProjectRole } from "./accessService.js";
 import { writeAudit, type AuditRow } from "./auditService.js";
 import type { UserRow } from "./authService.js";
+import { recomputePhaseEnd } from "./phaseService.js";
+import { undoPhaseTaskRow } from "./phaseUndo.js";
 import { getProjectRow, toDependencyDTO, type DependencyRow, type ProjectRow } from "./projectService.js";
 
 const cal = defaultCalendar;
@@ -150,7 +152,17 @@ export function removeDependency(db: DB, user: UserRow, projectId: number, depen
   return batchId;
 }
 
-const UNDOABLE = new Set(["project_moved", "dependency_added", "dependency_removed"]);
+const UNDOABLE = new Set([
+  "project_moved",
+  "dependency_added",
+  "dependency_removed",
+  "phase_created",
+  "phase_updated",
+  "phase_deleted",
+  "task_created",
+  "task_updated",
+  "task_deleted",
+]);
 
 /**
  * Reverts one audit batch (e.g. a move plus all of its auto-shifts) and records the
@@ -165,8 +177,11 @@ export function undoBatch(db: DB, user: UserRow, batchId: string): UndoResultDTO
 
     const undoBatchId = randomUUID();
     const changes: ProjectChangeDTO[] = [];
+    const touchedPhases = new Set<number>();
     for (const row of rows) {
-      if (row.action === "project_moved") {
+      if (row.entity_type === "phase" || row.entity_type === "task") {
+        undoPhaseTaskRow(db, user.id, undoBatchId, row, touchedPhases);
+      } else if (row.action === "project_moved") {
         const from = JSON.parse(row.new_values!) as { startDate: string; predictedEndDate: string };
         const to = JSON.parse(row.old_values!) as { startDate: string; predictedEndDate: string };
         const current = getProjectRow(db, row.entity_id);
@@ -204,6 +219,7 @@ export function undoBatch(db: DB, user: UserRow, batchId: string): UndoResultDTO
       }
     }
     applyDateChanges(db, user.id, undoBatchId, changes);
+    for (const id of touchedPhases) recomputePhaseEnd(db, id);
     return { batchId: undoBatchId, changes };
   })();
 }
