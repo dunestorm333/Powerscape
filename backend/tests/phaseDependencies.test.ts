@@ -459,6 +459,57 @@ describe("deleting a phase with dependencies", () => {
     expect((await list()).phases.map((p) => p.id)).toEqual([A, B, C]);
   });
 
+  it("merging a partly done predecessor into its successor is not blocked by the phase being deleted", async () => {
+    const R = await mkPhase("Research", "2030-01-07");
+    const D = await mkPhase("Design", "2030-01-14");
+    const done = (await mkTask(R, "2030-01-07", "2030-01-08", { status: "done" })).task;
+    const started = (await mkTask(R, "2030-01-07", "2030-01-09", { status: "in_progress" })).task;
+    const open = (await mkTask(R, "2030-01-07", "2030-01-10")).task;
+    await link(D, R);
+    expect(await phase(D)).toMatchObject({ isBlocked: true, waitingOn: ["Research"] });
+    // Through the API a predecessor's tasks always start before its successor, which the
+    // task start rule refuses on its own; align the starts so only the To-do gate is exercised.
+    ctx.db.prepare("UPDATE project_phases SET start_date = '2030-01-07' WHERE id = ?").run(D);
+    const before = await dates();
+
+    const res = await del(`/api/phases/${R}?moveTasksTo=${D}`);
+    expect(res.statusCode).toBe(200);
+    const l = await list();
+    expect(l.phases.find((p) => p.id === D)).toMatchObject({ isBlocked: false, waitingOn: [] });
+    expect(l.dependencies).toEqual([]);
+    expect(l.tasks.filter((t) => t.phaseId === D).map((t) => [t.id, t.status])).toEqual([
+      [done.id, "done"],
+      [started.id, "in_progress"],
+      [open.id, "todo"],
+    ]);
+    // D is no longer waiting, so the moved To-do task's clock runs.
+    expect((await task(open.id)).slaStartedAt).not.toBeNull();
+
+    // Undo restores the phase, its link and the tasks in one step.
+    expect((await undo((res.json() as { batchId: string }).batchId)).statusCode).toBe(200);
+    expect(pairs(await list())).toEqual([[R, D]]);
+    expect((await dates()).tasks).toEqual(before.tasks);
+    // The hand-aligned start broke finish -> start; restoring the link enforces it again.
+    expect(await phase(D)).toMatchObject({ isBlocked: true, waitingOn: ["Research"], startDate: "2030-01-11" });
+  });
+
+  it("a merge target still blocked by a different incomplete phase refuses started work", async () => {
+    const R = await mkPhase("Research", "2030-01-07");
+    const D = await mkPhase("Design", "2030-01-14");
+    await mkTask(A, "2030-01-07", "2030-01-11");
+    await mkTask(R, "2030-01-07", "2030-01-09", { status: "in_progress" });
+    await link(D, R);
+    await link(D, A);
+    ctx.db.prepare("UPDATE project_phases SET start_date = '2030-01-07' WHERE id = ?").run(D);
+    const res = await del(`/api/phases/${R}?moveTasksTo=${D}`);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toMatch(/waiting on General/);
+    expect(pairs(await list())).toEqual([
+      [R, D],
+      [A, D],
+    ]);
+  });
+
   it("a successor pushed by a phase-delete move is shifted and the delete undoes in one step", async () => {
     const B = await mkPhase("B", "2030-01-07");
     const C = await mkPhase("C", "2030-01-14");

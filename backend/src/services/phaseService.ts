@@ -407,6 +407,13 @@ export function deletePhase(db: DB, user: UserRow, phaseId: number, moveTasksTo:
     const tasks = db.prepare("SELECT * FROM tasks WHERE phase_id = ? ORDER BY order_index, id").all(phaseId) as TaskRow[];
     const batchId = randomUUID();
     const w = beginPhaseWrite(db, user.id, batchId, phase.project_id);
+    // Its links go with it. They are removed first, so a target that only waited on this phase
+    // (merging two consecutive phases) is not treated as blocked by it; and audited before the
+    // phase, so undo restores the phase first, then its links, then moves the tasks back.
+    const links = db
+      .prepare("SELECT id, source_phase_id, target_phase_id FROM phase_dependencies WHERE source_phase_id = ? OR target_phase_id = ? ORDER BY id")
+      .all(phaseId, phaseId) as PhaseDependencyRow[];
+    for (const link of links) deletePhaseDependency(db, user.id, batchId, link, phase.project_id);
     let target: PhaseRow | null = null;
     if (tasks.length > 0) {
       if (moveTasksTo === null) throw conflict("This phase still has tasks. Move or delete them first.");
@@ -430,11 +437,6 @@ export function deletePhase(db: DB, user: UserRow, phaseId: number, moveTasksTo:
         writeAudit(db, user.id, batchId, "task_updated", "task", before.id, before, after);
       });
     }
-    // Its links go with it, audited before the phase so that undo restores the phase first.
-    const links = db
-      .prepare("SELECT id, source_phase_id, target_phase_id FROM phase_dependencies WHERE source_phase_id = ? OR target_phase_id = ? ORDER BY id")
-      .all(phaseId, phaseId) as PhaseDependencyRow[];
-    for (const link of links) deletePhaseDependency(db, user.id, batchId, link, phase.project_id);
     db.prepare("DELETE FROM project_phases WHERE id = ?").run(phaseId);
     writeAudit(db, user.id, batchId, "phase_deleted", "phase", phaseId, phase, null);
     compactPhaseOrder(db, user.id, batchId, phase.project_id);
