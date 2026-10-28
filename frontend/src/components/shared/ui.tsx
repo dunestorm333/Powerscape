@@ -119,7 +119,8 @@ export function Toaster() {
   const toasts = useUiStore((s) => s.toasts);
   const dismiss = useUiStore((s) => s.dismissToast);
   return (
-    <div className="pointer-events-none fixed right-4 bottom-4 z-50 flex flex-col items-end gap-2" aria-live="polite">
+    // data-toaster: dialogs treat clicks here (e.g. Undo) as inside, so they don't close.
+    <div data-toaster className="pointer-events-none fixed right-4 bottom-4 z-50 flex flex-col items-end gap-2" aria-live="polite">
       <AnimatePresence>
         {toasts.map((t) => (
           <motion.div

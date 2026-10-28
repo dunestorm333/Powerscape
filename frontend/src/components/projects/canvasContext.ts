@@ -1,0 +1,48 @@
+import type { PhaseDTO, Quadrant, TaskCreateInput, TaskDTO } from "@powerscape/shared";
+import { createContext, useContext } from "react";
+import type { OwnerOption } from "../../lib/phaseCanvas";
+
+/** What is being dragged on the phase canvas (HTML5 drag and drop). */
+export type DragItem = { kind: "task"; taskId: number; phaseId: number } | { kind: "phase"; phaseId: number };
+
+/** Where the dragged item would land: a task slot in a phase, or a phase slot in the order. */
+export type DropTarget = { kind: "task"; phaseId: number; index: number } | { kind: "phase"; index: number } | null;
+
+/** Shared state and actions of one phase canvas, so lanes and rows don't need prop chains. */
+export interface CanvasApi {
+  canEdit: boolean;
+  /** Phases in order. */
+  phases: PhaseDTO[];
+  owners: OwnerOption[];
+  defaultOwnerId: number;
+  ownerName: (id: number) => string;
+  drag: DragItem | null;
+  setDrag: (drag: DragItem | null) => void;
+  drop: DropTarget;
+  setDrop: (drop: DropTarget) => void;
+  findTask: (id: number) => TaskDTO | undefined;
+  tick: (task: TaskDTO) => void;
+  /** Moves a task to `index` among the other tasks of `phaseId`. */
+  moveTask: (task: TaskDTO, phaseId: number, index: number) => void;
+  reclassify: (task: TaskDTO, quadrant: Quadrant) => void;
+  editTask: (task: TaskDTO) => void;
+  deleteTask: (task: TaskDTO) => void;
+  createTask: (input: TaskCreateInput) => Promise<unknown>;
+  renamePhase: (phase: PhaseDTO, name: string) => void;
+  /** Moves a phase to `index` in the order. */
+  placePhase: (phaseId: number, index: number) => void;
+  deletePhase: (phase: PhaseDTO) => void;
+  /** Ends any drag, clearing the drop indicator. */
+  endDrag: () => void;
+}
+
+export const CanvasContext = createContext<CanvasApi | null>(null);
+
+export function useCanvas(): CanvasApi {
+  const api = useContext(CanvasContext);
+  if (!api) throw new Error("useCanvas must be used inside a PhaseCanvas");
+  return api;
+}
+
+export const TASK_DRAG_TYPE = "application/x-powerscape-task";
+export const PHASE_DRAG_TYPE = "application/x-powerscape-phase";

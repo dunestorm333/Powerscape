@@ -4,9 +4,13 @@ import { Pin, X } from "lucide-react";
 import { motion, useReducedMotion, type Transition, type Variants } from "motion/react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { contrastText } from "../../lib/color";
+import { progressLabel } from "../../lib/phaseCanvas";
+import { usePhaseList } from "../../queries/usePhases";
 import { useProject, useProjects } from "../../queries/useProjects";
 import { useUsers } from "../../queries/useTeam";
+import { MenuPortal } from "../shared/Menu";
 import { ErrorText, formatDate, STATUS_LABEL } from "../shared/ui";
+import { PhaseCanvas } from "./PhaseCanvas";
 import { HEADER_H, LABEL_W } from "../timeline/TimelineView";
 import { ArchiveButton, ProjectSections } from "./ProjectDetail";
 
@@ -88,6 +92,9 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
   const { data: list } = useProjects();
   const { data: detail, error, isLoading } = useProject(projectId);
   const { data: users = [] } = useUsers();
+  const { data: phaseList } = usePhaseList(projectId);
+  const [view, setView] = useState<"phases" | "details">("phases");
+  const [portal, setPortal] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const onResize = () => setRect(panelRect());
@@ -115,7 +122,19 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
           />
         </Dialog.Overlay>
 
-        <Dialog.Content asChild forceMount aria-describedby={undefined}>
+        <Dialog.Content
+          asChild
+          forceMount
+          aria-describedby={undefined}
+          // Menus, inline editors and forms inside the panel handle Esc themselves (closing just them).
+          onEscapeKeyDown={(e) => {
+            if ((document.activeElement as HTMLElement | null)?.closest("[data-esc-local]")) e.preventDefault();
+          }}
+          // Toasts (and their Undo) live outside the panel; using them must not close it.
+          onInteractOutside={(e) => {
+            if ((e.target as HTMLElement | null)?.closest?.("[data-toaster]")) e.preventDefault();
+          }}
+        >
           <motion.div
             className="project-accent fixed z-[35] outline-none"
             style={
@@ -158,7 +177,7 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
                 className="flex shrink-0 flex-wrap items-start justify-between gap-4 px-6 py-5"
                 style={{ background: color, color: onColor }}
               >
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="text-xs font-semibold tracking-wide uppercase opacity-70">Project</div>
                   <Dialog.Title className="truncate text-2xl font-semibold">{project?.name ?? "Loading…"}</Dialog.Title>
                   {project && (
@@ -178,6 +197,30 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
                       <span>Your role: {project.myRole}</span>
                     </div>
                   )}
+                  {phaseList && (
+                    <div className="mt-3 flex max-w-md items-center gap-3 text-sm">
+                      <div
+                        className="h-2 flex-1 overflow-hidden rounded-full bg-black/20"
+                        role="progressbar"
+                        aria-label="Project progress"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={phaseList.progress.percent ?? undefined}
+                        aria-valuetext={progressLabel(phaseList.progress)}
+                      >
+                        <motion.div
+                          className="h-full rounded-full"
+                          style={{ background: onColor }}
+                          initial={false}
+                          animate={{ width: `${phaseList.progress.percent ?? 0}%` }}
+                          transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 200, damping: 30 }}
+                        />
+                      </div>
+                      <span className="shrink-0 font-semibold tabular-nums">
+                        {phaseList.progress.percent === null ? "No tasks" : `${phaseList.progress.percent}%`}
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   {project?.myRole === "admin" && project.status !== "archived" && <ArchiveButton project={project} />}
@@ -190,16 +233,47 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
                 </div>
               </header>
 
-              <div className="min-h-0 flex-1 overflow-y-auto p-6">
-                <div className="mx-auto max-w-6xl">
-                  {detail ? (
-                    <ProjectSections detail={detail} />
-                  ) : isLoading ? (
-                    <p className="text-zinc-400">Loading…</p>
+              <div role="tablist" aria-label="Project view" className="flex shrink-0 gap-1 border-b border-zinc-800 px-6 pt-2">
+                {(["phases", "details"] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    role="tab"
+                    id={`focus-tab-${v}`}
+                    aria-selected={view === v}
+                    aria-controls={`focus-panel-${v}`}
+                    onClick={() => setView(v)}
+                    className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
+                      view === v ? "border-indigo-500 text-zinc-100" : "border-transparent text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {v === "phases" ? "Phases" : "Details"}
+                  </button>
+                ))}
+              </div>
+
+              <div
+                ref={setPortal}
+                className="relative min-h-0 flex-1"
+                role="tabpanel"
+                id={`focus-panel-${view}`}
+                aria-labelledby={`focus-tab-${view}`}
+              >
+                <MenuPortal container={portal}>
+                  {!detail ? (
+                    <div className="p-6">
+                      {isLoading ? <p className="text-zinc-400">Loading…</p> : <ErrorText error={error ?? new Error("Project not found")} />}
+                    </div>
+                  ) : view === "phases" ? (
+                    <PhaseCanvas detail={detail} />
                   ) : (
-                    <ErrorText error={error ?? new Error("Project not found")} />
+                    <div className="h-full overflow-y-auto p-6">
+                      <div className="mx-auto max-w-6xl">
+                        <ProjectSections detail={detail} />
+                      </div>
+                    </div>
                   )}
-                </div>
+                </MenuPortal>
               </div>
             </motion.div>
           </motion.div>
