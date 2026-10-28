@@ -22,7 +22,8 @@ import { requireProjectRole } from "./accessService.js";
 import { writeAudit, type AuditRow } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { recomputePhaseEnd } from "./phaseService.js";
-import { undoPhaseTaskRow } from "./phaseUndo.js";
+import { beginPhaseWrite, completePhaseWrite, type PhaseWrite } from "./phaseSchedule.js";
+import { undoPhaseDependencyRow, undoPhaseTaskRow } from "./phaseUndo.js";
 import { getProjectRow, toDependencyDTO, type DependencyRow, type ProjectRow } from "./projectService.js";
 
 const cal = defaultCalendar;
@@ -162,7 +163,11 @@ const UNDOABLE = new Set([
   "task_created",
   "task_updated",
   "task_deleted",
+  "phase_dependency_added",
+  "phase_dependency_removed",
 ]);
+
+const PHASE_ENTITIES = new Set(["phase", "task", "phase_dependency"]);
 
 /**
  * Reverts one audit batch (e.g. a move plus all of its auto-shifts) and records the
@@ -178,9 +183,22 @@ export function undoBatch(db: DB, user: UserRow, batchId: string): UndoResultDTO
     const undoBatchId = randomUUID();
     const changes: ProjectChangeDTO[] = [];
     const touchedPhases = new Set<number>();
+    // Phase blocked states before the undo, per project, so (un)blocking caused by the undo is
+    // applied like any other change; restored phase links may need their dependents pushed.
+    const phaseWrites = new Map<number, PhaseWrite>();
+    const restoredLinks = new Map<number, Set<number>>();
+    for (const row of rows) {
+      if (!PHASE_ENTITIES.has(row.entity_type)) continue;
+      const { project_id } = JSON.parse((row.old_values ?? row.new_values)!) as { project_id: number };
+      if (!phaseWrites.has(project_id)) phaseWrites.set(project_id, beginPhaseWrite(db, user.id, undoBatchId, project_id));
+    }
     for (const row of rows) {
       if (row.entity_type === "phase" || row.entity_type === "task") {
         undoPhaseTaskRow(db, user, undoBatchId, row, touchedPhases);
+      } else if (row.entity_type === "phase_dependency") {
+        undoPhaseDependencyRow(db, user, undoBatchId, row, (projectId, predecessorId) => {
+          restoredLinks.set(projectId, (restoredLinks.get(projectId) ?? new Set<number>()).add(predecessorId));
+        });
       } else if (row.action === "project_moved") {
         const from = JSON.parse(row.new_values!) as { startDate: string; predictedEndDate: string };
         const to = JSON.parse(row.old_values!) as { startDate: string; predictedEndDate: string };
@@ -220,6 +238,7 @@ export function undoBatch(db: DB, user: UserRow, batchId: string): UndoResultDTO
     }
     applyDateChanges(db, user.id, undoBatchId, changes);
     for (const id of touchedPhases) recomputePhaseEnd(db, id);
+    for (const [projectId, w] of phaseWrites) completePhaseWrite(w, { shiftFrom: restoredLinks.get(projectId) ?? [] });
     return { batchId: undoBatchId, changes };
   })();
 }

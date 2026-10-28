@@ -5,7 +5,21 @@ import type { DB } from "../db/sqlite.js";
 import { badRequest } from "../errors.js";
 import { requireUser } from "../middleware/auth.js";
 import { createPhase, deletePhase, listPhases, reorderPhases, updatePhase } from "../services/phaseService.js";
-import { createTask, deleteTask, getTask, listProjectTasks, listTasks, updateTask } from "../services/taskService.js";
+import {
+  addPhaseDependency,
+  movePhase,
+  previewPhaseShift,
+  removePhaseDependency,
+} from "../services/phaseDependencyService.js";
+import {
+  createTask,
+  deleteTask,
+  getTask,
+  listProjectTasks,
+  listTasks,
+  previewTaskDates,
+  updateTask,
+} from "../services/taskService.js";
 
 function parseId(value: string): number {
   const id = Number(value);
@@ -50,7 +64,31 @@ export function phaseRoutes(app: FastifyInstance, { db }: { db: DB }): void {
     ),
   );
 
+  // ---- Shifting phases and phase dependencies ----
+
+  app.post<{ Params: { id: string } }>("/api/phases/:id/move/preview", async (req) =>
+    previewPhaseShift(db, requireUser(req), parseId(req.params.id), req.body),
+  );
+
+  app.post<{ Params: { id: string } }>("/api/phases/:id/move", async (req) =>
+    movePhase(db, requireUser(req), parseId(req.params.id), req.body),
+  );
+
+  app.post<{ Params: { id: string } }>("/api/phases/:id/dependencies", async (req, reply) => {
+    const result = addPhaseDependency(db, requireUser(req), parseId(req.params.id), req.body);
+    reply.code(201);
+    return result;
+  });
+
+  app.delete<{ Params: { id: string; depId: string } }>("/api/phases/:id/dependencies/:depId", async (req) =>
+    removePhaseDependency(db, requireUser(req), parseId(req.params.id), parseId(req.params.depId)),
+  );
+
   // ---- Tasks ----
+
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/dates/preview", async (req) =>
+    previewTaskDates(db, requireUser(req), parseId(req.params.id), req.body),
+  );
 
   app.get<{ Params: { projectId: string } }>("/api/projects/:projectId/tasks", async (req) =>
     listProjectTasks(db, requireUser(req), parseId(req.params.projectId)),

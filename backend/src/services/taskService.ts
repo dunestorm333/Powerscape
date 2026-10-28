@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import {
   taskCreateSchema,
+  taskDatesSchema,
   taskUpdateSchema,
   type PhaseDTO,
+  type PhaseMoveResultDTO,
   type Quadrant,
   type TaskDTO,
 } from "@powerscape/shared";
@@ -11,14 +13,12 @@ import { badRequest } from "../errors.js";
 import { projectRoleFor, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
-import { getProjectRow } from "./projectService.js";
+import { beginPhaseWrite, completePhaseWrite, dryRun, requireUnblocked, type PhaseScheduleResult } from "./phaseSchedule.js";
 import {
   completionPatch,
   getPhaseRow,
   getTaskRow,
   isPhaseBlocked,
-  loadPhaseList,
-  recomputePhaseEnd,
   slaClock,
   slaPresetDays,
   toTaskDTO,
@@ -27,20 +27,22 @@ import {
   type TaskRow,
 } from "./phaseService.js";
 
-export interface TaskResultDTO {
+/**
+ * `phases`: every phase whose tasks, progress, end date, schedule or blocked state this change
+ * touched. `phaseChanges`/`taskChanges`: dependent phases (and their tasks) pushed later because
+ * a phase end moved. `exceedsProjectEnd`: a phase now ends after the project, so the UI can
+ * offer to extend the project.
+ */
+export interface TaskResultDTO extends PhaseScheduleResult {
   task: TaskDTO;
-  /** Every phase whose tasks, progress or end date this change touched. */
-  phases: PhaseDTO[];
-  /** True when a phase now ends after the project does, so the UI can offer to extend the project. */
-  exceedsProjectEnd: boolean;
   batchId: string;
 }
 
-export interface TaskDeleteResult {
-  phases: PhaseDTO[];
-  exceedsProjectEnd: boolean;
+export interface TaskDeleteResult extends PhaseScheduleResult {
   batchId: string;
 }
+
+export type TaskDatesPreviewDTO = PhaseMoveResultDTO & { phases: PhaseDTO[] };
 
 /** Writes a task row and audits the change. */
 function saveTask(db: DB, userId: number, batchId: string, before: TaskRow, patch: Partial<TaskRow>): TaskRow {
@@ -83,13 +85,6 @@ function checkTaskDates(phase: PhaseRow, startDate: string, dueDate: string): vo
   if (startDate < phase.start_date) throw badRequest(`A task can't start before its phase starts (${phase.start_date})`);
 }
 
-function finish(db: DB, projectId: number, touched: Set<number>): { phases: PhaseDTO[]; exceedsProjectEnd: boolean } {
-  for (const id of touched) recomputePhaseEnd(db, id);
-  const projectEnd = getProjectRow(db, projectId).predicted_end_date;
-  const phases = loadPhaseList(db, projectId).phases.filter((p) => touched.has(p.id));
-  return { phases, exceedsProjectEnd: phases.some((p) => p.endDate !== null && p.endDate > projectEnd) };
-}
-
 export function createTask(db: DB, user: UserRow, projectId: number, input: unknown): TaskResultDTO {
   const data = taskCreateSchema.parse(input);
   requireProjectRole(db, user, projectId, "editor");
@@ -99,6 +94,9 @@ export function createTask(db: DB, user: UserRow, projectId: number, input: unkn
     checkTaskDates(phase, data.startDate, data.dueDate);
     const ownerId = data.ownerId ?? user.id;
     ownerOk(db, projectId, ownerId);
+    if (data.status !== "todo") requireUnblocked(db, phase);
+    const batchId = randomUUID();
+    const w = beginPhaseWrite(db, user.id, batchId, projectId);
 
     const now = nowISO();
     const { at, moves } = planOrder(db, phase.id, null, undefined);
@@ -135,10 +133,12 @@ export function createTask(db: DB, user: UserRow, projectId: number, input: unkn
         .run(insertable).lastInsertRowid,
     );
     const created = getTaskRow(db, id);
-    const batchId = randomUUID();
     writeAudit(db, user.id, batchId, "task_created", "task", id, null, created);
     applySiblingOrder(db, user.id, batchId, moves);
-    return { task: toTaskDTO(created), ...finish(db, projectId, new Set([phase.id])), batchId };
+    // A task past the phase end moves the end, which can push dependent phases; a new open task
+    // in a completed phase re-blocks its successors.
+    const result = completePhaseWrite(w, { touched: [phase.id], shiftFrom: [phase.id] });
+    return { task: toTaskDTO(created), ...result, batchId };
   })();
 }
 
@@ -160,6 +160,11 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
       checkTaskDates(phase, startDate, dueDate);
     }
     if (data.ownerId !== undefined && data.ownerId !== before.owner_id) ownerOk(db, before.project_id, data.ownerId);
+    const status = data.status ?? before.status;
+    // To-do gate: a blocked phase's tasks can't leave To do, and started work can't move into one.
+    if (status !== "todo" && (before.status === "todo" || phaseChanged)) requireUnblocked(db, phase);
+    const batchId = randomUUID();
+    const w = beginPhaseWrite(db, user.id, batchId, before.project_id);
 
     const patch: Partial<TaskRow> = {};
     if (data.title !== undefined) patch.title = data.title;
@@ -169,7 +174,6 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
     patch.start_date = startDate;
     patch.due_date = dueDate;
 
-    const status = data.status ?? before.status;
     const quadrantChanged = data.quadrant !== undefined && data.quadrant !== before.eisenhower_quadrant;
     if (quadrantChanged) {
       patch.eisenhower_quadrant = data.quadrant!;
@@ -188,7 +192,6 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
     }
     Object.assign(patch, completionPatch(before, { status, sla_due_date: before.sla_due_date }));
 
-    const batchId = randomUUID();
     const reorder = phaseChanged || data.orderIndex !== undefined;
     const order = reorder
       ? planOrder(db, phase.id, taskId, data.orderIndex)
@@ -202,7 +205,9 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
     if (phaseChanged) {
       applySiblingOrder(db, user.id, batchId, planOrder(db, before.phase_id, null, undefined).moves);
     }
-    return { task: toTaskDTO(after), ...finish(db, before.project_id, touched), batchId };
+    const datesMoved = phaseChanged || startDate !== before.start_date || dueDate !== before.due_date;
+    const result = completePhaseWrite(w, { touched, shiftFrom: datesMoved ? touched : [] });
+    return { task: toTaskDTO(getTaskRow(db, taskId)), ...result, batchId };
   })();
 }
 
@@ -211,11 +216,24 @@ export function deleteTask(db: DB, user: UserRow, taskId: number): TaskDeleteRes
   requireProjectRole(db, user, before.project_id, "editor");
   return db.transaction(() => {
     const batchId = randomUUID();
+    const w = beginPhaseWrite(db, user.id, batchId, before.project_id);
     db.prepare("DELETE FROM tasks WHERE id = ?").run(taskId);
     writeAudit(db, user.id, batchId, "task_deleted", "task", taskId, before, null);
     applySiblingOrder(db, user.id, batchId, planOrder(db, before.phase_id, null, undefined).moves);
-    return { ...finish(db, before.project_id, new Set([before.phase_id])), batchId };
+    // Deleting the last open task can complete the phase and unblock its successors.
+    return { ...completePhaseWrite(w, { touched: [before.phase_id] }), batchId };
   })();
+}
+
+/**
+ * Preview of a task date change (spec §6.1 POST /api/tasks/:id/dates/preview): the dependent
+ * phases that would shift and whether the project must extend. A dry run of the PATCH itself,
+ * so it always matches what the PATCH then applies.
+ */
+export function previewTaskDates(db: DB, user: UserRow, taskId: number, input: unknown): TaskDatesPreviewDTO {
+  const data = taskDatesSchema.parse(input);
+  const { phaseChanges, taskChanges, exceedsProjectEnd, phases } = dryRun(db, () => updateTask(db, user, taskId, data));
+  return { phaseChanges, taskChanges, exceedsProjectEnd, phases };
 }
 
 export function getTask(db: DB, user: UserRow, taskId: number): TaskDTO {

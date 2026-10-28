@@ -12,7 +12,9 @@ export type AuditAction =
   | "phase_deleted"
   | "task_created"
   | "task_updated"
-  | "task_deleted";
+  | "task_deleted"
+  | "phase_dependency_added"
+  | "phase_dependency_removed";
 
 export interface AuditRow {
   id: number;
@@ -26,6 +28,27 @@ export interface AuditRow {
   created_at: string;
 }
 
+type Kind = "create" | "update" | "delete";
+
+/** Entity types whose rows are coalesced to one audit row per entity per batch. */
+const COALESCED: Record<string, Record<Kind, AuditAction>> = {
+  phase: { create: "phase_created", update: "phase_updated", delete: "phase_deleted" },
+  task: { create: "task_created", update: "task_updated", delete: "task_deleted" },
+  phase_dependency: { create: "phase_dependency_added", update: "phase_dependency_added", delete: "phase_dependency_removed" },
+};
+
+function kindOf(action: AuditAction): Kind {
+  if (action.endsWith("_created") || action.endsWith("_added")) return "create";
+  if (action.endsWith("_deleted") || action.endsWith("_removed")) return "delete";
+  return "update";
+}
+
+/**
+ * Records one change in a batch. Phase, task and phase-dependency changes are coalesced: when
+ * one action touches the same row twice (e.g. a phase shifted and then unblocked), the batch
+ * keeps a single row from the first old value to the last new value, so undo reverts it in one
+ * step and its "unchanged since" check compares against the final state.
+ */
 export function writeAudit(
   db: DB,
   userId: number,
@@ -36,6 +59,27 @@ export function writeAudit(
   oldValues: unknown,
   newValues: unknown,
 ): void {
+  const actions = COALESCED[entityType];
+  if (actions) {
+    const prev = db
+      .prepare("SELECT id, action FROM audit_log WHERE batch_id = ? AND entity_type = ? AND entity_id = ?")
+      .get(batchId, entityType, entityId) as Pick<AuditRow, "id" | "action"> | undefined;
+    if (prev) {
+      const first = kindOf(prev.action);
+      const last = kindOf(action);
+      if (first === "create" && last === "delete") {
+        db.prepare("DELETE FROM audit_log WHERE id = ?").run(prev.id);
+        return;
+      }
+      const merged: Kind = first === "create" ? "create" : last === "delete" ? "delete" : "update";
+      db.prepare("UPDATE audit_log SET action = ?, new_values = ? WHERE id = ?").run(
+        actions[merged],
+        newValues === null ? null : JSON.stringify(newValues),
+        prev.id,
+      );
+      return;
+    }
+  }
   db.prepare(
     `INSERT INTO audit_log (user_id, batch_id, action, entity_type, entity_id, old_values, new_values)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,

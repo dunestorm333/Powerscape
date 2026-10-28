@@ -26,6 +26,8 @@ import { badRequest, conflict, notFound } from "../errors.js";
 import { requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
+import { deletePhaseDependency, type PhaseDependencyRow } from "./phaseDependencyService.js";
+import { beginPhaseWrite, completePhaseWrite, requireUnblocked, type PhaseScheduleResult } from "./phaseSchedule.js";
 import { getProjectRow } from "./projectService.js";
 
 const cal = defaultCalendar;
@@ -148,7 +150,6 @@ export function recomputePhaseEnd(db: DB, phaseId: number): void {
 
 // ---- Dependencies, progress and DTOs ----
 
-/** Read-only for now: the dependency endpoints arrive with phase dependencies. */
 function loadDependencies(db: DB, projectId: number): PhaseDependencyDTO[] {
   return (
     db
@@ -393,10 +394,8 @@ function compactPhaseOrder(db: DB, userId: number, batchId: string, projectId: n
   });
 }
 
-export interface PhaseDeleteResult {
+export interface PhaseDeleteResult extends PhaseScheduleResult {
   batchId: string;
-  /** The phases that received tasks, with their new end dates. */
-  phases: PhaseDTO[];
 }
 
 export function deletePhase(db: DB, user: UserRow, phaseId: number, moveTasksTo: number | null): PhaseDeleteResult {
@@ -407,6 +406,7 @@ export function deletePhase(db: DB, user: UserRow, phaseId: number, moveTasksTo:
     if (phaseCount <= 1) throw conflict("A project needs at least one phase");
     const tasks = db.prepare("SELECT * FROM tasks WHERE phase_id = ? ORDER BY order_index, id").all(phaseId) as TaskRow[];
     const batchId = randomUUID();
+    const w = beginPhaseWrite(db, user.id, batchId, phase.project_id);
     let target: PhaseRow | null = null;
     if (tasks.length > 0) {
       if (moveTasksTo === null) throw conflict("This phase still has tasks. Move or delete them first.");
@@ -419,6 +419,8 @@ export function deletePhase(db: DB, user: UserRow, phaseId: number, moveTasksTo:
       }
       const base = db.prepare("SELECT COUNT(*) FROM tasks WHERE phase_id = ?").pluck().get(target.id) as number;
       const clockBlocked = isPhaseBlocked(db, target);
+      // To-do gate: started or finished work can't move into a blocked phase.
+      if (clockBlocked && tasks.some((t) => t.status !== "todo")) requireUnblocked(db, target);
       tasks.forEach((before, i) => {
         const after: TaskRow = { ...before, phase_id: target!.id, order_index: base + i, updated_at: nowISO() };
         if (before.sla_days !== null && before.status !== "done") {
@@ -427,12 +429,18 @@ export function deletePhase(db: DB, user: UserRow, phaseId: number, moveTasksTo:
         writeTaskRow(db, after);
         writeAudit(db, user.id, batchId, "task_updated", "task", before.id, before, after);
       });
-      recomputePhaseEnd(db, target.id);
     }
+    // Its links go with it, audited before the phase so that undo restores the phase first.
+    const links = db
+      .prepare("SELECT id, source_phase_id, target_phase_id FROM phase_dependencies WHERE source_phase_id = ? OR target_phase_id = ? ORDER BY id")
+      .all(phaseId, phaseId) as PhaseDependencyRow[];
+    for (const link of links) deletePhaseDependency(db, user.id, batchId, link, phase.project_id);
     db.prepare("DELETE FROM project_phases WHERE id = ?").run(phaseId);
     writeAudit(db, user.id, batchId, "phase_deleted", "phase", phaseId, phase, null);
     compactPhaseOrder(db, user.id, batchId, phase.project_id);
-    const list = loadPhaseList(db, phase.project_id);
-    return { batchId, phases: list.phases.filter((p) => p.id === target?.id) };
+    // Moved tasks can push the target's end (and its dependents) later, or re-block successors.
+    const into = target ? [target.id] : [];
+    const result = completePhaseWrite(w, { touched: into, shiftFrom: into });
+    return { batchId, ...result };
   })();
 }

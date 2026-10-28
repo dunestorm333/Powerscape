@@ -1,8 +1,15 @@
+import { wouldCreateCycle } from "@powerscape/shared";
 import { nowISO, type DB } from "../db/sqlite.js";
 import { conflict } from "../errors.js";
 import { requireProjectRole } from "./accessService.js";
 import type { UserRow } from "./authService.js";
 import { writeAudit, type AuditRow } from "./auditService.js";
+import {
+  deletePhaseDependency,
+  getPhaseDependencyRow,
+  type PhaseDependencySnapshot,
+} from "./phaseDependencyService.js";
+import { loadPhaseDependencies } from "./phaseSchedule.js";
 import {
   insertPhaseRow,
   insertTaskRow,
@@ -66,12 +73,59 @@ export function undoPhaseTaskRow(db: DB, user: UserRow, undoBatchId: string, row
       if (!phase) throw conflict("The phase this task was in no longer exists");
       writeTaskRow(db, { ...oldValues, updated_at: nowISO() });
     } else {
-      // The phase end is derived from the tasks, so keep whatever it is now.
-      writePhaseRow(db, { ...oldValues, end_date: current.end_date, updated_at: nowISO() });
+      // The phase end is derived from the tasks and recomputed once the batch is reverted; until
+      // then take the snapshot's end, which is consistent with the restored start (a shifted
+      // phase's start and end move together).
+      writePhaseRow(db, { ...oldValues, updated_at: nowISO() });
     }
     const restored = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(row.entity_id);
     writeAudit(db, userId, undoBatchId, updatedAction, row.entity_type, row.entity_id, current, restored);
     touch(current);
     touch(oldValues);
   }
+}
+
+/**
+ * Reverts one phase-dependency audit row (added -> removed, removed -> restored), re-checking
+ * editor access first. A restored link reports its predecessor through `restored` so the caller
+ * can push dependents that no longer satisfy it.
+ */
+export function undoPhaseDependencyRow(
+  db: DB,
+  user: UserRow,
+  undoBatchId: string,
+  row: AuditRow,
+  restored: (projectId: number, predecessorId: number) => void,
+): void {
+  const values = JSON.parse((row.old_values ?? row.new_values)!) as PhaseDependencySnapshot;
+  requireProjectRole(db, user, values.project_id, "editor");
+  if (row.action === "phase_dependency_added") {
+    const current = getPhaseDependencyRow(db, row.entity_id);
+    if (!current) throw conflict("That phase link has already been removed");
+    deletePhaseDependency(db, user.id, undoBatchId, current, values.project_id);
+    return;
+  }
+  const phases = db
+    .prepare("SELECT COUNT(*) FROM project_phases WHERE id IN (?, ?) AND project_id = ?")
+    .pluck()
+    .get(values.source_phase_id, values.target_phase_id, values.project_id) as number;
+  if (phases !== 2) throw conflict("One of the phases in that link no longer exists");
+  const edges = loadPhaseDependencies(db, values.project_id);
+  if (edges.some((d) => d.sourcePhaseId === values.source_phase_id && d.targetPhaseId === values.target_phase_id)) {
+    throw conflict("These phases are already linked");
+  }
+  const asProjectEdges = edges.map((d) => ({ sourceProjectId: d.sourcePhaseId, targetProjectId: d.targetPhaseId }));
+  if (wouldCreateCycle(asProjectEdges, values.source_phase_id, values.target_phase_id)) {
+    throw conflict("Restoring that link would now create a circular dependency");
+  }
+  // Keep the original id when it is still free, so the link reads the same after undo.
+  const taken = getPhaseDependencyRow(db, values.id) !== undefined;
+  const id = Number(
+    db
+      .prepare("INSERT INTO phase_dependencies (id, source_phase_id, target_phase_id) VALUES (?, ?, ?)")
+      .run(taken ? null : values.id, values.source_phase_id, values.target_phase_id).lastInsertRowid,
+  );
+  const snapshot: PhaseDependencySnapshot = { ...values, id };
+  writeAudit(db, user.id, undoBatchId, "phase_dependency_added", "phase_dependency", id, null, snapshot);
+  restored(values.project_id, values.source_phase_id);
 }

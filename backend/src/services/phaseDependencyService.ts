@@ -1,0 +1,156 @@
+import { randomUUID } from "node:crypto";
+import {
+  defaultCalendar,
+  earliestPhaseStart,
+  phaseDependencyCreateSchema,
+  phaseMoveSchema,
+  previewPhaseMove,
+  wouldCreateCycle,
+  type PhaseDTO,
+  type PhaseDependencyDTO,
+  type PhaseMoveResultDTO,
+} from "@powerscape/shared";
+import type { DB } from "../db/sqlite.js";
+import { badRequest, conflict, notFound } from "../errors.js";
+import { requireProjectRole } from "./accessService.js";
+import { writeAudit } from "./auditService.js";
+import type { UserRow } from "./authService.js";
+import {
+  applyPhaseShift,
+  beginPhaseWrite,
+  completePhaseWrite,
+  dryRun,
+  loadPhaseDependencies,
+  loadProjectSchedule,
+  type PhaseScheduleResult,
+} from "./phaseSchedule.js";
+import { getPhaseRow, type PhaseRow } from "./phaseService.js";
+
+const cal = defaultCalendar;
+
+export interface PhaseDependencyRow {
+  id: number;
+  source_phase_id: number;
+  target_phase_id: number;
+}
+
+/** What the audit log stores for a phase dependency; project_id lets undo re-check access. */
+export interface PhaseDependencySnapshot extends PhaseDependencyRow {
+  project_id: number;
+}
+
+export type PhaseMoveResult = PhaseMoveResultDTO & { phases: PhaseDTO[] };
+
+export interface PhaseDependencyResult extends PhaseScheduleResult {
+  dependency: PhaseDependencyDTO;
+  batchId: string;
+}
+
+export interface PhaseDependencyRemoveResult {
+  phases: PhaseDTO[];
+  batchId: string;
+}
+
+export function toPhaseDependencyDTO(row: PhaseDependencyRow): PhaseDependencyDTO {
+  return { id: row.id, sourcePhaseId: row.source_phase_id, targetPhaseId: row.target_phase_id };
+}
+
+export function getPhaseDependencyRow(db: DB, id: number): PhaseDependencyRow | undefined {
+  return db.prepare("SELECT id, source_phase_id, target_phase_id FROM phase_dependencies WHERE id = ?").get(id) as
+    | PhaseDependencyRow
+    | undefined;
+}
+
+// ---- Shifting a phase ----
+
+/**
+ * Shifts a phase to start on `startDate`, carrying its tasks by the same working days and
+ * pushing dependents later. A phase can't start before its predecessors end (finish -> start):
+ * moving it earlier than that is refused with the earliest allowed start.
+ */
+export function movePhase(db: DB, user: UserRow, phaseId: number, input: unknown): PhaseMoveResult {
+  const data = phaseMoveSchema.parse(input);
+  const phase = getPhaseRow(db, phaseId);
+  requireProjectRole(db, user, phase.project_id, "editor");
+  return db.transaction(() => {
+    const batchId = randomUUID();
+    const w = beginPhaseWrite(db, user.id, batchId, phase.project_id);
+    const schedule = loadProjectSchedule(db, phase.project_id);
+    const earliest = earliestPhaseStart(phaseId, schedule.phases, schedule.dependencies, cal);
+    if (earliest !== null && data.startDate < earliest) {
+      throw conflict(`This phase can't start before its predecessors end; the earliest start is ${earliest}`, {
+        earliestStart: earliest,
+      });
+    }
+    const shift = previewPhaseMove(phaseId, data.startDate, schedule.phases, schedule.tasks, schedule.dependencies, cal);
+    applyPhaseShift(db, user.id, batchId, phase.project_id, shift);
+    const result = completePhaseWrite(w, { touched: shift.phaseChanges.map((c) => c.phaseId), applied: shift });
+    return { ...result, batchId };
+  })();
+}
+
+/** Dry run of movePhase: the same changes, nothing written. */
+export function previewPhaseShift(db: DB, user: UserRow, phaseId: number, input: unknown): PhaseMoveResult {
+  const { batchId: _batchId, ...result } = dryRun(db, () => movePhase(db, user, phaseId, input));
+  return result;
+}
+
+// ---- Dependencies ----
+
+function snapshot(row: PhaseDependencyRow, projectId: number): PhaseDependencySnapshot {
+  return { id: row.id, project_id: projectId, source_phase_id: row.source_phase_id, target_phase_id: row.target_phase_id };
+}
+
+/** Adds `predecessorId` as a finish -> start predecessor of `phaseId` (same project, no cycles). */
+export function addPhaseDependency(db: DB, user: UserRow, phaseId: number, input: unknown): PhaseDependencyResult {
+  const data = phaseDependencyCreateSchema.parse(input);
+  const successor = getPhaseRow(db, phaseId);
+  requireProjectRole(db, user, successor.project_id, "editor");
+  return db.transaction(() => {
+    const predecessor = db.prepare("SELECT * FROM project_phases WHERE id = ?").get(data.predecessorId) as PhaseRow | undefined;
+    // Another project's phase is reported exactly like a missing one.
+    if (!predecessor || predecessor.project_id !== successor.project_id) throw notFound("Phase not found");
+    const existing = loadPhaseDependencies(db, successor.project_id);
+    if (existing.some((d) => d.sourcePhaseId === predecessor.id && d.targetPhaseId === successor.id)) {
+      throw conflict("These phases are already linked");
+    }
+    const edges = existing.map((d) => ({ sourceProjectId: d.sourcePhaseId, targetProjectId: d.targetPhaseId }));
+    if (wouldCreateCycle(edges, predecessor.id, successor.id)) {
+      throw badRequest("That link would create a circular dependency");
+    }
+
+    const batchId = randomUUID();
+    const w = beginPhaseWrite(db, user.id, batchId, successor.project_id);
+    const id = Number(
+      db
+        .prepare("INSERT INTO phase_dependencies (source_phase_id, target_phase_id) VALUES (?, ?)")
+        .run(predecessor.id, successor.id).lastInsertRowid,
+    );
+    const row = getPhaseDependencyRow(db, id)!;
+    writeAudit(db, user.id, batchId, "phase_dependency_added", "phase_dependency", id, null, snapshot(row, successor.project_id));
+    // The new link may already be violated: push everything downstream of the predecessor.
+    const result = completePhaseWrite(w, { touched: [successor.id], shiftFrom: [predecessor.id] });
+    return { dependency: toPhaseDependencyDTO(row), ...result, batchId };
+  })();
+}
+
+/** Removes a dependency attached to `phaseId` (as predecessor or successor). */
+export function removePhaseDependency(db: DB, user: UserRow, phaseId: number, dependencyId: number): PhaseDependencyRemoveResult {
+  const phase = getPhaseRow(db, phaseId);
+  requireProjectRole(db, user, phase.project_id, "editor");
+  return db.transaction(() => {
+    const row = getPhaseDependencyRow(db, dependencyId);
+    if (!row || (row.source_phase_id !== phaseId && row.target_phase_id !== phaseId)) throw notFound("Dependency not found");
+    const batchId = randomUUID();
+    const w = beginPhaseWrite(db, user.id, batchId, phase.project_id);
+    deletePhaseDependency(db, user.id, batchId, row, phase.project_id);
+    const { phases } = completePhaseWrite(w, { touched: [row.target_phase_id] });
+    return { phases, batchId };
+  })();
+}
+
+/** Deletes and audits one dependency row (also used when a phase is deleted). */
+export function deletePhaseDependency(db: DB, userId: number, batchId: string, row: PhaseDependencyRow, projectId: number): void {
+  db.prepare("DELETE FROM phase_dependencies WHERE id = ?").run(row.id);
+  writeAudit(db, userId, batchId, "phase_dependency_removed", "phase_dependency", row.id, snapshot(row, projectId), null);
+}
