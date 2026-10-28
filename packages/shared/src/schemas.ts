@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { isValidDate } from "./calendar.js";
+import { DEFAULT_QUADRANT, QUADRANTS } from "./eisenhower.js";
+import { TASK_STATUSES } from "./phases.js";
 
 export const isoDate = z.string().refine(isValidDate, "Must be a date in YYYY-MM-DD format");
 
@@ -109,3 +111,109 @@ export type ProjectUpdateInput = z.input<typeof projectUpdateSchema>;
 export type MoveInput = z.input<typeof moveSchema>;
 export type DependencyCreateInput = z.input<typeof dependencyCreateSchema>;
 export type MemberAddInput = z.input<typeof memberAddSchema>;
+
+// ---- Phase 3: tasks, project phases, stakeholders, notifications ----
+
+export const quadrant = z.enum(QUADRANTS);
+export const taskStatus = z.enum(TASK_STATUSES);
+export const stakeholderRole = z.enum(["reviewer", "approver", "notify", "cc"]);
+export const notificationType = z.enum([
+  "project_started",
+  "project_completed",
+  "project_delayed",
+  "phase_unblocked",
+  "project_paused",
+  "project_resumed",
+  "project_schedule_conflict",
+  "task_sla_at_risk",
+  "task_sla_breached",
+]);
+
+const positiveId = z.number().int().positive();
+
+/**
+ * A phase's end date is derived from its tasks and never accepted from clients, so these
+ * schemas are strict: an `endDate` is rejected rather than silently dropped.
+ */
+export const phaseCreateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200),
+    description: z.string().max(10_000).default(""),
+    /** Defaults to the project's start date when omitted. */
+    startDate: isoDate.optional(),
+  })
+  .strict();
+
+/** Start date changes go through the phase move endpoint so auto-shift always runs. */
+export const phaseUpdateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200),
+    description: z.string().max(10_000),
+  })
+  .partial()
+  .strict();
+
+export const phaseMoveSchema = z.object({ startDate: isoDate }).strict();
+
+export const phaseReorderSchema = z.object({ phaseIds: z.array(positiveId).min(1) }).strict();
+
+export const phaseDependencyCreateSchema = z.object({ predecessorId: positiveId }).strict();
+
+const taskDateRange = (v: { startDate?: string; dueDate?: string }) =>
+  v.startDate === undefined || v.dueDate === undefined || v.dueDate >= v.startDate;
+const taskDateRangeMessage = { message: "Due date must be on or after the start date", path: ["dueDate"] };
+
+export const taskCreateSchema = z
+  .object({
+    phaseId: positiveId,
+    title: z.string().trim().min(1).max(300),
+    description: z.string().max(10_000).default(""),
+    ownerId: positiveId.optional(),
+    status: taskStatus.default("todo"),
+    startDate: isoDate,
+    dueDate: isoDate,
+    quadrant: quadrant.default(DEFAULT_QUADRANT),
+  })
+  .refine(taskDateRange, taskDateRangeMessage);
+
+export const taskUpdateSchema = z
+  .object({
+    title: z.string().trim().min(1).max(300),
+    description: z.string().max(10_000),
+    ownerId: positiveId,
+    status: taskStatus,
+    startDate: isoDate,
+    dueDate: isoDate,
+    quadrant,
+    /** Moves the task to another phase of the same project. */
+    phaseId: positiveId,
+    orderIndex: z.number().int().min(0),
+  })
+  .partial()
+  .refine(taskDateRange, taskDateRangeMessage);
+
+export const quadrantSlaUpdateSchema = z.object({
+  targetWorkingDays: z.number().int().min(1).max(365),
+});
+
+export const stakeholderSetSchema = z.object({
+  userId: positiveId,
+  role: stakeholderRole,
+});
+
+/** A per-task override: set a role for a user, or exclude an inherited project stakeholder. */
+export const taskStakeholderSetSchema = z.discriminatedUnion("isExcluded", [
+  z.object({ userId: positiveId, isExcluded: z.literal(false), role: stakeholderRole }),
+  z.object({ userId: positiveId, isExcluded: z.literal(true) }),
+]);
+
+export type PhaseCreateInput = z.input<typeof phaseCreateSchema>;
+export type PhaseUpdateInput = z.input<typeof phaseUpdateSchema>;
+export type PhaseMoveInput = z.input<typeof phaseMoveSchema>;
+export type PhaseReorderInput = z.input<typeof phaseReorderSchema>;
+export type PhaseDependencyCreateInput = z.input<typeof phaseDependencyCreateSchema>;
+export type TaskCreateInput = z.input<typeof taskCreateSchema>;
+export type TaskUpdateInput = z.input<typeof taskUpdateSchema>;
+export type QuadrantSlaUpdateInput = z.input<typeof quadrantSlaUpdateSchema>;
+export type StakeholderSetInput = z.input<typeof stakeholderSetSchema>;
+export type TaskStakeholderSetInput = z.input<typeof taskStakeholderSetSchema>;
