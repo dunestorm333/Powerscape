@@ -1,17 +1,30 @@
 import type { DB } from "../db/sqlite.js";
+import { notify } from "./notificationService.js";
 
 /**
- * Hook: called when phases become unblocked (their last incomplete predecessor completed, or
- * the dependency holding them was removed). Spec §2.4: "When a phase becomes unblocked, the
- * owners of its tasks are notified that they can start" — the notification itself is Task 5's.
+ * Hook: called when phases become unblocked by a forward user action (their last incomplete
+ * predecessor completed, or the dependency holding them was removed). Spec §2.4: "When a phase
+ * becomes unblocked, the owners of its tasks are notified that they can start."
  *
  * It runs inside the write transaction that unblocked the phases, after their `unblocked_at`
- * and their To-do tasks' SLA clocks have been set. Database writes made here commit or roll
- * back with that change; previews are rolled-back dry runs, so anything written here during a
- * preview disappears too. Don't perform external side effects (email, push) from here directly.
- *
- * It is not called when undo/redo merely restores an earlier unblocked state.
+ * and their To-do tasks' SLA clocks have been set, so the notification rows commit or roll back
+ * with that change. It is not called for undo/redo or during dry-run previews
+ * (phaseSchedule.ts reconcileBlocking). In-app rows only: no external side effects from here.
  */
-export function phasesUnblocked(_db: DB, _projectId: number, _phaseIds: readonly number[], _batchId: string): void {
-  // Intentionally empty until notifications land (Task 5).
+export function phasesUnblocked(db: DB, projectId: number, phaseIds: readonly number[], batchId: string, actorId: number): void {
+  const projectName = db.prepare("SELECT name FROM projects WHERE id = ?").pluck().get(projectId) as string;
+  for (const phaseId of phaseIds) {
+    const phaseName = db.prepare("SELECT name FROM project_phases WHERE id = ?").pluck().get(phaseId) as string;
+    // Owners of the work that can now start; finished tasks have nothing left to start.
+    const owners = db
+      .prepare("SELECT DISTINCT owner_id FROM tasks WHERE phase_id = ? AND status <> 'done' ORDER BY owner_id")
+      .pluck()
+      .all(phaseId) as number[];
+    notify(
+      db,
+      owners,
+      { type: "phase_unblocked", entityType: "phase", entityId: phaseId, payload: { projectId, projectName, phaseId, phaseName, batchId } },
+      { exceptUserId: actorId },
+    );
+  }
 }

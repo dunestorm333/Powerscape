@@ -10,6 +10,7 @@ import {
   type PhaseDependencySnapshot,
 } from "./phaseDependencyService.js";
 import { loadPhaseDependencies } from "./phaseSchedule.js";
+import { hasTaskStakeholders } from "./stakeholderService.js";
 import {
   insertPhaseRow,
   insertTaskRow,
@@ -51,6 +52,9 @@ export function undoPhaseTaskRow(db: DB, user: UserRow, undoBatchId: string, row
     if (!isTask) {
       const tasks = db.prepare("SELECT COUNT(*) FROM tasks WHERE phase_id = ?").pluck().get(row.entity_id) as number;
       if (tasks > 0) throw conflict("This phase has tasks now, so its creation can't be undone");
+    } else if (hasTaskStakeholders(db, row.entity_id)) {
+      // Deleting the task would cascade its stakeholder overrides away without a trace.
+      throw conflict("This task has stakeholders now, so its creation can't be undone");
     }
     db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(row.entity_id);
     writeAudit(db, userId, undoBatchId, deletedAction, row.entity_type, row.entity_id, current, null);
@@ -71,7 +75,14 @@ export function undoPhaseTaskRow(db: DB, user: UserRow, undoBatchId: string, row
     if (isTask) {
       const phase = db.prepare("SELECT 1 FROM project_phases WHERE id = ?").pluck().get(oldValues.phase_id);
       if (!phase) throw conflict("The phase this task was in no longer exists");
-      writeTaskRow(db, { ...oldValues, updated_at: nowISO() });
+      const restored: TaskRow = { ...oldValues, updated_at: nowISO() };
+      // The SLA job's at-risk/breach markers describe the current clock. When the restored
+      // clock is the same one, keep them, so the job doesn't notify about it a second time.
+      if (restored.sla_started_at === current.sla_started_at && restored.sla_due_date === current.sla_due_date) {
+        restored.sla_at_risk_at = current.sla_at_risk_at;
+        restored.sla_breached_at = current.sla_breached_at;
+      }
+      writeTaskRow(db, restored);
     } else {
       // The phase end is derived from the tasks and recomputed once the batch is reverted; until
       // then take the snapshot's end, which is consistent with the restored start (a shifted

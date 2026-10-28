@@ -69,6 +69,8 @@ export interface TaskRow {
   sla_days: number | null;
   sla_due_date: string | null;
   sla_breached_at: string | null;
+  /** Set by the SLA job when it first finds the task at risk (one notification per clock). */
+  sla_at_risk_at: string | null;
   sla_met: number | null;
   completed_at: string | null;
   created_at: string;
@@ -92,6 +94,7 @@ export const TASK_COLUMNS = [
   "sla_days",
   "sla_due_date",
   "sla_breached_at",
+  "sla_at_risk_at",
   "sla_met",
   "completed_at",
   "created_at",
@@ -135,12 +138,17 @@ export function writePhaseRow(db: DB, row: PhaseRow): void {
   db.prepare(`UPDATE project_phases SET ${PHASE_COLUMNS.map((c) => `${c} = @${c}`).join(", ")} WHERE id = @id`).run(row);
 }
 
+// Audit snapshots written before migration 004 have no sla_at_risk_at; undo restores them as null.
+const withMarkers = (row: TaskRow): TaskRow => ({ ...row, sla_at_risk_at: row.sla_at_risk_at ?? null });
+
 export function insertTaskRow(db: DB, row: TaskRow): void {
-  db.prepare(`INSERT INTO tasks (${TASK_COLUMNS.join(", ")}) VALUES (${TASK_COLUMNS.map((c) => `@${c}`).join(", ")})`).run(row);
+  db.prepare(`INSERT INTO tasks (${TASK_COLUMNS.join(", ")}) VALUES (${TASK_COLUMNS.map((c) => `@${c}`).join(", ")})`).run(
+    withMarkers(row),
+  );
 }
 
 export function writeTaskRow(db: DB, row: TaskRow): void {
-  db.prepare(`UPDATE tasks SET ${TASK_COLUMNS.map((c) => `${c} = @${c}`).join(", ")} WHERE id = @id`).run(row);
+  db.prepare(`UPDATE tasks SET ${TASK_COLUMNS.map((c) => `${c} = @${c}`).join(", ")} WHERE id = @id`).run(withMarkers(row));
 }
 
 /** The phase end is the latest task due date, or NULL while the phase is empty (spec §2.4). */
@@ -277,7 +285,12 @@ export function slaPresetDays(db: DB, quadrant: Quadrant): number {
   return days;
 }
 
-/** The SLA columns for a (re)started clock. `started` is null while the phase is blocked. */
+/**
+ * The SLA columns for a (re)started clock. `started` is null while the phase is blocked. The SLA
+ * job's at-risk/breach markers are left alone: the job treats a marker set before the clock's
+ * start as belonging to an earlier clock (slaJob.ts), so a recomputed but unchanged clock does
+ * not notify twice.
+ */
 export function slaClock(
   quadrantSetAt: string,
   slaDays: number,

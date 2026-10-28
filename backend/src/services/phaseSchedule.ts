@@ -14,6 +14,7 @@ import { nowISO, type DB } from "../db/sqlite.js";
 import { conflict } from "../errors.js";
 import { writeAudit } from "./auditService.js";
 import { phasesUnblocked } from "./phaseEvents.js";
+import { inDryRun } from "./writeContext.js";
 import {
   getPhaseRow,
   getTaskRow,
@@ -131,11 +132,22 @@ export interface PhaseWrite {
   projectId: number;
   /** Blocked state before the write, to detect phases that became (un)blocked. */
   blockedBefore: Map<number, boolean>;
+  /**
+   * True for a forward user action; false for undo/redo. Only forward actions send "you can
+   * start" notifications (an undo or redo merely restores an earlier state).
+   */
+  forward: boolean;
 }
 
 /** Call at the start of a write transaction, before anything changes. */
-export function beginPhaseWrite(db: DB, userId: number, batchId: string, projectId: number): PhaseWrite {
-  return { db, userId, batchId, projectId, blockedBefore: blockedPhases(db, projectId) };
+export function beginPhaseWrite(
+  db: DB,
+  userId: number,
+  batchId: string,
+  projectId: number,
+  { forward = true }: { forward?: boolean } = {},
+): PhaseWrite {
+  return { db, userId, batchId, projectId, blockedBefore: blockedPhases(db, projectId), forward };
 }
 
 export interface PhaseScheduleResult {
@@ -201,7 +213,8 @@ export function completePhaseWrite(w: PhaseWrite, options: CompleteOptions = {})
 /**
  * Applies blocked-state transitions since `beginPhaseWrite` (spec §2.4):
  * - unblocked: `unblocked_at` = now and the deferred SLA clocks of its To-do tasks start
- *   (latest of classification, unblocking and phase start); then the unblock hook runs.
+ *   (latest of classification, unblocking and phase start); then, for a forward action that
+ *   is not a dry run, the unblock hook runs (it writes the "you can start" notifications).
  * - (re)blocked: `unblocked_at` is cleared and To-do tasks' clocks are held again; tasks
  *   already started or finished keep their status and clocks.
  * Idempotent: rows already in the target state (e.g. restored by undo) are not rewritten, and
@@ -240,33 +253,24 @@ function reconcileBlocking(w: PhaseWrite): number[] {
       }
       for (const t of todo) {
         if (t.sla_started_at === null) continue;
-        const task: TaskRow = { ...t, sla_started_at: null, sla_due_date: null, sla_breached_at: null, updated_at: now };
+        const task: TaskRow = {
+          ...t,
+          sla_started_at: null,
+          sla_due_date: null,
+          sla_breached_at: null,
+          sla_at_risk_at: null,
+          updated_at: now,
+        };
         writeTaskRow(db, task);
         writeAudit(db, userId, batchId, "task_updated", "task", t.id, t, task);
       }
     }
   }
-  if (unblocked.length > 0) phasesUnblocked(db, projectId, unblocked, batchId);
+  // Forward actions only: never undo/redo, never a preview (whose writes are rolled back anyway).
+  if (unblocked.length > 0 && w.forward && !inDryRun(db)) phasesUnblocked(db, projectId, unblocked, batchId, userId);
   return changed;
 }
 
 // ---- Previews ----
 
-const ROLLBACK = Symbol("dry run");
-
-/**
- * Runs a write and rolls it back, returning what it would have returned. Previews use the very
- * code path that applies the change, so a preview always equals the apply that follows it.
- */
-export function dryRun<T>(db: DB, fn: () => T): T {
-  let result: { value: T } | undefined;
-  try {
-    db.transaction(() => {
-      result = { value: fn() };
-      throw ROLLBACK;
-    })();
-  } catch (e) {
-    if (e !== ROLLBACK) throw e;
-  }
-  return result!.value;
-}
+export { dryRun } from "./writeContext.js";

@@ -14,6 +14,7 @@ import { projectRoleFor, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite, dryRun, requireUnblocked, type PhaseScheduleResult } from "./phaseSchedule.js";
+import { auditTaskStakeholdersRemoved } from "./stakeholderService.js";
 import {
   completionPatch,
   getPhaseRow,
@@ -114,6 +115,7 @@ export function createTask(db: DB, user: UserRow, projectId: number, input: unkn
       eisenhower_quadrant: data.quadrant as Quadrant,
       quadrant_set_at: now,
       sla_breached_at: null,
+      sla_at_risk_at: null,
       completed_at: null,
       sla_met: null,
       created_at: now,
@@ -181,6 +183,7 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
       if (status !== "done") {
         patch.quadrant_set_at = nowISO();
         patch.sla_breached_at = null;
+        patch.sla_at_risk_at = null;
       }
     }
     if ((quadrantChanged || phaseChanged) && status !== "done") {
@@ -217,6 +220,8 @@ export function deleteTask(db: DB, user: UserRow, taskId: number): TaskDeleteRes
   return db.transaction(() => {
     const batchId = randomUUID();
     const w = beginPhaseWrite(db, user.id, batchId, before.project_id);
+    // Its stakeholder overrides go with it (cascade); audit them so undo restores them too.
+    auditTaskStakeholdersRemoved(db, user.id, batchId, before);
     db.prepare("DELETE FROM tasks WHERE id = ?").run(taskId);
     writeAudit(db, user.id, batchId, "task_deleted", "task", taskId, before, null);
     applySiblingOrder(db, user.id, batchId, planOrder(db, before.phase_id, null, undefined).moves);

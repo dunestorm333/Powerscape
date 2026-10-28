@@ -97,6 +97,12 @@ export interface EffectiveStakeholderDTO {
   inherited: boolean;
 }
 
+/** GET /api/tasks/:taskId/stakeholders: the resolved list and the task's own override rows. */
+export interface TaskStakeholderListDTO {
+  effective: EffectiveStakeholderDTO[];
+  overrides: TaskStakeholderDTO[];
+}
+
 export interface NotificationDTO {
   id: number;
   userId: number;
@@ -111,6 +117,8 @@ export interface NotificationDTO {
 export interface NotificationListDTO {
   notifications: NotificationDTO[];
   unreadCount: number;
+  /** Pass as `before` to fetch the next (older) page; null on the last page. */
+  nextBefore: number | null;
 }
 
 export interface PhaseListDTO {

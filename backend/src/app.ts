@@ -11,9 +11,17 @@ import type { DB } from "./db/sqlite.js";
 import { HttpError } from "./errors.js";
 import { registerAuth } from "./middleware/auth.js";
 import { authRoutes } from "./routes/auth.js";
+import { notificationRoutes } from "./routes/notifications.js";
 import { phaseRoutes } from "./routes/phases.js";
 import { projectRoutes } from "./routes/projects.js";
+import { stakeholderRoutes } from "./routes/stakeholders.js";
 import { teamRoutes } from "./routes/team.js";
+
+declare module "fastify" {
+  interface FastifyInstance {
+    stopOnClose: (() => void)[];
+  }
+}
 
 export async function buildApp(
   config: Config,
@@ -21,6 +29,13 @@ export async function buildApp(
   logger: FastifyServerOptions["logger"] = false,
 ): Promise<FastifyInstance> {
   const app = Fastify({ logger, trustProxy: process.env.TRUST_PROXY === "1" });
+
+  // Background jobs register their stop functions here (hooks can't be added once the app is
+  // ready); they run when the server closes, before the caller closes the database.
+  app.decorate("stopOnClose", [] as (() => void)[]);
+  app.addHook("onClose", async () => {
+    for (const stop of app.stopOnClose) stop();
+  });
 
   await app.register(cookie, { secret: config.sessionSecret });
   await app.register(rateLimit, { global: false });
@@ -53,6 +68,8 @@ export async function buildApp(
   teamRoutes(app, { config, db });
   projectRoutes(app, { db });
   phaseRoutes(app, { db });
+  stakeholderRoutes(app, { db });
+  notificationRoutes(app, { db });
 
   const staticDir = config.staticDir ? resolve(config.staticDir) : null;
   if (staticDir && existsSync(join(staticDir, "index.html"))) {

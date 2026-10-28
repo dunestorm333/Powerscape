@@ -16,6 +16,7 @@ import { badRequest, conflict, notFound } from "../errors.js";
 import { requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
+import { notifyProjectStatusChange } from "./notificationService.js";
 import { createGeneralPhase } from "./phaseService.js";
 
 export interface ProjectRow {
@@ -203,6 +204,7 @@ export function updateProject(db: DB, user: UserRow, projectId: number, input: u
     }
     const after = getProjectRow(db, projectId);
     writeAudit(db, user.id, randomUUID(), "project_updated", "project", projectId, toProjectDTO(before, role), toProjectDTO(after, role));
+    notifyProjectStatusChange(db, user.id, before, after);
     return toProjectDTO(after, requireProjectRole(db, user, projectId, "viewer"));
   })();
 }

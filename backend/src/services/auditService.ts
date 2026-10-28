@@ -14,7 +14,13 @@ export type AuditAction =
   | "task_updated"
   | "task_deleted"
   | "phase_dependency_added"
-  | "phase_dependency_removed";
+  | "phase_dependency_removed"
+  | "stakeholder_added"
+  | "stakeholder_updated"
+  | "stakeholder_removed"
+  | "task_stakeholder_added"
+  | "task_stakeholder_updated"
+  | "task_stakeholder_removed";
 
 export interface AuditRow {
   id: number;

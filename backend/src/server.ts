@@ -3,6 +3,7 @@ import { loadConfig } from "./config.js";
 import { openDatabase } from "./db/sqlite.js";
 import { bootstrapAdminInvitation, purgeExpiredSessions } from "./services/authService.js";
 import { scheduleBackups } from "./services/backupService.js";
+import { attachSlaJob } from "./services/slaJob.js";
 
 const config = loadConfig();
 const db = openDatabase(config.databasePath);
@@ -24,6 +25,8 @@ if (bootstrapToken) {
 }
 
 const stopBackups = config.backupDir ? scheduleBackups(db, config.backupDir, config.backupKeep, app.log) : () => {};
+// SLA at-risk/breach checks every 15 minutes (spec §2.6); stopped when the server closes.
+attachSlaJob(app, db);
 
 async function shutdown(signal: string) {
   app.log.info(`${signal} received, shutting down`);

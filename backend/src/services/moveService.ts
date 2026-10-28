@@ -24,7 +24,9 @@ import type { UserRow } from "./authService.js";
 import { recomputePhaseEnd } from "./phaseService.js";
 import { beginPhaseWrite, completePhaseWrite, type PhaseWrite } from "./phaseSchedule.js";
 import { undoPhaseDependencyRow, undoPhaseTaskRow } from "./phaseUndo.js";
+import { notifyProjectsDelayed } from "./notificationService.js";
 import { getProjectRow, toDependencyDTO, type DependencyRow, type ProjectRow } from "./projectService.js";
+import { STAKEHOLDER_ACTIONS, undoStakeholderRow } from "./stakeholderService.js";
 
 const cal = defaultCalendar;
 
@@ -100,6 +102,7 @@ export function moveProject(db: DB, user: UserRow, projectId: number, input: unk
     const batchId = randomUUID();
     const changes = toChangeList(result.changes);
     applyDateChanges(db, user.id, batchId, changes);
+    notifyProjectsDelayed(db, user.id, changes, getProjectRow(db, projectId), projectId);
     return { changes, conflicts: [], batchId };
   })();
 }
@@ -134,6 +137,7 @@ export function addDependency(db: DB, user: UserRow, successorId: number, input:
     if (result.conflicts.length > 0) throw conflictError(result);
     const changes = toChangeList(result.changes);
     applyDateChanges(db, user.id, batchId, changes);
+    notifyProjectsDelayed(db, user.id, changes, getProjectRow(db, data.predecessorId), null);
     return { dependency, changes, batchId };
   })();
 }
@@ -165,7 +169,10 @@ const UNDOABLE = new Set([
   "task_deleted",
   "phase_dependency_added",
   "phase_dependency_removed",
+  ...STAKEHOLDER_ACTIONS,
 ]);
+
+const STAKEHOLDER_ENTITIES = new Set(["stakeholder", "task_stakeholder"]);
 
 const PHASE_ENTITIES = new Set(["phase", "task", "phase_dependency"]);
 
@@ -190,10 +197,15 @@ export function undoBatch(db: DB, user: UserRow, batchId: string): UndoResultDTO
     for (const row of rows) {
       if (!PHASE_ENTITIES.has(row.entity_type)) continue;
       const { project_id } = JSON.parse((row.old_values ?? row.new_values)!) as { project_id: number };
-      if (!phaseWrites.has(project_id)) phaseWrites.set(project_id, beginPhaseWrite(db, user.id, undoBatchId, project_id));
+      if (!phaseWrites.has(project_id)) {
+        // Undo/redo restores an earlier state: no "you can start" notifications.
+        phaseWrites.set(project_id, beginPhaseWrite(db, user.id, undoBatchId, project_id, { forward: false }));
+      }
     }
     for (const row of rows) {
-      if (row.entity_type === "phase" || row.entity_type === "task") {
+      if (STAKEHOLDER_ENTITIES.has(row.entity_type)) {
+        undoStakeholderRow(db, user, undoBatchId, row);
+      } else if (row.entity_type === "phase" || row.entity_type === "task") {
         undoPhaseTaskRow(db, user, undoBatchId, row, touchedPhases);
       } else if (row.entity_type === "phase_dependency") {
         undoPhaseDependencyRow(db, user, undoBatchId, row, (projectId, predecessorId) => {
