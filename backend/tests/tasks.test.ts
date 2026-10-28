@@ -417,4 +417,32 @@ describe("tasks", () => {
     const p2 = await createProject(ctx, ctx.admin, "Gamma", "2030-05-06", "2030-06-28");
     expect((await phases(p2)).phases[0]).toMatchObject({ name: "General", startDate: "2030-05-06" });
   });
+
+  it("re-checks project access on undo and redo", async () => {
+    const eve = await createUser(ctx, "eve@example.com");
+    const member = (role: string) =>
+      as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/members`, payload: { userId: eve.id, role } });
+    await member("editor");
+    const made = (await (await addTask(general, "2030-01-07", "2030-01-18", {}, eve.cookie)).json()) as TaskResultDTO;
+    const edit = (await (await patch(made.task.id, { title: "Eve edit" }, eve.cookie)).json()) as TaskResultDTO;
+    const undoUrl = (batch: string) => `/api/audit/batches/${batch}/undo`;
+
+    // Redo path: eve undoes while still an editor, then loses access.
+    const undone = await as(ctx, eve.cookie, { method: "POST", url: undoUrl(edit.batchId) });
+    expect(undone.statusCode).toBe(200);
+    await member("viewer");
+    const redo = await as(ctx, eve.cookie, { method: "POST", url: undoUrl((undone.json() as { batchId: string }).batchId) });
+    expect(redo.statusCode).toBe(403);
+    expect(((await as(ctx, ctx.admin, { method: "GET", url: `/api/tasks/${made.task.id}` })).json() as TaskDTO).title).toBe("T");
+
+    // Demoted: cannot undo her own create, and nothing is half-applied.
+    const create = await as(ctx, eve.cookie, { method: "POST", url: undoUrl(made.batchId) });
+    expect(create.statusCode).toBe(403);
+    expect((await phases(pid)).tasks).toHaveLength(1);
+
+    // Removed from the project: not found.
+    await as(ctx, ctx.admin, { method: "DELETE", url: `/api/projects/${pid}/members/${eve.id}` });
+    expect((await as(ctx, eve.cookie, { method: "POST", url: undoUrl(made.batchId) })).statusCode).toBe(404);
+    expect((await phases(pid)).tasks).toHaveLength(1);
+  });
 });

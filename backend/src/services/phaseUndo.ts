@@ -1,5 +1,7 @@
 import { nowISO, type DB } from "../db/sqlite.js";
 import { conflict } from "../errors.js";
+import { requireProjectRole } from "./accessService.js";
+import type { UserRow } from "./authService.js";
 import { writeAudit, type AuditRow } from "./auditService.js";
 import {
   insertPhaseRow,
@@ -18,9 +20,13 @@ const CHANGED = "Some of these phases or tasks have changed since, so this can't
  * row must still match what the original change left behind. Phase ends are derived, so
  * touched phases are collected for the caller to recompute afterwards.
  */
-export function undoPhaseTaskRow(db: DB, userId: number, undoBatchId: string, row: AuditRow, touched: Set<number>): void {
+export function undoPhaseTaskRow(db: DB, user: UserRow, undoBatchId: string, row: AuditRow, touched: Set<number>): void {
+  const userId = user.id;
   const oldValues = row.old_values === null ? null : JSON.parse(row.old_values);
   const newValues = row.new_values === null ? null : JSON.parse(row.new_values);
+  // Access is re-checked now: a user demoted or removed since can no longer undo (or redo) there.
+  // The enclosing transaction rolls back any rows already reverted in this batch.
+  requireProjectRole(db, user, (oldValues ?? newValues).project_id as number, "editor");
   const isTask = row.entity_type === "task";
   const table = isTask ? "tasks" : "project_phases";
   const current = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(row.entity_id) as (TaskRow & PhaseRow) | undefined;

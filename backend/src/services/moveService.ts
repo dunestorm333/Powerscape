@@ -180,7 +180,7 @@ export function undoBatch(db: DB, user: UserRow, batchId: string): UndoResultDTO
     const touchedPhases = new Set<number>();
     for (const row of rows) {
       if (row.entity_type === "phase" || row.entity_type === "task") {
-        undoPhaseTaskRow(db, user.id, undoBatchId, row, touchedPhases);
+        undoPhaseTaskRow(db, user, undoBatchId, row, touchedPhases);
       } else if (row.action === "project_moved") {
         const from = JSON.parse(row.new_values!) as { startDate: string; predictedEndDate: string };
         const to = JSON.parse(row.old_values!) as { startDate: string; predictedEndDate: string };
