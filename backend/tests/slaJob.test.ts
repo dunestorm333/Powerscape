@@ -69,7 +69,7 @@ describe("SLA job transitions", () => {
     const t = await mkTask(general, "schedule");
     expect(t.slaDueDate).toBe("2030-01-21");
 
-    expect(check("2030-01-16")).toEqual({ atRisk: [], breached: [], cleared: [] }); // 3 working days left
+    expect(check("2030-01-16")).toEqual({ atRisk: [], breached: [], cleared: [], failed: [] }); // 3 working days left
     expect(notes()).toEqual([]);
 
     expect(check("2030-01-17").atRisk).toEqual([t.id]); // 2 left = 25% or less
@@ -78,7 +78,7 @@ describe("SLA job transitions", () => {
 
     // Idempotent: re-running, later the same day, the next days and on the due date sends nothing new.
     for (const when of ["2030-01-17", "2030-01-17T16:00:00.000Z", "2030-01-18", "2030-01-21T23:59:00.000Z"]) {
-      expect(check(when)).toEqual({ atRisk: [], breached: [], cleared: [] });
+      expect(check(when)).toEqual({ atRisk: [], breached: [], cleared: [], failed: [] });
     }
     expect(notes()).toHaveLength(1);
 
@@ -132,7 +132,7 @@ describe("SLA job transitions", () => {
 
   it("doesn't tick before the phase starts or while the phase is blocked", async () => {
     const t = await mkTask(general, "do", { startDate: "2030-01-07", dueDate: "2030-01-11" });
-    expect(check("2030-01-01")).toEqual({ atRisk: [], breached: [], cleared: [] });
+    expect(check("2030-01-01")).toEqual({ atRisk: [], breached: [], cleared: [], failed: [] });
 
     const later = await mkPhase("Later", "2030-01-14");
     const waiting = await mkTask(later, "do", { startDate: "2030-01-14" });
@@ -205,6 +205,64 @@ describe("SLA job transitions", () => {
     expect(markers(t.id)).toEqual({ sla_at_risk_at: null, sla_breached_at: null });
     check("2030-02-14");
     expect(notes().map((n) => n.type)).toEqual(["task_sla_at_risk", "task_sla_at_risk"]);
+  });
+});
+
+describe("SLA job error isolation", () => {
+  it("a corrupt task is reported and skipped; the others are still checked, on every pass", async () => {
+    const corrupt = await mkTask(general, "do");
+    const good = await mkTask(general, "do");
+    ctx.db.prepare("UPDATE tasks SET sla_due_date = 'garbage' WHERE id = ?").run(corrupt.id);
+    const errors: unknown[] = [];
+
+    const first = runSlaCheck(ctx.db, at("2030-01-08"), (err) => errors.push(err));
+    expect(first).toEqual({ atRisk: [good.id], breached: [], cleared: [], failed: [corrupt.id] });
+    expect(String(errors[0])).toContain(`Task ${corrupt.id} has malformed SLA dates`);
+    expect(notes().map((n) => [n.type, n.entity_id])).toEqual([["task_sla_at_risk", good.id]]);
+
+    // The next pass fails on it again but still moves the good task on, without repeating notices.
+    const second = runSlaCheck(ctx.db, at("2030-01-09"), (err) => errors.push(err));
+    expect(second).toEqual({ atRisk: [], breached: [good.id], cleared: [], failed: [corrupt.id] });
+    expect(errors).toHaveLength(2);
+    expect(markers(corrupt.id)).toEqual({ sla_at_risk_at: null, sla_breached_at: null });
+  });
+
+  it("a task whose notification can't be written keeps no marker (retried next pass); others commit", async () => {
+    const failing = await mkTask(general, "do");
+    const good = await mkTask(general, "do");
+    ctx.db.exec(`CREATE TRIGGER fail_notify BEFORE INSERT ON notifications WHEN NEW.entity_id = ${failing.id}
+                 BEGIN SELECT RAISE(ABORT, 'notifications unavailable'); END`);
+    const errors: unknown[] = [];
+    expect(runSlaCheck(ctx.db, at("2030-01-08"), (err) => errors.push(err))).toMatchObject({
+      atRisk: [good.id],
+      failed: [failing.id],
+    });
+    // Its marker rolled back with the failed notice, so the notice isn't lost.
+    expect(markers(failing.id)).toEqual({ sla_at_risk_at: null, sla_breached_at: null });
+    expect(markers(good.id).sla_at_risk_at).toBe("2030-01-08T09:00:00.000Z");
+
+    ctx.db.exec("DROP TRIGGER fail_notify");
+    expect(check("2030-01-08")).toEqual({ atRisk: [failing.id], breached: [], cleared: [], failed: [] });
+    expect(notes().map((n) => [n.type, n.entity_id])).toEqual([
+      ["task_sla_at_risk", good.id],
+      ["task_sla_at_risk", failing.id],
+    ]);
+  });
+
+  it("the timer reports a bad task through onError and keeps notifying the rest", async () => {
+    const corrupt = await mkTask(general, "do");
+    const good = await mkTask(general, "do");
+    ctx.db.prepare("UPDATE tasks SET sla_started_at = 'not a time' WHERE id = ?").run(corrupt.id);
+    const errors: unknown[] = [];
+    const stop = startSlaJob(ctx.db, {
+      now: () => at("2030-01-08"),
+      setInterval: () => "h",
+      clearInterval: () => {},
+      onError: (err) => errors.push(err),
+    });
+    stop();
+    expect(errors).toHaveLength(1);
+    expect(notes().map((n) => n.entity_id)).toEqual([good.id]);
   });
 });
 
