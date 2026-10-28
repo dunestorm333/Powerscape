@@ -176,3 +176,90 @@ export function previewPhaseMove(
   }
   return { phaseChanges, taskChanges };
 }
+
+/**
+ * The earliest start a phase's finish -> start predecessors allow: the next working day after
+ * the latest predecessor end (an empty predecessor ends on its start). Null without predecessors.
+ * Like projects, dependents are only ever pushed later; a phase moved by the user may not start
+ * before this date.
+ */
+export function earliestPhaseStart(
+  phaseId: PhaseId,
+  phases: readonly SchedulablePhase[],
+  dependencies: readonly PhaseDependency[],
+  cal: WorkingCalendar,
+): ISODate | null {
+  const byId = new Map(phases.map((p) => [p.id, p]));
+  let earliest: ISODate | null = null;
+  for (const d of dependencies) {
+    if (d.targetPhaseId !== phaseId) continue;
+    const pred = byId.get(d.sourcePhaseId);
+    if (!pred) continue;
+    const required = cal.addWorkingDays(effectivePhaseEnd(pred.startDate, pred.endDate), 1);
+    if (earliest === null || required > earliest) earliest = required;
+  }
+  return earliest;
+}
+
+/**
+ * Pushes every phase downstream of `changedIds` later where a finish -> start dependency is now
+ * violated (e.g. after a task due date moved a phase end), carrying their tasks by the same
+ * working days. The changed phases themselves don't move. `phases` and `tasks` must already hold
+ * the changed dates. Each phase appears at most once in the result, with its total shift.
+ */
+export function shiftDependentPhases(
+  changedIds: readonly PhaseId[],
+  phases: readonly SchedulablePhase[],
+  tasks: readonly SchedulableTask[],
+  dependencies: readonly PhaseDependency[],
+  cal: WorkingCalendar,
+): PhaseShiftResult {
+  let currentPhases = [...phases];
+  let currentTasks = [...tasks];
+  const order: PhaseId[] = [];
+  for (const id of changedIds) {
+    const source = currentPhases.find((p) => p.id === id);
+    if (!source) throw new Error(`Unknown phase ${id}`);
+    const step = previewPhaseMove(id, source.startDate, currentPhases, currentTasks, dependencies, cal);
+    const phaseMoves = new Map(step.phaseChanges.map((c) => [c.phaseId, c]));
+    const taskMoves = new Map(step.taskChanges.map((c) => [c.taskId, c]));
+    for (const c of step.phaseChanges) if (!order.includes(c.phaseId)) order.push(c.phaseId);
+    currentPhases = currentPhases.map((p) => {
+      const c = phaseMoves.get(p.id);
+      return c ? { ...p, startDate: c.newStart, endDate: c.newEnd } : p;
+    });
+    currentTasks = currentTasks.map((t) => {
+      const c = taskMoves.get(t.id);
+      return c ? { ...t, startDate: c.newStart, dueDate: c.newDue } : t;
+    });
+  }
+
+  const original = new Map(phases.map((p) => [p.id, p]));
+  const finalPhases = new Map(currentPhases.map((p) => [p.id, p]));
+  const phaseChanges: PhaseDateChange[] = order.map((id) => {
+    const before = original.get(id)!;
+    const after = finalPhases.get(id)!;
+    return {
+      phaseId: id,
+      oldStart: before.startDate,
+      oldEnd: before.endDate,
+      newStart: after.startDate,
+      newEnd: after.endDate,
+      shiftDays: cal.workingDaysBetween(before.startDate, after.startDate),
+    };
+  });
+  const moved = new Set(order);
+  const originalTasks = new Map(tasks.map((t) => [t.id, t]));
+  const taskChanges: TaskDateChange[] = currentTasks
+    .filter((t) => moved.has(t.phaseId))
+    .map((t) => {
+      const before = originalTasks.get(t.id)!;
+      return { taskId: t.id, oldStart: before.startDate, oldDue: before.dueDate, newStart: t.startDate, newDue: t.dueDate };
+    })
+    .filter((c) => c.oldStart !== c.newStart || c.oldDue !== c.newDue);
+  // Tasks follow their phases' schedule order, like previewPhaseMove.
+  const rank = new Map(order.map((id, i) => [id, i]));
+  const phaseOf = new Map(tasks.map((t) => [t.id, t.phaseId]));
+  taskChanges.sort((a, b) => rank.get(phaseOf.get(a.taskId)!)! - rank.get(phaseOf.get(b.taskId)!)!);
+  return { phaseChanges, taskChanges };
+}

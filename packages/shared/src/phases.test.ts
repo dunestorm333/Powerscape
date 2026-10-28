@@ -4,16 +4,25 @@ import {
   derivePhaseEnd,
   effectivePhaseEnd,
   isPhaseBehind,
+  earliestPhaseStart,
   isPhaseComplete,
   phaseProgress,
   previewPhaseMove,
   progressOf,
   projectProgress,
+  shiftDependentPhases,
   type SchedulablePhase,
   type SchedulableTask,
   type TaskStatus,
 } from "./phases.js";
-import { phaseCreateSchema, phaseMoveSchema, phaseUpdateSchema, taskCreateSchema, taskUpdateSchema } from "./schemas.js";
+import {
+  phaseCreateSchema,
+  phaseMoveSchema,
+  phaseUpdateSchema,
+  taskCreateSchema,
+  taskDatesSchema,
+  taskUpdateSchema,
+} from "./schemas.js";
 
 // 2026-01-05 is a Monday.
 const cal = createWorkingCalendar();
@@ -149,6 +158,75 @@ describe("previewPhaseMove", () => {
   it("rejects unknown phases", () => {
     expect(() => previewPhaseMove(99, "2026-01-12", phases, allTasks, deps, cal)).toThrow(/Unknown phase/);
   });
+
+  it("moves a phase earlier without pulling its dependents back", () => {
+    // Phase 3 waits on phase 2; phase 2 has no predecessor here, so it may move earlier.
+    const r = previewPhaseMove(2, "2026-01-08", phases, allTasks, deps.slice(1), cal);
+    expect(r.phaseChanges).toEqual([
+      { phaseId: 2, oldStart: "2026-01-12", oldEnd: "2026-01-16", newStart: "2026-01-08", newEnd: "2026-01-14", shiftDays: -2 },
+    ]);
+    expect(r.taskChanges.map((t) => [t.taskId, t.newStart, t.newDue])).toEqual([
+      [20, "2026-01-08", "2026-01-12"],
+      [21, "2026-01-09", "2026-01-14"],
+    ]);
+  });
+});
+
+describe("earliestPhaseStart", () => {
+  const phases: SchedulablePhase[] = [
+    { id: 1, startDate: "2026-01-05", endDate: "2026-01-09" },
+    { id: 2, startDate: "2026-01-05", endDate: "2026-01-14" },
+    { id: 3, startDate: "2026-01-19", endDate: null },
+    { id: 4, startDate: "2026-01-21", endDate: null },
+  ];
+
+  it("is the next working day after the latest predecessor end", () => {
+    const deps = [
+      { sourcePhaseId: 1, targetPhaseId: 3 },
+      { sourcePhaseId: 2, targetPhaseId: 3 },
+    ];
+    expect(earliestPhaseStart(3, phases, deps, cal)).toBe("2026-01-15");
+  });
+
+  it("counts an empty predecessor as ending on its start, and is null without predecessors", () => {
+    expect(earliestPhaseStart(4, phases, [{ sourcePhaseId: 3, targetPhaseId: 4 }], cal)).toBe("2026-01-20");
+    expect(earliestPhaseStart(1, phases, [{ sourcePhaseId: 3, targetPhaseId: 4 }], cal)).toBeNull();
+  });
+});
+
+describe("shiftDependentPhases", () => {
+  const phases: SchedulablePhase[] = [
+    { id: 1, startDate: "2026-01-05", endDate: "2026-01-16" },
+    { id: 2, startDate: "2026-01-05", endDate: "2026-01-09" },
+    { id: 3, startDate: "2026-01-12", endDate: "2026-01-14" },
+    { id: 4, startDate: "2026-01-15", endDate: "2026-01-15" },
+  ];
+  const tasks: SchedulableTask[] = [
+    { id: 30, phaseId: 3, startDate: "2026-01-12", dueDate: "2026-01-14" },
+    { id: 40, phaseId: 4, startDate: "2026-01-15", dueDate: "2026-01-15" },
+  ];
+  const deps = [
+    { sourcePhaseId: 1, targetPhaseId: 3 },
+    { sourcePhaseId: 2, targetPhaseId: 3 },
+    { sourcePhaseId: 3, targetPhaseId: 4 },
+  ];
+
+  it("pushes everything downstream of the changed phases, once per phase, carrying tasks", () => {
+    const r = shiftDependentPhases([2, 1], phases, tasks, deps, cal);
+    expect(r.phaseChanges).toEqual([
+      { phaseId: 3, oldStart: "2026-01-12", oldEnd: "2026-01-14", newStart: "2026-01-19", newEnd: "2026-01-21", shiftDays: 5 },
+      { phaseId: 4, oldStart: "2026-01-15", oldEnd: "2026-01-15", newStart: "2026-01-22", newEnd: "2026-01-22", shiftDays: 5 },
+    ]);
+    expect(r.taskChanges.map((t) => [t.taskId, t.newStart, t.newDue])).toEqual([
+      [30, "2026-01-19", "2026-01-21"],
+      [40, "2026-01-22", "2026-01-22"],
+    ]);
+  });
+
+  it("changes nothing when the schedule already holds", () => {
+    const settled = phases.map((p) => (p.id === 1 ? { ...p, endDate: "2026-01-09" } : p));
+    expect(shiftDependentPhases([1, 2], settled, tasks, deps, cal)).toEqual({ phaseChanges: [], taskChanges: [] });
+  });
 });
 
 describe("phase schemas", () => {
@@ -181,5 +259,14 @@ describe("task schemas", () => {
 
   it("reject unknown quadrants", () => {
     expect(taskCreateSchema.safeParse({ ...base, quadrant: "urgent" }).success).toBe(false);
+  });
+});
+
+describe("taskDatesSchema", () => {
+  it("accepts start and/or due dates only", () => {
+    expect(taskDatesSchema.parse({ dueDate: "2026-01-09" })).toEqual({ dueDate: "2026-01-09" });
+    expect(() => taskDatesSchema.parse({ dueDate: "2026-01-09", status: "done" })).toThrow();
+    expect(() => taskDatesSchema.parse({})).toThrow();
+    expect(() => taskDatesSchema.parse({ startDate: "2026-01-09", dueDate: "2026-01-08" })).toThrow();
   });
 });

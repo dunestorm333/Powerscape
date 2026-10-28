@@ -192,6 +192,14 @@ export const taskUpdateSchema = z
   .partial()
   .refine(taskDateRange, taskDateRangeMessage);
 
+/** Body of the task date-change preview: only the dates, at least one of them. */
+export const taskDatesSchema = z
+  .object({ startDate: isoDate, dueDate: isoDate })
+  .partial()
+  .strict()
+  .refine((v) => v.startDate !== undefined || v.dueDate !== undefined, "Give a start date or a due date")
+  .refine(taskDateRange, taskDateRangeMessage);
+
 export const quadrantSlaUpdateSchema = z.object({
   targetWorkingDays: z.number().int().min(1).max(365),
 });
@@ -214,6 +222,7 @@ export type PhaseReorderInput = z.input<typeof phaseReorderSchema>;
 export type PhaseDependencyCreateInput = z.input<typeof phaseDependencyCreateSchema>;
 export type TaskCreateInput = z.input<typeof taskCreateSchema>;
 export type TaskUpdateInput = z.input<typeof taskUpdateSchema>;
+export type TaskDatesInput = z.input<typeof taskDatesSchema>;
 export type QuadrantSlaUpdateInput = z.input<typeof quadrantSlaUpdateSchema>;
 export type StakeholderSetInput = z.input<typeof stakeholderSetSchema>;
 export type TaskStakeholderSetInput = z.input<typeof taskStakeholderSetSchema>;
