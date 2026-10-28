@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   defaultCalendar,
   derivePhaseEnd,
+  earliestPhaseStart,
   isPhaseBehind,
   isPhaseComplete,
   isSlaMet,
@@ -27,7 +28,13 @@ import { requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { deletePhaseDependency, type PhaseDependencyRow } from "./phaseDependencyService.js";
-import { beginPhaseWrite, completePhaseWrite, requireUnblocked, type PhaseScheduleResult } from "./phaseSchedule.js";
+import {
+  beginPhaseWrite,
+  completePhaseWrite,
+  loadProjectSchedule,
+  requireUnblocked,
+  type PhaseScheduleResult,
+} from "./phaseSchedule.js";
 import { getProjectRow } from "./projectService.js";
 
 const cal = defaultCalendar;
@@ -421,8 +428,23 @@ export function deletePhase(db: DB, user: UserRow, phaseId: number, moveTasksTo:
       if (target.project_id !== phase.project_id || target.id === phaseId) {
         throw badRequest("Tasks can only move to another phase of the same project");
       }
-      if (tasks.some((t) => t.start_date < target!.start_date)) {
-        throw conflict("Some of these tasks start before the target phase does");
+      // Merging into a later phase (typically the successor) moves its start earlier to the
+      // earliest moved task, as long as its remaining predecessors allow it (the deleted
+      // phase's links are already gone). Moving a start earlier never pushes anyone.
+      const earliestTask = tasks.reduce((min, t) => (t.start_date < min ? t.start_date : min), tasks[0]!.start_date);
+      if (earliestTask < target.start_date) {
+        const schedule = loadProjectSchedule(db, phase.project_id);
+        const allowed = earliestPhaseStart(target.id, schedule.phases, schedule.dependencies, cal);
+        if (allowed !== null && earliestTask < allowed) {
+          throw conflict(
+            `These tasks start before "${target.name}" can start (its predecessors allow ${allowed} at the earliest)`,
+            { earliestStart: allowed },
+          );
+        }
+        const moved: PhaseRow = { ...target, start_date: earliestTask, updated_at: nowISO() };
+        writePhaseRow(db, moved);
+        writeAudit(db, user.id, batchId, "phase_updated", "phase", target.id, target, moved);
+        target = moved;
       }
       const base = db.prepare("SELECT COUNT(*) FROM tasks WHERE phase_id = ?").pluck().get(target.id) as number;
       const clockBlocked = isPhaseBlocked(db, target);

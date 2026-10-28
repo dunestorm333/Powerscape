@@ -459,55 +459,107 @@ describe("deleting a phase with dependencies", () => {
     expect((await list()).phases.map((p) => p.id)).toEqual([A, B, C]);
   });
 
-  it("merging a partly done predecessor into its successor is not blocked by the phase being deleted", async () => {
+  it("merges a partly done predecessor into its successor, moving the successor's start earlier; undo restores all", async () => {
     const R = await mkPhase("Research", "2030-01-07");
     const D = await mkPhase("Design", "2030-01-14");
+    const E = await mkPhase("Build", "2030-01-21");
     const done = (await mkTask(R, "2030-01-07", "2030-01-08", { status: "done" })).task;
-    const started = (await mkTask(R, "2030-01-07", "2030-01-09", { status: "in_progress" })).task;
-    const open = (await mkTask(R, "2030-01-07", "2030-01-10")).task;
+    const started = (await mkTask(R, "2030-01-08", "2030-01-09", { status: "in_progress" })).task;
+    const open = (await mkTask(R, "2030-01-09", "2030-01-10")).task;
+    const d1 = (await mkTask(D, "2030-01-14", "2030-01-15")).task;
     await link(D, R);
+    await link(E, D);
     expect(await phase(D)).toMatchObject({ isBlocked: true, waitingOn: ["Research"] });
-    // Through the API a predecessor's tasks always start before its successor, which the
-    // task start rule refuses on its own; align the starts so only the To-do gate is exercised.
-    ctx.db.prepare("UPDATE project_phases SET start_date = '2030-01-07' WHERE id = ?").run(D);
     const before = await dates();
 
     const res = await del(`/api/phases/${R}?moveTasksTo=${D}`);
     expect(res.statusCode).toBe(200);
+    const body = res.json() as { phaseChanges: unknown[] };
+    // Moving a start earlier pushes nobody; Build, already later, stays put.
+    expect(body.phaseChanges).toEqual([]);
     const l = await list();
-    expect(l.phases.find((p) => p.id === D)).toMatchObject({ isBlocked: false, waitingOn: [] });
-    expect(l.dependencies).toEqual([]);
+    expect(l.phases.find((p) => p.id === D)).toMatchObject({
+      startDate: "2030-01-07",
+      endDate: "2030-01-15",
+      isBlocked: false,
+      waitingOn: [],
+    });
+    expect(l.phases.find((p) => p.id === E)).toMatchObject({ startDate: "2030-01-21" });
+    expect(pairs(l)).toEqual([[D, E]]);
     expect(l.tasks.filter((t) => t.phaseId === D).map((t) => [t.id, t.status])).toEqual([
+      [d1.id, "todo"],
       [done.id, "done"],
       [started.id, "in_progress"],
       [open.id, "todo"],
     ]);
-    // D is no longer waiting, so the moved To-do task's clock runs.
+    // Design no longer waits, so the moved To-do task's clock runs.
     expect((await task(open.id)).slaStartedAt).not.toBeNull();
 
-    // Undo restores the phase, its link and the tasks in one step.
+    // Undo restores Research, its link, the tasks and Design's original start in one step.
     expect((await undo((res.json() as { batchId: string }).batchId)).statusCode).toBe(200);
-    expect(pairs(await list())).toEqual([[R, D]]);
-    expect((await dates()).tasks).toEqual(before.tasks);
-    // The hand-aligned start broke finish -> start; restoring the link enforces it again.
-    expect(await phase(D)).toMatchObject({ isBlocked: true, waitingOn: ["Research"], startDate: "2030-01-11" });
+    const restored = await list();
+    expect(restored.phases.map((p) => p.id)).toEqual([A, R, D, E]);
+    expect(pairs(restored)).toEqual([
+      [R, D],
+      [D, E],
+    ]);
+    expect(await dates()).toEqual(before);
+    expect(await phase(D)).toMatchObject({ startDate: "2030-01-14", isBlocked: true, waitingOn: ["Research"] });
   });
 
-  it("a merge target still blocked by a different incomplete phase refuses started work", async () => {
+  it("refuses the merge when another predecessor of the target ends after the moved tasks start", async () => {
     const R = await mkPhase("Research", "2030-01-07");
     const D = await mkPhase("Design", "2030-01-14");
-    await mkTask(A, "2030-01-07", "2030-01-11");
-    await mkTask(R, "2030-01-07", "2030-01-09", { status: "in_progress" });
+    await mkTask(A, "2030-01-07", "2030-01-11", { status: "done" });
+    await mkTask(R, "2030-01-07", "2030-01-09");
     await link(D, R);
     await link(D, A);
-    ctx.db.prepare("UPDATE project_phases SET start_date = '2030-01-07' WHERE id = ?").run(D);
+    const before = await dates();
     const res = await del(`/api/phases/${R}?moveTasksTo=${D}`);
     expect(res.statusCode).toBe(409);
-    expect(res.json().error).toMatch(/waiting on General/);
+    expect(res.json().details).toEqual({ earliestStart: "2030-01-14" });
+    expect(await dates()).toEqual(before);
     expect(pairs(await list())).toEqual([
       [R, D],
       [A, D],
     ]);
+  });
+
+  it("a merge target still waiting on a different incomplete phase refuses started work", async () => {
+    const R = await mkPhase("Research", "2030-01-07");
+    const D = await mkPhase("Design", "2030-01-14");
+    await mkTask(A, "2030-01-07", "2030-01-08");
+    await mkTask(R, "2030-01-09", "2030-01-10", { status: "in_progress" });
+    await link(D, R);
+    await link(D, A);
+    const res = await del(`/api/phases/${R}?moveTasksTo=${D}`);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toMatch(/waiting on General/);
+    expect((await phase(D)).startDate).toBe("2030-01-14");
+    expect(pairs(await list())).toEqual([
+      [R, D],
+      [A, D],
+    ]);
+  });
+
+  it("leaves a target that already starts early enough untouched", async () => {
+    const R = await mkPhase("Research", "2030-01-14");
+    const X = await mkPhase("Other", "2030-01-07");
+    await mkTask(R, "2030-01-14", "2030-01-15");
+    const res = await del(`/api/phases/${R}?moveTasksTo=${X}`);
+    expect(res.statusCode).toBe(200);
+    expect(await phase(X)).toMatchObject({ startDate: "2030-01-07", endDate: "2030-01-15" });
+    const audit = ctx.db
+      .prepare("SELECT COUNT(*) FROM audit_log WHERE batch_id = ? AND entity_type = 'phase' AND entity_id = ?")
+      .pluck()
+      .get((res.json() as { batchId: string }).batchId, X) as number;
+    // Only the order compaction may touch it; its start is not rewritten.
+    const row = ctx.db
+      .prepare("SELECT new_values FROM audit_log WHERE batch_id = ? AND entity_type = 'phase' AND entity_id = ?")
+      .pluck()
+      .get((res.json() as { batchId: string }).batchId, X) as string | undefined;
+    expect(audit <= 1).toBe(true);
+    if (row) expect(JSON.parse(row).start_date).toBe("2030-01-07");
   });
 
   it("a successor pushed by a phase-delete move is shifted and the delete undoes in one step", async () => {
