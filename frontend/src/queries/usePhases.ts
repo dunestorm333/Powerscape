@@ -1,0 +1,179 @@
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import type { PhaseCreateInput, PhaseListDTO, PhaseUpdateInput, TaskCreateInput, TaskDTO, TaskUpdateInput } from "@powerscape/shared";
+import { errorMessage } from "../api/client";
+import { endpoints, type PhaseWriteResultDTO } from "../api/endpoints";
+import { moveTaskInList, patchTask, removeTask, reorderPhasesInList } from "../lib/phaseCanvas";
+import { useUiStore } from "../stores/uiStore";
+import { projectKeys } from "./useProjects";
+
+/*
+ * Phases and their tasks for the focus view's phase canvas (§5.5). One query per project
+ * (GET /api/projects/:id/phases returns phases, dependencies, tasks and progress together), so
+ * every task write updates or invalidates that single cache entry. Writes also invalidate the
+ * project queries, so the roadmap behind the panel stays in sync.
+ */
+
+export const phaseKeys = {
+  all: ["phases"] as const,
+  list: (projectId: number) => [...phaseKeys.all, projectId] as const,
+  stakeholders: (projectId: number) => ["stakeholders", projectId] as const,
+};
+
+export function usePhaseList(projectId: number) {
+  return useQuery({ queryKey: phaseKeys.list(projectId), queryFn: () => endpoints.phases(projectId) });
+}
+
+export function useProjectStakeholders(projectId: number) {
+  return useQuery({ queryKey: phaseKeys.stakeholders(projectId), queryFn: () => endpoints.stakeholders(projectId) });
+}
+
+function invalidateProject(qc: QueryClient, projectId: number) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: phaseKeys.list(projectId) }),
+    qc.invalidateQueries({ queryKey: projectKeys.all }),
+    qc.invalidateQueries({ queryKey: ["tasks"] }),
+  ]);
+}
+
+/**
+ * Optimistic-update plumbing: cancel in-flight fetches, apply `edit` to the cached list and
+ * return the previous value for rollback.
+ */
+async function applyOptimistic(qc: QueryClient, projectId: number, edit: (list: PhaseListDTO) => PhaseListDTO) {
+  const key = phaseKeys.list(projectId);
+  await qc.cancelQueries({ queryKey: key });
+  const previous = qc.getQueryData<PhaseListDTO>(key);
+  if (previous) qc.setQueryData(key, edit(previous));
+  return { previous };
+}
+
+function rollback(qc: QueryClient, projectId: number, context: { previous?: PhaseListDTO } | undefined) {
+  if (context?.previous) qc.setQueryData(phaseKeys.list(projectId), context.previous);
+}
+
+/** Undoes a phase/task write by its audit batch, then refetches the panel and the roadmap. */
+export function usePhaseUndo(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (batchId: string) => endpoints.undo(batchId),
+    onSettled: () => invalidateProject(qc, projectId),
+  });
+}
+
+/**
+ * Toast after a write, with Undo for its batch. Mentions phases shifted by the change and a phase
+ * that now ends after the project (the confirmation dialog for both comes with phase dependencies).
+ */
+export function useWriteToast(projectId: number) {
+  const toast = useUiStore((s) => s.toast);
+  const undo = usePhaseUndo(projectId);
+  return (message: string, result?: Pick<PhaseWriteResultDTO, "batchId"> & Partial<PhaseWriteResultDTO>) => {
+    const shifted = result?.phaseChanges?.length ?? 0;
+    const parts = [message];
+    if (shifted > 0) parts.push(`${shifted} phase${shifted === 1 ? "" : "s"} shifted`);
+    if (result?.exceedsProjectEnd) parts.push("a phase now ends after the project");
+    toast({
+      message: parts.join(" · "),
+      action: result?.batchId
+        ? {
+            label: "Undo",
+            onClick: () =>
+              undo.mutate(result.batchId, { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) }),
+          }
+        : undefined,
+    });
+  };
+}
+
+// ---- Phases ----
+
+export function useCreatePhase(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: PhaseCreateInput) => endpoints.createPhase(projectId, input),
+    onSettled: () => invalidateProject(qc, projectId),
+  });
+}
+
+export function useUpdatePhase(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...input }: PhaseUpdateInput & { id: number }) => endpoints.updatePhase(id, input),
+    onMutate: ({ id, ...input }) =>
+      applyOptimistic(qc, projectId, (list) => ({
+        ...list,
+        phases: list.phases.map((p) => (p.id === id ? { ...p, ...input } : p)),
+      })),
+    onError: (_err, _vars, context) => rollback(qc, projectId, context),
+    onSettled: () => invalidateProject(qc, projectId),
+  });
+}
+
+export function useReorderPhases(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (phaseIds: number[]) => endpoints.reorderPhases(projectId, phaseIds),
+    onMutate: (phaseIds) => applyOptimistic(qc, projectId, (list) => reorderPhasesInList(list, phaseIds)),
+    onError: (_err, _vars, context) => rollback(qc, projectId, context),
+    onSettled: () => invalidateProject(qc, projectId),
+  });
+}
+
+export function useDeletePhase(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, moveTasksTo }: { id: number; moveTasksTo?: number }) => endpoints.deletePhase(id, moveTasksTo),
+    onSettled: () => invalidateProject(qc, projectId),
+  });
+}
+
+// ---- Tasks ----
+
+export function useCreateTask(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: TaskCreateInput) => endpoints.createTask(projectId, input),
+    onSettled: () => invalidateProject(qc, projectId),
+  });
+}
+
+/** The cached-list edit matching a task update, for optimistic UI. */
+function optimisticTaskEdit(taskId: number, input: TaskUpdateInput) {
+  return (list: PhaseListDTO): PhaseListDTO => {
+    const current = list.tasks.find((t) => t.id === taskId);
+    if (!current) return list;
+    const { phaseId, orderIndex, ...fields } = input;
+    const patch: Partial<TaskDTO> = { ...fields };
+    let next = patchTask(list, taskId, patch);
+    if (phaseId !== undefined || orderIndex !== undefined) {
+      next = moveTaskInList(next, taskId, phaseId ?? current.phaseId, orderIndex ?? Number.MAX_SAFE_INTEGER);
+    }
+    return next;
+  };
+}
+
+/**
+ * Edits a task: tick, reclassify, reassign, move/reorder, or a form save. Applied to the cache
+ * straight away and rolled back if the server refuses it (e.g. the To-do gate's 409).
+ */
+export function useUpdateTask(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: number; input: TaskUpdateInput }) => endpoints.updateTask(id, input),
+    onMutate: ({ id, input }) => applyOptimistic(qc, projectId, optimisticTaskEdit(id, input)),
+    onError: (_err, _vars, context) => rollback(qc, projectId, context),
+    onSettled: () => invalidateProject(qc, projectId),
+  });
+}
+
+export function useDeleteTask(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => endpoints.deleteTask(id),
+    onSuccess: (_result, id) => {
+      const previous = qc.getQueryData<PhaseListDTO>(phaseKeys.list(projectId));
+      if (previous) qc.setQueryData(phaseKeys.list(projectId), removeTask(previous, id));
+    },
+    onSettled: () => invalidateProject(qc, projectId),
+  });
+}

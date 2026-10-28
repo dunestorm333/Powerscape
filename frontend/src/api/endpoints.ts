@@ -10,6 +10,16 @@ import type {
   MemberDTO,
   MoveInput,
   MoveResultDTO,
+  PhaseCreateInput,
+  PhaseDateChange,
+  PhaseDTO,
+  PhaseListDTO,
+  PhaseUpdateInput,
+  StakeholderDTO,
+  TaskCreateInput,
+  TaskDateChange,
+  TaskDTO,
+  TaskUpdateInput,
   ProfileUpdateInput,
   ProjectCreateInput,
   ProjectDetailDTO,
@@ -22,6 +32,23 @@ import type {
   UserUpdateInput,
 } from "@powerscape/shared";
 import { api } from "./client";
+
+/**
+ * What every phase/task write returns (backend PhaseScheduleResult): the phases it touched as
+ * they are now, any dependent phases shifted, whether a phase now ends after the project, and the
+ * undo batch.
+ */
+export interface PhaseWriteResultDTO {
+  phaseChanges: PhaseDateChange[];
+  taskChanges: TaskDateChange[];
+  phases: PhaseDTO[];
+  exceedsProjectEnd: boolean;
+  batchId: string;
+}
+
+export interface TaskWriteResultDTO extends PhaseWriteResultDTO {
+  task: TaskDTO;
+}
 
 export const endpoints = {
   // Auth
@@ -58,5 +85,27 @@ export const endpoints = {
     api<MemberDTO[]>(`/api/projects/${projectId}/members`, { method: "POST", body }),
   removeMember: (projectId: number, userId: number) =>
     api<MemberDTO[]>(`/api/projects/${projectId}/members/${userId}`, { method: "DELETE" }),
+
+  // Phases and tasks (§6.1 TASK PHASES, TASKS)
+  phases: (projectId: number) => api<PhaseListDTO>(`/api/projects/${projectId}/phases`),
+  createPhase: (projectId: number, body: PhaseCreateInput) =>
+    api<PhaseDTO & { batchId: string }>(`/api/projects/${projectId}/phases`, { method: "POST", body }),
+  updatePhase: (id: number, body: PhaseUpdateInput) =>
+    api<PhaseDTO & { batchId: string }>(`/api/phases/${id}`, { method: "PATCH", body }),
+  reorderPhases: (projectId: number, phaseIds: number[]) =>
+    api<PhaseListDTO & { batchId: string }>(`/api/projects/${projectId}/phases/reorder`, {
+      method: "POST",
+      body: { phaseIds },
+    }),
+  deletePhase: (id: number, moveTasksTo?: number) =>
+    api<PhaseWriteResultDTO>(`/api/phases/${id}${moveTasksTo === undefined ? "" : `?moveTasksTo=${moveTasksTo}`}`, {
+      method: "DELETE",
+    }),
+  createTask: (projectId: number, body: TaskCreateInput) =>
+    api<TaskWriteResultDTO>(`/api/projects/${projectId}/tasks`, { method: "POST", body }),
+  updateTask: (id: number, body: TaskUpdateInput) => api<TaskWriteResultDTO>(`/api/tasks/${id}`, { method: "PATCH", body }),
+  deleteTask: (id: number) => api<PhaseWriteResultDTO>(`/api/tasks/${id}`, { method: "DELETE" }),
+  stakeholders: (projectId: number) => api<StakeholderDTO[]>(`/api/projects/${projectId}/stakeholders`),
+
   undo: (batchId: string) => api<UndoResultDTO>(`/api/audit/batches/${batchId}/undo`, { method: "POST" }),
 };
