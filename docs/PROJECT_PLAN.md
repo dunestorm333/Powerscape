@@ -1402,8 +1402,21 @@ with dependencies and project pausing, so the timeline is **20 weeks** (up from 
 - **Working calendar**: is a single workspace-wide calendar enough, or do holidays
   and per-user availability matter for phase dates and SLA deadlines?
 
+- **Multiple teams / roadmaps**: should one workspace hold several roadmaps (e.g. one per
+  team), and how do they relate? The sidebar's lower area is reserved for a switcher. To decide:
+  - what a roadmap belongs to (a team, a department, a user-created space) and who can see or
+    join it, versus the current project membership and roles;
+  - whether projects live in exactly one roadmap, and whether dependencies, phase dependencies
+    and stakeholders can cross roadmaps (the scheduler assumes one project graph today);
+  - whether the working calendar, SLA presets and invitations are per roadmap or workspace-wide;
+  - how the Eisenhower, board and Team Overview views scope: current roadmap or all of mine;
+  - how the switcher looks, and whether the roadmap URL carries the roadmap.
+
 ## 14. Decisions
 
+- **2026-10-28 — The sidebar no longer lists projects.** Projects are opened from the
+  roadmap, and the space below Roadmap and Settings is reserved for a team / roadmap
+  switcher (§13).
 - **2026-10-27 — Timeline rows are taller and show the project description.** The label column now shows the description below the title, wrapping over several lines — longer text fades with an ellipsis, with the full description in the focus panel (§2.1).
 - **2026-10-26 — Eisenhower quadrants replace task priority.** Quadrants live on tasks
   (not checklist items), and the separate `priority` field is dropped, so there is one
