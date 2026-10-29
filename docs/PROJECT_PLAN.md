@@ -1356,27 +1356,27 @@ draws the connections. This phase lets an editor drag a chain from one phase to 
 project focus view to link them. Once connected, the chain collapses to a very small link that
 shows the dependency while keeping the canvas compact.
 
-- [ ] Chain handle: each phase column header in the focus view's phase canvas has a small
+- [x] Chain handle: each phase column header in the focus view's phase canvas has a small
       chain-link handle on its right edge, shown to editors only (viewers see the links but no
       handles). The handle has a tooltip ("Drag to a phase that waits on this one") and a
       grab cursor
-- [ ] Dragging the chain: pressing on the handle and dragging draws a chain of small links from
+- [x] Dragging the chain: pressing on the handle and dragging draws a chain of small links from
       the handle to the pointer. The chain sags and sways slightly as it follows the pointer
       (spring animation) and lengthens or shortens with the distance. It works with mouse, touch
       and pen (pointer events), and the canvas scrolls horizontally when the pointer nears its
       edge. The phase the chain starts from becomes the **predecessor**: dropping on phase B
       makes B depend on the starting phase (finish → start, §2.4)
-- [ ] Drop targets: while dragging, phases that can be linked highlight as the chain nears them,
+- [x] Drop targets: while dragging, phases that can be linked highlight as the chain nears them,
       and the chain end snaps to the hovered column's header. Phases that can't be linked (the
       phase itself, an existing link, or a link that would create a cycle) are dimmed and show
       the reason, using the same rules and wording as the picker. Dropping on an invalid phase
       or on empty canvas, or pressing Esc, retracts the chain back into its handle and changes
       nothing
-- [ ] Connecting: dropping on a valid phase opens the existing "Make B depend on A?" confirmation
+- [x] Connecting: dropping on a valid phase opens the existing "Make B depend on A?" confirmation
       with its shift preview (dependent phases that would move, project extension), so the
       result and undo match the picker exactly. On confirm the chain pulls tight and shrinks into
       the compact link; on cancel it retracts
-- [ ] Compact link: a connected dependency is drawn as a fine chain (the roadmap's chain style at
+- [x] Compact link: a connected dependency is drawn as a fine chain (the roadmap's chain style at
       about three quarters of its size, in the amber and indigo colours of the focus view) from the predecessor
       column's right edge to the dependent column's left edge, with a single small chain-link
       glyph (about 12 px) at its midpoint, so it takes no extra space between columns. Links to
@@ -1384,30 +1384,30 @@ shows the dependency while keeping the canvas compact.
       unblocked links differ by icon as well as colour (a lock on the glyph while the dependent
       phase is waiting), never colour alone. When a predecessor completes, its outgoing links play
       the existing brief unlock highlight
-- [ ] Link actions: hovering or focusing a compact link enlarges it slightly and shows "B waits on
+- [x] Link actions: hovering or focusing a compact link enlarges it slightly and shows "B waits on
       A". Clicking it (or Enter when focused) opens a small menu with **Remove link**, which uses
       the existing removal and undo. Links are keyboard-focusable in canvas order
-- [ ] Unchanged: the "Depends on…" picker, "Waiting on" chips and their remove buttons stay as the
+- [x] Unchanged: the "Depends on…" picker, "Waiting on" chips and their remove buttons stay as the
       keyboard and screen-reader way to add and remove dependencies, and nothing here changes
       the API, the data model or the scheduler. The roadmap doesn't draw phase dependency links
-- [ ] Breaking a link: removing a dependency (link menu, chip, or undoing a new link) breaks
+- [x] Breaking a link: removing a dependency (link menu, chip, or undoing a new link) breaks
       its connector into chain links that snap apart and fly off, fading; reduced motion just
       removes it
-- [ ] Roadmap chains: project dependency arrows on the roadmap are drawn as small taut chains
+- [x] Roadmap chains: project dependency arrows on the roadmap are drawn as small taut chains
       along the same curves, with a ring on each bar they attach to, following the bars' spring
-- [ ] Chaining projects: each roadmap bar an editor can change has a chain handle on its right
+- [x] Chaining projects: each roadmap bar an editor can change has a chain handle on its right
       edge. Dragging it onto another bar links them (finish → start) the same way as phases:
       targets highlight or dim with the reason, the chain snaps and pulls tight, and an Undo toast
       follows. Hovering a chain shows a glyph whose menu has **Remove link**, and the chain breaks
       apart. Linking needs edit rights on both projects; the move lock doesn't apply
-- [ ] One chain per project: a project leads on to at most one project and waits on at most one,
+- [x] One chain per project: a project leads on to at most one project and waits on at most one,
       so linked projects form single lines. Once chained onward its handle is in use until the link
       is removed. The server enforces this, and the Dependencies card follows it. Phases still allow
       several links
-- [ ] Spacing: phase columns sit 36 px apart so a short length of chain shows between neighbours,
+- [x] Spacing: phase columns sit 36 px apart so a short length of chain shows between neighbours,
       and a link that skips columns routes over their tops with the same 12 px clearance from
       the columns on every side
-- [ ] Reduced motion: with `prefers-reduced-motion`, the chain is drawn as a straight line with no
+- [x] Reduced motion: with `prefers-reduced-motion`, the chain is drawn as a straight line with no
       sag, sway, tightening or retract animation, and connecting replaces it with the compact link
       straight away
 - [ ] Tests: drag-and-drop from a handle onto a phase opens the confirmation with the right
