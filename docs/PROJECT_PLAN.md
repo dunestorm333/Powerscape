@@ -1296,6 +1296,59 @@ with dependencies and project pausing, so the timeline is **20 weeks** (up from 
 
 **Deliverable**: Tasks organised into dependent phases (checklists), prioritised on the Eisenhower matrix with SLAs and notifications, and stakeholders.
 
+### Phase 3.5: Subscribers rename, project moves, move lock and roadmap phase blocks (short, between Phases 3 and 4)
+
+"Stakeholders" is the wrong word for people who are notified about a project or task, so the
+term becomes **Subscribers** everywhere; the rename changes no behaviour. This phase also makes
+moving a project bar carry its phases and tasks with it, adds a lock to prevent accidental moves,
+and makes an expanded project bar a taller block that contains its phases.
+
+- [ ] Docs: replace "stakeholder(s)" with "subscriber(s)" throughout this plan (§2.5, §4, §6.1,
+      §9 and §13–14), the README and the Phase 3 implementation plan
+- [ ] Migration 005: rename the stakeholder tables and columns to their subscriber equivalents
+      (existing migrations 001–004 are never edited), keeping data, constraints and indexes
+- [ ] Backend: rename services, routes and endpoints (`/api/.../stakeholders` becomes
+      `/api/.../subscribers`), access rules, notification event names and audit/undo entry types;
+      existing audit rows of the old type stay undoable
+- [ ] Shared package: rename types, Zod schemas, DTOs and the resolution logic and its tests
+- [ ] Frontend: rename queries, endpoints, components, lib helpers and all user-facing labels
+- [ ] Project moves carry tasks: moving a project (drag, or a dependency-driven auto-shift) shifts
+      its phases' start dates and every task's start and due dates by the same number of working
+      days, so the derived phase ends and the project end move with it. Done tasks keep their
+      dates. The move preview and confirm dialog mention the task and phase shifts, and the whole
+      move, including the task and SLA dates, is one audit batch that a single undo reverses. Each
+      shifted task's SLA start and due dates move by the same number of working days, so its SLA
+      window keeps its length and its at-risk and breach status is recomputed. Tasks whose SLA has
+      already ended (met or missed) keep their SLA dates.
+- [ ] Move lock: a toggle in the roadmap header bar (next to the zoom control) that locks the project
+      bars so they can't be moved, to prevent accidental drags. While locked, dragging and the
+      arrow-key move do nothing, bars show a default cursor, and the header and bar labels say the
+      roadmap is locked; opening a project, expanding phases and zooming still work. The toggle is
+      a button with `aria-pressed`, off by default, and remembered per user in this browser (like
+      the expanded rows). It only guards moves made on the roadmap, not edits made in a project's
+      focus view.
+- [ ] Phases inside the project block: expanding a project on the roadmap makes its bar a taller
+      block that extends down over the project's phase rows, with each phase drawn inside it as a
+      bar (or a diamond marker for a phase with no dates yet, e.g. "General · No tasks") on the
+      same line as its label in the left column, which keeps its phase rows as today. The block
+      keeps the project's colour and progress fill, and the title strip stays at the top. Phases
+      are no longer drawn as separate bars outside the block. Collapsing animates the block back
+      to its original single-row height and hides the phases. Dragging the block, the move lock
+      and dependency arrows keep working in both states, with arrows still attaching to the
+      project's own row, and the expanded state is remembered as today.
+- [ ] Tests: the renamed suites pass unchanged in behaviour; a migration test confirms existing
+      data survives; a final search finds no remaining "stakeholder" outside old migrations and
+      this note; project move shifts phase and task dates across weekends, skips done tasks,
+      applies to dependents of an auto-shift, and undoes in one step; SLA dates shift with the task and
+      statuses are recomputed, while met or missed SLAs stay fixed; the lock blocks drag and keyboard
+      moves, still allows opening a project, and is remembered (and survives unavailable storage); an
+      expanded project renders its phases inside a taller block and collapsing restores the
+      original height; dragging and the lock work in both states; a phase with no dates renders
+      as a marker inside the block
+
+**Deliverable**: The app, API and docs consistently say "Subscribers" with all existing data
+preserved, moving a project moves its tasks' dates with it, project moves can be locked, and expanded roadmap projects show their phases inside a taller block.
+
 ### Phase 4: Views & Pausing (Weeks 13–15)
 
 - [ ] Task Board (Kanban) — per project and across projects
@@ -1417,6 +1470,10 @@ with dependencies and project pausing, so the timeline is **20 weeks** (up from 
 
 ## 14. Decisions
 
+- **2026-10-29 — Roadmap project bars grow into blocks that contain their phases.** Expanding
+  a project makes its bar taller, with phases drawn inside it on the same lines as their labels
+  (stacked lanes); collapsing shrinks it back. The left label column keeps its phase rows. Added
+  to Phase 3.5.
 - **2026-10-28 — The sidebar no longer lists projects.** Projects are opened from the
   roadmap, and the space below Roadmap and Settings is reserved for a team / roadmap
   switcher (§13).
