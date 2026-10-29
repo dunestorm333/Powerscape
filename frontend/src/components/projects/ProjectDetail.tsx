@@ -18,7 +18,7 @@ import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { Badge, Button, ErrorText, Field, STATUS_LABEL } from "../shared/ui";
 import { ColorPicker } from "./CreateProjectDialog";
-import { ProjectStakeholdersCard } from "./Stakeholders";
+import { ProjectSubscribersCard } from "./Subscribers";
 
 const DEPENDENCY_LABEL: Record<DependencyType, string> = {
   FS: "Finish → start",
@@ -41,7 +41,7 @@ export function ProjectSections({ detail }: { detail: ProjectDetailDTO }) {
       <div className="space-y-6">
         <ScheduleCard project={project} canEdit={canEdit} />
         <MembersCard detail={detail} isAdmin={isAdmin && project.status !== "archived"} />
-        <ProjectStakeholdersCard detail={detail} />
+        <ProjectSubscribersCard detail={detail} />
       </div>
     </div>
   );

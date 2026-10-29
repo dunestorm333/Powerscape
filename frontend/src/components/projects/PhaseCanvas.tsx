@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { endpoints } from "../../api/endpoints";
 import { usePhaseShift, type ShiftOutcome } from "../../hooks/usePhaseShift";
-import { datesForPhaseMove, defaultOwnerId, moveIdTo, ownerOptions, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
+import { defaultOwnerId, moveIdTo, ownerOptions, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
 import { previewDependencyAdd } from "../../lib/phaseDependencies";
 import { previewTaskPlacement, type TaskPlacement } from "../../lib/taskShift";
 import { shortDate } from "../../lib/timelineScale";
@@ -17,9 +17,8 @@ import {
   useCreateTask,
   useDeletePhase,
   useDeleteTask,
-  useMovePhase,
   usePhaseList,
-  useProjectStakeholders,
+  useProjectSubscribers,
   useRemovePhaseDependency,
   useReorderPhases,
   useUpdatePhase,
@@ -33,7 +32,6 @@ import { CanvasContext, type CanvasApi, type DragItem, type DropTarget } from ".
 import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog } from "./PhaseDialogs";
 import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
-import { PhaseStartDialog } from "./PhaseStartDialog";
 import { QuadrantDock } from "./QuadrantDock";
 import { TaskSheet } from "./TaskSheet";
 
@@ -50,7 +48,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
   const projectId = project.id;
   const me = useMe();
   const { data: list, error, isLoading } = usePhaseList(projectId);
-  const { data: stakeholders = [] } = useProjectStakeholders(projectId);
+  const { data: subscribers = [] } = useProjectSubscribers(projectId);
   const { data: users = [] } = useUsers();
   const toast = useUiStore((s) => s.toast);
   const writeToast = useWriteToast(projectId);
@@ -62,7 +60,6 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
   const updatePhase = useUpdatePhase(projectId);
   const reorderPhases = useReorderPhases(projectId);
   const deletePhase = useDeletePhase(projectId);
-  const movePhase = useMovePhase(projectId);
   const addDependency = useAddPhaseDependency(projectId);
   const removeDependency = useRemovePhaseDependency(projectId);
   const navigate = useNavigate();
@@ -71,7 +68,6 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
 
   const [drag, setDrag] = useState<DragItem | null>(null);
   const [drop, setDrop] = useState<DropTarget>(null);
-  const [movingPhase, setMovingPhase] = useState<PhaseDTO | null>(null);
   const [delegating, setDelegating] = useState<TaskDTO | null>(null);
   const [deleting, setDeleting] = useState<PhaseDTO | null>(null);
   const [addingPhase, setAddingPhase] = useState(false);
@@ -85,7 +81,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
   const phases = useMemo(() => list?.phases ?? [], [list]);
   const tasks = useMemo(() => list?.tasks ?? [], [list]);
   const groups = useMemo(() => tasksByPhase(phases, tasks), [phases, tasks]);
-  const owners = useMemo(() => ownerOptions(detail.members, stakeholders), [detail.members, stakeholders]);
+  const owners = useMemo(() => ownerOptions(detail.members, subscribers), [detail.members, subscribers]);
   const names = useMemo(() => new Map(users.map((u) => [u.id, u.displayName])), [users]);
   const dependencies = useMemo(() => list?.dependencies ?? [], [list]);
   const phaseName = (id: number) => phases.find((p) => p.id === id)?.name ?? "another phase";
@@ -175,6 +171,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
   const api: CanvasApi = {
     canEdit,
     phases,
+    tasks,
     dependencies,
     owners,
     defaultOwnerId: defaultOwnerId(owners, me.id, project.ownerId),
@@ -197,9 +194,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
         if ((groups.get(phaseId) ?? []).findIndex((t) => t.id === task.id) === at) return;
         patch(task, { orderIndex: at }, null);
       } else {
-        const target = phases.find((p) => p.id === phaseId);
-        const dates = target ? datesForPhaseMove(task, target, defaultCalendar) : null;
-        const message = `Moved “${task.title}” to ${phaseName(phaseId)}${dates ? `, now ${shortDate(dates.startDate)} – ${shortDate(dates.dueDate)}` : ""}`;
+        const message = `Moved “${task.title}” to ${phaseName(phaseId)}`;
         // Both phases' ends can change (§2.4): confirm first if that shifts others or outgrows the project.
         shift
           .request({
@@ -208,10 +203,10 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
             preview: placementPreview({
               taskId: task.id,
               phaseId,
-              startDate: dates?.startDate ?? task.startDate,
-              dueDate: dates?.dueDate ?? task.dueDate,
+              startDate: task.startDate,
+              dueDate: task.dueDate,
             }),
-            apply: () => updateTask.mutateAsync({ id: task.id, input: { phaseId, orderIndex: at, ...dates } }),
+            apply: () => updateTask.mutateAsync({ id: task.id, input: { phaseId, orderIndex: at } }),
             onApplied: (result) => writeToast(message, result),
           })
           .catch(fail);
@@ -263,7 +258,6 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
       });
     },
     deletePhase: setDeleting,
-    changePhaseStart: setMovingPhase,
     focusPhase,
     addDependency: (phase, predecessor) => {
       shift
@@ -347,10 +341,9 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
             );
           })}
           <AddPhaseColumn
-            projectStart={project.startDate}
             open={addingPhase}
             onOpenChange={setAddingPhase}
-            onCreate={(name, startDate) => createPhase.mutateAsync({ name, startDate })}
+            onCreate={(name) => createPhase.mutateAsync({ name })}
           />
         </div>
       </div>
@@ -368,25 +361,6 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
       </AnimatePresence>
       </div>
 
-      <PhaseStartDialog
-        phase={movingPhase}
-        onClose={() => setMovingPhase(null)}
-        onMove={(phase, startDate) =>
-          shift.request({
-            kind: "phaseMove",
-            subjectPhaseId: phase.id,
-            title: `Move “${phase.name}” to start ${shortDate(startDate)}?`,
-            preview: () => endpoints.previewPhaseMove(phase.id, startDate),
-            apply: () => movePhase.mutateAsync({ id: phase.id, startDate }),
-            onApplied: (result) =>
-              writeToast(`Moved ${phase.name} to start ${shortDate(startDate)}`, {
-                ...result,
-                // The moved phase itself isn't "shifted"; the toast counts dependents.
-                phaseChanges: result.phaseChanges.filter((ch) => ch.phaseId !== phase.id),
-              }),
-          })
-        }
-      />
       {shift.dialog}
       <DelegateDialog
         task={delegating}

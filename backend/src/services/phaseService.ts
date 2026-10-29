@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   defaultCalendar,
   derivePhaseEnd,
-  earliestPhaseStart,
+  effectivePhaseEnd,
   isPhaseBehind,
   isPhaseComplete,
   isSlaMet,
@@ -31,7 +31,6 @@ import { deletePhaseDependency, type PhaseDependencyRow } from "./phaseDependenc
 import {
   beginPhaseWrite,
   completePhaseWrite,
-  loadProjectSchedule,
   requireUnblocked,
   type PhaseScheduleResult,
 } from "./phaseSchedule.js";
@@ -151,15 +150,21 @@ export function writeTaskRow(db: DB, row: TaskRow): void {
   db.prepare(`UPDATE tasks SET ${TASK_COLUMNS.map((c) => `${c} = @${c}`).join(", ")} WHERE id = @id`).run(withMarkers(row));
 }
 
-/** The phase end is the latest task due date, or NULL while the phase is empty (spec §2.4). */
+/**
+ * A phase starts with its earliest task and ends with its latest due date (spec §2.4). While it
+ * has no tasks it keeps its start and has no end.
+ */
 export function recomputePhaseEnd(db: DB, phaseId: number): void {
-  const phase = db.prepare("SELECT end_date FROM project_phases WHERE id = ?").get(phaseId) as { end_date: string | null } | undefined;
+  const phase = db.prepare("SELECT start_date, end_date FROM project_phases WHERE id = ?").get(phaseId) as
+    | { start_date: string; end_date: string | null }
+    | undefined;
   if (!phase) return;
-  const due = db.prepare("SELECT due_date FROM tasks WHERE phase_id = ?").pluck().all(phaseId) as string[];
-  const end = derivePhaseEnd(due);
-  if (end !== phase.end_date) {
+  const tasks = db.prepare("SELECT start_date, due_date FROM tasks WHERE phase_id = ?").all(phaseId) as { start_date: string; due_date: string }[];
+  const end = derivePhaseEnd(tasks.map((t) => t.due_date));
+  const start = tasks.length === 0 ? phase.start_date : tasks.reduce((min, t) => (t.start_date < min ? t.start_date : min), tasks[0]!.start_date);
+  if (end !== phase.end_date || start !== phase.start_date) {
     // updated_at is left alone: undo uses it to spot edits to the phase itself, not derived changes.
-    db.prepare("UPDATE project_phases SET end_date = ? WHERE id = ?").run(end, phaseId);
+    db.prepare("UPDATE project_phases SET start_date = ?, end_date = ? WHERE id = ?").run(start, end, phaseId);
   }
 }
 
@@ -340,10 +345,15 @@ export function createPhase(db: DB, user: UserRow, projectId: number, input: unk
   return db.transaction(() => {
     const project = getProjectRow(db, projectId);
     const next = db.prepare("SELECT COALESCE(MAX(order_index) + 1, 0) FROM project_phases WHERE project_id = ?").pluck().get(projectId) as number;
+    const last = db
+      .prepare("SELECT start_date, end_date FROM project_phases WHERE project_id = ? ORDER BY order_index DESC, id DESC LIMIT 1")
+      .get(projectId) as Pick<PhaseRow, "start_date" | "end_date"> | undefined;
+    // Empty until it has tasks, then it takes its dates from them; meanwhile it sits where the previous phase ends.
+    const startDate = last ? effectivePhaseEnd(last.start_date, last.end_date) : project.start_date;
     const id = Number(
       db
         .prepare("INSERT INTO project_phases (project_id, name, description, order_index, start_date) VALUES (?, ?, ?, ?, ?)")
-        .run(projectId, data.name, data.description, next, data.startDate ?? project.start_date).lastInsertRowid,
+        .run(projectId, data.name, data.description, next, startDate).lastInsertRowid,
     );
     const row = getPhaseRow(db, id);
     const batchId = randomUUID();
@@ -441,19 +451,10 @@ export function deletePhase(db: DB, user: UserRow, phaseId: number, moveTasksTo:
       if (target.project_id !== phase.project_id || target.id === phaseId) {
         throw badRequest("Tasks can only move to another phase of the same project");
       }
-      // Merging into a later phase (typically the successor) moves its start earlier to the
-      // earliest moved task, as long as its remaining predecessors allow it (the deleted
-      // phase's links are already gone). Moving a start earlier never pushes anyone.
+      // Moved tasks that start before the target does pull its start back to the earliest of them;
+      // the chain below then aligns the target (tasks included) with the phase before it.
       const earliestTask = tasks.reduce((min, t) => (t.start_date < min ? t.start_date : min), tasks[0]!.start_date);
       if (earliestTask < target.start_date) {
-        const schedule = loadProjectSchedule(db, phase.project_id);
-        const allowed = earliestPhaseStart(target.id, schedule.phases, schedule.dependencies, cal);
-        if (allowed !== null && earliestTask < allowed) {
-          throw conflict(
-            `These tasks start before "${target.name}" can start (its predecessors allow ${allowed} at the earliest)`,
-            { earliestStart: allowed },
-          );
-        }
         const moved: PhaseRow = { ...target, start_date: earliestTask, updated_at: nowISO() };
         writePhaseRow(db, moved);
         writeAudit(db, user.id, batchId, "phase_updated", "phase", target.id, target, moved);

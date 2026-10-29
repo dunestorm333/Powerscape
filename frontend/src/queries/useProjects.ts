@@ -50,6 +50,12 @@ export function useApplyDateChanges() {
         d ? { ...d, project: { ...d.project, startDate: c.newStart, predictedEndDate: c.newEnd } } : d,
       );
     }
+    // A project move also carries its phases and tasks (their dates changed on the server), so the
+    // cached phase lists and task queries are out of date.
+    if (changes.length > 0) {
+      void qc.invalidateQueries({ queryKey: ["phases"] });
+      void qc.invalidateQueries({ queryKey: ["tasks"] });
+    }
   };
 }
 

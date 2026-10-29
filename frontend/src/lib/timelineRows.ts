@@ -65,6 +65,11 @@ interface ScaleLike {
   bar(start: ISODate, end: ISODate): { x: number; width: number };
 }
 
+/** The phases the timeline shows: a phase without tasks (no end date) has nothing to draw. */
+export function phasesWithTasks<T extends { endDate: ISODate | null }>(phases: readonly T[]): T[] {
+  return phases.filter((p) => p.endDate !== null);
+}
+
 export type PhaseGeometry =
   | { kind: "bar"; x: number; width: number }
   /** An empty phase: a single marker centred on its start date. */
@@ -76,4 +81,15 @@ export function phaseGeometry(scale: ScaleLike, phase: { startDate: ISODate; end
   // A phase can't end before it starts (tasks sit inside it), but guard against bad data.
   const end = phase.endDate < phase.startDate ? phase.startDate : phase.endDate;
   return { kind: "bar", ...scale.bar(phase.startDate, end) };
+}
+
+/** Space between the last phase line and the bottom edge of an expanded project block. */
+export const BLOCK_PAD = 4;
+
+/**
+ * Height of a project's bar: BAR_H collapsed (just the title strip), or, when expanded, a block
+ * from the top of the bar down over its phase lines.
+ */
+export function blockHeight(row: Pick<RowLayout, "barTop" | "phasesTop" | "lines">): number {
+  return row.lines > 0 ? row.phasesTop + row.lines * PHASE_ROW_H + BLOCK_PAD - row.barTop : BAR_H;
 }

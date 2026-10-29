@@ -23,7 +23,7 @@ Phases 1–3 of the plan (except phase escalation):
   of dependent phases and the project end
 - Eisenhower quadrant per task with drag-to-reclassify (Delegate offers reassignment), SLA due
   dates and statuses, and a background SLA job that flags at-risk and breached tasks
-- Project stakeholders with task-level add/exclude overrides
+- Project subscribers with task-level add/exclude overrides
 - In-app notifications (bell with unread count) for milestones, unblocked phases and SLA alerts
 - Timeline bars filled to progress, expandable phase sub-bars and "behind" markers
 - Undo for moves, dependency changes and phase/task edits
@@ -37,7 +37,7 @@ project pausing and Microsoft Entra SSO are still to come.
 
 ```
 packages/shared   Types, Zod schemas, working calendar, the auto-shift scheduler, and phase,
-                  Eisenhower/SLA and stakeholder rules
+                  Eisenhower/SLA and subscriber rules
 backend           Fastify + better-sqlite3 API (also serves the built frontend in production)
 frontend          React 19 + Vite SPA
 ```

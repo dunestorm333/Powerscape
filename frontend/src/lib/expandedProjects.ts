@@ -6,7 +6,7 @@
 
 export const EXPANDED_KEY = "powerscape-timeline-expanded";
 
-type Store = Pick<Storage, "getItem" | "setItem">;
+export type Store = Pick<Storage, "getItem" | "setItem">;
 
 function readAll(storage: Store | undefined): Record<string, number[]> {
   try {

@@ -19,12 +19,12 @@ import type {
   PhaseDTO,
   PhaseListDTO,
   PhaseUpdateInput,
-  StakeholderDTO,
-  StakeholderRole,
+  SubscriberDTO,
+  SubscriberRole,
   TaskCreateInput,
   TaskDatesInput,
-  TaskStakeholderListDTO,
-  TaskStakeholderSetInput,
+  TaskSubscriberListDTO,
+  TaskSubscriberSetInput,
   TaskDateChange,
   TaskDTO,
   TaskUpdateInput,
@@ -66,7 +66,7 @@ export interface PhaseDependencyWriteDTO extends PhaseWriteResultDTO {
   dependency: PhaseDependencyDTO;
 }
 
-export interface TaskStakeholderWriteDTO extends TaskStakeholderListDTO {
+export interface TaskSubscriberWriteDTO extends TaskSubscriberListDTO {
   batchId: string | null;
 }
 
@@ -138,20 +138,20 @@ export const endpoints = {
   removePhaseDependency: (phaseId: number, depId: number) =>
     api<{ phases: PhaseDTO[]; batchId: string }>(`/api/phases/${phaseId}/dependencies/${depId}`, { method: "DELETE" }),
 
-  // Stakeholders (§6.1 STAKEHOLDERS)
-  stakeholders: (projectId: number) => api<StakeholderDTO[]>(`/api/projects/${projectId}/stakeholders`),
-  setStakeholder: (projectId: number, userId: number, role: StakeholderRole) =>
-    api<{ stakeholder: StakeholderDTO; batchId: string | null }>(`/api/projects/${projectId}/stakeholders`, {
+  // Subscribers (§6.1 SUBSCRIBERS)
+  subscribers: (projectId: number) => api<SubscriberDTO[]>(`/api/projects/${projectId}/subscribers`),
+  setSubscriber: (projectId: number, userId: number, role: SubscriberRole) =>
+    api<{ subscriber: SubscriberDTO; batchId: string | null }>(`/api/projects/${projectId}/subscribers`, {
       method: "POST",
       body: { userId, role },
     }),
-  removeStakeholder: (projectId: number, userId: number) =>
-    api<{ batchId: string }>(`/api/projects/${projectId}/stakeholders/${userId}`, { method: "DELETE" }),
-  taskStakeholders: (taskId: number) => api<TaskStakeholderListDTO>(`/api/tasks/${taskId}/stakeholders`),
-  setTaskStakeholder: (taskId: number, body: TaskStakeholderSetInput) =>
-    api<TaskStakeholderWriteDTO>(`/api/tasks/${taskId}/stakeholders`, { method: "POST", body }),
-  removeTaskStakeholder: (taskId: number, userId: number) =>
-    api<TaskStakeholderWriteDTO>(`/api/tasks/${taskId}/stakeholders/${userId}`, { method: "DELETE" }),
+  removeSubscriber: (projectId: number, userId: number) =>
+    api<{ batchId: string }>(`/api/projects/${projectId}/subscribers/${userId}`, { method: "DELETE" }),
+  taskSubscribers: (taskId: number) => api<TaskSubscriberListDTO>(`/api/tasks/${taskId}/subscribers`),
+  setTaskSubscriber: (taskId: number, body: TaskSubscriberSetInput) =>
+    api<TaskSubscriberWriteDTO>(`/api/tasks/${taskId}/subscribers`, { method: "POST", body }),
+  removeTaskSubscriber: (taskId: number, userId: number) =>
+    api<TaskSubscriberWriteDTO>(`/api/tasks/${taskId}/subscribers/${userId}`, { method: "DELETE" }),
 
   // Notifications (§6.1 NOTIFICATIONS)
   notifications: (params: { unread?: boolean; before?: number; limit?: number } = {}) => {

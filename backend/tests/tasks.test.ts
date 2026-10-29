@@ -1,3 +1,4 @@
+import { recomputeAllPhaseDates } from "../src/services/phaseSchedule.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultCalendar, type PhaseDTO, type PhaseListDTO, type ProjectListDTO, type TaskDTO } from "@powerscape/shared";
 import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
@@ -50,10 +51,11 @@ describe("phases", () => {
     expect(list.progress.percent).toBeNull();
   });
 
-  it("creates, renames and reorders phases; start defaults to the project start", async () => {
+  it("creates, renames and reorders phases; each starts after the previous one ends", async () => {
     const created = await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "Design" } });
     expect(created.statusCode).toBe(201);
     const design = created.json() as PhaseDTO;
+    // General is empty, so it ends on its start and Design starts the same day.
     expect(design).toMatchObject({ startDate: "2030-01-07", orderIndex: 1, endDate: null });
 
     const renamed = await as(ctx, ctx.admin, { method: "PATCH", url: `/api/phases/${design.id}`, payload: { name: "Design 2", description: "d" } });
@@ -64,7 +66,10 @@ describe("phases", () => {
       url: `/api/projects/${pid}/phases/reorder`,
       payload: { phaseIds: [design.id, general] },
     });
-    expect((order.json() as PhaseListDTO).phases.map((p) => p.id)).toEqual([design.id, general]);
+    const reordered = (order.json() as PhaseListDTO).phases;
+    expect(reordered.map((p) => p.id)).toEqual([design.id, general]);
+    // The new first phase takes the project start; General follows it.
+    expect(reordered.map((p) => p.startDate)).toEqual(["2030-01-07", "2030-01-07"]);
 
     const bad = await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases/reorder`, payload: { phaseIds: [design.id] } });
     expect(bad.statusCode).toBe(400);
@@ -109,7 +114,7 @@ describe("phases", () => {
     const p2 = await createProject(ctx, ctx.admin, "Other", "2030-01-07", "2030-03-29");
     const post = (url: string, payload: object) => as(ctx, ctx.admin, { method: "POST", url, payload });
     const x = ((await post(`/api/projects/${pid}/phases`, { name: "X" })).json() as PhaseDTO).id;
-    const t = await mkTask(x, "2030-01-07", "2030-01-18");
+    const t = await mkTask(x, "2030-01-08", "2030-01-18");
     const delTask = (await as(ctx, ctx.admin, { method: "DELETE", url: `/api/tasks/${t.task.id}` })).json() as { batchId: string };
     expect((await as(ctx, ctx.admin, { method: "DELETE", url: `/api/phases/${x}` })).statusCode).toBe(200);
     // SQLite reuses the highest id once it is deleted: the new phase in the other project gets x.
@@ -233,7 +238,7 @@ describe("phase end follows the last task", () => {
   it("undoes a create and a cross-phase move", async () => {
     const other = ((await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "B" } })).json() as PhaseDTO).id;
     const a = await mkTask(general, "2030-01-07", "2030-01-11");
-    const mv = (await (await patch(a.task.id, { phaseId: other })).json()) as TaskResultDTO;
+    const mv = (await (await patch(a.task.id, { phaseId: other, startDate: "2030-01-14", dueDate: "2030-01-18" })).json()) as TaskResultDTO;
     await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${mv.batchId}/undo` });
     expect((await phase(general)).endDate).toBe("2030-01-11");
     expect((await phase(other)).endDate).toBeNull();
@@ -321,7 +326,6 @@ describe("tasks", () => {
 
   it("validates dates, phase membership and owners", async () => {
     expect((await addTask(general, "2030-01-10", "2030-01-09")).statusCode).toBe(400);
-    expect((await addTask(general, "2030-01-04", "2030-01-09")).statusCode).toBe(400); // before the phase starts
     expect((await addTask(general, "2030-01-07", "2030-01-09", { ownerId: 999 })).statusCode).toBe(400);
     const stranger = await createUser(ctx, "s@example.com");
     expect((await addTask(general, "2030-01-07", "2030-01-09", { ownerId: stranger.id })).statusCode).toBe(400);
@@ -331,18 +335,11 @@ describe("tasks", () => {
     expect((await addTask(general, "2030-01-07", "2030-01-09", { priority: "high", quadrant: "bogus" })).statusCode).toBe(400);
 
     const t = (await mkTask(general, "2030-01-07", "2030-01-18")).task;
-    expect((await patch(t.id, { startDate: "2030-01-04" })).statusCode).toBe(400);
     expect((await patch(t.id, { dueDate: "2030-01-04" })).statusCode).toBe(400);
     expect((await patch(t.id, { phaseId: p2 })).statusCode).toBe(400);
     expect((await patch(9999, { title: "x" })).statusCode).toBe(404);
     expect((await patch(t.id, { status: "nope" })).statusCode).toBe(400);
     expect((await as(ctx, ctx.admin, { method: "DELETE", url: "/api/tasks/9999" })).statusCode).toBe(404);
-  });
-
-  it("refuses to move a task to a phase that starts after it", async () => {
-    const late = ((await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "Late", startDate: "2030-02-04" } })).json() as PhaseDTO).id;
-    const t = (await mkTask(general, "2030-01-07", "2030-01-18")).task;
-    expect((await patch(t.id, { phaseId: late })).statusCode).toBe(400);
   });
 
   it("selects an owner from project members and reassigns", async () => {
@@ -368,7 +365,7 @@ describe("tasks", () => {
     await patch(c.id, { orderIndex: 99 });
     expect(await order(general)).toEqual([a.id, b.id, c.id]);
 
-    await patch(a.id, { phaseId: other, orderIndex: 0 });
+    await patch(a.id, { phaseId: other, orderIndex: 0, startDate: "2030-01-14", dueDate: "2030-01-18" });
     expect(await order(general)).toEqual([b.id, c.id]);
     expect(await order(other)).toEqual([a.id]);
     const all = (await phases(pid)).tasks;
@@ -382,7 +379,7 @@ describe("tasks", () => {
     const other = ((await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "B" } })).json() as PhaseDTO).id;
     const ids: number[] = [];
     for (let i = 0; i < 10; i++) ids.push((await mkTask(general, "2030-01-07", "2030-01-11")).task.id);
-    for (let i = 0; i < 10; i++) await mkTask(other, "2030-01-07", "2030-01-11");
+    for (let i = 0; i < 10; i++) await mkTask(other, "2030-01-14", "2030-01-18");
     for (const id of ids.slice(0, 8)) await patch(id, { status: "done" });
     const otherTasks = (await phases(pid)).tasks.filter((t) => t.phaseId === other);
     for (const t of otherTasks.slice(0, 2)) await patch(t.id, { status: "done" });
@@ -471,8 +468,8 @@ describe("roadmap progress roll-up", () => {
     ).json() as PhaseDTO;
     const a = await mkTask(general, "2030-01-07", "2030-01-08");
     await mkTask(general, "2030-01-07", "2030-01-09");
-    const c = await mkTask(design.id, "2030-01-07", "2030-01-10");
-    await mkTask(design.id, "2030-01-07", "2030-01-11");
+    const c = await mkTask(design.id, "2030-01-10", "2030-01-10");
+    await mkTask(design.id, "2030-01-10", "2030-01-11");
     expect((await patch(a.task.id, { status: "done" })).statusCode).toBe(200);
     expect((await patch(c.task.id, { status: "done" })).statusCode).toBe(200);
     const empty = await createProject(ctx, ctx.admin, "Empty", "2030-01-07", "2030-02-01");
@@ -487,5 +484,16 @@ describe("roadmap progress roll-up", () => {
     const viewerList = (await as(ctx, viewer.cookie, { method: "GET", url: "/api/projects" })).json() as ProjectListDTO;
     expect(viewerList.projects.map((p) => p.id)).toEqual([pid]);
     expect(viewerList.projects[0]!.progress).toEqual({ done: 2, total: 4, percent: 50 });
+  });
+});
+
+describe("re-deriving phase dates saved before they followed tasks", () => {
+  it("sets a phase's start and end from its tasks, once", async () => {
+    const t = await mkTask(general, "2030-01-09", "2030-01-15");
+    ctx.db.prepare("UPDATE project_phases SET start_date = '2030-01-07', end_date = '2030-01-20' WHERE id = ?").run(general);
+    expect(recomputeAllPhaseDates(ctx.db)).toBe(1);
+    expect(await phase(general)).toMatchObject({ startDate: "2030-01-09", endDate: "2030-01-15" });
+    expect(recomputeAllPhaseDates(ctx.db)).toBe(0);
+    expect(t.task.id).toBeGreaterThan(0);
   });
 });

@@ -14,7 +14,7 @@ import { projectRoleFor, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite, dryRun, requireUnblocked, type PhaseScheduleResult } from "./phaseSchedule.js";
-import { auditTaskStakeholdersRemoved } from "./stakeholderService.js";
+import { auditTaskSubscribersRemoved } from "./subscriberService.js";
 import {
   completionPatch,
   getPhaseRow,
@@ -78,12 +78,11 @@ function applySiblingOrder(db: DB, userId: number, batchId: string, moves: Map<n
 function ownerOk(db: DB, projectId: number, ownerId: number): void {
   const owner = db.prepare("SELECT * FROM users WHERE id = ? AND is_active = 1").get(ownerId) as UserRow | undefined;
   if (!owner) throw badRequest("Owner must be an active user");
-  if (!projectRoleFor(db, owner, projectId)) throw badRequest("Owner must be a member or stakeholder of the project");
+  if (!projectRoleFor(db, owner, projectId)) throw badRequest("Owner must be a member or subscriber of the project");
 }
 
-function checkTaskDates(phase: PhaseRow, startDate: string, dueDate: string): void {
+function checkTaskDates(startDate: string, dueDate: string): void {
   if (dueDate < startDate) throw badRequest("Due date must be on or after the start date");
-  if (startDate < phase.start_date) throw badRequest(`A task can't start before its phase starts (${phase.start_date})`);
 }
 
 export function createTask(db: DB, user: UserRow, projectId: number, input: unknown): TaskResultDTO {
@@ -92,7 +91,7 @@ export function createTask(db: DB, user: UserRow, projectId: number, input: unkn
   return db.transaction(() => {
     const phase = getPhaseRow(db, data.phaseId);
     if (phase.project_id !== projectId) throw badRequest("That phase belongs to a different project");
-    checkTaskDates(phase, data.startDate, data.dueDate);
+    checkTaskDates(data.startDate, data.dueDate);
     const ownerId = data.ownerId ?? user.id;
     ownerOk(db, projectId, ownerId);
     if (data.status !== "todo") requireUnblocked(db, phase);
@@ -140,7 +139,7 @@ export function createTask(db: DB, user: UserRow, projectId: number, input: unkn
     // A task past the phase end moves the end, which can push dependent phases; a new open task
     // in a completed phase re-blocks its successors.
     const result = completePhaseWrite(w, { touched: [phase.id], shiftFrom: [phase.id] });
-    return { task: toTaskDTO(created), ...result, batchId };
+    return { task: toTaskDTO(getTaskRow(db, id)), ...result, batchId };
   })();
 }
 
@@ -159,7 +158,7 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
     const dueDate = data.dueDate ?? before.due_date;
     // Only re-check against the phase when the task's dates or phase are changing.
     if (phaseChanged || data.startDate !== undefined || data.dueDate !== undefined) {
-      checkTaskDates(phase, startDate, dueDate);
+      checkTaskDates(startDate, dueDate);
     }
     if (data.ownerId !== undefined && data.ownerId !== before.owner_id) ownerOk(db, before.project_id, data.ownerId);
     const status = data.status ?? before.status;
@@ -220,8 +219,8 @@ export function deleteTask(db: DB, user: UserRow, taskId: number): TaskDeleteRes
   return db.transaction(() => {
     const batchId = randomUUID();
     const w = beginPhaseWrite(db, user.id, batchId, before.project_id);
-    // Its stakeholder overrides go with it (cascade); audit them so undo restores them too.
-    auditTaskStakeholdersRemoved(db, user.id, batchId, before);
+    // Its subscriber overrides go with it (cascade); audit them so undo restores them too.
+    auditTaskSubscribersRemoved(db, user.id, batchId, before);
     db.prepare("DELETE FROM tasks WHERE id = ?").run(taskId);
     writeAudit(db, user.id, batchId, "task_deleted", "task", taskId, before, null);
     applySiblingOrder(db, user.id, batchId, planOrder(db, before.phase_id, null, undefined).moves);
@@ -269,7 +268,7 @@ export function listTasks(db: DB, user: UserRow, filter: TaskFilter): TaskDTO[] 
     .prepare(
       `SELECT t.* FROM tasks t
        WHERE (@admin = 1 OR t.project_id IN (SELECT project_id FROM project_members WHERE user_id = @user)
-                         OR t.project_id IN (SELECT project_id FROM stakeholders WHERE user_id = @user))
+                         OR t.project_id IN (SELECT project_id FROM subscribers WHERE user_id = @user))
          AND (@quadrant IS NULL OR t.eisenhower_quadrant = @quadrant)
          AND (@project IS NULL OR t.project_id = @project)
          AND (@owner IS NULL OR t.owner_id = @owner)

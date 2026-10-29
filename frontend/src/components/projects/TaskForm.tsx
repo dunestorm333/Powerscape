@@ -2,7 +2,7 @@ import { defaultCalendar, todayISO, type PhaseDTO, type TaskStatus } from "@powe
 import { Plus } from "lucide-react";
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { errorMessage } from "../../api/client";
-import { defaultTaskDates } from "../../lib/phaseCanvas";
+import { defaultTaskDates, previousTaskDue } from "../../lib/phaseCanvas";
 import { Button, ErrorText } from "../shared/ui";
 import { ESC_LOCAL } from "../shared/Menu";
 import { useCanvas } from "./canvasContext";
@@ -27,7 +27,7 @@ export function AddTaskRow({ phase }: { phase: PhaseDTO }) {
   if (!c.canEdit) return null;
 
   function start() {
-    setForm({ title: "", ownerId: c.defaultOwnerId, ...defaultTaskDates(phase, todayISO(), defaultCalendar) });
+    setForm({ title: "", ownerId: c.defaultOwnerId, ...defaultTaskDates(phase, previousTaskDue(c.phases, c.tasks, phase.id), todayISO(), defaultCalendar) });
     setError(null);
     setOpen(true);
   }
@@ -107,7 +107,6 @@ export function AddTaskRow({ phase }: { phase: PhaseDTO }) {
             type="date"
             required
             className="input px-2 py-1.5"
-            min={phase.startDate}
             value={form.startDate}
             onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value }))}
           />

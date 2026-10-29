@@ -16,7 +16,7 @@ import {
   type PhaseListDTO,
   type Progress,
   type Quadrant,
-  type StakeholderDTO,
+  type SubscriberDTO,
   type TaskDTO,
   type TaskStatus,
   type WorkingCalendar,
@@ -123,46 +123,42 @@ export function progressLabel(progress: Progress): string {
 }
 
 /**
- * Default dates for a new task in `phase`: it starts on today or the phase start, whichever is
- * later (moved to a working day), and is due at the phase's current end, or a working week after
- * its start when the phase is empty or already over.
+ * The due date of the task a new task in `phaseId` follows: the latest-due task of that phase,
+ * or, when it has none, of the nearest earlier phase that has tasks. Null when there is none.
+ */
+export function previousTaskDue(
+  phases: readonly Pick<PhaseDTO, "id" | "orderIndex">[],
+  tasks: readonly Pick<TaskDTO, "phaseId" | "dueDate">[],
+  phaseId: number,
+): ISODate | null {
+  const ordered = [...phases].sort((a, b) => a.orderIndex - b.orderIndex);
+  for (let i = ordered.findIndex((p) => p.id === phaseId); i >= 0; i--) {
+    const dues = tasks.filter((t) => t.phaseId === ordered[i]!.id).map((t) => t.dueDate);
+    if (dues.length > 0) return dues.reduce((a, b) => (a > b ? a : b));
+  }
+  return null;
+}
+
+/**
+ * Default dates for a new task in `phase`: it starts a working day after the previous task is due
+ * (`previousDue`, even across phases) and is due a working week later. Without a previous task it
+ * starts on today or the phase start, whichever is later (moved to a working day), and is due at
+ * the phase's current end, or a working week after its start when the phase is empty or over.
  */
 export function defaultTaskDates(
   phase: Pick<PhaseDTO, "startDate" | "endDate">,
+  previousDue: ISODate | null,
   today: ISODate,
   cal: WorkingCalendar,
 ): { startDate: ISODate; dueDate: ISODate } {
+  if (previousDue) {
+    const startDate = cal.addWorkingDays(previousDue, 1);
+    return { startDate, dueDate: cal.addWorkingDays(startDate, 4) };
+  }
   let startDate = today > phase.startDate ? today : phase.startDate;
   if (!cal.isWorkingDay(startDate)) startDate = cal.addWorkingDays(startDate, 1);
   const dueDate = phase.endDate && phase.endDate >= startDate ? phase.endDate : cal.addWorkingDays(startDate, 4);
   return { startDate, dueDate };
-}
-
-/**
- * Dates for a task moving into `phase`. A task may not start before its phase (§2.4), so one that
- * would is moved to start on the phase start, keeping its length in working days. Null when its
- * dates already fit.
- */
-export function datesForPhaseMove(
-  task: Pick<TaskDTO, "startDate" | "dueDate">,
-  phase: Pick<PhaseDTO, "startDate">,
-  cal: WorkingCalendar,
-): { startDate: ISODate; dueDate: ISODate } | null {
-  if (task.startDate >= phase.startDate) return null;
-  const length = cal.workingDaysBetween(task.startDate, task.dueDate);
-  return { startDate: phase.startDate, dueDate: cal.addWorkingDays(phase.startDate, length) };
-}
-
-/** Default start for a new phase: the working day after the last phase ends, or the project start. */
-export function defaultPhaseStart(
-  phases: readonly Pick<PhaseDTO, "startDate" | "endDate" | "orderIndex">[],
-  projectStart: ISODate,
-  cal: WorkingCalendar,
-): ISODate {
-  const last = [...phases].sort((a, b) => a.orderIndex - b.orderIndex).at(-1);
-  if (!last) return projectStart;
-  const next = cal.addWorkingDays(effectivePhaseEnd(last.startDate, last.endDate), 1);
-  return next > projectStart ? next : projectStart;
 }
 
 export interface OwnerOption {
@@ -170,11 +166,11 @@ export interface OwnerOption {
   name: string;
 }
 
-/** People a task can be assigned to: project members and stakeholders (§2.4), by name. */
-export function ownerOptions(members: readonly MemberDTO[], stakeholders: readonly StakeholderDTO[]): OwnerOption[] {
+/** People a task can be assigned to: project members and subscribers (§2.4), by name. */
+export function ownerOptions(members: readonly MemberDTO[], subscribers: readonly SubscriberDTO[]): OwnerOption[] {
   const byId = new Map<number, OwnerOption>();
   for (const m of members) byId.set(m.userId, { id: m.userId, name: m.displayName });
-  for (const s of stakeholders) if (!byId.has(s.userId)) byId.set(s.userId, { id: s.userId, name: s.displayName });
+  for (const s of subscribers) if (!byId.has(s.userId)) byId.set(s.userId, { id: s.userId, name: s.displayName });
   return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -208,13 +204,14 @@ export interface RulerLayout {
 /**
  * The slim date ruler across the top of the canvas: spans the project's dates (widened to any
  * phase that runs past them), with each phase as a bar under its dates. Overlapping phases stack
- * into lanes (§5.5). Dates are inclusive; an empty phase is a one-day marker on its start.
+ * into lanes (§5.5). Dates are inclusive; a phase without tasks isn't drawn.
  */
 export function rulerLayout(
-  phases: readonly Pick<PhaseDTO, "id" | "startDate" | "endDate">[],
+  allPhases: readonly Pick<PhaseDTO, "id" | "startDate" | "endDate">[],
   projectStart: ISODate,
   projectEnd: ISODate,
 ): RulerLayout {
+  const phases = allPhases.filter((p) => p.endDate !== null);
   let start = projectStart;
   let end = projectEnd < projectStart ? projectStart : projectEnd;
   for (const p of phases) {

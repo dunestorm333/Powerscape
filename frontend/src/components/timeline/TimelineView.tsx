@@ -9,13 +9,14 @@ import {
   type ProjectListItemDTO,
   type ShiftResult,
 } from "@powerscape/shared";
-import { CalendarDays, Plus } from "lucide-react";
+import { CalendarDays, Lock, LockOpen, Plus } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { useMoveProject } from "../../hooks/useMoveProject";
 import { barSpring, instant } from "../../lib/animations";
+import { canMoveBar } from "../../lib/moveLock";
 import { scheduleStatus, type ScheduleStatus } from "../../lib/timelineProgress";
-import { layoutRows } from "../../lib/timelineRows";
+import { blockHeight, layoutRows, phasesWithTasks } from "../../lib/timelineRows";
 import { bands, computeRange, Scale, shortDate, ticks, type Zoom } from "../../lib/timelineScale";
 import { useMe } from "../../queries/useAuth";
 import { usePhaseLists, type PhaseListState } from "../../queries/usePhases";
@@ -58,13 +59,17 @@ export function TimelineView() {
   const zoom = useUiStore((s) => s.zoom);
   const setCreateOpen = useUiStore((s) => s.setCreateProjectOpen);
   const loadExpanded = useUiStore((s) => s.loadExpanded);
+  const loadMoveLock = useUiStore((s) => s.loadMoveLock);
   const me = useMe();
   const move = useMoveProject();
   const scrollRef = useRef<HTMLDivElement>(null);
   const today = todayISO();
 
-  // Expanded rows are remembered per user in this browser; load them before the first paint.
-  useLayoutEffect(() => loadExpanded(me.id), [me.id, loadExpanded]);
+  // Expanded rows and the move lock are remembered per user in this browser; load them before the first paint.
+  useLayoutEffect(() => {
+    loadExpanded(me.id);
+    loadMoveLock(me.id);
+  }, [me.id, loadExpanded, loadMoveLock]);
 
   const projects = useMemo(() => data?.projects ?? [], [data]);
   const dependencies = useMemo(() => data?.dependencies ?? [], [data]);
@@ -119,11 +124,17 @@ export function TimelineView() {
 function TimelineControls({ onToday, onCreate }: { onToday: () => void; onCreate: () => void }) {
   const zoom = useUiStore((s) => s.zoom);
   const setZoom = useUiStore((s) => s.setZoom);
+  const locked = useUiStore((s) => s.moveLocked);
+  const toggleMoveLock = useUiStore((s) => s.toggleMoveLock);
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 px-6 py-3">
       <div>
         <h1 className="text-lg font-semibold">Roadmap</h1>
-        <p className="text-xs text-zinc-500">Drag a project to reschedule it. Dependent projects follow.</p>
+        <p className="text-xs text-zinc-500">
+          {locked
+            ? "Roadmap locked. Unlock it to move projects."
+            : "Drag a project to reschedule it. Dependent projects follow."}
+        </p>
       </div>
       <div className="flex items-center gap-2">
         <div role="radiogroup" aria-label="Zoom" className="flex rounded-md border border-zinc-800 bg-zinc-900 p-0.5">
@@ -141,6 +152,20 @@ function TimelineControls({ onToday, onCreate }: { onToday: () => void; onCreate
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          aria-pressed={locked}
+          onClick={toggleMoveLock}
+          title={locked ? "Unlock project moves" : "Lock project moves to avoid accidental drags"}
+          className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
+            locked
+              ? "border-indigo-400/60 bg-indigo-500/15 text-indigo-200"
+              : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+          }`}
+        >
+          {locked ? <Lock size={14} aria-hidden /> : <LockOpen size={14} aria-hidden />}
+          {locked ? "Locked" : "Lock moves"}
+        </button>
         <Button onClick={onToday}>Today</Button>
         <Button variant="primary" onClick={onCreate}>
           <Plus size={14} /> New project
@@ -178,6 +203,7 @@ function TimelineCanvas({
   const expanded = useUiStore((s) => s.expandedProjects);
   const toggleExpanded = useUiStore((s) => s.toggleExpanded);
   const setPhaseToFocus = useUiStore((s) => s.setPhaseToFocus);
+  const locked = useUiStore((s) => s.moveLocked);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [hoverId, setHoverId] = useState<number | null>(null);
   const justDragged = useRef(false);
@@ -194,7 +220,7 @@ function TimelineCanvas({
     () =>
       layoutRows(
         projects.map((p) => p.id),
-        (id) => (expanded.has(id) ? (phaseLists.get(id)?.data?.phases.length ?? 1) : null),
+        (id) => (expanded.has(id) ? phasesWithTasks(phaseLists.get(id)?.data?.phases ?? []).length || 1 : null),
       ),
     [projects, expanded, phaseLists],
   );
@@ -264,8 +290,8 @@ function TimelineCanvas({
 
   // Handlers are created once per project and read the latest state through a ref, so memoised
   // rows don't re-render on every hover or pointer move.
-  const latest = useRef({ drag, scale, move, byId, navigate });
-  latest.current = { drag, scale, move, byId, navigate };
+  const latest = useRef({ drag, scale, move, byId, navigate, locked });
+  latest.current = { drag, scale, move, byId, navigate, locked };
 
   const openProject = useCallback((projectId: number) => {
     void latest.current.navigate({ to: "/projects/$projectId", params: { projectId: String(projectId) } });
@@ -286,7 +312,7 @@ function TimelineCanvas({
     h = {
       onPointerDown: (e: PointerEvent<SVGGElement>) => {
         const p = project();
-        if (!canEdit(p) || latest.current.move.busy || e.button !== 0) return;
+        if (!canMoveBar(canEdit(p), latest.current.locked) || latest.current.move.busy || e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         setDrag({ projectId: id, originX: e.clientX, deltaDays: 0, moved: false });
       },
@@ -319,9 +345,9 @@ function TimelineCanvas({
       },
       onKeyDown: (e: KeyboardEvent<SVGGElement>) => {
         const p = project();
-        const { move } = latest.current;
+        const { move, locked } = latest.current;
         if (e.key === "Enter") openProject(id);
-        if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && canEdit(p) && !move.busy) {
+        if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && canMoveBar(canEdit(p), locked) && !move.busy) {
           e.preventDefault();
           const step = (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 7 : 1);
           void move.requestMove(p, addDays(p.startDate, step), addDays(p.predictedEndDate, step));
@@ -419,7 +445,7 @@ function TimelineCanvas({
                   project={p}
                   height={row.height}
                   expanded={expanded.has(p.id)}
-                  phases={state?.data?.phases}
+                  phases={state?.data && phasesWithTasks(state.data.phases)}
                   phasesState={phasesState(state)}
                   active={active?.project.id === p.id}
                   transition={rowTransition}
@@ -533,6 +559,8 @@ function TimelineCanvas({
                     shiftOrder={shiftOrder.get(p.id)}
                     reduced={reduced}
                     editable={canEdit(p)}
+                    locked={locked}
+                    blockHeight={blockHeight(row)}
                     status={statuses.get(p.id)!}
                     handlers={handlersFor(p.id)}
                   />
@@ -540,12 +568,13 @@ function TimelineCanvas({
                     <PhaseSubBars
                       projectName={p.name}
                       color={p.colorTag}
-                      phases={state?.data?.phases}
+                      phases={state?.data && phasesWithTasks(state.data.phases)}
                       state={phasesState(state)}
                       row={row}
                       scale={scale}
                       today={today}
                       transition={rowTransition}
+                      shiftX={geometry.x - original.x}
                       onOpenPhase={openPhase}
                     />
                   )}

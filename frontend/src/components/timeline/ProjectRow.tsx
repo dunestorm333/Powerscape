@@ -94,7 +94,11 @@ export const ProjectLabel = memo(function ProjectLabel({
         // The sub-bars on the timeline carry the full, focusable descriptions; these lines are a
         // visual index that stays in view when the timeline scrolls sideways.
         <ul id={phaseListId} aria-hidden className="pr-4 pl-10 text-xs text-zinc-400">
-          {phasesState === "ready" && phases ? (
+          {phasesState === "ready" && phases?.length === 0 ? (
+            <li className="flex items-center text-zinc-500" style={{ height: PHASE_ROW_H }}>
+              No phases with tasks
+            </li>
+          ) : phasesState === "ready" && phases ? (
             phases.map((ph) => (
               <li key={ph.id} className="flex items-center gap-2" style={{ height: PHASE_ROW_H }}>
                 <span className="truncate">{ph.name}</span>
@@ -131,6 +135,8 @@ export const ProjectBar = memo(function ProjectBar({
   shiftOrder,
   reduced,
   editable,
+  locked,
+  blockHeight,
   status,
   handlers,
 }: {
@@ -148,6 +154,10 @@ export const ProjectBar = memo(function ProjectBar({
   shiftOrder: number | undefined;
   reduced: boolean;
   editable: boolean;
+  /** The roadmap's move lock is on: the bar can be opened but not moved. */
+  locked: boolean;
+  /** BAR_H collapsed; the taller block over the phase rows when expanded. */
+  blockHeight: number;
   status: ScheduleStatus;
   handlers: BarHandlers;
 }) {
@@ -157,11 +167,13 @@ export const ProjectBar = memo(function ProjectBar({
   const done = p.status === "completed";
   const showPercent = p.progress.percent !== null && width > 150;
   const clipId = `bar-clip-${p.id}`;
+  const movable = editable && !locked;
   const label = [
     `${p.name}, ${p.startDate} to ${p.predictedEndDate}`,
     progressText(p.progress),
     status.reason ? `behind: ${status.reason}` : null,
     p.isPinned ? "pinned" : null,
+    editable && locked ? "roadmap is locked" : null,
   ]
     .filter(Boolean)
     .join(", ");
@@ -172,7 +184,7 @@ export const ProjectBar = memo(function ProjectBar({
           x={ghostX}
           y={y}
           width={ghostWidth}
-          height={BAR_H}
+          height={blockHeight}
           rx={7}
           fill="none"
           stroke={p.colorTag}
@@ -183,11 +195,11 @@ export const ProjectBar = memo(function ProjectBar({
       <motion.g
         role="listitem"
         tabIndex={0}
-        aria-label={`${label}${editable ? ". Use arrow keys to move." : ""}`}
+        aria-label={`${label}${movable ? ". Use arrow keys to move." : ""}`}
         initial={false}
         animate={{ x, y }}
         transition={transition}
-        className={`outline-none ${editable ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-pointer"}`}
+        className={`outline-none ${movable ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-pointer"}`}
         style={{ touchAction: "none" }}
         {...handlers}
       >
@@ -200,21 +212,20 @@ export const ProjectBar = memo(function ProjectBar({
         >
           <defs>
             <clipPath id={clipId}>
-              <motion.rect initial={false} animate={{ width }} transition={transition} height={BAR_H} rx={7} />
+              <motion.rect initial={false} animate={{ width, height: blockHeight }} transition={transition} rx={7} />
             </clipPath>
           </defs>
           {/* The whole bar (the focus view zooms out of this rect): the unfilled part. */}
           <motion.rect
             data-project-bar={p.id}
             initial={false}
-            animate={{ width }}
+            animate={{ width, height: blockHeight }}
             transition={transition}
-            height={BAR_H}
             rx={7}
             fill={p.colorTag}
             fillOpacity={done ? 0.2 : 0.42}
           />
-          {/* Done share, solid. */}
+          {/* Done share, solid: on the title strip only, so expanded phases stay readable below it. */}
           <motion.rect
             initial={false}
             animate={{ width: filled }}
@@ -227,9 +238,8 @@ export const ProjectBar = memo(function ProjectBar({
           />
           <motion.rect
             initial={false}
-            animate={{ width }}
+            animate={{ width, height: blockHeight }}
             transition={transition}
-            height={BAR_H}
             rx={7}
             fill="none"
             className={conflict ? "stroke-rose-400" : p.isPinned ? "stroke-zinc-50" : "stroke-transparent"}

@@ -91,6 +91,26 @@ export function requireUnblocked(db: DB, phase: PhaseRow): void {
   }
 }
 
+// ---- Deriving phase dates ----
+
+/**
+ * One-off at startup: re-derives every phase's start and end from its tasks, for projects saved
+ * before a phase's start followed its first task. Not audited, since nobody made the change.
+ * Returns the number of phases whose dates changed.
+ */
+export function recomputeAllPhaseDates(db: DB): number {
+  const before = db.prepare("SELECT id, start_date, end_date FROM project_phases").all() as Pick<PhaseRow, "id" | "start_date" | "end_date">[];
+  let changed = 0;
+  db.transaction(() => {
+    for (const p of before) {
+      recomputePhaseEnd(db, p.id);
+      const after = db.prepare("SELECT start_date, end_date FROM project_phases WHERE id = ?").get(p.id) as Pick<PhaseRow, "start_date" | "end_date">;
+      if (after.start_date !== p.start_date || after.end_date !== p.end_date) changed++;
+    }
+  })();
+  return changed;
+}
+
 // ---- Writing shifts ----
 
 /** Writes a phase/task shift (as computed by previewPhaseMove or shiftDependentPhases), audited. */
@@ -121,6 +141,22 @@ export function applyPhaseShift(db: DB, userId: number, batchId: string, project
     writeAudit(db, userId, batchId, "task_updated", "task", c.taskId, before, after);
   }
   for (const c of shift.phaseChanges) recomputePhaseEnd(db, c.phaseId);
+}
+
+/** Re-derives the SLA clocks that haven't started yet (waiting for the phase start) in `phaseId`. */
+function restartWaitingClocks(w: PhaseWrite, phaseId: number): void {
+  const { db, userId, batchId, projectId } = w;
+  const phase = getPhaseRow(db, phaseId);
+  const blocked = blockedPhases(db, projectId).get(phaseId) ?? false;
+  const now = nowISO();
+  const tasks = db.prepare("SELECT * FROM tasks WHERE phase_id = ? AND status <> 'done' AND sla_days IS NOT NULL").all(phaseId) as TaskRow[];
+  for (const before of tasks) {
+    if (before.sla_started_at !== null && before.sla_started_at <= now) continue;
+    const after: TaskRow = { ...before, ...slaClock(before.quadrant_set_at, before.sla_days!, phase, blocked), updated_at: now };
+    if (after.sla_started_at === before.sla_started_at && after.sla_due_date === before.sla_due_date) continue;
+    writeTaskRow(db, after);
+    writeAudit(db, userId, batchId, "task_updated", "task", before.id, before, after);
+  }
 }
 
 // ---- A phase/task write: blocked-state transitions, dependent shifting, results ----
@@ -177,7 +213,17 @@ export interface CompleteOptions {
 export function completePhaseWrite(w: PhaseWrite, options: CompleteOptions = {}): PhaseScheduleResult {
   const { db, projectId } = w;
   const touched = new Set(options.touched ?? []);
+  const startBefore = new Map<number, string>();
+  for (const id of touched) {
+    const row = db.prepare("SELECT start_date FROM project_phases WHERE id = ?").get(id) as { start_date: string } | undefined;
+    if (row) startBefore.set(id, row.start_date);
+  }
   for (const id of touched) recomputePhaseEnd(db, id);
+  // A phase starts with its first task, so adding or moving one can move the start its
+  // not-yet-started SLA clocks wait for.
+  for (const [id, was] of startBefore) {
+    if (getPhaseRow(db, id).start_date !== was) restartWaitingClocks(w, id);
+  }
 
   const phaseChanges = [...(options.applied?.phaseChanges ?? [])];
   const taskChanges = [...(options.applied?.taskChanges ?? [])];

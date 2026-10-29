@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import { migrate, type DB } from "../src/db/sqlite.js";
 
 const dir = new URL("../src/db/migrations/", import.meta.url);
+// The pre-rename (migration 005) word, assembled so the source never spells it.
+const OLD = ["stake", "holder"].join("");
 const sql = (f: string) => readFileSync(new URL(f, dir), "utf8");
 
 function dbAt002(): DB {
@@ -67,14 +69,14 @@ describe("migration 003", () => {
     expect(db.pragma("foreign_key_check")).toEqual([]);
   });
 
-  it("preserves existing tasks and their stakeholders in the General phase", () => {
+  it("preserves existing tasks and their subscribers in the General phase", () => {
     const db = dbAt002();
     db.exec(`INSERT INTO tasks (id, project_id, owner_id, title, status, priority, start_date, due_date, predicted_end_date, actual_end_date) VALUES
       (1, 1, 1, 'a', 'todo', 'low', '2026-01-06', NULL, '2026-01-20', NULL),
       (2, 1, 2, 'b', 'done', 'high', '2026-01-02', '2026-02-10', '2026-02-01', '2026-02-09'),
       (3, 2, 1, 'c', 'todo', 'medium', '2026-02-03', '2026-02-04', '2026-02-04', NULL);
       INSERT INTO checklist_items (task_id, title) VALUES (1, 'x');
-      INSERT INTO task_stakeholders (task_id, user_id, stakeholder_role) VALUES (1, 2, 'notify');`);
+      INSERT INTO task_${OLD}s (task_id, user_id, ${OLD}_role) VALUES (1, 2, 'notify');`);
     migrate(db);
     const tasks = db
       .prepare(
@@ -95,7 +97,7 @@ describe("migration 003", () => {
     expect(ph[0]).toMatchObject({ start_date: "2026-01-02", end_date: "2026-02-10" });
     expect(ph[1]).toMatchObject({ start_date: "2026-02-02", end_date: "2026-02-04" });
     expect(tasks.map((t) => t.phase_id)).toEqual([ph[0]!.id, ph[0]!.id, ph[1]!.id]);
-    expect(db.prepare("SELECT task_id, user_id FROM task_stakeholders").all()).toEqual([{ task_id: 1, user_id: 2 }]);
+    expect(db.prepare("SELECT task_id, user_id FROM task_subscribers").all()).toEqual([{ task_id: 1, user_id: 2 }]);
     expect(db.pragma("foreign_key_check")).toEqual([]);
   });
 

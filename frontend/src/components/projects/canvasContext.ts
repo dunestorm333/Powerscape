@@ -14,6 +14,8 @@ export interface CanvasApi {
   canEdit: boolean;
   /** Phases in order. */
   phases: PhaseDTO[];
+  /** Every task of the project. */
+  tasks: TaskDTO[];
   /** Finish -> start links between this project's phases. */
   dependencies: PhaseDependencyDTO[];
   owners: OwnerOption[];
@@ -37,8 +39,6 @@ export interface CanvasApi {
   /** Moves a phase to `index` in the order. */
   placePhase: (phaseId: number, index: number) => void;
   deletePhase: (phase: PhaseDTO) => void;
-  /** Opens the "change start" dialog (a phase move, §2.4). */
-  changePhaseStart: (phase: PhaseDTO) => void;
   /** Adds `predecessor` as a phase `phase` depends on, confirming any shifts first. */
   addDependency: (phase: PhaseDTO, predecessor: PhaseDTO) => void;
   removeDependency: (phase: PhaseDTO, dependencyId: number, other: PhaseDTO) => void;

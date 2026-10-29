@@ -1,5 +1,5 @@
 import type { PhaseDTO, TaskDTO } from "@powerscape/shared";
-import { ArrowLeft, ArrowRight, CalendarDays, CircleCheck, Ellipsis, GripVertical, Pencil, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowRight, CircleCheck, Ellipsis, GripVertical, Pencil, Trash2, TriangleAlert } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useRef, useState, type DragEvent } from "react";
 import { insertionIndex, progressLabel } from "../../lib/phaseCanvas";
@@ -212,11 +212,6 @@ export function PhaseLane({
                     setName(phase.name);
                     setRenaming(true);
                   },
-                },
-                {
-                  label: "Change start…",
-                  icon: <CalendarDays size={14} />,
-                  onSelect: () => c.changePhaseStart(phase),
                 },
                 {
                   label: "Move left",

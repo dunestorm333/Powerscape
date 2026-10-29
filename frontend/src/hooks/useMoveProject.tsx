@@ -112,6 +112,13 @@ export function useMoveProject() {
               </li>
             ))}
           </ul>
+          {pending.preview.conflicts.length === 0 && (pending.preview.shiftedPhases > 0 || pending.preview.shiftedTasks > 0) && (
+            <p className="text-xs text-zinc-400">
+              Also shifts {pending.preview.shiftedPhases} phase{pending.preview.shiftedPhases === 1 ? "" : "s"} and{" "}
+              {pending.preview.shiftedTasks} open task{pending.preview.shiftedTasks === 1 ? "" : "s"} by the same working days. Done
+              tasks keep their dates.
+            </p>
+          )}
           <ErrorText error={apply.error} />
           <div className="flex justify-end gap-2">
             <Button onClick={() => setPending(null)} disabled={apply.isPending}>

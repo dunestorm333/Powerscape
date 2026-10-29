@@ -16,7 +16,7 @@ import { projectKeys } from "./useProjects";
 export const phaseKeys = {
   all: ["phases"] as const,
   list: (projectId: number) => [...phaseKeys.all, projectId] as const,
-  stakeholders: (projectId: number) => ["stakeholders", projectId] as const,
+  subscribers: (projectId: number) => ["subscribers", projectId] as const,
 };
 
 export function usePhaseList(projectId: number) {
@@ -48,8 +48,8 @@ function combinePhaseLists(results: { data?: PhaseListDTO; isError: boolean }[])
   return results.map((r) => ({ data: r.data, isError: r.isError }));
 }
 
-export function useProjectStakeholders(projectId: number) {
-  return useQuery({ queryKey: phaseKeys.stakeholders(projectId), queryFn: () => endpoints.stakeholders(projectId) });
+export function useProjectSubscribers(projectId: number) {
+  return useQuery({ queryKey: phaseKeys.subscribers(projectId), queryFn: () => endpoints.subscribers(projectId) });
 }
 
 function invalidateProject(qc: QueryClient, projectId: number) {

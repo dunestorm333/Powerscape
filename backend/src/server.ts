@@ -3,6 +3,7 @@ import { loadConfig } from "./config.js";
 import { openDatabase } from "./db/sqlite.js";
 import { bootstrapAdminInvitation, purgeExpiredSessions } from "./services/authService.js";
 import { scheduleBackups } from "./services/backupService.js";
+import { recomputeAllPhaseDates } from "./services/phaseSchedule.js";
 import { attachSlaJob } from "./services/slaJob.js";
 
 const config = loadConfig();
@@ -10,6 +11,9 @@ const db = openDatabase(config.databasePath);
 const app = await buildApp(config, db, {
   level: process.env.LOG_LEVEL ?? "info",
 });
+
+const rederived = recomputeAllPhaseDates(db);
+if (rederived > 0) app.log.info(`Re-derived the dates of ${rederived} phases from their tasks`);
 
 purgeExpiredSessions(db);
 const purgeTimer = setInterval(() => purgeExpiredSessions(db), 60 * 60_000);

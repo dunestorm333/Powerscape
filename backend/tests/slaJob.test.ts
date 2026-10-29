@@ -26,7 +26,7 @@ async function mkTask(phaseId: number, quadrant: string, extra: Record<string, u
   const res = await req("POST", `/api/projects/${pid}/tasks`, ctx.admin, {
     phaseId,
     title: `T-${quadrant}`,
-    startDate: "2030-01-14",
+    startDate: "2030-01-07",
     dueDate: "2030-03-01",
     quadrant,
     ownerId: owner.id,
@@ -36,7 +36,7 @@ async function mkTask(phaseId: number, quadrant: string, extra: Record<string, u
   return (res.json() as TaskResultDTO).task;
 }
 async function mkPhase(name: string, startDate: string): Promise<number> {
-  const res = await req("POST", `/api/projects/${pid}/phases`, ctx.admin, { name, startDate });
+  const res = await req("POST", `/api/projects/${pid}/phases`, ctx.admin, { name });
   if (res.statusCode !== 201) throw new Error(res.body);
   return (res.json() as PhaseDTO).id;
 }
@@ -104,10 +104,10 @@ describe("SLA job transitions", () => {
   });
 
   it("counts working days across weekends", async () => {
-    // A phase starting Friday 2030-01-11: Do (1 day) is due Mon 14, Delegate (3 days) Wed 16.
+    // A phase whose first task starts Friday 2030-01-11: Do (1 day) is due Mon 14, Delegate (3 days) Wed 16.
     const fri = await mkPhase("Friday", "2030-01-11");
-    const doTask = await mkTask(fri, "do");
-    const delegate = await mkTask(fri, "delegate");
+    const doTask = await mkTask(fri, "do", { startDate: "2030-01-11" });
+    const delegate = await mkTask(fri, "delegate", { startDate: "2030-01-11" });
     expect([doTask.slaDueDate, delegate.slaDueDate]).toEqual(["2030-01-14", "2030-01-16"]);
 
     check("2030-01-12"); // Saturday
@@ -422,8 +422,9 @@ describe("SLA presets", () => {
     expect((await req("GET", `/api/tasks/${existing.id}`)).json()).toMatchObject({ slaDueDate: "2030-01-08" });
     // Moving the existing task's dates or phase keeps its SLA length too.
     const other = await mkPhase("Other", "2030-01-07");
-    const moved = (await (await req("PATCH", `/api/tasks/${existing.id}`, ctx.admin, { phaseId: other })).json()) as TaskResultDTO;
-    expect(moved.task.slaDueDate).toBe("2030-01-08");
+    const moved = (await (await req("PATCH", `/api/tasks/${existing.id}`, ctx.admin, { phaseId: other, startDate: "2030-03-01", dueDate: "2030-03-04" })).json()) as TaskResultDTO;
+    // Other starts when General ends (2030-03-01): the clock waits for it but keeps its 1-day length.
+    expect(moved.task.slaDueDate).toBe("2030-03-04");
 
     expect((await mkTask(general, "do")).slaDueDate).toBe("2030-01-10");
     const reclassified = (await (await req("PATCH", `/api/tasks/${toReclassify.id}`, ctx.admin, { quadrant: "do" })).json()) as TaskResultDTO;

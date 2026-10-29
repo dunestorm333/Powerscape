@@ -22,11 +22,17 @@ import { requireProjectRole } from "./accessService.js";
 import { writeAudit, type AuditRow } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { recomputePhaseEnd } from "./phaseService.js";
+import { carryProjectContents, countCarried } from "./projectCarry.js";
 import { beginPhaseWrite, completePhaseWrite, type PhaseWrite } from "./phaseSchedule.js";
 import { undoPhaseDependencyRow, undoPhaseTaskRow } from "./phaseUndo.js";
 import { notifyProjectsDelayed } from "./notificationService.js";
 import { getProjectRow, toDependencyDTO, type DependencyRow, type ProjectRow } from "./projectService.js";
-import { STAKEHOLDER_ACTIONS, undoStakeholderRow } from "./stakeholderService.js";
+import {
+  LEGACY_SUBSCRIBER_ACTIONS,
+  LEGACY_SUBSCRIBER_ENTITIES,
+  SUBSCRIBER_ACTIONS,
+  undoSubscriberRow,
+} from "./subscriberService.js";
 
 const cal = defaultCalendar;
 
@@ -89,7 +95,8 @@ export function previewProjectMove(db: DB, user: UserRow, projectId: number, inp
   requireProjectRole(db, user, projectId, "editor");
   const { projects, dependencies } = loadSchedule(db);
   const result = previewMove(projectId, data.startDate, data.predictedEndDate, projects, dependencies, cal);
-  return { changes: toChangeList(result.changes), conflicts: result.conflicts };
+  const changes = toChangeList(result.changes);
+  return { changes, conflicts: result.conflicts, ...countCarried(db, changes) };
 }
 
 export function moveProject(db: DB, user: UserRow, projectId: number, input: unknown): MoveResultDTO {
@@ -102,8 +109,9 @@ export function moveProject(db: DB, user: UserRow, projectId: number, input: unk
     const batchId = randomUUID();
     const changes = toChangeList(result.changes);
     applyDateChanges(db, user.id, batchId, changes);
+    const carried = carryProjectContents(db, user.id, batchId, changes);
     notifyProjectsDelayed(db, user.id, changes, getProjectRow(db, projectId), projectId);
-    return { changes, conflicts: [], batchId };
+    return { changes, conflicts: [], ...carried, batchId };
   })();
 }
 
@@ -137,8 +145,9 @@ export function addDependency(db: DB, user: UserRow, successorId: number, input:
     if (result.conflicts.length > 0) throw conflictError(result);
     const changes = toChangeList(result.changes);
     applyDateChanges(db, user.id, batchId, changes);
+    const carried = carryProjectContents(db, user.id, batchId, changes);
     notifyProjectsDelayed(db, user.id, changes, getProjectRow(db, data.predecessorId), null);
-    return { dependency, changes, batchId };
+    return { dependency, changes, ...carried, batchId };
   })();
 }
 
@@ -169,10 +178,11 @@ const UNDOABLE = new Set([
   "task_deleted",
   "phase_dependency_added",
   "phase_dependency_removed",
-  ...STAKEHOLDER_ACTIONS,
+  ...SUBSCRIBER_ACTIONS,
+  ...LEGACY_SUBSCRIBER_ACTIONS,
 ]);
 
-const STAKEHOLDER_ENTITIES = new Set(["stakeholder", "task_stakeholder"]);
+const SUBSCRIBER_ENTITIES = new Set(["subscriber", "task_subscriber", ...LEGACY_SUBSCRIBER_ENTITIES]);
 
 const PHASE_ENTITIES = new Set(["phase", "task", "phase_dependency"]);
 
@@ -203,8 +213,8 @@ export function undoBatch(db: DB, user: UserRow, batchId: string): UndoResultDTO
       }
     }
     for (const row of rows) {
-      if (STAKEHOLDER_ENTITIES.has(row.entity_type)) {
-        undoStakeholderRow(db, user, undoBatchId, row);
+      if (SUBSCRIBER_ENTITIES.has(row.entity_type)) {
+        undoSubscriberRow(db, user, undoBatchId, row);
       } else if (row.entity_type === "phase" || row.entity_type === "task") {
         undoPhaseTaskRow(db, user, undoBatchId, row, touchedPhases);
       } else if (row.entity_type === "phase_dependency") {

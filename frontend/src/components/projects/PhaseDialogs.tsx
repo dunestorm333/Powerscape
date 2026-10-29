@@ -2,7 +2,6 @@ import { defaultCalendar, type PhaseDTO, type TaskDTO } from "@powerscape/shared
 import { Forward, Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
-import { defaultPhaseStart } from "../../lib/phaseCanvas";
 import { ESC_LOCAL } from "../shared/Menu";
 import { Button, ErrorText, Field, Modal } from "../shared/ui";
 import { useCanvas } from "./canvasContext";
@@ -152,21 +151,18 @@ export function DelegateDialog({
   );
 }
 
-/** The last column of the canvas: add a phase (name and start date; its end comes from its tasks). */
+/** The last column of the canvas: add a phase (its start and end come from its tasks). */
 export function AddPhaseColumn({
-  projectStart,
   open,
   onOpenChange,
   onCreate,
 }: {
-  projectStart: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreate: (name: string, startDate: string) => Promise<unknown>;
+  onCreate: (name: string) => Promise<unknown>;
 }) {
   const c = useCanvas();
   const [name, setName] = useState("");
-  const [startDate, setStartDate] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [wasOpen, setWasOpen] = useState(false);
@@ -176,7 +172,6 @@ export function AddPhaseColumn({
     setWasOpen(open);
     if (open) {
       setName("");
-      setStartDate(defaultPhaseStart(c.phases, projectStart, defaultCalendar));
       setError(null);
     }
   }
@@ -189,7 +184,7 @@ export function AddPhaseColumn({
     setBusy(true);
     setError(null);
     try {
-      await onCreate(name.trim(), startDate);
+      await onCreate(name.trim());
       onOpenChange(false);
     } catch (err) {
       setError(errorMessage(err));
@@ -216,9 +211,7 @@ export function AddPhaseColumn({
           <Field label="Name">
             <input autoFocus className="input py-1.5" maxLength={200} required value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
-          <Field label="Start" hint="Its end follows its last task">
-            <input type="date" className="input py-1.5" required value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-          </Field>
+          <p className="text-xs text-zinc-400">Its dates follow its tasks: it starts with the first and ends with the last.</p>
           {error && <ErrorText error={new Error(error)} />}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => onOpenChange(false)}>

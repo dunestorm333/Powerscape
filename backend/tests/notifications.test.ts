@@ -22,8 +22,8 @@ async function addMember(projectId: number, userId: number, role: "viewer" | "ed
   const res = await req("POST", `/api/projects/${projectId}/members`, ctx.admin, { userId, role });
   if (res.statusCode !== 200) throw new Error(res.body);
 }
-async function addStakeholder(projectId: number, userId: number, role = "notify") {
-  const res = await req("POST", `/api/projects/${projectId}/stakeholders`, ctx.admin, { userId, role });
+async function addSubscriber(projectId: number, userId: number, role = "notify") {
+  const res = await req("POST", `/api/projects/${projectId}/subscribers`, ctx.admin, { userId, role });
   if (res.statusCode !== 201) throw new Error(res.body);
 }
 async function inbox(user: U, query = ""): Promise<NotificationListDTO> {
@@ -49,9 +49,9 @@ afterEach(async () => {
 });
 
 describe("project milestone notifications", () => {
-  it("notifies stakeholders once when a project starts and when it completes, not the person who did it", async () => {
-    await addStakeholder(pid, sam.id);
-    await addStakeholder(pid, editor.id, "reviewer");
+  it("notifies subscribers once when a project starts and when it completes, not the person who did it", async () => {
+    await addSubscriber(pid, sam.id);
+    await addSubscriber(pid, editor.id, "reviewer");
     expect((await req("PATCH", `/api/projects/${pid}`, editor.cookie, { status: "active" })).statusCode).toBe(200);
     expect(await types(sam)).toEqual([["project_started", "project", pid]]);
     expect(await types(editor)).toEqual([]);
@@ -66,25 +66,25 @@ describe("project milestone notifications", () => {
       ["project_started", "project", pid],
     ]);
     expect(await types(editor)).toEqual([["project_completed", "project", pid]]);
-    // Owners/members who aren't stakeholders aren't told about project milestones.
+    // Owners/members who aren't subscribers aren't told about project milestones.
     expect((await inbox({ cookie: ctx.admin, id: adminId() })).notifications).toEqual([]);
   });
 
   it("resuming from on hold or reopening isn't 'started'", async () => {
-    await addStakeholder(pid, sam.id);
+    await addSubscriber(pid, sam.id);
     await req("PATCH", `/api/projects/${pid}`, ctx.admin, { status: "on_hold" });
     await req("PATCH", `/api/projects/${pid}`, ctx.admin, { status: "active" });
     expect(await types(sam)).toEqual([]);
   });
 
-  it("notifies stakeholders of projects delayed by auto-shift, not of the project the user moved", async () => {
+  it("notifies subscribers of projects delayed by auto-shift, not of the project the user moved", async () => {
     const b = await createProject(ctx, ctx.admin, "Beta", "2030-03-11", "2030-04-30");
     const c = await createProject(ctx, ctx.admin, "Gamma", "2030-07-01", "2030-07-31");
     await req("POST", `/api/projects/${b}/dependencies`, ctx.admin, { predecessorId: pid, type: "FS", lagDays: 0 });
     await req("POST", `/api/projects/${c}/dependencies`, ctx.admin, { predecessorId: b, type: "FS", lagDays: 0 });
-    await addStakeholder(pid, tia.id);
-    await addStakeholder(b, sam.id);
-    await addStakeholder(c, sam.id, "cc");
+    await addSubscriber(pid, tia.id);
+    await addSubscriber(b, sam.id);
+    await addSubscriber(c, sam.id, "cc");
 
     // A preview writes nothing.
     await req("POST", `/api/projects/${pid}/move/preview`, ctx.admin, { startDate: "2030-01-21", predictedEndDate: "2030-04-12" });
@@ -110,9 +110,9 @@ describe("project milestone notifications", () => {
     expect((await inbox(sam)).notifications).toHaveLength(1);
   });
 
-  it("a new dependency that pushes its successor notifies the successor's stakeholders", async () => {
+  it("a new dependency that pushes its successor notifies the successor's subscribers", async () => {
     const b = await createProject(ctx, ctx.admin, "Beta", "2030-02-04", "2030-04-30");
-    await addStakeholder(b, sam.id);
+    await addSubscriber(b, sam.id);
     const res = await req("POST", `/api/projects/${b}/dependencies`, ctx.admin, { predecessorId: pid, type: "FS", lagDays: 0 });
     expect(res.statusCode).toBe(201);
     expect(await types(sam)).toEqual([["project_delayed", "project", b]]);
@@ -129,7 +129,7 @@ describe("phase unblocked ('you can start') notifications", () => {
   };
   beforeEach(async () => {
     A = ((await req("GET", `/api/projects/${pid}/phases`)).json() as PhaseListDTO).phases[0]!.id;
-    B = ((await req("POST", `/api/projects/${pid}/phases`, ctx.admin, { name: "Build", startDate: "2030-01-21" })).json() as PhaseDTO).id;
+    B = ((await req("POST", `/api/projects/${pid}/phases`, ctx.admin, { name: "Build" })).json() as PhaseDTO).id;
     await addMember(pid, sam.id, "editor");
   });
 
@@ -252,8 +252,8 @@ describe("notification endpoints", () => {
   });
 
   it("skips deactivated recipients", async () => {
-    await addStakeholder(pid, sam.id);
-    await addStakeholder(pid, tia.id);
+    await addSubscriber(pid, sam.id);
+    await addSubscriber(pid, tia.id);
     expect((await req("PATCH", `/api/users/${tia.id}`, ctx.admin, { isActive: false })).statusCode).toBe(200);
     await req("PATCH", `/api/projects/${pid}`, ctx.admin, { status: "active" });
     expect(ctx.db.prepare("SELECT user_id FROM notifications").pluck().all()).toEqual([sam.id]);

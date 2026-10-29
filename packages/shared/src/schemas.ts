@@ -112,11 +112,11 @@ export type MoveInput = z.input<typeof moveSchema>;
 export type DependencyCreateInput = z.input<typeof dependencyCreateSchema>;
 export type MemberAddInput = z.input<typeof memberAddSchema>;
 
-// ---- Phase 3: tasks, project phases, stakeholders, notifications ----
+// ---- Phase 3: tasks, project phases, subscribers, notifications ----
 
 export const quadrant = z.enum(QUADRANTS);
 export const taskStatus = z.enum(TASK_STATUSES);
-export const stakeholderRole = z.enum(["reviewer", "approver", "notify", "cc"]);
+export const subscriberRole = z.enum(["reviewer", "approver", "notify", "cc"]);
 export const notificationType = z.enum([
   "project_started",
   "project_completed",
@@ -139,8 +139,6 @@ export const phaseCreateSchema = z
   .object({
     name: z.string().trim().min(1).max(200),
     description: z.string().max(10_000).default(""),
-    /** Defaults to the project's start date when omitted. */
-    startDate: isoDate.optional(),
   })
   .strict();
 
@@ -215,14 +213,14 @@ export const slaPresetsUpdateSchema = z
   .strict()
   .refine((v) => Object.keys(v).length > 0, "Give a target for at least one quadrant");
 
-export const stakeholderSetSchema = z.object({
+export const subscriberSetSchema = z.object({
   userId: positiveId,
-  role: stakeholderRole,
+  role: subscriberRole,
 });
 
-/** A per-task override: set a role for a user, or exclude an inherited project stakeholder. */
-export const taskStakeholderSetSchema = z.discriminatedUnion("isExcluded", [
-  z.object({ userId: positiveId, isExcluded: z.literal(false), role: stakeholderRole }),
+/** A per-task override: set a role for a user, or exclude an inherited project subscriber. */
+export const taskSubscriberSetSchema = z.discriminatedUnion("isExcluded", [
+  z.object({ userId: positiveId, isExcluded: z.literal(false), role: subscriberRole }),
   z.object({ userId: positiveId, isExcluded: z.literal(true) }),
 ]);
 
@@ -236,5 +234,5 @@ export type TaskUpdateInput = z.input<typeof taskUpdateSchema>;
 export type TaskDatesInput = z.input<typeof taskDatesSchema>;
 export type QuadrantSlaUpdateInput = z.input<typeof quadrantSlaUpdateSchema>;
 export type SlaPresetsUpdateInput = z.input<typeof slaPresetsUpdateSchema>;
-export type StakeholderSetInput = z.input<typeof stakeholderSetSchema>;
-export type TaskStakeholderSetInput = z.input<typeof taskStakeholderSetSchema>;
+export type SubscriberSetInput = z.input<typeof subscriberSetSchema>;
+export type TaskSubscriberSetInput = z.input<typeof taskSubscriberSetSchema>;

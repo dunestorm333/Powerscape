@@ -74,7 +74,7 @@ Each project contains tasks:
 - **Tasks have dates.** Each task has a start date and a due date, and must sit within its phase's date range. The phase's tasks are also the checklist that measures how far through it is. A task's SLA deadline is separate and derived from the SLA rules, not entered (§2.6); the due date is the plan, the SLA is the target.
 - Every task belongs to exactly one **project phase** (below). Phases are the project's checklists; tasks are the items on them. There are no separate per-task checklists.
 - Owners are users (local or Entra-identity-linked).
-- **Stakeholders** assigned to the parent project are also assignable to each task (e.g. "review", "notify", "approve" roles).
+- **Subscribers** assigned to the parent project are also assignable to each task (e.g. "review", "notify", "approve" roles).
 
 #### Project phases
 
@@ -89,13 +89,12 @@ of tasks that are ticked off as they're done (e.g. "Research", "Design", "Build"
 - **The last task defines the phase's end, and it is never set directly.** A phase's **end date
   is the latest due date among its tasks** and has no field of its own to edit, in the UI or
   the API. Adding a task past the current end, moving the last task, or deleting it moves the
-  phase end with it. To change when a phase ends, change its last task's due date or shift the
-  whole phase. The phase's **start date** is set by the user (defaulting to the project's
-  start), and no task may start before it. An empty phase has no end date: it shows as a
-  single marker on its start date, and for scheduling (phase dependencies, escalation) it
-  counts as ending on its start date until it has tasks.
-- **Shifting a phase.** Dragging a phase (or editing its start) by N working days moves its
-  start date and every task's start and due dates by N, like dragging a project bar.
+  phase end with it. To change when a phase ends, change its last task's due date.
+- **The first task defines the phase's start, and it is never set directly either.** A phase's
+  **start date is the earliest start date among its tasks**, so it moves when a task is added,
+  edited, moved or deleted. A new, empty phase sits where the previous phase ends until it has tasks.
+  Phases are not chained to each other; only phase dependencies (below) push later phases.
+- **Shifting a phase.** Phase starts can't be edited or dragged: move the phase's tasks instead.
 - Phases should sit within their project's dates; if a task's due date would make a phase end
   after the project, the user is offered to extend the project (a normal project move, with its
   own auto-shift and confirmation). A phase end that changes because of a task edit also
@@ -157,18 +156,18 @@ handled by project dependencies, §2.2):
   task is reopened), the dependent phase shows as waiting again, but tasks already started or
   finished there keep their status and SLA clocks; only tasks still in To do are held back.
 
-### 2.5 Stakeholders
+### 2.5 Subscribers
 
-Every project has **stakeholders** — users who are accountable or need visibility, but are not the project owner.
+Every project has **subscribers** — users who are accountable or need visibility, but are not the project owner.
 
-- Stakeholders are assigned to the project level.
-- Each stakeholder gets a **stakeholder role**: `reviewer`, `approver`, `notify`, `cc`.
-- Stakeholders can be assigned to individual tasks within the project:
-  - Task-level stakeholder assignment **inherits** from the project by default.
-  - Task-level overrides are allowed: add a stakeholder (or change their role) for one task, or exclude an inherited project stakeholder from one task.
-- A user has one stakeholder role per project (and per task override).
-- Stakeholder badges appear on the timeline and in project detail views.
-- **Notifications** go to stakeholders at milestone events (project started, completed, delayed by auto-shift). MVP delivery is in-app (a `notifications` table + bell icon in the header); email is a post-MVP extension.
+- Subscribers are assigned to the project level.
+- Each subscriber gets a **subscriber role**: `reviewer`, `approver`, `notify`, `cc`.
+- Subscribers can be assigned to individual tasks within the project:
+  - Task-level subscriber assignment **inherits** from the project by default.
+  - Task-level overrides are allowed: add a subscriber (or change their role) for one task, or exclude an inherited project subscriber from one task.
+- A user has one subscriber role per project (and per task override).
+- Subscriber badges appear on the timeline and in project detail views.
+- **Notifications** go to subscribers at milestone events (project started, completed, delayed by auto-shift). MVP delivery is in-app (a `notifications` table + bell icon in the header); email is a post-MVP extension.
 
 ### 2.6 Eisenhower Matrix + SLAs
 
@@ -257,7 +256,7 @@ finish, and its dependents slip with it.
 - **Tasks**: SLA clocks of the project's open tasks pause too. Each slipped working day
   also extends their `sla_due_date` by one working day, and no at-risk or breach
   notifications are sent for them until the project resumes.
-- **Notifications**: members and stakeholders are told when a project is paused and resumed
+- **Notifications**: members and subscribers are told when a project is paused and resumed
   (with the total slip). Owners of dependent projects are told once, when the pause starts,
   that their project will now slip a day per day, rather than every day.
 - **Timeline**: paused bars are drawn hatched with a pause icon, and the slipped portion
@@ -557,19 +556,19 @@ project_members (join table — access control)
 ├── role (enum: viewer, editor, admin)
 └── PRIMARY KEY(project_id, user_id)
 
-stakeholders (join table — accountability/visibility, not access)
+subscribers (join table — accountability/visibility, not access)
 ├── id (PK)
 ├── project_id (FK → projects, ON DELETE CASCADE)
 ├── user_id (FK → users)
-├── stakeholder_role (enum: reviewer, approver, notify, cc)
+├── subscriber_role (enum: reviewer, approver, notify, cc)
 └── UNIQUE(project_id, user_id)
 
-task_stakeholders (per-task overrides of project stakeholders)
+task_subscribers (per-task overrides of project subscribers)
 ├── id (PK)
 ├── task_id (FK → tasks, ON DELETE CASCADE)
 ├── user_id (FK → users)
-├── stakeholder_role (enum, nullable) — NULL when is_excluded
-├── is_excluded (boolean, default false) — true removes an inherited stakeholder
+├── subscriber_role (enum, nullable) — NULL when is_excluded
+├── is_excluded (boolean, default false) — true removes an inherited subscriber
 └── UNIQUE(task_id, user_id)
 
 notifications
@@ -599,13 +598,13 @@ audit_log (also backs undo)
 
 - **System admins** can see and manage everything, including the SLA presets.
 - A project's **owner** is always treated as a project `admin` (stored as a `project_members` row, kept in sync on ownership change).
-- **Project members** get access by role: `viewer` reads, `editor` edits projects, project phases (including phase dependencies) and tasks, `admin` also manages members, stakeholders and project dependencies.
-- **Stakeholders** get read access to the project and receive notifications, but no edit rights unless they are also members.
+- **Project members** get access by role: `viewer` reads, `editor` edits projects, project phases (including phase dependencies) and tasks, `admin` also manages members, subscribers and project dependencies.
+- **Subscribers** get read access to the project and receive notifications, but no edit rights unless they are also members.
 - Dependencies between two projects require `editor` on both.
 
-#### Stakeholder resolution (per task)
+#### Subscriber resolution (per task)
 
-Effective stakeholders = project stakeholders − task rows with `is_excluded = true`
+Effective subscribers = project subscribers − task rows with `is_excluded = true`
 \+ task rows with `is_excluded = false` (a task row's role overrides the project role).
 
 ### 4.2 SQLite Schema (DDL)
@@ -633,7 +632,7 @@ migrations in the same folder, applied automatically at startup.
 | View | Description |
 |------|-------------|
 | **Roadmap (Timeline)** | Primary view — horizontal scrollable Gantt chart with project bars, dependency arrows, and drag handles. Each project row is a label block to the left of its bar: colour dot, title, and up to three lines of description when one is set (§2.1). |
-| **Project Focus** | Opening a project zooms its bar out into a large panel over the roadmap, in the project's colour, with the roadmap dimmed and desaturated behind it (§5.5). Shows the project's phases laid out across its dates, each with its tasks as a checklist (progress bar and percentage, "Waiting on" badges, phase dependencies, quadrant badges, SLA status), overall project progress, the project's Eisenhower grid, and an inspector for details, members, **stakeholders (project + task level)** and project dependencies. Replaces a separate project page. |
+| **Project Focus** | Opening a project zooms its bar out into a large panel over the roadmap, in the project's colour, with the roadmap dimmed and desaturated behind it (§5.5). Shows the project's phases laid out across its dates, each with its tasks as a checklist (progress bar and percentage, "Waiting on" badges, phase dependencies, quadrant badges, SLA status), overall project progress, the project's Eisenhower grid, and an inspector for details, members, **subscribers (project + task level)** and project dependencies. Replaces a separate project page. |
 | **Task Board** | Kanban-style board filtered by project or across all projects. |
 | **Eisenhower Matrix** | Dedicated quadrant view of all your tasks (filterable by project/owner), sorted within each quadrant by SLA due date, with at-risk and breached tasks highlighted. |
 | **Team Overview** | Per-user workload view (open tasks assigned, tasks per quadrant, SLA compliance). |
@@ -763,7 +762,7 @@ App
 │       │   │   ├── PhaseRuler (project date ruler)
 │       │   │   └── PhaseDependencyArrows
 │       │   ├── TaskDetailSheet (second-level focus)
-│       │   ├── Inspector (tabs: Details, Members, Stakeholders, Dependencies, Activity)
+│       │   ├── Inspector (tabs: Details, Members, Subscribers, Dependencies, Activity)
 │       │   ├── ProjectPhases
 │       │   │   └── ProjectPhase (a checklist: dates, ProgressBar, blocked state, drag to reorder)
 │       │   │       ├── PhaseDependencies ("Waiting on" chips, add/remove links)
@@ -774,15 +773,15 @@ App
 │       │   │   ├── DelegateQuadrant
 │       │   │   └── EliminateQuadrant
 │       │   └── MembersPanel
-│       │   └── StakeholdersPanel
-│       │       ├── ProjectStakeholders (inherited from project)
-│       │       ├── TaskStakeholders (inherited + per-task overrides)
-│       │       └── StakeholderBadge (with role indicator)
+│       │   └── SubscribersPanel
+│       │       ├── ProjectSubscribers (inherited from project)
+│       │       ├── TaskSubscribers (inherited + per-task overrides)
+│       │       └── SubscriberBadge (with role indicator)
 │       ├── TaskBoard (Kanban)
 │       ├── EisenhowerOverview (all tasks, reuses EisenhowerMatrix)
 │       └── Settings
 │           └── SlaPresetsPanel (admins)
-└── Modals (Add Project, Add Task, Confirm Shift, Pause Project, Assign Stakeholder, etc.)
+└── Modals (Add Project, Add Task, Confirm Shift, Pause Project, Assign Subscriber, etc.)
 ```
 
 ### 5.5 Project Focus View
@@ -836,7 +835,7 @@ target to close. Inside:
   - The column body is the phase's checklist: task cards with a checkbox, title, quadrant
     badge, owner avatar and SLA chip, an inline "Add task" at the bottom, and drag to reorder
     or move tasks between phases.
-- **Inspector** (right side, collapsible): Details, Members, Stakeholders, Project
+- **Inspector** (right side, collapsible): Details, Members, Subscribers, Project
   dependencies and Activity as tabs, so secondary information is a click away without
   crowding the phase canvas.
 - **Alternate views inside the panel**: a toggle switches the canvas between *Phases*
@@ -950,13 +949,13 @@ TEAM
   POST   /api/projects/:id/members
   DELETE /api/projects/:id/members/:userId
 
-STAKEHOLDERS
-  GET    /api/projects/:id/stakeholders          → list project stakeholders
-  POST   /api/projects/:id/stakeholders          → add stakeholder (with role)
-  DELETE /api/projects/:id/stakeholders/:userId  → remove stakeholder
-  GET    /api/tasks/:taskId/stakeholders         → list task stakeholders (inherited + overrides)
-  POST   /api/tasks/:taskId/stakeholders         → add task-level stakeholder override
-  DELETE /api/tasks/:taskId/stakeholders/:userId → remove task-level stakeholder override
+SUBSCRIBERS
+  GET    /api/projects/:id/subscribers          → list project subscribers
+  POST   /api/projects/:id/subscribers          → add subscriber (with role)
+  DELETE /api/projects/:id/subscribers/:userId  → remove subscriber
+  GET    /api/tasks/:taskId/subscribers         → list task subscribers (inherited + overrides)
+  POST   /api/tasks/:taskId/subscribers         → add task-level subscriber override
+  DELETE /api/tasks/:taskId/subscribers/:userId → remove task-level subscriber override
 
 NOTIFICATIONS
   GET    /api/notifications               → current user's notifications
@@ -1142,11 +1141,11 @@ powerscape/
 ├── packages/
 │   └── shared/                  # Used by both frontend and backend
 │       ├── src/
-│       │   ├── types/           # Project, Task, Stakeholder, API DTOs
+│       │   ├── types/           # Project, Task, Subscriber, API DTOs
 │       │   ├── schemas/         # Zod request/response schemas
 │       │   ├── scheduler.ts     # Auto-shift engine (pure, see §6.2)
 │       │   ├── calendar.ts      # Working-day arithmetic
-│       │   ├── stakeholders.ts  # Inheritance resolution (project → task)
+│       │   ├── subscribers.ts  # Inheritance resolution (project → task)
 │       │   ├── phases.ts        # Phase progress, blocked state, phase-level scheduling
 │       │   └── eisenhower.ts    # Quadrants, SLA presets, SLA due date + status
 │       └── package.json
@@ -1159,8 +1158,8 @@ powerscape/
 │   │   │   ├── tasks/           # TaskCard, TaskList
 │   │   │   ├── phases/          # ProjectPhases, ProjectPhase, PhaseDependencies, TaskRow
 │   │   │   ├── eisenhower/      # EisenhowerMatrix, QuadrantBadge, SlaStatus
-│   │   │   ├── stakeholders/    # StakeholdersPanel, ProjectStakeholders,
-│   │   │   │   │               #   TaskStakeholders, StakeholderBadge
+│   │   │   ├── subscribers/    # SubscribersPanel, ProjectSubscribers,
+│   │   │   │   │               #   TaskSubscribers, SubscriberBadge
 │   │   │   ├── auth/            # LoginForm, SSOButton
 │   │   │   └── shared/          # Modal, Tooltip, Avatar, Badge
 │   │   ├── hooks/               # Custom React hooks
@@ -1172,7 +1171,7 @@ powerscape/
 │   │   ├── queries/             # TanStack Query hooks (all server data)
 │   │   │   ├── useProjects.ts
 │   │   │   ├── useTasks.ts
-│   │   │   ├── useStakeholders.ts
+│   │   │   ├── useSubscribers.ts
 │   │   │   ├── useNotifications.ts
 │   │   │   └── useAuth.ts
 │   │   ├── api/                 # API client
@@ -1238,7 +1237,7 @@ Tests are written alongside each feature, not saved for the end: every phase's
 deliverable includes passing unit/integration tests for what it adds, and CI runs
 them (plus a Docker build) on every push from Phase 1.
 
-The scope grew to include stakeholders, notifications, undo, all six views, project phases
+The scope grew to include subscribers, notifications, undo, all six views, project phases
 with dependencies and project pausing, so the timeline is **20 weeks** (up from 16).
 
 ### Phase 1: Foundation (Weeks 1–3)
@@ -1268,7 +1267,7 @@ with dependencies and project pausing, so the timeline is **20 weeks** (up from 
 
 **Deliverable**: Drag a project, see dependents shift (correctly for multi-predecessor graphs), confirm, and undo.
 
-### Phase 3: Tasks, Project Phases & Stakeholders (Weeks 8–12)
+### Phase 3: Tasks, Project Phases & Subscribers (Weeks 8–12)
 
 - [x] Migration: drop `checklist_items`, rebuild `tasks` without priority (keeping start/due dates); add dated project phases and phase dependencies; create a General phase per project; seed `quadrant_slas`
 - [x] Task CRUD within phases, owner selection, start and due dates per task
@@ -1286,15 +1285,15 @@ with dependencies and project pausing, so the timeline is **20 weeks** (up from 
       phase date moves and shifting via the shared scheduler with confirm/undo, unblock notifications
 - [x] Timeline: expandable projects with phase sub-bars filled to progress; project bars filled to
       overall progress; "behind" marker
-- [x] Project stakeholders + task-level overrides (add / exclude)
-- [x] In-app notifications for stakeholder milestone events
+- [x] Project subscribers + task-level overrides (add / exclude)
+- [x] In-app notifications for subscriber milestone events
 - [x] Tests: SLA due dates across weekends, reclassification resets, at-risk/breach transitions, met/missed;
       progress maths (incl. empty phases and roll-up), phase completion and blocking, multi-predecessor
       phases, cycle rejection, deferred SLA start, phase end following the latest task due date
       (add, move, delete last task, empty phase), phase date shifting and project extension;
-      stakeholder resolution; notifications; task/phase APIs
+      subscriber resolution; notifications; task/phase APIs
 
-**Deliverable**: Tasks organised into dependent phases (checklists), prioritised on the Eisenhower matrix with SLAs and notifications, and stakeholders.
+**Deliverable**: Tasks organised into dependent phases (checklists), prioritised on the Eisenhower matrix with SLAs and notifications, and subscribers.
 
 ### Phase 3.5: Subscribers rename, project moves, move lock and roadmap phase blocks (short, between Phases 3 and 4)
 
@@ -1303,16 +1302,16 @@ term becomes **Subscribers** everywhere; the rename changes no behaviour. This p
 moving a project bar carry its phases and tasks with it, adds a lock to prevent accidental moves,
 and makes an expanded project bar a taller block that contains its phases.
 
-- [ ] Docs: replace "stakeholder(s)" with "subscriber(s)" throughout this plan (§2.5, §4, §6.1,
+- [x] Docs: replace "stakeholder(s)" with "subscriber(s)" throughout this plan (§2.5, §4, §6.1,
       §9 and §13–14), the README and the Phase 3 implementation plan
-- [ ] Migration 005: rename the stakeholder tables and columns to their subscriber equivalents
+- [x] Migration 005: rename the stakeholder tables and columns to their subscriber equivalents
       (existing migrations 001–004 are never edited), keeping data, constraints and indexes
-- [ ] Backend: rename services, routes and endpoints (`/api/.../stakeholders` becomes
+- [x] Backend: rename services, routes and endpoints (`/api/.../stakeholders` becomes
       `/api/.../subscribers`), access rules, notification event names and audit/undo entry types;
       existing audit rows of the old type stay undoable
-- [ ] Shared package: rename types, Zod schemas, DTOs and the resolution logic and its tests
-- [ ] Frontend: rename queries, endpoints, components, lib helpers and all user-facing labels
-- [ ] Project moves carry tasks: moving a project (drag, or a dependency-driven auto-shift) shifts
+- [x] Shared package: rename types, Zod schemas, DTOs and the resolution logic and its tests
+- [x] Frontend: rename queries, endpoints, components, lib helpers and all user-facing labels
+- [x] Project moves carry tasks: moving a project (drag, or a dependency-driven auto-shift) shifts
       its phases' start dates and every task's start and due dates by the same number of working
       days, so the derived phase ends and the project end move with it. Done tasks keep their
       dates. The move preview and confirm dialog mention the task and phase shifts, and the whole
@@ -1320,14 +1319,14 @@ and makes an expanded project bar a taller block that contains its phases.
       shifted task's SLA start and due dates move by the same number of working days, so its SLA
       window keeps its length and its at-risk and breach status is recomputed. Tasks whose SLA has
       already ended (met or missed) keep their SLA dates.
-- [ ] Move lock: a toggle in the roadmap header bar (next to the zoom control) that locks the project
+- [x] Move lock: a toggle in the roadmap header bar (next to the zoom control) that locks the project
       bars so they can't be moved, to prevent accidental drags. While locked, dragging and the
       arrow-key move do nothing, bars show a default cursor, and the header and bar labels say the
       roadmap is locked; opening a project, expanding phases and zooming still work. The toggle is
       a button with `aria-pressed`, off by default, and remembered per user in this browser (like
       the expanded rows). It only guards moves made on the roadmap, not edits made in a project's
       focus view.
-- [ ] Phases inside the project block: expanding a project on the roadmap makes its bar a taller
+- [x] Phases inside the project block: expanding a project on the roadmap makes its bar a taller
       block that extends down over the project's phase rows, with each phase drawn inside it as a
       bar (or a diamond marker for a phase with no dates yet, e.g. "General · No tasks") on the
       same line as its label in the left column, which keeps its phase rows as today. The block
@@ -1336,7 +1335,7 @@ and makes an expanded project bar a taller block that contains its phases.
       to its original single-row height and hides the phases. Dragging the block, the move lock
       and dependency arrows keep working in both states, with arrows still attaching to the
       project's own row, and the expanded state is remembered as today.
-- [ ] Tests: the renamed suites pass unchanged in behaviour; a migration test confirms existing
+- [x] Tests: the renamed suites pass unchanged in behaviour; a migration test confirms existing
       data survives; a final search finds no remaining "stakeholder" outside old migrations and
       this note; project move shifts phase and task dates across weekends, skips done tasks,
       applies to dependents of an auto-shift, and undoes in one step; SLA dates shift with the task and
@@ -1433,7 +1432,7 @@ preserved, moving a project moves its tasks' dates with it, project moves can be
 
 ## 12. Future Extensions (Post-MVP)
 
-- [ ] **Email notifications** — deliver stakeholder notifications by email as well as in-app
+- [ ] **Email notifications** — deliver subscriber notifications by email as well as in-app
 - [ ] **Real-time collaboration** — WebSockets for live timeline editing
 - [ ] **Cloud sync** — Optional hosted backend (libsql/Turso)
 - [ ] **Reporting** — Burndown charts, velocity, resource allocation
@@ -1463,7 +1462,7 @@ preserved, moving a project moves its tasks' dates with it, project moves can be
   - what a roadmap belongs to (a team, a department, a user-created space) and who can see or
     join it, versus the current project membership and roles;
   - whether projects live in exactly one roadmap, and whether dependencies, phase dependencies
-    and stakeholders can cross roadmaps (the scheduler assumes one project graph today);
+    and subscribers can cross roadmaps (the scheduler assumes one project graph today);
   - whether the working calendar, SLA presets and invitations are per roadmap or workspace-wide;
   - how the Eisenhower, board and Team Overview views scope: current roadmap or all of mine;
   - how the switcher looks, and whether the roadmap URL carries the roadmap.

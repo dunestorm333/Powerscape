@@ -86,7 +86,7 @@ export function listProjects(db: DB, user: UserRow, includeArchived: boolean): P
               CASE WHEN ? = 1 THEN 'admin' ELSE COALESCE(m.role, CASE WHEN s.id IS NOT NULL THEN 'viewer' END) END AS my_role
        FROM projects p
        LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = ?
-       LEFT JOIN stakeholders s ON s.project_id = p.id AND s.user_id = ?
+       LEFT JOIN subscribers s ON s.project_id = p.id AND s.user_id = ?
        WHERE (? = 1 OR m.role IS NOT NULL OR s.id IS NOT NULL)
          AND (? = 1 OR p.status <> 'archived')
        ORDER BY p.start_date, p.id`,

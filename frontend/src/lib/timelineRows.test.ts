@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BAR_H, BAR_Y, layoutRows, PHASE_ROW_H, PHASES_PAD, phaseGeometry, phaseLineTop, ROW_H } from "./timelineRows";
+import { BAR_H, BAR_Y, BLOCK_PAD, blockHeight, layoutRows, PHASE_ROW_H, PHASES_PAD, phaseGeometry, phaseLineTop, phasesWithTasks, ROW_H } from "./timelineRows";
 import { Scale } from "./timelineScale";
 
 describe("layoutRows", () => {
@@ -41,5 +41,27 @@ describe("phaseGeometry", () => {
 
   it("never draws a negative width", () => {
     expect(phaseGeometry(scale, { startDate: "2026-01-05", endDate: "2026-01-02" })).toEqual({ kind: "bar", x: 128, width: 32 });
+  });
+});
+
+describe("blockHeight", () => {
+  it("is the bar height collapsed and covers the phase lines when expanded", () => {
+    const l = layoutRows([1, 2], (id) => (id === 2 ? 3 : null));
+    expect(blockHeight(l.byId.get(1)!)).toBe(BAR_H);
+    const row = l.byId.get(2)!;
+    expect(blockHeight(row)).toBe(BAR_H + BAR_Y + 3 * PHASE_ROW_H + BLOCK_PAD);
+    expect(row.barTop + blockHeight(row)).toBeLessThanOrEqual(row.top + row.height);
+    expect(blockHeight(layoutRows([2], () => null).rows[0]!)).toBe(BAR_H);
+  });
+});
+
+describe("phasesWithTasks", () => {
+  it("drops phases that have no tasks (no end date)", () => {
+    const phases = [
+      { id: 1, endDate: "2030-01-11" },
+      { id: 2, endDate: null },
+      { id: 3, endDate: "2030-01-18" },
+    ];
+    expect(phasesWithTasks(phases).map((p) => p.id)).toEqual([1, 3]);
   });
 });

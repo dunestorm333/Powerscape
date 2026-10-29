@@ -10,7 +10,7 @@ import {
   type PhaseDependencySnapshot,
 } from "./phaseDependencyService.js";
 import { loadPhaseDependencies } from "./phaseSchedule.js";
-import { hasTaskStakeholders } from "./stakeholderService.js";
+import { hasTaskSubscribers } from "./subscriberService.js";
 import {
   insertPhaseRow,
   insertTaskRow,
@@ -52,9 +52,9 @@ export function undoPhaseTaskRow(db: DB, user: UserRow, undoBatchId: string, row
     if (!isTask) {
       const tasks = db.prepare("SELECT COUNT(*) FROM tasks WHERE phase_id = ?").pluck().get(row.entity_id) as number;
       if (tasks > 0) throw conflict("This phase has tasks now, so its creation can't be undone");
-    } else if (hasTaskStakeholders(db, row.entity_id)) {
-      // Deleting the task would cascade its stakeholder overrides away without a trace.
-      throw conflict("This task has stakeholders now, so its creation can't be undone");
+    } else if (hasTaskSubscribers(db, row.entity_id)) {
+      // Deleting the task would cascade its subscriber overrides away without a trace.
+      throw conflict("This task has subscribers now, so its creation can't be undone");
     }
     db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(row.entity_id);
     writeAudit(db, userId, undoBatchId, deletedAction, row.entity_type, row.entity_id, current, null);

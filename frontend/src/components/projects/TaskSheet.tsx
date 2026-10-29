@@ -14,7 +14,7 @@ import type { ShiftOutcome } from "../../hooks/usePhaseShift";
 import { ESC_LOCAL } from "../shared/Menu";
 import { Button, ErrorText, Field, formatDate } from "../shared/ui";
 import { useCanvas } from "./canvasContext";
-import { TaskStakeholders } from "./Stakeholders";
+import { TaskSubscribers } from "./Subscribers";
 import { QuadrantBadge, SlaBadge } from "./TaskBadges";
 import { TASK_STATUS_LABEL } from "./TaskForm";
 
@@ -42,7 +42,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 /**
  * The task detail sheet (§5.5 "Drilling further: tasks"): opens over the phase canvas inside the
  * panel, which defocuses behind it. Shows and edits every field, the SLA clock, and the task's
- * stakeholders. Esc (or the close button, or a click on the canvas) closes just the sheet.
+ * subscribers. Esc (or the close button, or a click on the canvas) closes just the sheet.
  */
 export function TaskSheet({
   taskId,
@@ -294,7 +294,7 @@ function TaskSheetBody({
           </div>
         </fieldset>
 
-        <TaskStakeholders task={task} canEdit={c.canEdit} people={c.owners} projectOwnerId={projectOwnerId} />
+        <TaskSubscribers task={task} canEdit={c.canEdit} people={c.owners} projectOwnerId={projectOwnerId} />
       </div>
 
       <footer className="space-y-3 border-t border-zinc-800 px-6 py-3">
