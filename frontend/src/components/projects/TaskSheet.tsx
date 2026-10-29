@@ -11,6 +11,7 @@ import { Lock, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
+import { DateRangePicker } from "../shared/DateRangePicker";
 import { ESC_LOCAL } from "../shared/Menu";
 import { Button, ErrorText, Field, formatDate } from "../shared/ui";
 import { useCanvas } from "./canvasContext";
@@ -278,19 +279,19 @@ function TaskSheetBody({
                 ))}
               </select>
             </Field>
-            <Field label="Start" hint={formPhase ? `The phase starts ${formatDate(formPhase.startDate)}` : undefined}>
-              <input
-                type="date"
-                className="input"
-                required
+            <div className="col-span-2">
+              <DateRangePicker
+                label="Dates"
+                startLabel="start"
+                endLabel="due date"
+                value={{ start: form.startDate, end: form.dueDate }}
+                onChange={(r) => setForm((f) => ({ ...f, startDate: r.start, dueDate: r.end }))}
                 min={formPhase?.startDate}
-                value={form.startDate}
-                onChange={(e) => set("startDate", e.target.value)}
+                hint={[formPhase && `The phase starts ${formatDate(formPhase.startDate)}.`, "Moving the last task moves the phase end."]
+                  .filter(Boolean)
+                  .join(" ")}
               />
-            </Field>
-            <Field label="Due" hint="Moving the last task moves the phase end">
-              <input type="date" className="input" required min={form.startDate} value={form.dueDate} onChange={(e) => set("dueDate", e.target.value)} />
-            </Field>
+            </div>
           </div>
         </fieldset>
 

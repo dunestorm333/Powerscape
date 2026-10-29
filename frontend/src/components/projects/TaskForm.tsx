@@ -4,6 +4,7 @@ import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { defaultTaskDates, previousTaskDue } from "../../lib/phaseCanvas";
 import { Button, ErrorText } from "../shared/ui";
+import { DateRangePicker } from "../shared/DateRangePicker";
 import { ESC_LOCAL } from "../shared/Menu";
 import { useCanvas } from "./canvasContext";
 
@@ -100,35 +101,18 @@ export function AddTaskRow({ phase }: { phase: PhaseDTO }) {
           </option>
         ))}
       </select>
-      <div className="grid grid-cols-2 gap-2">
-        <label className="block">
-          <span className="label">Start</span>
-          <input
-            type="date"
-            required
-            className="input px-2 py-1.5"
-            value={form.startDate}
-            onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value }))}
-          />
-        </label>
-        <label className="block">
-          <span className="label">Due</span>
-          <input
-            type="date"
-            required
-            className="input px-2 py-1.5"
-            min={form.startDate}
-            value={form.dueDate}
-            onChange={(e) => setForm((f) => ({ ...f, dueDate: e.target.value }))}
-          />
-        </label>
-      </div>
+      <DateRangePicker
+        label="Dates"
+        endLabel="due date"
+        value={{ start: form.startDate, end: form.dueDate }}
+        onChange={(r) => setForm((f) => ({ ...f, startDate: r.start, dueDate: r.end }))}
+      />
       {error && <ErrorText error={new Error(error)} />}
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={cancel}>
           Cancel
         </Button>
-        <Button type="submit" variant="primary" disabled={!form.title.trim() || busy}>
+        <Button type="submit" variant="primary" disabled={!form.title.trim() || !form.startDate || !form.dueDate || busy}>
           {busy ? "Adding…" : "Add"}
         </Button>
       </div>
