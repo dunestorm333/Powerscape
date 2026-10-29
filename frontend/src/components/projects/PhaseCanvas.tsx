@@ -34,7 +34,7 @@ import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
 import { QuadrantDock } from "./QuadrantDock";
 import { TaskSheet } from "./TaskSheet";
-import { ChainDrag, ChainLinks } from "./chain";
+import { centreOf, ChainDrag, ChainLinks, idUnder, type ChainTargeting } from "./chain";
 
 /**
  * The focus view's main area (§5.5): a date ruler, then the project's phases in order as columns,
@@ -239,8 +239,8 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
     openTask,
     // Confirmed first: the row (and focus with it) goes away, so the Undo toast may be a long
     // Tab away for keyboard users.
-    deleteTask: (task) => {
-      if (!window.confirm(`Delete “${task.title}”? You can undo this from the notification.`)) return;
+    deleteTask: (task, opts) => {
+      if (!opts?.confirmed && !window.confirm(`Delete “${task.title}”? You can undo this from the notification.`)) return;
       deleteTask.mutate(task.id, {
         onSuccess: (result) => {
           writeToast(`Deleted “${task.title}”`, result);
@@ -252,7 +252,10 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
               ?.focus();
           }
         },
-        onError: fail,
+        onError: (error) => {
+          opts?.onFailed?.();
+          fail(error);
+        },
       });
     },
     // A task past its phase's end moves that end (§2.4): confirm first if that shifts others.
@@ -302,7 +305,23 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
     return isLoading ? <p className="p-6 text-zinc-400">Loading phases…</p> : <div className="p-6"><ErrorText error={error} /></div>;
   }
 
-  // Links that skip columns are routed over them, which needs a little room above.
+  // A dragged chain hangs from the phase's handle and snaps to a header's title row, on the side
+  // facing the handle.
+  const phaseTargeting: ChainTargeting = {
+    anchor: () => (chainRun ? centreOf(`[data-chain-handle="${chainRun.sourceId}"]`) : null),
+    targetAt: (p) => idUnder(p, "data-phase-col"),
+    snapPoint: (id, from) => {
+      const header = document.querySelector(`[data-phase-col="${id}"] header`);
+      if (!header) return null;
+      const r = header.getBoundingClientRect();
+      return { x: r.left + r.width / 2 >= from.x ? r.left : r.right, y: r.top + 22 };
+    },
+    canLink: (id) => linkTargets?.get(id) === null,
+    scroller: () => scrollRef.current,
+  };
+
+  // Columns sit far enough apart to show the chain between neighbours. Links that skip columns
+  // are routed over them, which needs a little room above.
   const orderOf = new Map(phases.map((p, i) => [p.id, i]));
   const skipsColumns = dependencies.some((d) => orderOf.get(d.targetPhaseId) !== (orderOf.get(d.sourcePhaseId) ?? -2) + 1);
 
@@ -348,7 +367,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
             scrollRef.current = el;
             setScroller(el);
           }}
-          className={`relative flex min-h-0 flex-1 items-start gap-4 overflow-x-auto px-6 pb-6 ${skipsColumns ? "pt-5" : ""}`}
+          className={`relative flex min-h-0 flex-1 items-start gap-9 overflow-x-auto px-6 pb-6 ${skipsColumns ? "pt-8" : ""}`}
         >
           {phases.map((phase, i) => {
             const slot = others.indexOf(phase);
@@ -397,6 +416,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
         <ChainDrag
           key={chainRun.key}
           sourceId={chainRun.sourceId}
+          targeting={phaseTargeting}
           start={chainRun.start}
           onOver={(overId) => setChain((ch) => (ch && ch.overId !== overId ? { ...ch, overId } : ch))}
           onDrop={(targetId) => {

@@ -1,8 +1,9 @@
 import { QUADRANT_LABELS, QUADRANTS, type Quadrant, type TaskDTO } from "@powerscape/shared";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { quadrantCounts } from "../../lib/phaseCanvas";
 import { useCanvas } from "./canvasContext";
 import { QUADRANT_STYLE } from "./TaskBadges";
+import { TaskBurn } from "./TaskBurn";
 
 /**
  * The project's open tasks per Eisenhower quadrant. While a task is being dragged the four
@@ -12,6 +13,11 @@ import { QUADRANT_STYLE } from "./TaskBadges";
 export function QuadrantDock({ tasks }: { tasks: TaskDTO[] }) {
   const c = useCanvas();
   const [over, setOver] = useState<Quadrant | null>(null);
+  const [burn, setBurn] = useState<{ task: TaskDTO; row: HTMLElement; card: DOMRect; chipEl: Element } | null>(null);
+  const burned = useCallback(() => {
+    if (burn) c.deleteTask(burn.task, { confirmed: true, onFailed: () => (burn.row.style.visibility = "") });
+    setBurn(null);
+  }, [burn, c]);
   const counts = quadrantCounts(tasks);
   const dragging = c.drag?.kind === "task" && c.canEdit;
 
@@ -37,6 +43,16 @@ export function QuadrantDock({ tasks }: { tasks: TaskDTO[] }) {
               if (c.drag?.kind !== "task") return;
               e.preventDefault();
               const task = c.findTask(c.drag.taskId);
+              // Eliminating a task sets it alight, from where its card sits.
+              const row = document.querySelector<HTMLElement>(`[data-task-row="${c.drag.taskId}"]`);
+              if (q === "eliminate" && task && row) {
+                // The row stands in the fire's place, hidden until the task is deleted.
+                setBurn({ task, row, card: row.getBoundingClientRect(), chipEl: e.currentTarget });
+                row.style.visibility = "hidden";
+                setOver(null);
+                c.endDrag();
+                return;
+              }
               setOver(null);
               c.endDrag();
               if (task) c.reclassify(task, q);
@@ -52,6 +68,7 @@ export function QuadrantDock({ tasks }: { tasks: TaskDTO[] }) {
           </div>
         );
       })}
+      {burn && <TaskBurn card={burn.card} chipEl={burn.chipEl} onDone={burned} />}
     </div>
   );
 }

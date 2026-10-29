@@ -162,14 +162,16 @@ export interface ColumnBox {
   anchorY: number;
 }
 
-/** Gap between a column's edge and the lane a routed link climbs up, in px. */
-const ROUTE_INSET = 8;
-/** Vertical spacing between stacked routing lanes above the columns, in px. */
-const LANE_STEP = 5;
+/** Clearance between a column and a routed link, on the sides and above, in px. */
+const ROUTE_INSET = 12;
+/** Vertical spacing between stacked routing lanes above the columns, in px (fits a chain). */
+const LANE_STEP = 8;
 
 export interface RoutedLink {
   /** SVG path, in container coordinates. */
   d: string;
+  /** The path's corners as a polyline (ignoring the small rounding), for breaking it apart. */
+  points: Point[];
   /** Where the link's glyph sits. */
   glyph: Point;
 }
@@ -185,9 +187,16 @@ export function routeLink(source: ColumnBox, target: ColumnBox, adjacent: boolea
   const ty = target.anchorY;
   if (adjacent && target.left >= source.right) {
     const glyph = { x: (source.right + target.left) / 2, y: (sy + ty) / 2 };
-    return { d: `M${source.right},${sy} L${target.left},${ty}`, glyph };
+    return {
+      d: `M${source.right},${sy} L${target.left},${ty}`,
+      points: [
+        { x: source.right, y: sy },
+        { x: target.left, y: ty },
+      ],
+      glyph,
+    };
   }
-  const laneY = Math.min(source.top, target.top) - 6 - lane * LANE_STEP;
+  const laneY = Math.min(source.top, target.top) - ROUTE_INSET - lane * LANE_STEP;
   const x1 = source.right + ROUTE_INSET;
   const x2 = target.left - ROUTE_INSET;
   const r = 4;
@@ -204,7 +213,15 @@ export function routeLink(source: ColumnBox, target: ColumnBox, adjacent: boolea
     `Q${x2},${ty} ${x2 + r},${ty}`,
     `H${target.left}`,
   ].join(" ");
-  return { d, glyph: { x: (x1 + x2) / 2, y: laneY } };
+  const points = [
+    { x: source.right, y: sy },
+    { x: x1, y: sy },
+    { x: x1, y: laneY },
+    { x: x2, y: laneY },
+    { x: x2, y: ty },
+    { x: target.left, y: ty },
+  ];
+  return { d, points, glyph: { x: (x1 + x2) / 2, y: laneY } };
 }
 
 /**
@@ -224,4 +241,102 @@ export function assignLanes(spans: readonly { id: number; from: number; to: numb
     lanes.set(s.id, lane);
   }
   return lanes;
+}
+
+/** Points every `step` px along a polyline, from its start to its end (both included). */
+export function samplePolyline(points: readonly Point[], step: number): Point[] {
+  if (points.length === 0) return [];
+  const out: Point[] = [{ ...points[0] }];
+  let carry = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p = points[i];
+    const q = points[i + 1];
+    const len = Math.hypot(q.x - p.x, q.y - p.y);
+    let at = step - carry;
+    while (at <= len) {
+      out.push({ x: p.x + ((q.x - p.x) * at) / len, y: p.y + ((q.y - p.y) * at) / len });
+      at += step;
+    }
+    carry = len - (at - step);
+  }
+  const last = points[points.length - 1];
+  const tail = out[out.length - 1];
+  if (Math.hypot(last.x - tail.x, last.y - tail.y) > step / 3) out.push({ ...last });
+  return out;
+}
+
+/** A link flying off a broken chain. */
+export interface ChainPiece extends ChainLinkShape {
+  vx: number;
+  vy: number;
+  /** Degrees per second. */
+  spin: number;
+}
+
+/**
+ * A connector broken at `at` (§3.6): the hairline becomes chain links that burst away from the
+ * break, the nearest fastest, each half thrown toward its own end and kicked upward, spinning.
+ * `random` is injectable for tests.
+ */
+export function breakChain(path: readonly Point[], at: Point, random: () => number = Math.random): ChainPiece[] {
+  // A short connector (neighbouring columns) still breaks into a handful of links.
+  let length = 0;
+  for (let i = 0; i < path.length - 1; i++) length += Math.hypot(path[i + 1].x - path[i].x, path[i + 1].y - path[i].y);
+  const step = Math.max(1.5, Math.min(LINK_PITCH, length / 10));
+  return chainLinkShapes(samplePolyline(path, step)).map((link) => {
+    const dx = link.x - at.x;
+    const dy = link.y - at.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const speed = (260 + random() * 200) / (1 + d / 90);
+    return {
+      ...link,
+      // Full-size links even where the connector was sampled finely.
+      length: Math.max(link.length, LINK_PITCH + 6),
+      vx: (dx / d) * speed + (random() - 0.5) * 80,
+      vy: (dy / d) * speed * 0.4 - 160 - random() * 220,
+      spin: (random() - 0.5) * 900,
+    };
+  });
+}
+
+/**
+ * Moves the pieces of a broken chain under gravity by `dt` seconds, in small substeps so a slow
+ * frame doesn't leave them behind the fade.
+ */
+export function stepPieces(pieces: ChainPiece[], dt: number, gravity = 1500): void {
+  let left = Math.min(dt, 0.25);
+  while (left > 0) {
+    const t = Math.min(left, 1 / 60);
+    left -= t;
+    for (const p of pieces) {
+      p.vy += gravity * t;
+      p.vx *= 0.99;
+      p.x += p.vx * t;
+      p.y += p.vy * t;
+      p.angle += p.spin * t;
+    }
+  }
+}
+
+/** A cubic Bézier from `p0` to `p3`, for chains that follow a curve. */
+export interface Cubic {
+  p0: Point;
+  c1: Point;
+  c2: Point;
+  p3: Point;
+}
+
+export function cubicAt({ p0, c1, c2, p3 }: Cubic, t: number): Point {
+  const u = 1 - t;
+  const a = u * u * u;
+  const b = 3 * u * u * t;
+  const c = 3 * u * t * t;
+  const d = t * t * t;
+  return { x: a * p0.x + b * c1.x + c * c2.x + d * p3.x, y: a * p0.y + b * c1.y + c * c2.y + d * p3.y };
+}
+
+/** Points every `step` px along a cubic Bézier (by arc length), both ends included. */
+export function sampleCubic(curve: Cubic, step: number): Point[] {
+  const fine = Array.from({ length: 65 }, (_, i) => cubicAt(curve, i / 64));
+  return samplePolyline(fine, step);
 }

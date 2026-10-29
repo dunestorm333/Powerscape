@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ShiftOutcome } from "../../../hooks/usePhaseShift";
 import { chainLinkShapes, createRope, stepRope, straightChain, type Point } from "../../../lib/phaseChain";
-import { useCanvas } from "../canvasContext";
+import { ChainLinkShape } from "./ChainLinkShape";
 
 /** Distance from the canvas edge (px) where dragging a chain starts scrolling it. */
 const EDGE = 56;
@@ -11,57 +11,65 @@ const MAX_SCROLL = 16;
 
 type Mode = "drag" | "connect" | "vanish" | "retract";
 
-/** Centre of a phase's chain handle on screen. */
-function handlePoint(phaseId: number): Point | null {
-  const el = document.querySelector<HTMLElement>(`[data-chain-handle="${phaseId}"]`);
+/** How a chain finds and snaps to what it can link to; phases and projects each supply one. */
+export interface ChainTargeting {
+  /** The handle the chain hangs from, on screen. */
+  anchor: () => Point | null;
+  /** The target under a screen point, if any. */
+  targetAt: (p: Point) => number | null;
+  /** Where the chain end snaps on a target, given where the chain hangs from. */
+  snapPoint: (id: number, from: Point) => Point | null;
+  canLink: (id: number) => boolean;
+  /** The scrolling area to auto-scroll near its edges. */
+  scroller: () => HTMLElement | null;
+}
+
+/** The first element under `p` (or an ancestor) with `attr`, as a number. */
+export function idUnder(p: Point, attr: string): number | null {
+  for (const el of document.elementsFromPoint(p.x, p.y)) {
+    const hit = el.closest(`[${attr}]`);
+    if (hit) return Number(hit.getAttribute(attr));
+  }
+  return null;
+}
+
+/** Centre of an element on screen. */
+export function centreOf(selector: string): Point | null {
+  const el = document.querySelector(selector);
   if (!el) return null;
   const r = el.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
 
-/** Where a chain snaps on a phase's header: its title row, on the side facing the anchor. */
-function snapPoint(phaseId: number, from: Point): Point | null {
-  const header = document.querySelector<HTMLElement>(`[data-phase-col="${phaseId}"] header`);
-  if (!header) return null;
-  const r = header.getBoundingClientRect();
-  return { x: r.left + r.width / 2 >= from.x ? r.left : r.right, y: r.top + 22 };
-}
-
-function phaseUnder(p: Point): number | null {
-  for (const el of document.elementsFromPoint(p.x, p.y)) {
-    const col = (el as HTMLElement).closest<HTMLElement>("[data-phase-col]");
-    if (col) return Number(col.dataset.phaseCol);
-  }
-  return null;
-}
-
 const lerp = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 
 /**
- * The chain dragged from a phase's handle (§3.6): a rope of interlocking links from the handle to
- * the pointer that sags, sways and lengthens with the drag, drawn above the whole focus panel.
- * Over a phase it can link to, it snaps tight to that phase's header; dropping there asks for
- * confirmation (`onDrop`) and the chain pulls tight and fades into the compact link, while a
- * cancelled, invalid or empty drop (or Esc) retracts it into its handle. With reduced motion it
- * is a straight chain with no sag, sway or retract.
+ * The chain dragged from a handle (§3.6), for phases in the focus view and projects on the
+ * roadmap: a rope of interlocking links from the handle to the pointer that sags, sways and
+ * lengthens with the drag, drawn above everything but dialogs. Over a target it can link to, it
+ * snaps tight to it; dropping there calls `onDrop` and the chain pulls tight and fades into the
+ * link, while a cancelled, invalid or empty drop (or Esc) retracts it into its handle. With
+ * reduced motion it is a straight chain with no sag, sway or retract.
  */
 export function ChainDrag({
   sourceId,
+  targeting,
   start,
   onOver,
   onDrop,
   onDone,
 }: {
+  /** What the chain is dragged from (never shown as an invalid target). */
   sourceId: number;
+  targeting: ChainTargeting;
   /** The pointer when the drag began. */
   start: Point;
-  onOver: (phaseId: number | null) => void;
-  /** Called for a drop on a phase the chain can link to; resolves once confirmed or cancelled. */
+  onOver: (id: number | null) => void;
+  /** Called for a drop on a target the chain can link to; resolves once confirmed or cancelled. */
   onDrop: (targetId: number) => Promise<ShiftOutcome>;
   /** The chain has retracted or vanished and can be removed. */
   onDone: () => void;
 }) {
-  const c = useCanvas();
   const reduced = useReducedMotion() ?? false;
   const [frame, setFrame] = useState<{ points: Point[]; opacity: number; tone: "idle" | "valid" | "invalid" }>({
     points: [],
@@ -70,11 +78,11 @@ export function ChainDrag({
   });
 
   // Everything the animation loop reads lives in refs, so it never restarts mid-drag.
-  const latest = useRef({ c, onOver, onDrop, onDone, reduced });
-  latest.current = { c, onOver, onDrop, onDone, reduced };
+  const latest = useRef({ targeting, onOver, onDrop, onDone, reduced });
+  latest.current = { targeting, onOver, onDrop, onDone, reduced };
 
   useEffect(() => {
-    const anchor0 = handlePoint(sourceId) ?? start;
+    const anchor0 = latest.current.targeting.anchor() ?? start;
     const rope = createRope(anchor0, start);
     let pointer = start;
     let end = start;
@@ -86,7 +94,9 @@ export function ChainDrag({
     let last = performance.now();
     let raf = 0;
 
-    const canLink = (id: number | null) => id !== null && latest.current.c.chainTargets?.get(id) === null;
+    const canLink = (id: number | null) => id !== null && latest.current.targeting.canLink(id);
+    const snapPoint = (id: number, from: Point) => latest.current.targeting.snapPoint(id, from);
+    const targetUnder = (p: Point) => latest.current.targeting.targetAt(p);
 
     const finish = () => {
       cancelAnimationFrame(raf);
@@ -96,7 +106,7 @@ export function ChainDrag({
     function release(e?: PointerEvent) {
       if (mode !== "drag") return;
       if (e) pointer = { x: e.clientX, y: e.clientY };
-      const id = phaseUnder(pointer);
+      const id = targetUnder(pointer);
       latest.current.onOver(null);
       if (id !== null && canLink(id)) {
         mode = "connect";
@@ -133,20 +143,21 @@ export function ChainDrag({
       const dt = (now - last) / 1000;
       last = now;
       const { reduced } = latest.current;
-      const anchor = handlePoint(sourceId) ?? anchor0;
+      const anchor = latest.current.targeting.anchor() ?? anchor0;
       // About 40px of spare chain: short chains hang loosely, long ones only gently.
       let slack = 1 + Math.max(0.03, Math.min(0.14, 40 / Math.max(1, Math.hypot(end.x - anchor.x, end.y - anchor.y))));
 
       if (mode === "drag") {
-        // Scroll the canvas when the pointer nears its edge.
-        const scroller = latest.current.c.scroller();
+        // Scroll when the pointer nears an edge of the scrolling area.
+        const scroller = latest.current.targeting.scroller();
         if (scroller) {
           const r = scroller.getBoundingClientRect();
-          const push =
-            pointer.x < r.left + EDGE ? -(1 - (pointer.x - r.left) / EDGE) : pointer.x > r.right - EDGE ? 1 - (r.right - pointer.x) / EDGE : 0;
-          if (push !== 0) scroller.scrollLeft += Math.max(-1, Math.min(1, push)) * MAX_SCROLL;
+          const push = (at: number, lo: number, hi: number) =>
+            Math.max(-1, Math.min(1, at < lo + EDGE ? -(1 - (at - lo) / EDGE) : at > hi - EDGE ? 1 - (hi - at) / EDGE : 0));
+          scroller.scrollLeft += push(pointer.x, r.left, r.right) * MAX_SCROLL;
+          scroller.scrollTop += push(pointer.y, r.top, r.bottom) * MAX_SCROLL;
         }
-        const id = phaseUnder(pointer);
+        const id = targetUnder(pointer);
         if (id !== over) {
           over = id;
           latest.current.onOver(id);
@@ -207,21 +218,8 @@ export function ChainDrag({
       aria-hidden
     >
       {/* Face-on rings first, edge-on bars over them, so the links read as interlocked. */}
-      {links.map((l, i) =>
-        l.faceOn ? (
-          <g key={i} transform={`translate(${l.x} ${l.y}) rotate(${l.angle})`}>
-            <rect x={-l.length / 2} y={-3.6} width={l.length} height={7.2} rx={3.6} fill="none" stroke={dark} strokeWidth={3.4} />
-            <rect x={-l.length / 2} y={-3.6} width={l.length} height={7.2} rx={3.6} fill="none" stroke={light} strokeWidth={1.7} />
-          </g>
-        ) : null,
-      )}
-      {links.map((l, i) =>
-        l.faceOn ? null : (
-          <g key={i} transform={`translate(${l.x} ${l.y}) rotate(${l.angle})`}>
-            <rect x={-l.length / 2} y={-1.6} width={l.length} height={3.2} rx={1.6} fill={light} stroke={dark} strokeWidth={1} />
-          </g>
-        ),
-      )}
+      {links.filter((l) => l.faceOn).map((l, i) => <ChainLinkShape key={`f${i}`} link={l} light={light} dark={dark} />)}
+      {links.filter((l) => !l.faceOn).map((l, i) => <ChainLinkShape key={`e${i}`} link={l} light={light} dark={dark} />)}
       <circle cx={head.x} cy={head.y} r={3.5} fill={dark} stroke={light} strokeWidth={1.5} />
       <circle cx={tail.x} cy={tail.y} r={4} fill={light} stroke={dark} strokeWidth={1.5} />
     </svg>,

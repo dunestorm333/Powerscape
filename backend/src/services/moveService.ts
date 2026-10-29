@@ -129,6 +129,14 @@ export function addDependency(db: DB, user: UserRow, successorId: number, input:
     if (wouldCreateCycle(edges, data.predecessorId, successorId)) {
       throw badRequest("That link would create a circular dependency");
     }
+    // One chain per project (§3.6): each project leads on to at most one other and waits on at
+    // most one, so linked projects form single lines.
+    if (existing.some((d) => d.source_project_id === data.predecessorId)) {
+      throw conflict("That project is already chained to another project. Remove that link first");
+    }
+    if (existing.some((d) => d.target_project_id === successorId)) {
+      throw conflict("This project already waits on another project. Remove that link first");
+    }
 
     const insert = db
       .prepare("INSERT INTO dependencies (source_project_id, target_project_id, dependency_type, lag_days) VALUES (?, ?, ?, ?)")

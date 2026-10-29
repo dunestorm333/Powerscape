@@ -223,6 +223,7 @@ export const ProjectBar = memo(function ProjectBar({
       )}
       <motion.g
         role="listitem"
+        data-project-target={p.id}
         tabIndex={0}
         aria-label={`${label}${movable ? ". Use arrow keys to move." : ""}`}
         initial={false}

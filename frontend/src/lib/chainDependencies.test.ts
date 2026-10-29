@@ -2,7 +2,7 @@
  * Phase 3.6: where a dragged chain can land, the rope behind it, and the routing of compact links.
  */
 import { describe, expect, it } from "vitest";
-import { assignLanes, chainLinkShapes, createRope, routeLink, stepRope, type ColumnBox } from "./phaseChain";
+import { assignLanes, breakChain, chainLinkShapes, createRope, routeLink, sampleCubic, samplePolyline, stepPieces, stepRope, type ColumnBox } from "./phaseChain";
 import { chainTargets } from "./phaseDependencies";
 
 const phases = [1, 2, 3, 4].map((id) => ({ id, name: `P${id}` }));
@@ -95,5 +95,47 @@ describe("routeLink", () => {
     expect(lanes.get(1)).toBe(0);
     expect(lanes.get(2)).toBe(1);
     expect(lanes.get(3)).toBe(0);
+  });
+});
+
+describe("breaking a link", () => {
+  it("samples a polyline evenly around its corners, keeping both ends", () => {
+    const pts = samplePolyline([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }], 5);
+    expect(pts).toEqual([
+      { x: 0, y: 0 },
+      { x: 5, y: 0 },
+      { x: 10, y: 0 },
+      { x: 10, y: 5 },
+      { x: 10, y: 10 },
+    ]);
+  });
+
+  it("throws each half of the chain toward its own end, upward, then lets it fall", () => {
+    const pieces = breakChain([{ x: 0, y: 0 }, { x: 200, y: 0 }], { x: 100, y: 0 }, () => 0.5);
+    expect(pieces.length).toBeGreaterThan(10);
+    const left = pieces.filter((p) => p.x < 90);
+    const right = pieces.filter((p) => p.x > 110);
+    expect(left.every((p) => p.vx < 0)).toBe(true);
+    expect(right.every((p) => p.vx > 0)).toBe(true);
+    expect(pieces.every((p) => p.vy < 0)).toBe(true);
+    for (let i = 0; i < 60; i++) stepPieces(pieces, 1 / 60);
+    expect(pieces.every((p) => p.vy > 0)).toBe(true);
+  });
+
+  it("returns the corners of the path it draws", () => {
+    const col = (left: number): ColumnBox => ({ left, right: left + 100, top: 20, anchorY: 42 });
+    expect(routeLink(col(0), col(116), true, 0).points).toEqual([{ x: 100, y: 42 }, { x: 116, y: 42 }]);
+    expect(routeLink(col(0), col(232), false, 0).points).toHaveLength(6);
+  });
+});
+
+describe("sampleCubic", () => {
+  it("spaces points evenly along a curve from end to end", () => {
+    const pts = sampleCubic({ p0: { x: 0, y: 0 }, c1: { x: 50, y: 0 }, c2: { x: 50, y: 100 }, p3: { x: 100, y: 100 } }, 6);
+    expect(pts[0]).toEqual({ x: 0, y: 0 });
+    expect(pts[pts.length - 1]).toEqual({ x: 100, y: 100 });
+    const gaps = pts.slice(1, -1).map((p, i) => Math.hypot(p.x - pts[i].x, p.y - pts[i].y));
+    expect(Math.min(...gaps)).toBeGreaterThan(5.5);
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(6.01);
   });
 });

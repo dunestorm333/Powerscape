@@ -39,7 +39,8 @@ export interface CanvasApi {
   reclassify: (task: TaskDTO, quadrant: Quadrant) => void;
   /** Opens the task detail sheet. */
   openTask: (task: TaskDTO) => void;
-  deleteTask: (task: TaskDTO) => void;
+  /** Deletes after a confirmation, unless `confirmed`; `onFailed` runs if it could not be deleted. */
+  deleteTask: (task: TaskDTO, opts?: { confirmed?: boolean; onFailed?: () => void }) => void;
   /** Resolves "cancelled" when the user backs out of the shift confirmation. */
   createTask: (input: TaskCreateInput) => Promise<ShiftOutcome>;
   renamePhase: (phase: PhaseDTO, name: string) => void;

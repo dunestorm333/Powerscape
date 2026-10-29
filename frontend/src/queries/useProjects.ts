@@ -119,6 +119,30 @@ export function useRemoveDependency(projectId: number) {
   });
 }
 
+/** Links two projects from the roadmap (a dragged chain): `predecessorId` → `successorId`, finish → start. */
+export function useLinkProjects() {
+  const invalidate = useInvalidateProjects();
+  const apply = useApplyDateChanges();
+  return useMutation({
+    mutationFn: ({ successorId, predecessorId }: { successorId: number; predecessorId: number }) =>
+      endpoints.addDependency(successorId, { predecessorId }),
+    onSuccess: (result) => {
+      apply(result.changes);
+      return invalidate();
+    },
+  });
+}
+
+/** Removes a project link from the roadmap. */
+export function useUnlinkProjects() {
+  const invalidate = useInvalidateProjects();
+  return useMutation({
+    mutationFn: ({ projectId, dependencyId }: { projectId: number; dependencyId: number }) =>
+      endpoints.removeDependency(projectId, dependencyId),
+    onSuccess: invalidate,
+  });
+}
+
 export function useAddMember(projectId: number) {
   const invalidate = useInvalidateProjects();
   return useMutation({

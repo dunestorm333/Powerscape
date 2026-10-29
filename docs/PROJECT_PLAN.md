@@ -751,7 +751,7 @@ App
 │       │   ├── TimelineCanvas (SVG)
 │       │   │   ├── ProjectBar (draggable; filled to overall progress, expands to PhaseBars)
 │       │   │   ├── PhaseBar (draggable; filled to phase progress, "behind" marker)
-│       │   │   ├── DependencyArrow
+│       │   │   ├── DependencyChain
 │       │   │   └── TimelineGrid (months, quarters)
 │       │   └── TimelineControls (zoom, today button)
 │       ├── ProjectFocusOverlay (route /projects/:id, rendered over TimelineView; §5.5)
@@ -1153,7 +1153,7 @@ powerscape/
 ├── frontend/                    # React + TypeScript app
 │   ├── src/
 │   │   ├── components/          # Reusable UI
-│   │   │   ├── timeline/        # TimelineView, ProjectBar, DependencyArrow
+│   │   │   ├── timeline/        # TimelineView, ProjectBar, DependencyChain
 │   │   │   ├── projects/        # ProjectFocusOverlay, FocusPanel, FocusBackdrop, Inspector
 │   │   │   ├── tasks/           # TaskCard, TaskList
 │   │   │   ├── phases/          # ProjectPhases, ProjectPhase, PhaseDependencies, TaskRow
@@ -1388,7 +1388,20 @@ shows the dependency while keeping the canvas compact.
 - [ ] Unchanged: the "Depends on…" picker, "Waiting on" chips and their remove buttons stay as the
       keyboard and screen-reader way to add and remove dependencies, and nothing here changes
       the API, the data model or the scheduler. The roadmap doesn't draw phase dependency links
-      (only project dependency arrows), which stays as is
+- [ ] Breaking a link: removing a dependency (link menu, chip, or undoing a new link) breaks
+      its connector into chain links that snap apart and fly off, fading; reduced motion just
+      removes it
+- [ ] Roadmap chains: project dependency arrows on the roadmap are drawn as small taut chains
+      along the same curves, with a ring on each bar they attach to, following the bars' spring
+- [ ] Chaining projects: each roadmap bar an editor can change has a chain handle on its right
+      edge. Dragging it onto another bar links them (finish → start) the same way as phases:
+      targets highlight or dim with the reason, the chain snaps and pulls tight, and an Undo toast
+      follows. Hovering a chain shows a glyph whose menu has **Remove link**, and the chain breaks
+      apart. Linking needs edit rights on both projects; the move lock doesn't apply
+- [ ] One chain per project: a project leads on to at most one project and waits on at most one,
+      so linked projects form single lines. Once chained onward its handle is in use until the link
+      is removed. The server enforces this, and the Dependencies card follows it. Phases still allow
+      several links
 - [ ] Reduced motion: with `prefers-reduced-motion`, the chain is drawn as a straight line with no
       sag, sway, tightening or retract animation, and connecting replaces it with the compact link
       straight away
@@ -1529,6 +1542,13 @@ can be removed in place.
   predecessor, and the existing confirmation and undo apply. A connected link collapses to a
   hairline with a small chain glyph to keep the canvas compact. The picker stays as the
   accessible route. The roadmap doesn't draw phase links. Added as Phase 3.6.
+- **2026-10-29 — Projects are chained on the roadmap, one chain each.** Editors drag a chain
+  from a bar's handle to link projects and unchain them from the chain's menu. Each project leads
+  on to at most one project and waits on at most one, enforced by the server; phases keep
+  allowing several links. Added to Phase 3.6.
+- **2026-10-29 — Dependencies look like chains everywhere.** Removing a phase link breaks its
+  chain apart, and the roadmap's project dependency arrows become small chains. Added to
+  Phase 3.6.
 
 - **2026-10-29 — Roadmap project bars grow into blocks that contain their phases.** Expanding
   a project makes its bar taller, with phases drawn inside it on the same lines as their labels

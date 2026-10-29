@@ -162,7 +162,8 @@ export function PhaseLane({
       }`}
     >
       {phaseDropEdge && (
-        <div className={`absolute inset-y-0 ${phaseDropEdge === "before" ? "-left-2.5" : "-right-2.5"}`}>
+        // Centred in the gap between columns (gap-9 on the canvas).
+        <div className={`absolute inset-y-0 ${phaseDropEdge === "before" ? "-left-[20px]" : "-right-[20px]"}`}>
           <DropLine vertical />
         </div>
       )}

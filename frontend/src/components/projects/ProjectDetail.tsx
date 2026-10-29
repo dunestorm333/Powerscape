@@ -4,6 +4,7 @@ import { Archive, Crown, Link2, Trash2, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { useMoveProject } from "../../hooks/useMoveProject";
+import { chainedTo } from "../../lib/projectChain";
 import {
   useAddDependency,
   useAddMember,
@@ -215,8 +216,11 @@ function DependenciesCard({ detail, canEdit }: { detail: ProjectDetailDTO; canEd
   const nameOf = (id: number) => projects.find((p) => p.id === id)?.name ?? `Project #${id}`;
   const predecessors = dependencies.filter((d) => d.targetProjectId === project.id);
   const successors = dependencies.filter((d) => d.sourceProjectId === project.id);
-  const linked = new Set(predecessors.map((d) => d.sourceProjectId));
-  const candidates = projects.filter((p) => p.id !== project.id && !linked.has(p.id) && p.myRole !== "viewer");
+  // One chain per project (§3.6): it waits on at most one project, and each candidate can lead
+  // on to only one, so ones already chained onward are listed disabled.
+  const allLinks = list?.dependencies ?? dependencies;
+  const candidates = projects.filter((p) => p.id !== project.id && p.myRole !== "viewer");
+  const chainedOnward = (id: number) => chainedTo(id, allLinks);
 
   const [form, setForm] = useState<{ predecessorId: number | ""; type: DependencyType; lagDays: number }>({
     predecessorId: "",
@@ -296,7 +300,13 @@ function DependenciesCard({ detail, canEdit }: { detail: ProjectDetailDTO; canEd
           )}
         </div>
       </div>
-      {canEdit && (
+      {canEdit && predecessors.length > 0 && (
+        <p className="border-t border-zinc-800 pt-4 text-zinc-500">
+          A project can wait on one other project. Remove its link to {nameOf(predecessors[0].sourceProjectId)} to choose a
+          different one.
+        </p>
+      )}
+      {canEdit && predecessors.length === 0 && (
         <form onSubmit={submit} className="space-y-3 border-t border-zinc-800 pt-4">
           <div className="grid gap-3 sm:grid-cols-[1fr_150px_90px]">
             <Field label="Add a project this depends on">
@@ -306,11 +316,14 @@ function DependenciesCard({ detail, canEdit }: { detail: ProjectDetailDTO; canEd
                 onChange={(e) => setForm((f) => ({ ...f, predecessorId: e.target.value ? Number(e.target.value) : "" }))}
               >
                 <option value="">Choose a project…</option>
-                {candidates.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
+                {candidates.map((p) => {
+                  const next = chainedOnward(p.id);
+                  return (
+                    <option key={p.id} value={p.id} disabled={next !== null}>
+                      {next === null ? p.name : `${p.name} (already chained to ${nameOf(next)})`}
+                    </option>
+                  );
+                })}
               </select>
             </Field>
             <Field label="Type">
