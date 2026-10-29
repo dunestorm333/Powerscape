@@ -232,11 +232,11 @@ describe("dependencies and auto-shift", () => {
         const stuck = how === "demote" ? 403 : 404;
         // Undo path.
         await lose();
-        expect((await post(bob.cookie, undoUrl(moved.batchId))).statusCode).toBe(stuck);
+        expect((await post(bob.cookie, undoUrl(moved.batchId!))).statusCode).toBe(stuck);
         expect((await getProject(alice.cookie, b)).startDate).toBe("2026-02-09");
         // Redo path: restore access, undo, lose access again.
         await post(alice.cookie, `/api/projects/${b}/members`, { userId: bob.id, role: "editor" });
-        const undone = await post(bob.cookie, undoUrl(moved.batchId));
+        const undone = await post(bob.cookie, undoUrl(moved.batchId!));
         expect(undone.statusCode).toBe(200);
         await lose();
         expect((await post(bob.cookie, undoUrl((undone.json() as { batchId: string }).batchId))).statusCode).toBe(stuck);
@@ -277,7 +277,7 @@ describe("dependencies and auto-shift", () => {
     it("still lets a system admin and a current editor undo a project move", async () => {
       const { bob, b } = await team();
       const moved = (await post(bob.cookie, `/api/projects/${b}/move`, { startDate: "2026-02-09", predictedEndDate: "2026-02-13" })).json() as MoveResultDTO;
-      expect((await post(ctx.admin, undoUrl(moved.batchId))).statusCode).toBe(200);
+      expect((await post(ctx.admin, undoUrl(moved.batchId!))).statusCode).toBe(200);
       expect((await getProject(ctx.admin, b)).startDate).toBe("2026-02-02");
     });
   });
