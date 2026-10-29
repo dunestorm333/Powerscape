@@ -6,22 +6,26 @@ import {
   todayISO,
   type DependencyDTO,
   type ISODate,
-  type ProjectDTO,
+  type ProjectListItemDTO,
   type ShiftResult,
 } from "@powerscape/shared";
-import { CalendarDays, Lock, Pin, Plus } from "lucide-react";
-import { motion, type Transition } from "motion/react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { CalendarDays, Plus } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { useMoveProject } from "../../hooks/useMoveProject";
-import { barSpring, instant, shiftTransition } from "../../lib/animations";
+import { barSpring, instant } from "../../lib/animations";
+import { scheduleStatus, type ScheduleStatus } from "../../lib/timelineProgress";
+import { layoutRows } from "../../lib/timelineRows";
 import { bands, computeRange, Scale, shortDate, ticks, type Zoom } from "../../lib/timelineScale";
+import { useMe } from "../../queries/useAuth";
+import { usePhaseLists, type PhaseListState } from "../../queries/usePhases";
 import { useProjects } from "../../queries/useProjects";
 import { useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText } from "../shared/ui";
+import { DependencyArrow } from "./DependencyArrow";
+import { BlockedHatch, PhaseSubBars } from "./PhaseSubBars";
+import { canEdit, ProjectBar, ProjectLabel, type BarHandlers } from "./ProjectRow";
 
-const ROW_H = 96;
-const BAR_H = 44;
-const BAR_Y = (ROW_H - BAR_H) / 2;
 export const HEADER_H = 56;
 const HEADER_ROW = 28;
 
@@ -47,28 +51,20 @@ interface DisplayDates {
   shifted: boolean;
 }
 
-interface BarHandlers {
-  onPointerDown: (e: PointerEvent<SVGGElement>) => void;
-  onPointerMove: (e: PointerEvent<SVGGElement>) => void;
-  onPointerUp: () => void;
-  onPointerCancel: () => void;
-  onClick: () => void;
-  onKeyDown: (e: KeyboardEvent<SVGGElement>) => void;
-  onPointerEnter: () => void;
-  onPointerLeave: () => void;
-  onFocus: () => void;
-  onBlur: () => void;
-}
-
-const canEdit = (p: ProjectDTO) => p.myRole !== "viewer" && p.status !== "archived";
+const NOT_BEHIND: ScheduleStatus = { behind: false, elapsed: null, reason: null };
 
 export function TimelineView() {
   const { data, isLoading, error } = useProjects();
   const zoom = useUiStore((s) => s.zoom);
   const setCreateOpen = useUiStore((s) => s.setCreateProjectOpen);
+  const loadExpanded = useUiStore((s) => s.loadExpanded);
+  const me = useMe();
   const move = useMoveProject();
   const scrollRef = useRef<HTMLDivElement>(null);
   const today = todayISO();
+
+  // Expanded rows are remembered per user in this browser; load them before the first paint.
+  useLayoutEffect(() => loadExpanded(me.id), [me.id, loadExpanded]);
 
   const projects = useMemo(() => data?.projects ?? [], [data]);
   const dependencies = useMemo(() => data?.dependencies ?? [], [data]);
@@ -154,6 +150,11 @@ function TimelineControls({ onToday, onCreate }: { onToday: () => void; onCreate
   );
 }
 
+function phasesState(s: PhaseListState | undefined): "loading" | "error" | "ready" {
+  if (s?.data) return "ready";
+  return s?.isError ? "error" : "loading";
+}
+
 function TimelineCanvas({
   scrollRef,
   projects,
@@ -164,7 +165,7 @@ function TimelineCanvas({
   move,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
-  projects: ProjectDTO[];
+  projects: ProjectListItemDTO[];
   dependencies: DependencyDTO[];
   scale: Scale;
   zoom: Zoom;
@@ -172,13 +173,44 @@ function TimelineCanvas({
   move: ReturnType<typeof useMoveProject>;
 }) {
   const navigate = useNavigate();
+  const reduced = useReducedMotion() ?? false;
   const shiftOrder = useUiStore((s) => s.shiftOrder);
+  const expanded = useUiStore((s) => s.expandedProjects);
+  const toggleExpanded = useUiStore((s) => s.toggleExpanded);
+  const setPhaseToFocus = useUiStore((s) => s.setPhaseToFocus);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [hoverId, setHoverId] = useState<number | null>(null);
   const justDragged = useRef(false);
 
   const byId = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
-  const rowOf = useMemo(() => new Map(projects.map((p, i) => [p.id, i])), [projects]);
+
+  // Phases load only for expanded projects (one cached query each, shared with the focus view).
+  const expandedIds = useMemo(() => projects.filter((p) => expanded.has(p.id)).map((p) => p.id), [projects, expanded]);
+  const phaseStates = usePhaseLists(expandedIds);
+  const phaseLists = useMemo(() => new Map(expandedIds.map((id, i) => [id, phaseStates[i]])), [expandedIds, phaseStates]);
+
+  // Every vertical position below comes from this layout.
+  const layout = useMemo(
+    () =>
+      layoutRows(
+        projects.map((p) => p.id),
+        (id) => (expanded.has(id) ? (phaseLists.get(id)?.data?.phases.length ?? 1) : null),
+      ),
+    [projects, expanded, phaseLists],
+  );
+
+  const statuses = useMemo(
+    () =>
+      new Map(
+        projects.map((p) => [
+          p.id,
+          p.status === "completed" || p.status === "archived"
+            ? NOT_BEHIND
+            : scheduleStatus({ startDate: p.startDate, endDate: p.predictedEndDate }, p.progress, today, defaultCalendar),
+        ]),
+      ),
+    [projects, today],
+  );
 
   const schedule = useMemo(
     () =>
@@ -224,61 +256,90 @@ function TimelineCanvas({
     }
   }, [drag, move.held, byId, schedule, scheduleDeps]);
 
-  const display = (p: ProjectDTO): DisplayDates => {
+  const display = (p: ProjectListItemDTO): DisplayDates => {
     const c = preview?.changes.get(p.id);
     return c ? { start: c.newStart, end: c.newEnd, shifted: true } : { start: p.startDate, end: p.predictedEndDate, shifted: false };
   };
   const conflictIds = new Set(preview?.conflicts.map((c) => c.projectId));
 
-  const openProject = (p: ProjectDTO) => navigate({ to: "/projects/$projectId", params: { projectId: String(p.id) } });
+  // Handlers are created once per project and read the latest state through a ref, so memoised
+  // rows don't re-render on every hover or pointer move.
+  const latest = useRef({ drag, scale, move, byId, navigate });
+  latest.current = { drag, scale, move, byId, navigate };
 
-  const pointerHandlers = (p: ProjectDTO): BarHandlers => ({
-    onPointerDown: (e: PointerEvent<SVGGElement>) => {
-      if (!canEdit(p) || move.busy || e.button !== 0) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
-      setDrag({ projectId: p.id, originX: e.clientX, deltaDays: 0, moved: false });
+  const openProject = useCallback((projectId: number) => {
+    void latest.current.navigate({ to: "/projects/$projectId", params: { projectId: String(projectId) } });
+  }, []);
+  const openPhase = useCallback(
+    (projectId: number, phaseId: number) => {
+      setPhaseToFocus(phaseId);
+      openProject(projectId);
     },
-    onPointerMove: (e: PointerEvent<SVGGElement>) => {
-      if (drag?.projectId !== p.id) return;
-      const dx = e.clientX - drag.originX;
-      const deltaDays = scale.days(dx);
-      const moved = drag.moved || Math.abs(dx) > 3;
-      if (deltaDays !== drag.deltaDays || moved !== drag.moved) setDrag({ ...drag, deltaDays, moved });
-    },
-    onPointerUp: () => {
-      if (drag?.projectId !== p.id) return;
-      setDrag(null);
-      if (!drag.moved) return;
-      justDragged.current = true;
-      if (drag.deltaDays !== 0) {
-        void move.requestMove(p, addDays(p.startDate, drag.deltaDays), addDays(p.predictedEndDate, drag.deltaDays));
-      }
-    },
-    onPointerCancel: () => setDrag(null),
-    onClick: () => {
-      if (justDragged.current) {
-        justDragged.current = false;
-        return;
-      }
-      openProject(p);
-    },
-    onKeyDown: (e: KeyboardEvent<SVGGElement>) => {
-      if (e.key === "Enter") openProject(p);
-      if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && canEdit(p) && !move.busy) {
-        e.preventDefault();
-        const step = (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 7 : 1);
-        void move.requestMove(p, addDays(p.startDate, step), addDays(p.predictedEndDate, step));
-      }
-    },
-    onPointerEnter: () => setHoverId(p.id),
-    onPointerLeave: () => setHoverId((id) => (id === p.id ? null : id)),
-    onFocus: () => setHoverId(p.id),
-    onBlur: () => setHoverId((id) => (id === p.id ? null : id)),
-  });
+    [setPhaseToFocus, openProject],
+  );
 
+  const handlerCache = useRef(new Map<number, BarHandlers>());
+  const handlersFor = (id: number): BarHandlers => {
+    let h = handlerCache.current.get(id);
+    if (h) return h;
+    const project = () => latest.current.byId.get(id)!;
+    h = {
+      onPointerDown: (e: PointerEvent<SVGGElement>) => {
+        const p = project();
+        if (!canEdit(p) || latest.current.move.busy || e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDrag({ projectId: id, originX: e.clientX, deltaDays: 0, moved: false });
+      },
+      onPointerMove: (e: PointerEvent<SVGGElement>) => {
+        const { drag, scale } = latest.current;
+        if (drag?.projectId !== id) return;
+        const dx = e.clientX - drag.originX;
+        const deltaDays = scale.days(dx);
+        const moved = drag.moved || Math.abs(dx) > 3;
+        if (deltaDays !== drag.deltaDays || moved !== drag.moved) setDrag({ ...drag, deltaDays, moved });
+      },
+      onPointerUp: () => {
+        const { drag, move } = latest.current;
+        if (drag?.projectId !== id) return;
+        setDrag(null);
+        if (!drag.moved) return;
+        justDragged.current = true;
+        if (drag.deltaDays !== 0) {
+          const p = project();
+          void move.requestMove(p, addDays(p.startDate, drag.deltaDays), addDays(p.predictedEndDate, drag.deltaDays));
+        }
+      },
+      onPointerCancel: () => setDrag(null),
+      onClick: () => {
+        if (justDragged.current) {
+          justDragged.current = false;
+          return;
+        }
+        openProject(id);
+      },
+      onKeyDown: (e: KeyboardEvent<SVGGElement>) => {
+        const p = project();
+        const { move } = latest.current;
+        if (e.key === "Enter") openProject(id);
+        if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && canEdit(p) && !move.busy) {
+          e.preventDefault();
+          const step = (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 7 : 1);
+          void move.requestMove(p, addDays(p.startDate, step), addDays(p.predictedEndDate, step));
+        }
+      },
+      onPointerEnter: () => setHoverId(id),
+      onPointerLeave: () => setHoverId((h) => (h === id ? null : h)),
+      onFocus: () => setHoverId(id),
+      onBlur: () => setHoverId((h) => (h === id ? null : h)),
+    };
+    handlerCache.current.set(id, h);
+    return h;
+  };
+
+  const rowTransition = reduced ? instant : barSpring;
   const { major, minor } = ticks(scale, zoom);
   const periodBands = bands(major, scale.width);
-  const bodyHeight = projects.length * ROW_H;
+  const bodyHeight = layout.height;
   const todayX = scale.x(today);
 
   // The hovered, focused or dragged bar's dates, shown on the header with guide lines.
@@ -286,6 +347,7 @@ function TimelineCanvas({
   const active = activeProject
     ? { project: activeProject, dates: display(activeProject), ...scale.bar(display(activeProject).start, display(activeProject).end) }
     : null;
+  const activeRow = active ? layout.byId.get(active.project.id) : undefined;
 
   return (
     <div ref={scrollRef} data-timeline-scroll className={`relative flex-1 overflow-auto ${drag?.moved ? "cursor-grabbing select-none" : ""}`}>
@@ -348,27 +410,24 @@ function TimelineCanvas({
         {/* Body */}
         <div className="flex">
           <div className="sticky left-0 z-10 border-r border-zinc-800 bg-zinc-950" style={{ width: LABEL_W, minWidth: LABEL_W }}>
-            {projects.map((p) => (
-              <motion.button
-                layout
-                transition={barSpring}
-                key={p.id}
-                type="button"
-                onClick={() => openProject(p)}
-                className={`flex w-full flex-col justify-center gap-1 border-b border-zinc-800/70 px-4 text-left hover:bg-zinc-900 ${active?.project.id === p.id ? "bg-zinc-900" : ""}`}
-                style={{ height: ROW_H }}
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="size-2.5 shrink-0 rounded-full" style={{ background: p.colorTag }} />
-                  <span className={`truncate font-medium ${p.status === "completed" ? "text-zinc-500" : ""}`}>{p.name}</span>
-                  {p.isPinned && <Pin size={12} className="shrink-0 text-zinc-500" aria-label="Pinned" />}
-                  {!canEdit(p) && <Lock size={12} className="shrink-0 text-zinc-600" aria-label="Read only" />}
-                </span>
-                {p.description.trim() !== "" && (
-                  <span className="line-clamp-3 pl-[18px] text-xs leading-tight text-zinc-500">{p.description}</span>
-                )}
-              </motion.button>
-            ))}
+            {projects.map((p) => {
+              const row = layout.byId.get(p.id)!;
+              const state = phaseLists.get(p.id);
+              return (
+                <ProjectLabel
+                  key={p.id}
+                  project={p}
+                  height={row.height}
+                  expanded={expanded.has(p.id)}
+                  phases={state?.data?.phases}
+                  phasesState={phasesState(state)}
+                  active={active?.project.id === p.id}
+                  transition={rowTransition}
+                  onToggle={toggleExpanded}
+                  onOpen={openProject}
+                />
+              );
+            })}
           </div>
 
           <svg width={scale.width} height={bodyHeight} className="shrink-0" role="list" aria-label="Project timeline">
@@ -376,6 +435,7 @@ function TimelineCanvas({
               <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
                 <path d="M0,0 L8,4 L0,8 z" className="fill-zinc-500" />
               </marker>
+              <BlockedHatch />
             </defs>
 
             {periodBands.map((b) =>
@@ -387,11 +447,30 @@ function TimelineCanvas({
             {major.map((t) => (
               <line key={`M${t.date}`} x1={t.x} x2={t.x} y1={0} y2={bodyHeight} className={GRID.major} />
             ))}
-            {projects.map((_, i) => (
-              <line key={`r${i}`} x1={0} x2={scale.width} y1={(i + 1) * ROW_H} y2={(i + 1) * ROW_H} className={GRID.row} />
+            {layout.rows.map((row) => (
+              <g key={`r${row.projectId}`}>
+                {row.lines > 0 && (
+                  <motion.rect
+                    initial={false}
+                    animate={{ y: row.phasesTop, height: row.height - (row.phasesTop - row.top) }}
+                    transition={rowTransition}
+                    x={0}
+                    width={scale.width}
+                    className="fill-zinc-50/[0.02]"
+                  />
+                )}
+                <motion.line
+                  initial={false}
+                  animate={{ y1: row.top + row.height, y2: row.top + row.height }}
+                  transition={rowTransition}
+                  x1={0}
+                  x2={scale.width}
+                  className={GRID.row}
+                />
+              </g>
             ))}
-            {active && (
-              <rect x={0} y={rowOf.get(active.project.id)! * ROW_H} width={scale.width} height={ROW_H} className="fill-zinc-50/[0.03]" />
+            {activeRow && (
+              <rect x={0} y={activeRow.top} width={scale.width} height={activeRow.height} className="fill-zinc-50/[0.03]" />
             )}
 
             <line x1={todayX} x2={todayX} y1={0} y2={bodyHeight} className="stroke-indigo-400" strokeWidth={1.5} strokeDasharray="4 4" />
@@ -415,168 +494,67 @@ function TimelineCanvas({
               const pred = byId.get(d.sourceProjectId);
               const succ = byId.get(d.targetProjectId);
               if (!pred || !succ) return null;
+              const a = scale.bar(display(pred).start, display(pred).end);
+              const b = scale.bar(display(succ).start, display(succ).end);
               return (
                 <DependencyArrow
                   key={d.id}
                   dependency={d}
-                  pred={scale.bar(display(pred).start, display(pred).end)}
-                  succ={scale.bar(display(succ).start, display(succ).end)}
-                  predRow={rowOf.get(pred.id)!}
-                  succRow={rowOf.get(succ.id)!}
-                  instantly={drag !== null}
+                  predX={a.x}
+                  predWidth={a.width}
+                  succX={b.x}
+                  succWidth={b.width}
+                  y1={layout.byId.get(pred.id)!.barCenter}
+                  y2={layout.byId.get(succ.id)!.barCenter}
+                  instantly={drag !== null || reduced}
                 />
               );
             })}
 
-            {projects.map((p, i) => {
+            {projects.map((p) => {
+              const row = layout.byId.get(p.id)!;
               const dates = display(p);
               const geometry = scale.bar(dates.start, dates.end);
               const original = scale.bar(p.startDate, p.predictedEndDate);
               const isDragging = drag?.projectId === p.id;
+              const state = phaseLists.get(p.id);
               return (
-                <ProjectBar
-                  key={p.id}
-                  project={p}
-                  row={i}
-                  x={geometry.x}
-                  width={geometry.width}
-                  ghost={dates.shifted ? original : null}
-                  conflict={conflictIds.has(p.id)}
-                  dragging={isDragging && drag.moved}
-                  transition={isDragging ? instant : shiftTransition(shiftOrder.get(p.id))}
-                  editable={canEdit(p)}
-                  handlers={pointerHandlers(p)}
-                />
+                <g key={p.id}>
+                  <ProjectBar
+                    project={p}
+                    y={row.barTop}
+                    x={geometry.x}
+                    width={geometry.width}
+                    ghostX={dates.shifted ? original.x : null}
+                    ghostWidth={original.width}
+                    conflict={conflictIds.has(p.id)}
+                    dragging={isDragging && drag.moved}
+                    following={isDragging}
+                    shiftOrder={shiftOrder.get(p.id)}
+                    reduced={reduced}
+                    editable={canEdit(p)}
+                    status={statuses.get(p.id)!}
+                    handlers={handlersFor(p.id)}
+                  />
+                  {expanded.has(p.id) && (
+                    <PhaseSubBars
+                      projectName={p.name}
+                      color={p.colorTag}
+                      phases={state?.data?.phases}
+                      state={phasesState(state)}
+                      row={row}
+                      scale={scale}
+                      today={today}
+                      transition={rowTransition}
+                      onOpenPhase={openPhase}
+                    />
+                  )}
+                </g>
               );
             })}
           </svg>
         </div>
       </div>
     </div>
-  );
-}
-
-function ProjectBar({
-  project: p,
-  row,
-  x,
-  width,
-  ghost,
-  conflict,
-  dragging,
-  transition,
-  editable,
-  handlers,
-}: {
-  project: ProjectDTO;
-  row: number;
-  x: number;
-  width: number;
-  ghost: { x: number; width: number } | null;
-  conflict: boolean;
-  dragging: boolean;
-  transition: Transition;
-  editable: boolean;
-  handlers: BarHandlers;
-}) {
-  const y = row * ROW_H + BAR_Y;
-  const labelInside = width > 90;
-  return (
-    <g>
-      {ghost && (
-        <rect
-          x={ghost.x}
-          y={y}
-          width={ghost.width}
-          height={BAR_H}
-          rx={7}
-          fill="none"
-          stroke={p.colorTag}
-          strokeOpacity={0.5}
-          strokeDasharray="4 3"
-        />
-      )}
-      <motion.g
-        role="listitem"
-        tabIndex={0}
-        aria-label={`${p.name}, ${p.startDate} to ${p.predictedEndDate}${p.isPinned ? ", pinned" : ""}${editable ? ". Use arrow keys to move." : ""}`}
-        initial={false}
-        animate={{ x, y }}
-        transition={transition}
-        className={`outline-none ${editable ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-pointer"}`}
-        style={{ touchAction: "none" }}
-        {...handlers}
-      >
-        <motion.rect
-          data-project-bar={p.id}
-          initial={false}
-          animate={{ width, scale: dragging ? 1.03 : 1 }}
-          transition={transition}
-          height={BAR_H}
-          rx={7}
-          fill={p.colorTag}
-          fillOpacity={p.status === "completed" ? 0.35 : 0.88}
-          className={conflict ? "stroke-rose-400" : p.isPinned ? "stroke-zinc-50" : "stroke-transparent"}
-          strokeOpacity={conflict ? 1 : 0.5}
-          strokeWidth={conflict ? 2 : 1}
-          strokeDasharray={p.isPinned && !conflict ? "3 2" : undefined}
-          style={{ filter: dragging ? "drop-shadow(0 6px 12px rgb(0 0 0 / 0.5))" : undefined, transformOrigin: "center" }}
-        />
-        {labelInside ? (
-          <foreignObject x={0} y={0} width={width} height={BAR_H} pointerEvents="none">
-            <div className="flex h-full items-center truncate px-2.5 text-xs font-semibold text-white">{p.name}</div>
-          </foreignObject>
-        ) : (
-          <text x={width + 8} y={BAR_H / 2 + 4} className="pointer-events-none fill-zinc-300 text-xs font-medium">
-            {p.name}
-          </text>
-        )}
-      </motion.g>
-    </g>
-  );
-}
-
-function DependencyArrow({
-  dependency: d,
-  pred,
-  succ,
-  predRow,
-  succRow,
-  instantly,
-}: {
-  dependency: DependencyDTO;
-  pred: { x: number; width: number };
-  succ: { x: number; width: number };
-  predRow: number;
-  succRow: number;
-  instantly: boolean;
-}) {
-  const y1 = predRow * ROW_H + ROW_H / 2;
-  const y2 = succRow * ROW_H + ROW_H / 2;
-  const predEnd = pred.x + pred.width;
-  const succEnd = succ.x + succ.width;
-  let path: string;
-  if (d.type === "SS") {
-    const c = 24;
-    path = `M ${pred.x} ${y1} C ${pred.x - c} ${y1}, ${succ.x - c} ${y2}, ${succ.x - 1} ${y2}`;
-  } else if (d.type === "FF") {
-    const c = 24;
-    path = `M ${predEnd} ${y1} C ${predEnd + c} ${y1}, ${succEnd + c} ${y2}, ${succEnd + 1} ${y2}`;
-  } else {
-    const c = Math.max(20, Math.min(80, Math.abs(succ.x - predEnd) / 2 + 16));
-    path = `M ${predEnd} ${y1} C ${predEnd + c} ${y1}, ${succ.x - c} ${y2}, ${succ.x - 1} ${y2}`;
-  }
-  return (
-    <motion.path
-      initial={false}
-      animate={{ d: path }}
-      transition={instantly ? instant : barSpring}
-      fill="none"
-      className="stroke-zinc-500"
-      strokeWidth={1.5}
-      markerEnd="url(#arrow)"
-    >
-      <title>{`${d.type}${d.lagDays ? ` ${d.lagDays > 0 ? "+" : ""}${d.lagDays}d` : ""}`}</title>
-    </motion.path>
   );
 }

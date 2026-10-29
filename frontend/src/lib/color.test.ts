@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contrastText, relativeLuminance } from "./color";
+import { contrastText, relativeLuminance, tint } from "./color";
 
 describe("colour helpers", () => {
   it("computes relative luminance", () => {
@@ -12,5 +12,14 @@ describe("colour helpers", () => {
     expect(contrastText("#3b82f6")).toBe("#09090b"); // mid blue: dark text has more contrast
     expect(contrastText("#eab308")).toBe("#09090b"); // yellow
     expect(contrastText("#22c55e")).toBe("#09090b"); // green
+  });
+});
+
+describe("tint", () => {
+  it("mixes a colour toward white", () => {
+    expect(tint("#6366f1", 0)).toBe("#6366f1");
+    expect(tint("#6366f1", 1)).toBe("#ffffff");
+    expect(tint("#000000", 0.5)).toBe("#808080");
+    expect(tint("#ff0000", 0.25)).toBe("#ff4040");
   });
 });

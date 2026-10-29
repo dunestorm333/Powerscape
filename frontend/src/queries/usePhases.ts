@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { PhaseCreateInput, PhaseListDTO, PhaseUpdateInput, TaskCreateInput, TaskDTO, TaskUpdateInput } from "@powerscape/shared";
 import { errorMessage } from "../api/client";
 import { endpoints, type PhaseWriteResultDTO } from "../api/endpoints";
@@ -21,6 +21,31 @@ export const phaseKeys = {
 
 export function usePhaseList(projectId: number) {
   return useQuery({ queryKey: phaseKeys.list(projectId), queryFn: () => endpoints.phases(projectId) });
+}
+
+export interface PhaseListState {
+  data: PhaseListDTO | undefined;
+  isError: boolean;
+}
+
+/**
+ * Phase lists for the roadmap's expanded projects only, sharing the focus view's cache entries
+ * (so task edits in the panel show on the sub-bars). Briefly cached so re-expanding is instant.
+ */
+export function usePhaseLists(projectIds: readonly number[]): PhaseListState[] {
+  return useQueries({
+    queries: projectIds.map((id) => ({
+      queryKey: phaseKeys.list(id),
+      queryFn: () => endpoints.phases(id),
+      staleTime: 30_000,
+    })),
+    combine: combinePhaseLists,
+  });
+}
+
+// Module-level so TanStack Query keeps the combined result stable until a query changes.
+function combinePhaseLists(results: { data?: PhaseListDTO; isError: boolean }[]): PhaseListState[] {
+  return results.map((r) => ({ data: r.data, isError: r.isError }));
 }
 
 export function useProjectStakeholders(projectId: number) {

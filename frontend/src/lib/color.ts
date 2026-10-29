@@ -21,3 +21,15 @@ export function contrastText(hex: string): string {
   const l = relativeLuminance(hex);
   return contrastRatio(l, 1) >= contrastRatio(l, relativeLuminance(INK)) ? WHITE : INK;
 }
+
+/** `hex` mixed toward white by `amount` (0 = unchanged, 1 = white), as "#rrggbb". */
+export function tint(hex: string, amount: number): string {
+  const a = Math.min(1, Math.max(0, amount));
+  const channels = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16);
+    return Math.round(c + (255 - c) * a)
+      .toString(16)
+      .padStart(2, "0");
+  });
+  return `#${channels.join("")}`;
+}

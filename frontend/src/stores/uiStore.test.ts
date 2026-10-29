@@ -33,3 +33,25 @@ describe("toast holds", () => {
     expect(useUiStore.getState().toasts).toHaveLength(0);
   });
 });
+
+describe("expanded roadmap rows", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("toggles rows and keeps them per user in this browser", () => {
+    const data = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => data.set(k, v) });
+    useUiStore.setState({ expandedFor: null, expandedProjects: new Set() });
+    const s = () => useUiStore.getState();
+
+    s().loadExpanded(1);
+    s().toggleExpanded(5);
+    s().toggleExpanded(6);
+    s().toggleExpanded(5);
+    expect([...s().expandedProjects]).toEqual([6]);
+
+    s().loadExpanded(2);
+    expect(s().expandedProjects.size).toBe(0);
+    s().loadExpanded(1);
+    expect([...s().expandedProjects]).toEqual([6]);
+  });
+});

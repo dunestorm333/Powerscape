@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { createDismissTimer, type DismissTimer } from "../lib/dismissTimer";
+import { browserStorage, readExpanded, writeExpanded } from "../lib/expandedProjects";
 import type { Zoom } from "../lib/timelineScale";
 
 export interface Toast {
@@ -39,6 +40,12 @@ interface UiState {
   /** A phase to bring into view once its project's panel shows its phases (e.g. from a notification). */
   phaseToFocus: number | null;
   setPhaseToFocus: (phaseId: number | null) => void;
+  /** Roadmap projects expanded to show their phases, for `expandedFor` (the signed-in user). */
+  expandedProjects: ReadonlySet<number>;
+  expandedFor: number | null;
+  /** Loads the user's expanded rows from this browser (no-op if already loaded for them). */
+  loadExpanded: (userId: number) => void;
+  toggleExpanded: (projectId: number) => void;
 }
 
 let nextToastId = 1;
@@ -77,4 +84,17 @@ export const useUiStore = create<UiState>((set, get) => ({
   setToastHost: (toastHost) => set({ toastHost }),
   phaseToFocus: null,
   setPhaseToFocus: (phaseToFocus) => set({ phaseToFocus }),
+  expandedProjects: new Set(),
+  expandedFor: null,
+  loadExpanded: (userId) => {
+    if (get().expandedFor === userId) return;
+    set({ expandedFor: userId, expandedProjects: new Set(readExpanded(browserStorage(), userId)) });
+  },
+  toggleExpanded: (projectId) => {
+    const next = new Set(get().expandedProjects);
+    if (!next.delete(projectId)) next.add(projectId);
+    set({ expandedProjects: next });
+    const userId = get().expandedFor;
+    if (userId !== null) writeExpanded(browserStorage(), userId, next);
+  },
 }));
