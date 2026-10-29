@@ -1429,37 +1429,37 @@ each Eisenhower quadrant a clear action: Do pins a task for its owner, Schedule 
 Delegate hands the task to someone else, and Eliminate (unchanged) burns and deletes it. The
 quadrant dock also moves to float at the bottom of the focus view, where it reads as a drop target.
 
-- [ ] Remove SLAs: quadrants no longer carry an SLA. The SLA due date and status, the SLA clock
+- [x] Remove SLAs: quadrants no longer carry an SLA. The SLA due date and status, the SLA clock
       (including its deferred start for blocked phases and its pause for paused projects), the
       SLA presets (`quadrant_slas`), the presets endpoint, the background SLA job and its at-risk
       and breach notifications all go. A new migration drops the SLA columns and table, keeping
       every task and its quadrant (earlier migrations are never edited). Existing SLA
       notifications stay in the bell as they are
-- [ ] Due status: a task shows **Due today** on its due date and **Overdue** once that date has
+- [x] Due status: a task shows **Due today** on its due date and **Overdue** once that date has
       passed, in the workspace's time zone, until it is done. Otherwise it shows nothing extra,
       and a task with no due date never shows either. The status sits where the SLA status was
       (task cards, task detail, and later the matrix and board), with Overdue in red and Due today
       in amber, each with an icon and text, never colour alone. Done tasks show no status
-- [ ] Overdue notification: the task owner gets one in-app notification on the morning a task
+- [x] Overdue notification: the task owner gets one in-app notification on the morning a task
       becomes overdue, replacing the SLA breach notification; there is no "at risk" warning.
       A daily job sends it, once per task, and skips done tasks and tasks with no owner
-- [ ] Do pins the task: moving a task into **Do** pins it for its owner. Pinned tasks appear in a
+- [x] Do pins the task: moving a task into **Do** pins it for its owner. Pinned tasks appear in a
       **Pinned** list at the top of the sidebar, across all projects, each showing its title,
       project, and due status, ordered by due date (undated last), and opening the task in its
       project's focus view when clicked. A task leaves the list when it is done, moved out of Do,
       deleted, or reassigned (it then pins for its new owner). A task in Do with no owner pins
       for no one until it gets one
-- [ ] Schedule becomes Backlog: the **Schedule** quadrant is renamed **Backlog** everywhere
+- [x] Schedule becomes Backlog: the **Schedule** quadrant is renamed **Backlog** everywhere
       (labels, badges, dock, menu, API values), and existing Schedule tasks become Backlog. It is
       also the default for new tasks, as Schedule was. For now Backlog behaves like Schedule did
       apart from having no SLA; it is reserved for the backlog of personal tasks, which come later
-- [ ] Delegate reassigns: moving a task into **Delegate** (dock, matrix or menu) always opens the
+- [x] Delegate reassigns: moving a task into **Delegate** (dock, matrix or menu) always opens the
       reassignment dialog instead of an optional prompt. It lists the project's members other
       than the current owner, and the task only moves into Delegate once a new owner is chosen;
       cancelling leaves the task's quadrant and owner unchanged. The change is one undo step and
       the new owner is notified
-- [ ] Eliminate unchanged: dropping a task on Eliminate still burns and deletes it (§2.6)
-- [ ] Floating quadrant dock: the Do / Backlog / Delegate / Eliminate dock moves from the top of
+- [x] Eliminate unchanged: dropping a task on Eliminate still burns and deletes it (§2.6)
+- [x] Floating quadrant dock: the Do / Backlog / Delegate / Eliminate dock moves from the top of
       the phase canvas to float at the bottom centre of the project focus view, as a raised bar
       with a shadow that stays put while the canvas scrolls, so it is clearly where tasks can be
       dropped. It keeps its open-task counts. While a task is dragged it lifts and grows slightly,
@@ -1467,7 +1467,7 @@ quadrant dock also moves to float at the bottom of the focus view, where it read
       "Burn"), and the one under the pointer highlights. It sits above the canvas but below the
       task sheet, menus and dialogs, leaves room so the last task in each column can still be
       scrolled into view, and fits a narrow window by shortening to icons and counts
-- [ ] Tests: the migration drops the SLA columns and table and keeps tasks and quadrants; Due
+- [x] Tests: the migration drops the SLA columns and table and keeps tasks and quadrants; Due
       today and Overdue across the date boundary and in the workspace time zone, none for done or
       undated tasks; the overdue notification is sent once and skips done and unowned tasks;
       moving into Do pins for the owner and the Pinned list updates on done, move out, delete and

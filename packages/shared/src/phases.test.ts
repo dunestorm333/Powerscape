@@ -245,9 +245,9 @@ describe("phase schemas", () => {
 describe("task schemas", () => {
   const base = { phaseId: 1, title: "Write spec", startDate: "2026-01-05", dueDate: "2026-01-09" };
 
-  it("default to the Schedule quadrant and todo, with no priority", () => {
+  it("default to the Backlog quadrant and todo, with no priority", () => {
     const t = taskCreateSchema.parse(base);
-    expect(t).toMatchObject({ quadrant: "schedule", status: "todo" });
+    expect(t).toMatchObject({ quadrant: "backlog", status: "todo" });
     expect(t).not.toHaveProperty("priority");
   });
 

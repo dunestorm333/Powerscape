@@ -15,6 +15,8 @@ export interface Config {
   /** Directory for scheduled backups; null disables them. */
   backupDir: string | null;
   backupKeep: number;
+  /** IANA time zone that decides what "today" is for due status (default UTC). */
+  workspaceTimezone: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -38,5 +40,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     bcryptCost: Number(env.BCRYPT_COST ?? 12),
     backupDir: env.BACKUP_DIR ?? (isProduction ? join(dirname(databasePath), "backups") : null),
     backupKeep: Number(env.BACKUP_KEEP ?? 7),
+    workspaceTimezone: env.WORKSPACE_TIMEZONE?.trim() || "UTC",
   };
 }

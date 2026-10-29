@@ -82,12 +82,6 @@ export function undoPhaseTaskRow(db: DB, user: UserRow, undoBatchId: string, row
         .get(oldValues.phase_id, oldValues.project_id);
       if (!phase) throw conflict("The phase this task was in no longer exists");
       const restored: TaskRow = { ...oldValues, updated_at: nowISO() };
-      // The SLA job's at-risk/breach markers describe the current clock. When the restored
-      // clock is the same one, keep them, so the job doesn't notify about it a second time.
-      if (restored.sla_started_at === current.sla_started_at && restored.sla_due_date === current.sla_due_date) {
-        restored.sla_at_risk_at = current.sla_at_risk_at;
-        restored.sla_breached_at = current.sla_breached_at;
-      }
       writeTaskRow(db, restored);
     } else {
       // The phase end is derived from the tasks and recomputed once the batch is reverted; until

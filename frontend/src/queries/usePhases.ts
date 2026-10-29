@@ -19,6 +19,13 @@ export const phaseKeys = {
   subscribers: (projectId: number) => ["subscribers", projectId] as const,
 };
 
+/** The signed-in user's Pinned list (tasks in Do), shown at the top of the sidebar. */
+export const pinnedKey = ["tasks", "pinned"] as const;
+
+export function usePinnedTasks() {
+  return useQuery({ queryKey: pinnedKey, queryFn: endpoints.pinnedTasks, staleTime: 30_000 });
+}
+
 export function usePhaseList(projectId: number) {
   return useQuery({ queryKey: phaseKeys.list(projectId), queryFn: () => endpoints.phases(projectId) });
 }
@@ -57,6 +64,7 @@ function invalidateProject(qc: QueryClient, projectId: number) {
     qc.invalidateQueries({ queryKey: phaseKeys.list(projectId) }),
     qc.invalidateQueries({ queryKey: projectKeys.all }),
     qc.invalidateQueries({ queryKey: ["tasks"] }),
+    qc.invalidateQueries({ queryKey: pinnedKey }),
   ]);
 }
 

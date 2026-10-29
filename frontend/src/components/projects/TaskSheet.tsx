@@ -16,7 +16,7 @@ import { ESC_LOCAL } from "../shared/Menu";
 import { Button, ErrorText, Field, formatDate } from "../shared/ui";
 import { useCanvas } from "./canvasContext";
 import { TaskSubscribers } from "./Subscribers";
-import { QuadrantBadge, SlaBadge } from "./TaskBadges";
+import { DueBadge, QuadrantBadge } from "./TaskBadges";
 import { TASK_STATUS_LABEL } from "./TaskForm";
 
 const KEYS = ["title", "description", "ownerId", "status", "quadrant", "phaseId", "startDate", "dueDate"] as const;
@@ -42,7 +42,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 
 /**
  * The task detail sheet (§5.5 "Drilling further: tasks"): opens over the phase canvas inside the
- * panel, which defocuses behind it. Shows and edits every field, the SLA clock, and the task's
+ * panel, which defocuses behind it. Shows and edits every field, its due status, and the task's
  * subscribers. Esc (or the close button, or a click on the canvas) closes just the sheet.
  */
 export function TaskSheet({
@@ -165,6 +165,10 @@ function TaskSheetBody({
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!dirty) return;
+    if (changes.quadrant === "delegate" && (changes.ownerId === undefined || changes.ownerId === task.ownerId)) {
+      setError(new Error("Delegate hands the task to someone else: choose another owner too."));
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -175,15 +179,6 @@ function TaskSheetBody({
       setBusy(false);
     }
   }
-
-  const sla =
-    task.slaStartedAt !== null
-      ? formatDateTime(task.slaStartedAt)
-      : task.status === "done"
-        ? "Never started"
-        : phase?.isBlocked
-          ? "Waiting: the phase is blocked"
-          : `Waiting for the phase to start${phase ? ` (${formatDate(phase.startDate)})` : ""}`;
 
   return (
     <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
@@ -197,7 +192,7 @@ function TaskSheetBody({
           </h2>
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
             <QuadrantBadge quadrant={task.quadrant} />
-            <SlaBadge task={task} />
+            <DueBadge task={task} />
             <span>
               {TASK_STATUS_LABEL[task.status]} · {owner}
             </span>
@@ -216,19 +211,10 @@ function TaskSheetBody({
           </p>
         )}
 
-        <section aria-label="SLA" className="rounded-lg border border-zinc-800 bg-zinc-950/40 p-3">
+        <section aria-label="Due" className="rounded-lg border border-zinc-800 bg-zinc-950/40 p-3">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
-            <Fact label="SLA status">
-              <SlaBadge task={task} />
-            </Fact>
-            <Fact label={task.slaStartedAt !== null && Date.parse(task.slaStartedAt) > Date.now() ? "SLA clock starts" : "SLA clock"}>
-              {sla}
-            </Fact>
-            <Fact label="SLA due">{task.slaDueDate ? formatDate(task.slaDueDate) : "—"}</Fact>
             <Fact label="Due date">{formatDate(task.dueDate)}</Fact>
-            <Fact label="Effective deadline">
-              <span title="The earlier of the SLA due date and the task's own due date">{formatDate(task.effectiveDeadline)}</span>
-            </Fact>
+            <Fact label="Status">{task.dueStatus ? <DueBadge task={task} /> : "—"}</Fact>
             {task.completedAt && <Fact label="Completed">{formatDateTime(task.completedAt)}</Fact>}
           </dl>
         </section>
@@ -261,7 +247,7 @@ function TaskSheetBody({
                 ))}
               </select>
             </Field>
-            <Field label="Quadrant" hint="Changing it restarts the SLA clock">
+            <Field label="Quadrant" hint="Delegate hands the task to another owner">
               <select className="input" value={form.quadrant} onChange={(e) => set("quadrant", e.target.value as Quadrant)}>
                 {QUADRANTS.map((q) => (
                   <option key={q} value={q}>

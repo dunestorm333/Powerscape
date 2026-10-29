@@ -1,4 +1,4 @@
-import { defaultCalendar, slaStatus, todayISO, type ProjectChangeDTO } from "@powerscape/shared";
+import { defaultCalendar, type ProjectChangeDTO } from "@powerscape/shared";
 import { nowISO, type DB } from "../db/sqlite.js";
 import { writeAudit } from "./auditService.js";
 import { recomputePhaseEnd, writePhaseRow, writeTaskRow, type PhaseRow, type TaskRow } from "./phaseService.js";
@@ -20,7 +20,7 @@ function shifted(value: string, days: number): string {
   return cal.addWorkingDays(value.slice(0, 10), days) + value.slice(10);
 }
 
-/** The task as it is after its project moved `days` working days (SLA window kept, markers recomputed). */
+/** The task as it is after its project moved `days` working days. */
 function carriedTask(t: TaskRow, days: number, now: string): TaskRow {
   const after: TaskRow = {
     ...t,
@@ -28,19 +28,6 @@ function carriedTask(t: TaskRow, days: number, now: string): TaskRow {
     due_date: shifted(t.due_date, days),
     updated_at: now,
   };
-  // A clock that has started keeps its length. Done tasks never get here, so a met or missed
-  // SLA stays as recorded.
-  if (t.sla_started_at !== null && t.sla_due_date !== null && t.sla_days !== null) {
-    after.sla_started_at = shifted(t.sla_started_at, days);
-    after.sla_due_date = shifted(t.sla_due_date, days);
-    const status = slaStatus(
-      { slaStartedAt: after.sla_started_at, slaDueDate: after.sla_due_date, slaDays: t.sla_days, completed: null, today: todayISO() },
-      cal,
-    );
-    // The SLA job's markers describe the old window; the job sets them again if still due.
-    if (status !== "breached") after.sla_breached_at = null;
-    if (status !== "breached" && status !== "at_risk") after.sla_at_risk_at = null;
-  }
   return after;
 }
 

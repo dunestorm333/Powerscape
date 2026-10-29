@@ -19,6 +19,7 @@ import type {
   PhaseDTO,
   PhaseListDTO,
   PhaseUpdateInput,
+  PinnedTaskDTO,
   SubscriberDTO,
   SubscriberRole,
   TaskCreateInput,
@@ -125,6 +126,7 @@ export const endpoints = {
   createTask: (projectId: number, body: TaskCreateInput) =>
     api<TaskWriteResultDTO>(`/api/projects/${projectId}/tasks`, { method: "POST", body }),
   updateTask: (id: number, body: TaskUpdateInput) => api<TaskWriteResultDTO>(`/api/tasks/${id}`, { method: "PATCH", body }),
+  pinnedTasks: () => api<PinnedTaskDTO[]>("/api/tasks/pinned"),
   deleteTask: (id: number) => api<PhaseWriteResultDTO>(`/api/tasks/${id}`, { method: "DELETE" }),
   previewTaskDates: (id: number, body: TaskDatesInput) =>
     api<PhaseMoveWriteDTO>(`/api/tasks/${id}/dates/preview`, { method: "POST", body }),

@@ -49,7 +49,16 @@ describe("notification text", () => {
     expect(text).toEqual({ title: "“Build” is ready to start", detail: "Apollo", tone: "success" });
   });
 
-  it("SLA notices name the task, project and due date", () => {
+  it("overdue and delegated notices name the task and project", () => {
+    const payload = { projectId: 4, projectName: "Apollo", taskId: 7, taskTitle: "Wireframes", dueDate: "2026-11-03" };
+    const overdue = notificationText(n("task_overdue", payload, "task", 7));
+    expect(overdue).toMatchObject({ title: "“Wireframes” is overdue", tone: "danger" });
+    expect(overdue.detail).toMatch(/^Apollo · Was due /);
+    expect(notificationText(n("task_delegated", payload, "task", 7)).title).toBe("“Wireframes” was delegated to you");
+    expect(notificationTarget(n("task_overdue", payload, "task", 7))).toEqual({ projectId: 4, taskId: 7 });
+  });
+
+  it("old SLA notices stay readable: they name the task, project and due date", () => {
     const payload = { projectId: 4, projectName: "Apollo", taskId: 7, taskTitle: "Wireframes", quadrant: "do", slaDueDate: "2026-11-03" };
     expect(notificationText(n("task_sla_at_risk", payload, "task", 7)).title).toBe("“Wireframes” is at risk of missing its SLA");
     const breached = notificationText(n("task_sla_breached", payload, "task", 7));

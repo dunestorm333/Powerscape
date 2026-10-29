@@ -92,6 +92,19 @@ export function notificationText(n: Pick<NotificationDTO, "type" | "payload">): 
         tone: "danger",
       };
     }
+    case "task_overdue": {
+      const task = str(p, "taskTitle");
+      const due = str(p, "dueDate");
+      return {
+        title: `${quoted(task, "A task")} is overdue`,
+        detail: [project, due ? `Was due ${shortDay(due)}` : null].filter(Boolean).join(" · ") || null,
+        tone: "danger",
+      };
+    }
+    case "task_delegated": {
+      const task = str(p, "taskTitle");
+      return { title: `${quoted(task, "A task")} was delegated to you`, detail: project, tone: "info" };
+    }
     case "project_paused":
       return { title: `${quoted(project, "A project")} was paused`, detail: null, tone: "warning" };
     case "project_resumed":

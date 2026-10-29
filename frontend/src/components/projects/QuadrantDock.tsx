@@ -1,4 +1,4 @@
-import { QUADRANT_LABELS, QUADRANTS, type Quadrant, type TaskDTO } from "@powerscape/shared";
+import { QUADRANT_ACTIONS, QUADRANT_LABELS, QUADRANTS, type Quadrant, type TaskDTO } from "@powerscape/shared";
 import { useCallback, useState } from "react";
 import { quadrantCounts } from "../../lib/phaseCanvas";
 import { useCanvas } from "./canvasContext";
@@ -6,9 +6,11 @@ import { QUADRANT_STYLE } from "./TaskBadges";
 import { TaskBurn } from "./TaskBurn";
 
 /**
- * The project's open tasks per Eisenhower quadrant. While a task is being dragged the four
- * become drop targets: dropping reclassifies it (§2.6; Delegate then offers reassignment).
- * The keyboard route is the task's menu (Reclassify).
+ * The project's open tasks per Eisenhower quadrant, as a bar floating at the bottom centre of
+ * the focus view (it stays put while the canvas scrolls). While a task is dragged the bar lifts
+ * and each quadrant becomes a larger drop target showing its action: Do pins the task, Backlog
+ * files it, Delegate asks who takes it over, Eliminate burns it. The keyboard route is the
+ * task's menu (Reclassify). It sits above the canvas but below the task sheet, menus and dialogs.
  */
 export function QuadrantDock({ tasks }: { tasks: TaskDTO[] }) {
   const c = useCanvas();
@@ -22,52 +24,62 @@ export function QuadrantDock({ tasks }: { tasks: TaskDTO[] }) {
   const dragging = c.drag?.kind === "task" && c.canEdit;
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Open tasks by quadrant">
-      {dragging && <span className="mr-1 text-xs font-medium text-zinc-300">Drop to reclassify:</span>}
-      {QUADRANTS.map((q) => {
-        const style = QUADRANT_STYLE[q];
-        const Icon = style.icon;
-        return (
-          <div
-            key={q}
-            data-quadrant-target={q}
-            onDragOver={(e) => {
-              if (!dragging) return;
-              e.preventDefault();
-              e.dataTransfer.dropEffect = "move";
-              if (over !== q) setOver(q);
-              if (c.drop) c.setDrop(null);
-            }}
-            onDragLeave={() => setOver((o) => (o === q ? null : o))}
-            onDrop={(e) => {
-              if (c.drag?.kind !== "task") return;
-              e.preventDefault();
-              const task = c.findTask(c.drag.taskId);
-              // Eliminating a task sets it alight, from where its card sits.
-              const row = document.querySelector<HTMLElement>(`[data-task-row="${c.drag.taskId}"]`);
-              if (q === "eliminate" && task && row) {
-                // The row stands in the fire's place, hidden until the task is deleted.
-                setBurn({ task, row, card: row.getBoundingClientRect(), chipEl: e.currentTarget });
-                row.style.visibility = "hidden";
+    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-[15] flex justify-center px-3">
+      <div
+        role="group"
+        aria-label="Open tasks by quadrant"
+        className={`pointer-events-auto flex max-w-full items-stretch gap-1.5 rounded-2xl border border-zinc-700 bg-zinc-900/95 p-1.5 backdrop-blur transition-all duration-200 motion-reduce:transition-none ${
+          dragging ? "-translate-y-2 scale-[1.04] shadow-2xl shadow-black/60" : "shadow-lg shadow-black/40"
+        }`}
+      >
+        {QUADRANTS.map((q) => {
+          const style = QUADRANT_STYLE[q];
+          const Icon = style.icon;
+          return (
+            <div
+              key={q}
+              data-quadrant-target={q}
+              onDragOver={(e) => {
+                if (!dragging) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                if (over !== q) setOver(q);
+                if (c.drop) c.setDrop(null);
+              }}
+              onDragLeave={() => setOver((o) => (o === q ? null : o))}
+              onDrop={(e) => {
+                if (c.drag?.kind !== "task") return;
+                e.preventDefault();
+                const task = c.findTask(c.drag.taskId);
+                // Eliminating a task sets it alight, from where its card sits.
+                const row = document.querySelector<HTMLElement>(`[data-task-row="${c.drag.taskId}"]`);
+                if (q === "eliminate" && task && row) {
+                  // The row stands in the fire's place, hidden until the task is deleted.
+                  setBurn({ task, row, card: row.getBoundingClientRect(), chipEl: e.currentTarget });
+                  row.style.visibility = "hidden";
+                  setOver(null);
+                  c.endDrag();
+                  return;
+                }
                 setOver(null);
                 c.endDrag();
-                return;
-              }
-              setOver(null);
-              c.endDrag();
-              if (task) c.reclassify(task, q);
-            }}
-            title={`${QUADRANT_LABELS[q]}: ${counts[q]} open`}
-            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium transition-all ${style.target} ${
-              dragging ? "border-dashed py-2" : ""
-            } ${over === q ? "scale-105 ring-2 ring-current" : ""}`}
-          >
-            <Icon size={13} aria-hidden />
-            {style.short}
-            <span className="tabular-nums opacity-80">{counts[q]}</span>
-          </div>
-        );
-      })}
+                if (task) c.reclassify(task, q);
+              }}
+              title={`${QUADRANT_LABELS[q]}: ${counts[q]} open`}
+              className={`flex flex-col items-center justify-center rounded-xl border text-xs font-medium transition-all duration-200 motion-reduce:transition-none ${style.target} ${
+                dragging ? "min-w-24 border-dashed px-4 py-3 max-sm:min-w-14 max-sm:px-2" : "px-3 py-1.5"
+              } ${over === q ? "scale-105 ring-2 ring-current" : ""}`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Icon size={dragging ? 16 : 13} aria-hidden />
+                <span className="max-sm:sr-only">{style.short}</span>
+                <span className="tabular-nums opacity-80">{counts[q]}</span>
+              </span>
+              {dragging && <span className="mt-0.5 text-[11px] font-semibold tracking-wide uppercase opacity-90 max-sm:hidden">{QUADRANT_ACTIONS[q]}</span>}
+            </div>
+          );
+        })}
+      </div>
       {burn && <TaskBurn card={burn.card} chipEl={burn.chipEl} onDone={burned} />}
     </div>
   );

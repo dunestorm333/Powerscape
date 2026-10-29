@@ -53,13 +53,9 @@ function task(id: number, phaseId: number, orderIndex: number, overrides: Partia
     status: "todo",
     startDate: "2026-11-02",
     dueDate: "2026-11-06",
-    quadrant: "schedule",
+    quadrant: "backlog",
     quadrantSetAt: "",
-    slaStartedAt: null,
-    slaDueDate: null,
-    slaStatus: "on_track",
-    slaMet: null,
-    effectiveDeadline: "2026-11-06",
+    dueStatus: null,
     completedAt: null,
     createdAt: "",
     updatedAt: "",
@@ -223,7 +219,7 @@ describe("phase canvas logic", () => {
         { quadrant: "do", status: "done" },
         { quadrant: "delegate", status: "in_progress" },
       ]),
-    ).toEqual({ do: 1, schedule: 0, delegate: 1, eliminate: 0 });
+    ).toEqual({ do: 1, backlog: 0, delegate: 1, eliminate: 0 });
   });
 
   it("lays phases out on the ruler, stacking overlaps into lanes and skipping phases without tasks", () => {

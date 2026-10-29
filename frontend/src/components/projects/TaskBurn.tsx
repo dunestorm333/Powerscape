@@ -40,7 +40,7 @@ function Flame({ w, h, delay, dur }: { w: number; h: number; delay: number; dur:
  */
 export function TaskBurn({ card, chipEl, onDone }: { card: Rect; chipEl: Element; onDone: () => void }) {
   const reduced = useReducedMotion() ?? false;
-  // The chip moves when the drop ends (its "Drop to reclassify" hint goes), so measure it once settled.
+  // The chip moves when the drop ends (the bar settles back to its resting size), so measure it once settled.
   const [chip, setChip] = useState<Rect | null>(null);
   useLayoutEffect(() => setChip(chipEl.getBoundingClientRect()), [chipEl]);
   useEffect(() => {

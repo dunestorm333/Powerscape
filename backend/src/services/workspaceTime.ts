@@ -1,0 +1,15 @@
+import { todayInZone, type ISODate } from "@powerscape/shared";
+
+/**
+ * The workspace's time zone (`WORKSPACE_TIMEZONE`, default UTC): due status and the overdue job
+ * decide what "today" is by the calendar date there. Set once when the app is built.
+ */
+let timeZone = "UTC";
+
+export function setWorkspaceTimezone(zone: string): void {
+  timeZone = zone;
+}
+
+export function workspaceToday(now: Date = new Date()): ISODate {
+  return todayInZone(timeZone, now);
+}

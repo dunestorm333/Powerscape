@@ -1,6 +1,6 @@
 import { recomputeAllPhaseDates } from "../src/services/phaseSchedule.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { defaultCalendar, type PhaseDTO, type PhaseListDTO, type ProjectListDTO, type TaskDTO } from "@powerscape/shared";
+import { type PhaseDTO, type PhaseListDTO, type ProjectListDTO, type TaskDTO } from "@powerscape/shared";
 import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 
@@ -256,69 +256,35 @@ describe("phase end follows the last task", () => {
 });
 
 describe("tasks", () => {
-  it("creates a task with defaults: owner is the caller, quadrant schedule, SLA computed", async () => {
+  it("creates a task with defaults: owner is the caller, quadrant backlog", async () => {
     const r = await mkTask(general, "2030-01-07", "2030-01-18");
-    expect(r.task).toMatchObject({ ownerId: 1, status: "todo", quadrant: "schedule", orderIndex: 0 });
-    // The phase starts in the future, so the 10-working-day clock starts on its start date.
-    expect(r.task.slaStartedAt).toBe("2030-01-07T00:00:00.000Z");
-    expect(r.task.slaDueDate).toBe("2030-01-21");
-    expect(r.task.slaStatus).toBe("not_started");
-    expect(r.task.effectiveDeadline).toBe("2030-01-18");
+    expect(r.task).toMatchObject({ ownerId: 1, status: "todo", quadrant: "backlog", orderIndex: 0, dueStatus: null });
+    expect(r.task).not.toHaveProperty("slaStatus");
   });
 
-  it("starts the SLA at classification time when the phase has already started", async () => {
-    const p2 = await createProject(ctx, ctx.admin, "Past", "2026-01-05", "2026-12-31");
-    const g = (await phases(p2)).phases[0]!.id;
-    const r = (await (await addTask(g, "2026-01-05", "2026-12-01", { quadrant: "do" }, ctx.admin, p2)).json()) as TaskResultDTO;
-    expect(r.task.slaStartedAt).toBe(r.task.quadrantSetAt);
-    expect(r.task.slaDueDate).toBe(defaultCalendar.addWorkingDays(r.task.quadrantSetAt.slice(0, 10), 1));
-  });
-
-  it("restarts the SLA clock when the quadrant changes, and only then", async () => {
-    const p2 = await createProject(ctx, ctx.admin, "Past", "2026-01-05", "2026-12-31");
-    const g = (await phases(p2)).phases[0]!.id;
-    const t = ((await (await addTask(g, "2026-01-05", "2026-12-01", {}, ctx.admin, p2)).json()) as TaskResultDTO).task;
-    // Backdate the clock so the reset is visible.
-    ctx.db.prepare("UPDATE tasks SET quadrant_set_at = '2026-01-06T09:00:00.000Z', sla_started_at = '2026-01-06T09:00:00.000Z', sla_due_date = '2026-01-20' WHERE id = ?").run(t.id);
-
-    const same = ((await (await patch(t.id, { quadrant: "schedule", title: "renamed" })).json()) as TaskResultDTO).task;
-    expect(same.slaDueDate).toBe("2026-01-20");
+  it("restamps quadrantSetAt when the quadrant changes, and only then", async () => {
+    const t = (await mkTask(general, "2030-01-07", "2030-01-18")).task;
+    ctx.db.prepare("UPDATE tasks SET quadrant_set_at = '2026-01-06T09:00:00.000Z' WHERE id = ?").run(t.id);
+    const same = ((await (await patch(t.id, { quadrant: "backlog", title: "renamed" })).json()) as TaskResultDTO).task;
     expect(same.quadrantSetAt).toBe("2026-01-06T09:00:00.000Z");
-
     const promoted = ((await (await patch(t.id, { quadrant: "do" })).json()) as TaskResultDTO).task;
     expect(promoted.quadrant).toBe("do");
     expect(promoted.quadrantSetAt > "2026-01-06").toBe(true);
-    expect(promoted.slaStartedAt).toBe(promoted.quadrantSetAt);
-    expect(promoted.slaDueDate).toBe(defaultCalendar.addWorkingDays(promoted.quadrantSetAt.slice(0, 10), 1));
   });
 
-  it("uses the quadrant_slas table for the SLA length", async () => {
-    ctx.db.prepare("UPDATE quadrant_slas SET target_working_days = 2 WHERE quadrant = 'schedule'").run();
-    const r = await mkTask(general, "2030-01-07", "2030-01-18");
-    expect(r.task.slaDueDate).toBe("2030-01-09");
-  });
-
-  it("records SLA met/missed when a task is done and clears it on reopen", async () => {
+  it("records completion when a task is done and clears it on reopen", async () => {
     const t = (await mkTask(general, "2030-01-07", "2030-01-18")).task;
     const done = ((await (await patch(t.id, { status: "done" })).json()) as TaskResultDTO).task;
     expect(done.completedAt).not.toBeNull();
-    expect(done.slaMet).toBe(true); // completed long before the 2030 SLA due date
-    expect(done.slaStatus).toBe("met");
     const reopened = ((await (await patch(t.id, { status: "in_progress" })).json()) as TaskResultDTO).task;
-    expect(reopened).toMatchObject({ completedAt: null, slaMet: null });
-
-    ctx.db.prepare("UPDATE tasks SET sla_due_date = '2020-01-01' WHERE id = ?").run(t.id);
-    const missed = ((await (await patch(t.id, { status: "done" })).json()) as TaskResultDTO).task;
-    expect(missed).toMatchObject({ slaMet: false, slaStatus: "missed" });
+    expect(reopened.completedAt).toBeNull();
   });
 
-  it("reads migrated tasks with a date-only completed_at and no SLA", async () => {
+  it("reads migrated tasks with a date-only completed_at", async () => {
     const t = (await mkTask(general, "2030-01-07", "2030-01-18")).task;
-    ctx.db
-      .prepare("UPDATE tasks SET status = 'done', completed_at = '2026-02-09', sla_days = NULL, sla_started_at = NULL, sla_due_date = NULL, sla_met = NULL WHERE id = ?")
-      .run(t.id);
+    ctx.db.prepare("UPDATE tasks SET status = 'done', completed_at = '2026-02-09' WHERE id = ?").run(t.id);
     const got = (await as(ctx, ctx.admin, { method: "GET", url: `/api/tasks/${t.id}` })).json() as TaskDTO;
-    expect(got).toMatchObject({ completedAt: "2026-02-09", slaStatus: "met", effectiveDeadline: "2030-01-18" });
+    expect(got).toMatchObject({ completedAt: "2026-02-09", dueStatus: null });
     // Reopening and finishing again works with the tolerant timestamp.
     expect((await patch(t.id, { status: "todo" })).statusCode).toBe(200);
     expect((await patch(t.id, { status: "done" })).statusCode).toBe(200);
@@ -410,7 +376,7 @@ describe("tasks", () => {
     const byProject = (await as(ctx, ctx.admin, { method: "GET", url: `/api/tasks?projectId=${pid}&quadrant=do` })).json() as TaskDTO[];
     expect(byProject.map((t) => t.id)).toEqual([t1.id]);
     expect((await as(ctx, alice.cookie, { method: "GET", url: `/api/tasks?projectId=${pid}` })).statusCode).toBe(404);
-    expect((await as(ctx, ctx.admin, { method: "GET", url: "/api/tasks?sla=breached" })).json()).toEqual([]);
+    expect((await as(ctx, ctx.admin, { method: "GET", url: "/api/tasks?due=overdue" })).json()).toEqual([]);
     expect((await as(ctx, ctx.admin, { method: "GET", url: "/api/tasks?quadrant=zzz" })).statusCode).toBe(400);
   });
 
@@ -420,7 +386,7 @@ describe("tasks", () => {
     const undo = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${edit.batchId}/undo` });
     expect(undo.statusCode).toBe(200);
     const got = (await as(ctx, ctx.admin, { method: "GET", url: `/api/tasks/${t.id}` })).json() as TaskDTO;
-    expect(got).toMatchObject({ title: "T", quadrant: "schedule", quadrantSetAt: t.quadrantSetAt, slaDueDate: t.slaDueDate });
+    expect(got).toMatchObject({ title: "T", quadrant: "backlog", quadrantSetAt: t.quadrantSetAt });
     // Undoing the undo (redo) reapplies it.
     const redo = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${(undo.json() as { batchId: string }).batchId}/undo` });
     expect(redo.statusCode).toBe(200);

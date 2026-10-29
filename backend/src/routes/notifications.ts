@@ -4,7 +4,6 @@ import type { DB } from "../db/sqlite.js";
 import { badRequest } from "../errors.js";
 import { requireUser } from "../middleware/auth.js";
 import { listNotifications, markAllNotificationsRead, markNotification } from "../services/notificationService.js";
-import { listSlaPresets, updateSlaPresets } from "../services/slaPresetService.js";
 
 function parseId(value: string): number {
   const id = Number(value);
@@ -20,7 +19,7 @@ const listQuerySchema = z.object({
 
 const markSchema = z.object({ read: z.boolean().default(true) }).strict();
 
-/** Spec §6.1 NOTIFICATIONS (plus mark-all-read for the bell) and SLA PRESETS. */
+/** Spec §6.1 NOTIFICATIONS (plus mark-all-read for the bell). */
 export function notificationRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   app.get("/api/notifications", async (req) => {
     const q = listQuerySchema.parse(req.query);
@@ -38,11 +37,4 @@ export function notificationRoutes(app: FastifyInstance, { db }: { db: DB }): vo
   });
 
   app.post("/api/notifications/read-all", async (req) => markAllNotificationsRead(db, requireUser(req)));
-
-  app.get("/api/sla-presets", async (req) => {
-    requireUser(req);
-    return listSlaPresets(db);
-  });
-
-  app.put("/api/sla-presets", async (req) => updateSlaPresets(db, requireUser(req), req.body));
 }

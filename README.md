@@ -21,23 +21,24 @@ Phases 1–3 of the plan (except phase escalation):
   roll-up; drag tasks within and between phases
 - Phase dependencies (finish→start) with blocked state, a To-do gate, and confirmed shifting
   of dependent phases and the project end
-- Eisenhower quadrant per task with drag-to-reclassify (Delegate offers reassignment), SLA due
-  dates and statuses, and a background SLA job that flags at-risk and breached tasks
+- Eisenhower quadrant per task with drag-to-reclassify from a floating dock (Do pins the task in
+  its owner's sidebar, Backlog, Delegate always reassigns, Eliminate burns it), a Due today /
+  Overdue status from the task's own dates, and a daily job that notifies owners of overdue tasks
 - Project subscribers with task-level add/exclude overrides
-- In-app notifications (bell with unread count) for milestones, unblocked phases and SLA alerts
+- In-app notifications (bell with unread count) for milestones, unblocked phases and overdue tasks
 - Timeline bars filled to progress, expandable phase sub-bars and "behind" markers
 - Undo for moves, dependency changes and phase/task edits
 - Light, dark and device themes saved per user
 - Admin settings: invitations, roles, deactivation
 
-Phase escalation, the board / Eisenhower / team views, the SLA presets editor (the API exists),
+Phase escalation, the board / Eisenhower / team views, 
 project pausing and Microsoft Entra SSO are still to come.
 
 ## Repository layout
 
 ```
 packages/shared   Types, Zod schemas, working calendar, the auto-shift scheduler, and phase,
-                  Eisenhower/SLA and subscriber rules
+                  Eisenhower, due status and subscriber rules
 backend           Fastify + better-sqlite3 API (also serves the built frontend in production)
 frontend          React 19 + Vite SPA
 ```

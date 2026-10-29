@@ -234,6 +234,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
     reclassify: (task, quadrant: Quadrant) => {
       if (quadrant === task.quadrant) return;
       if (quadrant === "delegate") setDelegating(task);
+      else if (quadrant === "do") patch(task, { quadrant }, `Pinned “${task.title}”`);
       else patch(task, { quadrant }, `“${task.title}” is now ${QUADRANT_LABELS[quadrant]}`);
     },
     openTask,
@@ -333,13 +334,12 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
       <div className="relative h-full min-h-0">
       <div
         inert={sheetTaskId !== null}
-        className={`flex h-full min-h-0 flex-col transition-[opacity,filter] duration-300 motion-reduce:transition-none ${
+        className={`relative flex h-full min-h-0 flex-col transition-[opacity,filter] duration-300 motion-reduce:transition-none ${
           sheetTaskId !== null ? "opacity-50 saturate-50" : ""
         }`}
       >
         <div className="shrink-0 space-y-3 px-6 pt-4 pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <QuadrantDock tasks={tasks} />
+          <div className="flex flex-wrap items-center justify-end gap-3">
             {canEdit && (
               <Button
                 variant="ghost"
@@ -367,7 +367,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
             scrollRef.current = el;
             setScroller(el);
           }}
-          className={`relative flex min-h-0 flex-1 items-start gap-9 overflow-x-auto px-6 pb-6 ${skipsColumns ? "pt-8" : ""}`}
+          className={`relative flex min-h-0 flex-1 items-start gap-9 overflow-x-auto px-6 pb-28 ${skipsColumns ? "pt-8" : ""}`}
         >
           {phases.map((phase, i) => {
             const slot = others.indexOf(phase);
@@ -397,6 +397,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
           />
           <ChainLinks container={scroller} />
         </div>
+        <QuadrantDock tasks={tasks} />
       </div>
       <AnimatePresence>
         {sheetTaskId !== null && (
@@ -437,12 +438,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
         onClose={() => setDelegating(null)}
         onConfirm={(task, ownerId) => {
           setDelegating(null);
-          const reassigned = ownerId !== task.ownerId;
-          patch(
-            task,
-            reassigned ? { quadrant: "delegate", ownerId } : { quadrant: "delegate" },
-            reassigned ? `Delegated “${task.title}” to ${names.get(ownerId) ?? "them"}` : `“${task.title}” is now Delegate`,
-          );
+          patch(task, { quadrant: "delegate", ownerId }, `Delegated “${task.title}” to ${names.get(ownerId) ?? "them"}`);
         }}
       />
       <DeletePhaseDialog

@@ -5,6 +5,7 @@ import {
   taskUpdateSchema,
   type PhaseDTO,
   type PhaseMoveResultDTO,
+  type PinnedTaskDTO,
   type Quadrant,
   type TaskDTO,
 } from "@powerscape/shared";
@@ -14,14 +15,12 @@ import { projectRoleFor, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite, dryRun, requireUnblocked, type PhaseScheduleResult } from "./phaseSchedule.js";
+import { notify } from "./notificationService.js";
 import { auditTaskSubscribersRemoved } from "./subscriberService.js";
 import {
   completionPatch,
   getPhaseRow,
   getTaskRow,
-  isPhaseBlocked,
-  slaClock,
-  slaPresetDays,
   toTaskDTO,
   writeTaskRow,
   type PhaseRow,
@@ -113,17 +112,11 @@ export function createTask(db: DB, user: UserRow, projectId: number, input: unkn
       due_date: data.dueDate,
       eisenhower_quadrant: data.quadrant as Quadrant,
       quadrant_set_at: now,
-      sla_breached_at: null,
-      sla_at_risk_at: null,
       completed_at: null,
-      sla_met: null,
       created_at: now,
       updated_at: now,
     };
-    const row: TaskRow = {
-      ...base,
-      ...slaClock(now, slaPresetDays(db, data.quadrant), phase, isPhaseBlocked(db, phase)),
-    };
+    const row: TaskRow = { ...base };
     Object.assign(row, completionPatch({ status: "todo" }, row));
     const { id: _id, ...insertable } = row;
     const id = Number(
@@ -161,6 +154,11 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
       checkTaskDates(startDate, dueDate);
     }
     if (data.ownerId !== undefined && data.ownerId !== before.owner_id) ownerOk(db, before.project_id, data.ownerId);
+    // Delegate always hands the task to someone else: the move needs a new owner in the same request.
+    const toDelegate = data.quadrant === "delegate" && before.eisenhower_quadrant !== "delegate";
+    if (toDelegate && (data.ownerId === undefined || data.ownerId === before.owner_id)) {
+      throw badRequest("Choose another member to delegate this task to");
+    }
     const status = data.status ?? before.status;
     // To-do gate: a blocked phase's tasks can't leave To do, and started work can't move into one.
     if (status !== "todo" && (before.status === "todo" || phaseChanged)) requireUnblocked(db, phase);
@@ -178,21 +176,9 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
     const quadrantChanged = data.quadrant !== undefined && data.quadrant !== before.eisenhower_quadrant;
     if (quadrantChanged) {
       patch.eisenhower_quadrant = data.quadrant!;
-      // A finished task keeps its recorded SLA result; only its label changes.
-      if (status !== "done") {
-        patch.quadrant_set_at = nowISO();
-        patch.sla_breached_at = null;
-        patch.sla_at_risk_at = null;
-      }
+      patch.quadrant_set_at = nowISO();
     }
-    if ((quadrantChanged || phaseChanged) && status !== "done") {
-      const days = quadrantChanged ? slaPresetDays(db, data.quadrant!) : (before.sla_days ?? slaPresetDays(db, before.eisenhower_quadrant));
-      Object.assign(
-        patch,
-        slaClock(patch.quadrant_set_at ?? before.quadrant_set_at, days, phase, isPhaseBlocked(db, phase)),
-      );
-    }
-    Object.assign(patch, completionPatch(before, { status, sla_due_date: before.sla_due_date }));
+    Object.assign(patch, completionPatch(before, { status }));
 
     const reorder = phaseChanged || data.orderIndex !== undefined;
     const order = reorder
@@ -206,6 +192,27 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
     if (order) applySiblingOrder(db, user.id, batchId, order.moves);
     if (phaseChanged) {
       applySiblingOrder(db, user.id, batchId, planOrder(db, before.phase_id, null, undefined).moves);
+    }
+    if (data.ownerId !== undefined && data.ownerId !== before.owner_id) {
+      const project = db.prepare("SELECT id, name FROM projects WHERE id = ?").get(before.project_id) as { id: number; name: string };
+      notify(
+        db,
+        [data.ownerId],
+        {
+          type: "task_delegated",
+          entityType: "task",
+          entityId: taskId,
+          payload: {
+            projectId: project.id,
+            projectName: project.name,
+            taskId,
+            taskTitle: after.title,
+            quadrant: after.eisenhower_quadrant,
+            fromUserId: before.owner_id,
+          },
+        },
+        { exceptUserId: user.id },
+      );
     }
     const datesMoved = phaseChanged || startDate !== before.start_date || dueDate !== before.due_date;
     const result = completePhaseWrite(w, { touched, shiftFrom: datesMoved ? touched : [] });
@@ -250,14 +257,14 @@ export function listProjectTasks(db: DB, user: UserRow, projectId: number): Task
   requireProjectRole(db, user, projectId, "viewer");
   return (
     db.prepare("SELECT * FROM tasks WHERE project_id = ? ORDER BY phase_id, order_index, id").all(projectId) as TaskRow[]
-  ).map(toTaskDTO);
+  ).map((t) => toTaskDTO(t));
 }
 
 export interface TaskFilter {
   quadrant?: Quadrant;
   projectId?: number;
   ownerId?: number;
-  sla?: "at_risk" | "breached";
+  due?: "due_today" | "overdue";
 }
 
 /** Cross-project list for the Eisenhower overview: only projects the user can see. */
@@ -281,6 +288,25 @@ export function listTasks(db: DB, user: UserRow, filter: TaskFilter): TaskDTO[] 
       project: filter.projectId ?? null,
       owner: filter.ownerId ?? null,
     }) as TaskRow[];
-  const dtos = rows.map(toTaskDTO);
-  return filter.sla ? dtos.filter((t) => t.slaStatus === filter.sla) : dtos;
+  const dtos = rows.map((t) => toTaskDTO(t));
+  return filter.due ? dtos.filter((t) => t.dueStatus === filter.due) : dtos;
+}
+
+/**
+ * The caller's Pinned list: their open tasks in Do, across every project they can still see,
+ * ordered by due date. Pinning follows from the quadrant and owner alone, so a task leaves the
+ * list when it is done, moved out of Do, deleted or reassigned, with nothing to keep in sync.
+ */
+export function listPinnedTasks(db: DB, user: UserRow): PinnedTaskDTO[] {
+  const isAdmin = user.system_role === "admin";
+  const rows = db
+    .prepare(
+      `SELECT t.*, p.name AS project_name FROM tasks t JOIN projects p ON p.id = t.project_id
+       WHERE t.owner_id = @user AND t.eisenhower_quadrant = 'do' AND t.status <> 'done'
+         AND (@admin = 1 OR t.project_id IN (SELECT project_id FROM project_members WHERE user_id = @user)
+                           OR t.project_id IN (SELECT project_id FROM subscribers WHERE user_id = @user))
+       ORDER BY t.due_date, t.id`,
+    )
+    .all({ user: user.id, admin: isAdmin ? 1 : 0 }) as (TaskRow & { project_name: string })[];
+  return rows.map(({ project_name, ...row }) => ({ ...toTaskDTO(row), projectName: project_name }));
 }

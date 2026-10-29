@@ -80,7 +80,7 @@ describe("project moves carry phases and tasks", () => {
     expect((await tasks(a))[0]).toMatchObject({ id: t.id, startDate: "2030-01-08", dueDate: "2030-01-11" });
   });
 
-  it("skips done tasks, which keep their dates and SLA result", async () => {
+  it("skips done tasks, which keep their dates", async () => {
     const a = await createProject(ctx, ctx.admin, "A", "2030-01-07", "2030-03-29");
     const general = await generalOf(a);
     const open = await mkTask(a, general);
@@ -162,61 +162,5 @@ describe("project moves carry phases and tasks", () => {
     expect(strip(taskRows())).toEqual(strip(tBefore));
     expect(strip(phaseRows())).toEqual(strip(pBefore));
     expect(strip(ctx.db.prepare("SELECT * FROM projects ORDER BY id").all())).toEqual(strip(projectsBefore));
-  });
-});
-
-describe("SLA dates follow a project move", () => {
-  it("shift by the same working days and the status is recomputed", async () => {
-    const a = await createProject(ctx, ctx.admin, "A", "2030-01-07", "2030-03-29");
-    // Do = 1 working day: the clock starts 2030-01-07 and is due Tue 2030-01-08.
-    const t = await mkTask(a, await generalOf(a));
-    expect(t.slaDueDate).toBe("2030-01-08");
-
-    setNow("2030-01-09T09:00:00.000Z");
-    expect((await tasks(a))[0]!.slaStatus).toBe("breached");
-    ctx.db.prepare("UPDATE tasks SET sla_breached_at = ?, sla_at_risk_at = ? WHERE id = ?").run("2030-01-09T08:00:00.000Z", "2030-01-08T08:00:00.000Z", t.id);
-
-    await move(a, "2030-01-08", "2030-04-01"); // one working day later
-    const moved = (await tasks(a))[0]!;
-    expect(moved.slaStartedAt).toBe("2030-01-08T09:00:00.000Z");
-    expect(moved.slaDueDate).toBe("2030-01-09");
-    expect(moved.slaStatus).toBe("at_risk"); // due today, no longer breached
-    const m = ctx.db.prepare("SELECT sla_at_risk_at, sla_breached_at FROM tasks WHERE id = ?").get(t.id);
-    expect(m).toEqual({ sla_at_risk_at: "2030-01-08T08:00:00.000Z", sla_breached_at: null });
-
-    await move(a, "2030-01-14", "2030-04-05"); // further out: the clock has not started yet
-    const later = (await tasks(a))[0]!;
-    expect(later.slaDueDate).toBe("2030-01-15");
-    expect(later.slaStatus).toBe("not_started");
-    expect(ctx.db.prepare("SELECT sla_at_risk_at FROM tasks WHERE id = ?").pluck().get(t.id)).toBeNull();
-  });
-
-  it("keeps the window length across a weekend", async () => {
-    const a = await createProject(ctx, ctx.admin, "A", "2030-01-07", "2030-03-29");
-    const t = await mkTask(a, await generalOf(a), { quadrant: "delegate" }); // 3 working days: Mon 7 -> Thu 10
-    expect(t.slaDueDate).toBe("2030-01-10");
-    await move(a, "2030-01-10", "2030-04-03"); // +3 working days
-    expect((await tasks(a))[0]).toMatchObject({ slaStartedAt: "2030-01-10T09:00:00.000Z", slaDueDate: "2030-01-15" });
-  });
-
-  it("met and missed SLAs stay fixed; a clock that has not started stays unstarted", async () => {
-    const a = await createProject(ctx, ctx.admin, "A", "2030-01-07", "2030-03-29");
-    const general = await generalOf(a);
-    const met = await mkTask(a, general, { status: "done" });
-    const missed = await mkTask(a, general, { status: "done" });
-    ctx.db.prepare("UPDATE tasks SET sla_met = 0 WHERE id = ?").run(missed.id);
-    const before = ctx.db.prepare("SELECT sla_started_at, sla_due_date, sla_days, sla_met FROM tasks WHERE id IN (?, ?) ORDER BY id").all(met.id, missed.id);
-
-    // A second phase that waits on General keeps its tasks' clocks unstarted.
-    const later = await mkPhase(a, "Later", "2030-02-04");
-    await mkTask(a, general); // open task so "Later" stays blocked
-    await req("POST", `/api/phases/${later}/dependencies`, { predecessorId: general });
-    const waiting = await mkTask(a, later, { startDate: "2030-02-05", dueDate: "2030-02-07" });
-    expect(waiting.slaStartedAt).toBeNull();
-
-    await move(a, "2030-01-14", "2030-04-05");
-    expect(ctx.db.prepare("SELECT sla_started_at, sla_due_date, sla_days, sla_met FROM tasks WHERE id IN (?, ?) ORDER BY id").all(met.id, missed.id)).toEqual(before);
-    const w = (await tasks(a)).find((t) => t.id === waiting.id)!;
-    expect(w).toMatchObject({ startDate: "2030-02-12", dueDate: "2030-02-14", slaStartedAt: null, slaDueDate: null });
   });
 });

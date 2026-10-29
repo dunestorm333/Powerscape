@@ -23,7 +23,7 @@ function dbAt002(): DB {
 }
 
 describe("migration 003", () => {
-  it("creates a General phase per existing project and seeds SLAs", () => {
+  it("creates a General phase per existing project", () => {
     const db = dbAt002();
     migrate(db);
     const phases = db
@@ -32,13 +32,6 @@ describe("migration 003", () => {
     expect(phases).toEqual([
       { project_id: 1, name: "General", start_date: "2026-01-05", end_date: null, order_index: 0 },
       { project_id: 2, name: "General", start_date: "2026-02-02", end_date: null, order_index: 0 },
-    ]);
-    const slas = db.prepare("SELECT quadrant, target_working_days FROM quadrant_slas ORDER BY target_working_days").all();
-    expect(slas).toEqual([
-      { quadrant: "do", target_working_days: 1 },
-      { quadrant: "delegate", target_working_days: 3 },
-      { quadrant: "schedule", target_working_days: 10 },
-      { quadrant: "eliminate", target_working_days: 20 },
     ]);
     expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'checklist_items'").get()).toBeUndefined();
     const cols = (db.pragma("table_info(tasks)") as { name: string }[]).map((c) => c.name);
@@ -49,18 +42,12 @@ describe("migration 003", () => {
       "order_index",
       "eisenhower_quadrant",
       "quadrant_set_at",
-      "sla_started_at",
-      "sla_days",
-      "sla_due_date",
-      "sla_breached_at",
-      "sla_met",
       "completed_at",
     ])
       expect(cols).toContain(k);
     const idx = db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").pluck().all();
     expect(idx).toEqual(
       expect.arrayContaining([
-        "idx_tasks_sla_due_date",
         "idx_tasks_phase",
         "idx_project_phases_project",
         "idx_phase_dependencies_target",
@@ -84,9 +71,9 @@ describe("migration 003", () => {
       )
       .all() as Record<string, unknown>[];
     expect(tasks.map((t) => [t.id, t.order_index, t.start_date, t.due_date, t.eisenhower_quadrant])).toEqual([
-      [1, 0, "2026-01-06", "2026-01-20", "schedule"],
-      [2, 1, "2026-01-02", "2026-02-10", "schedule"],
-      [3, 0, "2026-02-03", "2026-02-04", "schedule"],
+      [1, 0, "2026-01-06", "2026-01-20", "backlog"],
+      [2, 1, "2026-01-02", "2026-02-10", "backlog"],
+      [3, 0, "2026-02-03", "2026-02-04", "backlog"],
     ]);
     expect(tasks[1]!.completed_at).toBe("2026-02-09");
     expect(tasks[0]!.completed_at).toBeNull();
@@ -132,9 +119,6 @@ describe("migration 003", () => {
     expect(() => dep.run(p2, p2)).toThrow(/CHECK/);
     dep.run(phase, p2);
     expect(() => dep.run(phase, p2)).toThrow(/UNIQUE/);
-    expect(() => db.prepare("UPDATE quadrant_slas SET target_working_days = 0 WHERE quadrant = 'do'").run()).toThrow(
-      /CHECK/,
-    );
     db.prepare("DELETE FROM projects WHERE id = 1").run(); // cascades phases, dependencies and tasks
     expect(db.prepare("SELECT COUNT(*) FROM project_phases WHERE project_id = 1").pluck().get()).toBe(0);
     expect(db.prepare("SELECT COUNT(*) FROM phase_dependencies").pluck().get()).toBe(0);

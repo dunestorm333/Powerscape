@@ -4,7 +4,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { shortDate } from "../../lib/timelineScale";
 import { Menu, type MenuEntry } from "../shared/Menu";
 import { TASK_DRAG_TYPE, useCanvas } from "./canvasContext";
-import { QUADRANT_STYLE, QuadrantBadge, SlaBadge } from "./TaskBadges";
+import { QUADRANT_STYLE, DueBadge, QuadrantBadge } from "./TaskBadges";
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/);
@@ -112,7 +112,7 @@ export function TaskRow({ task, index, count, blocked }: { task: TaskDTO; index:
         </button>
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           <QuadrantBadge quadrant={task.quadrant} />
-          <SlaBadge task={task} />
+          <DueBadge task={task} />
         </div>
         <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-zinc-500">
           <span className="flex min-w-0 items-center gap-1.5" title={`Owner: ${owner}`}>

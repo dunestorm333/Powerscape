@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import type { ISODate } from "./calendar.js";
-import type { Quadrant, SlaStatus } from "./eisenhower.js";
+import type { DueStatus, Quadrant } from "./eisenhower.js";
 import type { PhaseDateChange, Progress, TaskDateChange, TaskStatus } from "./phases.js";
 import type { Conflict, DateChange, DependencyType, ProjectId } from "./scheduler.js";
 import type {
@@ -54,22 +54,16 @@ export interface TaskDTO {
   dueDate: ISODate;
   quadrant: Quadrant;
   quadrantSetAt: string;
-  slaStartedAt: string | null;
-  slaDueDate: ISODate | null;
-  slaStatus: SlaStatus;
-  slaMet: boolean | null;
-  /** The earlier of the SLA due date and the task's own due date. */
-  effectiveDeadline: ISODate;
+  /** Due today / overdue in the workspace's time zone; null when neither (or done). */
+  dueStatus: DueStatus;
   completedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface QuadrantSlaDTO {
-  quadrant: Quadrant;
-  targetWorkingDays: number;
-  updatedBy: number | null;
-  updatedAt: string;
+/** A task in its owner's Pinned list: pinned by being in Do. */
+export interface PinnedTaskDTO extends TaskDTO {
+  projectName: string;
 }
 
 export interface SubscriberDTO {

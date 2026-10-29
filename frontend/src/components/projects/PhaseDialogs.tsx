@@ -108,7 +108,10 @@ export function DelegateDialog({
 }) {
   const c = useCanvas();
   const [ownerId, setOwnerId] = useState<number | null>(null);
-  const chosen = ownerId ?? task?.ownerId ?? c.defaultOwnerId;
+  // Delegating always hands the task over: the current owner isn't an option, and nothing is
+  // chosen until the user picks someone.
+  const candidates = task ? c.owners.filter((o) => o.id !== task.ownerId) : [];
+  const chosen = ownerId !== null && candidates.some((o) => o.id === ownerId) ? ownerId : null;
   const close = () => {
     setOwnerId(null);
     onClose();
@@ -118,31 +121,40 @@ export function DelegateDialog({
       open={task !== null}
       onOpenChange={(open) => !open && close()}
       title={task ? `Delegate “${task.title}”` : "Delegate"}
-      description="Delegated tasks restart their SLA clock with the Delegate target. Hand it to someone else?"
+      description="Choose who takes this task over. It only moves to Delegate once someone else owns it."
     >
       {task && (
         <form
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
+            if (chosen === null) return;
             onConfirm(task, chosen);
             setOwnerId(null);
           }}
         >
-          <Field label="Owner">
-            <select className="input" value={chosen} onChange={(e) => setOwnerId(Number(e.target.value))}>
-              {c.owners.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                  {o.id === task.ownerId ? " (current owner)" : ""}
+          {candidates.length === 0 ? (
+            <p className="rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+              There is no one else on this project to hand it to. Add a member first.
+            </p>
+          ) : (
+            <Field label="New owner">
+              <select className="input" value={chosen ?? ""} onChange={(e) => setOwnerId(e.target.value ? Number(e.target.value) : null)}>
+                <option value="" disabled>
+                  Choose a member…
                 </option>
-              ))}
-            </select>
-          </Field>
+                {candidates.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
           <div className="flex justify-end gap-2">
             <Button onClick={close}>Cancel</Button>
-            <Button type="submit" variant="primary">
-              <Forward size={14} /> {chosen === task.ownerId ? "Delegate, keep owner" : "Delegate and reassign"}
+            <Button type="submit" variant="primary" disabled={chosen === null}>
+              <Forward size={14} /> Delegate and reassign
             </Button>
           </div>
         </form>

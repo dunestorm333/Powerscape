@@ -129,6 +129,8 @@ export const notificationType = z.enum([
   "project_schedule_conflict",
   "task_sla_at_risk",
   "task_sla_breached",
+  "task_overdue",
+  "task_delegated",
 ]);
 
 const positiveId = z.number().int().positive();
@@ -200,21 +202,6 @@ export const taskDatesSchema = z
   .refine((v) => v.startDate !== undefined || v.dueDate !== undefined, "Give a start date or a due date")
   .refine(taskDateRange, taskDateRangeMessage);
 
-export const quadrantSlaUpdateSchema = z.object({
-  targetWorkingDays: z.number().int().min(1).max(365),
-});
-
-/**
- * PUT /api/sla-presets: new targets for one or more quadrants, in working days (minimum 1).
- * Applies to tasks classified afterwards; existing SLA due dates are kept (spec §2.6).
- */
-const slaDays = quadrantSlaUpdateSchema.shape.targetWorkingDays;
-export const slaPresetsUpdateSchema = z
-  .object({ do: slaDays, schedule: slaDays, delegate: slaDays, eliminate: slaDays })
-  .partial()
-  .strict()
-  .refine((v) => Object.keys(v).length > 0, "Give a target for at least one quadrant");
-
 export const subscriberSetSchema = z.object({
   userId: positiveId,
   role: subscriberRole,
@@ -234,7 +221,5 @@ export type PhaseDependencyCreateInput = z.input<typeof phaseDependencyCreateSch
 export type TaskCreateInput = z.input<typeof taskCreateSchema>;
 export type TaskUpdateInput = z.input<typeof taskUpdateSchema>;
 export type TaskDatesInput = z.input<typeof taskDatesSchema>;
-export type QuadrantSlaUpdateInput = z.input<typeof quadrantSlaUpdateSchema>;
-export type SlaPresetsUpdateInput = z.input<typeof slaPresetsUpdateSchema>;
 export type SubscriberSetInput = z.input<typeof subscriberSetSchema>;
 export type TaskSubscriberSetInput = z.input<typeof taskSubscriberSetSchema>;
