@@ -66,6 +66,10 @@ export function Modal({
             <Dialog.Content
               asChild
               {...(description ? {} : { "aria-describedby": undefined })}
+              // An open calendar or menu inside handles Esc itself (closing just it).
+              onEscapeKeyDown={(e) => {
+                if ((document.activeElement as HTMLElement | null)?.closest("[data-esc-local]")) e.preventDefault();
+              }}
               onCloseAutoFocus={(e) => {
                 const target = returnFocus?.();
                 if (target) {

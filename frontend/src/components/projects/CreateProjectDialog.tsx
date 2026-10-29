@@ -5,6 +5,7 @@ import { useMe } from "../../queries/useAuth";
 import { useCreateProject } from "../../queries/useProjects";
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
+import { DateRangePicker } from "../shared/DateRangePicker";
 import { Button, ErrorText, Field, Modal } from "../shared/ui";
 
 export function ColorPicker({ value, onChange }: { value: string; onChange: (color: string) => void }) {
@@ -71,21 +72,12 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
       <Field label="Description">
         <textarea className="input min-h-20" value={form.description} onChange={(e) => set("description", e.target.value)} />
       </Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Start date">
-          <input type="date" className="input" required value={form.startDate} onChange={(e) => set("startDate", e.target.value)} />
-        </Field>
-        <Field label="Predicted end date">
-          <input
-            type="date"
-            className="input"
-            required
-            min={form.startDate}
-            value={form.predictedEndDate}
-            onChange={(e) => set("predictedEndDate", e.target.value)}
-          />
-        </Field>
-      </div>
+      <DateRangePicker
+        label="Dates"
+        endLabel="predicted end"
+        value={{ start: form.startDate, end: form.predictedEndDate }}
+        onChange={(r) => setForm((f) => ({ ...f, startDate: r.start, predictedEndDate: r.end }))}
+      />
       <Field label="Owner">
         <select className="input" value={form.ownerId} onChange={(e) => set("ownerId", Number(e.target.value))}>
           {users.map((u) => (

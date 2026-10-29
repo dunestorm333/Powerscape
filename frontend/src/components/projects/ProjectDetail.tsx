@@ -16,6 +16,7 @@ import {
 } from "../../queries/useProjects";
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
+import { DateRangePicker } from "../shared/DateRangePicker";
 import { Badge, Button, ErrorText, Field, STATUS_LABEL } from "../shared/ui";
 import { ColorPicker } from "./CreateProjectDialog";
 import { ProjectSubscribersCard } from "./Subscribers";
@@ -180,13 +181,16 @@ function ScheduleCard({ project, canEdit }: { project: ProjectDTO; canEdit: bool
         <h2 className="font-semibold">Schedule</h2>
         <p className="text-xs text-zinc-500">Changing dates shifts dependent projects. You'll see what moves before it happens.</p>
       </div>
-      <fieldset disabled={!canEdit} className="grid grid-cols-2 gap-3">
-        <Field label="Start">
-          <input type="date" className="input" required value={start} onChange={(e) => setStart(e.target.value)} />
-        </Field>
-        <Field label="Predicted end">
-          <input type="date" className="input" required min={start} value={end} onChange={(e) => setEnd(e.target.value)} />
-        </Field>
+      <fieldset disabled={!canEdit}>
+        <DateRangePicker
+          label="Dates"
+          endLabel="predicted end"
+          value={{ start, end }}
+          onChange={(r) => {
+            setStart(r.start);
+            setEnd(r.end);
+          }}
+        />
       </fieldset>
       {canEdit && (
         <div className="flex justify-end">
