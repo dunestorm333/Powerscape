@@ -151,10 +151,14 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
           onEscapeKeyDown={(e) => {
             if ((document.activeElement as HTMLElement | null)?.closest("[data-esc-local]")) {
               e.preventDefault();
-            } else if (taskId) {
+            } else {
               // Esc closes the innermost level first (§5.5): an open task sheet before the panel.
-              e.preventDefault();
-              document.querySelector<HTMLElement>("[data-task-sheet-close]")?.click();
+              // Only when the sheet is actually there; otherwise Esc closes the panel as usual.
+              const closeSheet = taskId ? document.querySelector<HTMLElement>("[data-task-sheet-close]") : null;
+              if (closeSheet) {
+                e.preventDefault();
+                closeSheet.click();
+              }
             }
           }}
           // Toasts render inside the panel while it's open; this guards any shown before it opened.
@@ -269,7 +273,14 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
                     id={`focus-tab-${v}`}
                     aria-selected={view === v}
                     aria-controls={`focus-panel-${v}`}
-                    onClick={() => setView(v)}
+                    onClick={() => {
+                      setView(v);
+                      // The task sheet lives on the phase canvas: leaving it closes the task, so
+                      // the URL doesn't name a task that isn't shown (and Back/Esc stay right).
+                      if (v !== "phases" && taskId) {
+                        void navigate({ to: "/projects/$projectId", params: { projectId: String(projectId) } });
+                      }
+                    }}
                     className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
                       view === v ? "border-indigo-500 text-zinc-100" : "border-transparent text-zinc-400 hover:text-zinc-200"
                     }`}

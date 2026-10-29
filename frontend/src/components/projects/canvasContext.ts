@@ -1,5 +1,6 @@
 import type { PhaseDependencyDTO, PhaseDTO, Quadrant, TaskCreateInput, TaskDTO } from "@powerscape/shared";
 import { createContext, useContext } from "react";
+import type { ShiftOutcome } from "../../hooks/usePhaseShift";
 import type { OwnerOption } from "../../lib/phaseCanvas";
 
 /** What is being dragged on the phase canvas (HTML5 drag and drop). */
@@ -30,7 +31,8 @@ export interface CanvasApi {
   /** Opens the task detail sheet. */
   openTask: (task: TaskDTO) => void;
   deleteTask: (task: TaskDTO) => void;
-  createTask: (input: TaskCreateInput) => Promise<unknown>;
+  /** Resolves "cancelled" when the user backs out of the shift confirmation. */
+  createTask: (input: TaskCreateInput) => Promise<ShiftOutcome>;
   renamePhase: (phase: PhaseDTO, name: string) => void;
   /** Moves a phase to `index` in the order. */
   placePhase: (phaseId: number, index: number) => void;

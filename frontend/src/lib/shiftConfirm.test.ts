@@ -80,6 +80,8 @@ describe("shift confirmation", () => {
     expect(vm.rows[0]!.pastProjectEnd).toBe(true);
     expect(vm.extension?.to).toBe("2026-12-04");
     expect(confirmLabel("dependency", vm)).toBe("Link and move 1 phase");
+    expect(confirmLabel("taskMove", vm)).toBe("Move task and 1 phase");
+    expect(confirmLabel("taskCreate", { movedCount: 0 })).toBe("Add task");
   });
 
   it("doesn't ask again about a phase that already ran past the end when it gets no later", () => {

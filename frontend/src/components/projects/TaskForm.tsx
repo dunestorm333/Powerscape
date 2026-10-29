@@ -43,7 +43,8 @@ export function AddTaskRow({ phase }: { phase: PhaseDTO }) {
     setBusy(true);
     setError(null);
     try {
-      await c.createTask({ ...form, phaseId: phase.id, title: form.title.trim() });
+      // Cancelled at the shift confirmation: keep the form as it is.
+      if ((await c.createTask({ ...form, phaseId: phase.id, title: form.title.trim() })) !== "applied") return;
       // Stay open for the next one, keeping owner and dates.
       setForm((f) => ({ ...f, title: "" }));
       titleRef.current?.focus();

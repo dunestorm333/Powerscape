@@ -24,6 +24,12 @@ interface UiState {
   pauseToast: (id: number, reason: string) => void;
   resumeToast: (id: number, reason: string) => void;
   /**
+   * Releases every toast's hover and focus holds. Called when the toast region moves between the
+   * focus panel and the shell: its nodes remount there without the mouseleave/blur that would
+   * have released them, which left toasts (some with no dismiss control) on screen for good.
+   */
+  releaseToastHolds: () => void;
+  /**
    * Where the single toast region renders. A modal (the project focus panel) sets this to an
    * element inside itself, so toasts stay inside its focus trap and aren't aria-hidden; null
    * renders them in the app shell.
@@ -61,6 +67,12 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
   pauseToast: (id, reason) => timers.get(id)?.pause(reason),
   resumeToast: (id, reason) => timers.get(id)?.resume(reason),
+  releaseToastHolds: () => {
+    for (const timer of timers.values()) {
+      timer.resume("hover");
+      timer.resume("focus");
+    }
+  },
   toastHost: null,
   setToastHost: (toastHost) => set({ toastHost }),
   phaseToFocus: null,

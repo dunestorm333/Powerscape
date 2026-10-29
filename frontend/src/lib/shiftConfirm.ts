@@ -14,7 +14,11 @@ export interface ShiftPreview {
   phases?: readonly Pick<PhaseDTO, "id" | "startDate" | "endDate">[];
 }
 
-export type ShiftKind = "phaseMove" | "taskDates" | "dependency";
+/**
+ * phaseMove: a phase's start; taskDates: a saved task edit; taskMove: a task dragged or sent to
+ * another phase; taskCreate: a new task; dependency: a new phase dependency.
+ */
+export type ShiftKind = "phaseMove" | "taskDates" | "taskMove" | "taskCreate" | "dependency";
 
 export interface ShiftRow {
   phaseId: number;
@@ -106,10 +110,17 @@ export function shiftConfirmation(input: {
   };
 }
 
+const VERB: Record<Exclude<ShiftKind, "phaseMove" | "taskMove">, string> = {
+  taskDates: "Save",
+  taskCreate: "Add task",
+  dependency: "Link",
+};
+
 /** The confirm button's label: "Move 3 phases", "Save and move 2 phases", "Link and move 1 phase". */
 export function confirmLabel(kind: ShiftKind, confirmation: Pick<ShiftConfirmation, "movedCount">): string {
   const n = confirmation.movedCount;
   if (kind === "phaseMove") return n > 0 ? `Move ${plural(n, "phase")}` : "Move phase";
-  const verb = kind === "taskDates" ? "Save" : "Link";
+  if (kind === "taskMove") return n > 0 ? `Move task and ${plural(n, "phase")}` : "Move task";
+  const verb = VERB[kind];
   return n > 0 ? `${verb} and move ${plural(n, "phase")}` : verb;
 }

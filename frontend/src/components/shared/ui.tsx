@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useUiStore } from "../../stores/uiStore";
 
@@ -144,7 +144,20 @@ export function Toaster() {
   const pause = useUiStore((s) => s.pauseToast);
   const resume = useUiStore((s) => s.resumeToast);
   const host = useUiStore((s) => s.toastHost);
+  const releaseHolds = useUiStore((s) => s.releaseToastHolds);
   const returnFocus = useRef<HTMLElement | null>(null);
+
+  // The region just moved (panel opened or closed, e.g. by Esc while a toast had focus): the
+  // toasts remount without mouseleave/blur, so release their holds or they'd never time out.
+  const firstHost = useRef(true);
+  useEffect(() => {
+    if (firstHost.current) {
+      firstHost.current = false;
+      return;
+    }
+    releaseHolds();
+    returnFocus.current = null;
+  }, [host, releaseHolds]);
 
   const region = (
     // data-toaster: dialogs treat clicks here (e.g. Undo) as inside, so they don't close.

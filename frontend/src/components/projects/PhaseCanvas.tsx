@@ -8,6 +8,7 @@ import { endpoints } from "../../api/endpoints";
 import { usePhaseShift, type ShiftOutcome } from "../../hooks/usePhaseShift";
 import { datesForPhaseMove, defaultOwnerId, moveIdTo, ownerOptions, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
 import { previewDependencyAdd } from "../../lib/phaseDependencies";
+import { previewTaskPlacement, type TaskPlacement } from "../../lib/taskShift";
 import { shortDate } from "../../lib/timelineScale";
 import { useMe } from "../../queries/useAuth";
 import {
@@ -124,15 +125,23 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
   }
 
   /**
-   * Saves a task. A date change previews first: if it would move other phases or outgrow the
-   * project, the shift confirmation comes up (§2.4). A phase change is applied directly; its
-   * shifts are reported in the toast.
+   * What placing a task (new, moved to another phase, or re-dated) does to the phase schedule,
+   * for actions without a server preview: computed with the shared scheduler, like the server.
+   */
+  const placementPreview = (placement: TaskPlacement) => async () =>
+    previewTaskPlacement({ phases, tasks, dependencies }, placement, defaultCalendar);
+
+  /**
+   * Saves a task. A change of dates or phase previews first: if it would move other phases or
+   * outgrow the project, the shift confirmation comes up (§2.4). Same-phase date edits use the
+   * server's preview; a phase change (two phase ends move) is previewed here.
    */
   function saveTask(task: TaskDTO, changes: TaskUpdateInput): Promise<ShiftOutcome> {
     const apply = () => updateTask.mutateAsync({ id: task.id, input: changes });
     const onApplied = (result: Awaited<ReturnType<typeof apply>>) => writeToast(`Saved “${result.task.title}”`, result);
     const datesChanged = changes.startDate !== undefined || changes.dueDate !== undefined;
-    if (!datesChanged || changes.phaseId !== undefined) {
+    const phaseChanged = changes.phaseId !== undefined && changes.phaseId !== task.phaseId;
+    if (!datesChanged && !phaseChanged) {
       return apply().then((result) => {
         onApplied(result);
         return "applied" as const;
@@ -143,7 +152,9 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
     return shift.request({
       kind: "taskDates",
       title: `Save “${task.title}”?`,
-      preview: () => endpoints.previewTaskDates(task.id, { startDate, dueDate }),
+      preview: phaseChanged
+        ? placementPreview({ taskId: task.id, phaseId: changes.phaseId!, startDate, dueDate })
+        : () => endpoints.previewTaskDates(task.id, { startDate, dueDate }),
       apply,
       onApplied,
     });
@@ -188,11 +199,22 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
       } else {
         const target = phases.find((p) => p.id === phaseId);
         const dates = target ? datesForPhaseMove(task, target, defaultCalendar) : null;
-        patch(
-          task,
-          { phaseId, orderIndex: at, ...dates },
-          `Moved “${task.title}” to ${phaseName(phaseId)}${dates ? `, now ${shortDate(dates.startDate)} – ${shortDate(dates.dueDate)}` : ""}`,
-        );
+        const message = `Moved “${task.title}” to ${phaseName(phaseId)}${dates ? `, now ${shortDate(dates.startDate)} – ${shortDate(dates.dueDate)}` : ""}`;
+        // Both phases' ends can change (§2.4): confirm first if that shifts others or outgrows the project.
+        shift
+          .request({
+            kind: "taskMove",
+            title: `Move “${task.title}” to ${phaseName(phaseId)}?`,
+            preview: placementPreview({
+              taskId: task.id,
+              phaseId,
+              startDate: dates?.startDate ?? task.startDate,
+              dueDate: dates?.dueDate ?? task.dueDate,
+            }),
+            apply: () => updateTask.mutateAsync({ id: task.id, input: { phaseId, orderIndex: at, ...dates } }),
+            onApplied: (result) => writeToast(message, result),
+          })
+          .catch(fail);
       }
     },
     reclassify: (task, quadrant: Quadrant) => {
@@ -219,10 +241,16 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
         onError: fail,
       });
     },
+    // A task past its phase's end moves that end (§2.4): confirm first if that shifts others.
     createTask: (input) =>
-      createTask.mutateAsync(input).then((result) => {
-        if (result.phaseChanges.length > 0 || result.exceedsProjectEnd) writeToast(`Added “${result.task.title}”`, result);
-        return result;
+      shift.request({
+        kind: "taskCreate",
+        title: `Add “${input.title}” to ${phaseName(input.phaseId)}?`,
+        preview: placementPreview({ taskId: null, phaseId: input.phaseId, startDate: input.startDate, dueDate: input.dueDate }),
+        apply: () => createTask.mutateAsync(input),
+        onApplied: (result) => {
+          if (result.phaseChanges.length > 0 || result.exceedsProjectEnd) writeToast(`Added “${result.task.title}”`, result);
+        },
       }),
     renamePhase: (phase, name) => updatePhase.mutate({ id: phase.id, name }, { onError: fail }),
     placePhase: (phaseId, index) => {
