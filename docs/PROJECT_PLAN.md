@@ -1421,6 +1421,66 @@ shows the dependency while keeping the canvas compact.
 from one phase to another, and every phase dependency shows on the canvas as a small link that
 can be removed in place.
 
+### Phase 3.7: Due status instead of SLAs, and quadrant actions (short, between Phases 3 and 4)
+
+SLAs add a second deadline on top of each task's own schedule, which is more than the team needs.
+This phase removes them in favour of a simple due status taken from the task's dates, and gives
+each Eisenhower quadrant a clear action: Do pins a task for its owner, Schedule becomes Backlog,
+Delegate hands the task to someone else, and Eliminate (unchanged) burns and deletes it. The
+quadrant dock also moves to float at the bottom of the focus view, where it reads as a drop target.
+
+- [ ] Remove SLAs: quadrants no longer carry an SLA. The SLA due date and status, the SLA clock
+      (including its deferred start for blocked phases and its pause for paused projects), the
+      SLA presets (`quadrant_slas`), the presets endpoint, the background SLA job and its at-risk
+      and breach notifications all go. A new migration drops the SLA columns and table, keeping
+      every task and its quadrant (earlier migrations are never edited). Existing SLA
+      notifications stay in the bell as they are
+- [ ] Due status: a task shows **Due today** on its due date and **Overdue** once that date has
+      passed, in the workspace's time zone, until it is done. Otherwise it shows nothing extra,
+      and a task with no due date never shows either. The status sits where the SLA status was
+      (task cards, task detail, and later the matrix and board), with Overdue in red and Due today
+      in amber, each with an icon and text, never colour alone. Done tasks show no status
+- [ ] Overdue notification: the task owner gets one in-app notification on the morning a task
+      becomes overdue, replacing the SLA breach notification; there is no "at risk" warning.
+      A daily job sends it, once per task, and skips done tasks and tasks with no owner
+- [ ] Do pins the task: moving a task into **Do** pins it for its owner. Pinned tasks appear in a
+      **Pinned** list at the top of the sidebar, across all projects, each showing its title,
+      project, and due status, ordered by due date (undated last), and opening the task in its
+      project's focus view when clicked. A task leaves the list when it is done, moved out of Do,
+      deleted, or reassigned (it then pins for its new owner). A task in Do with no owner pins
+      for no one until it gets one
+- [ ] Schedule becomes Backlog: the **Schedule** quadrant is renamed **Backlog** everywhere
+      (labels, badges, dock, menu, API values), and existing Schedule tasks become Backlog. It is
+      also the default for new tasks, as Schedule was. For now Backlog behaves like Schedule did
+      apart from having no SLA; it is reserved for the backlog of personal tasks, which come later
+- [ ] Delegate reassigns: moving a task into **Delegate** (dock, matrix or menu) always opens the
+      reassignment dialog instead of an optional prompt. It lists the project's members other
+      than the current owner, and the task only moves into Delegate once a new owner is chosen;
+      cancelling leaves the task's quadrant and owner unchanged. The change is one undo step and
+      the new owner is notified
+- [ ] Eliminate unchanged: dropping a task on Eliminate still burns and deletes it (§2.6)
+- [ ] Floating quadrant dock: the Do / Backlog / Delegate / Eliminate dock moves from the top of
+      the phase canvas to float at the bottom centre of the project focus view, as a raised bar
+      with a shadow that stays put while the canvas scrolls, so it is clearly where tasks can be
+      dropped. It keeps its open-task counts. While a task is dragged it lifts and grows slightly,
+      each quadrant shows as a larger drop target with its action ("Pin", "Backlog", "Reassign",
+      "Burn"), and the one under the pointer highlights. It sits above the canvas but below the
+      task sheet, menus and dialogs, leaves room so the last task in each column can still be
+      scrolled into view, and fits a narrow window by shortening to icons and counts
+- [ ] Tests: the migration drops the SLA columns and table and keeps tasks and quadrants; Due
+      today and Overdue across the date boundary and in the workspace time zone, none for done or
+      undated tasks; the overdue notification is sent once and skips done and unowned tasks;
+      moving into Do pins for the owner and the Pinned list updates on done, move out, delete and
+      reassignment; Schedule tasks become Backlog and new tasks default to Backlog; Delegate
+      requires a different member, cancel changes nothing, and undo restores both quadrant and
+      owner; no SLA job, endpoint or label remains; the dock floats at the bottom centre while
+      the canvas scrolls, enlarges while a task is dragged, and drops on it still reclassify
+
+**Deliverable**: Tasks show a simple Due today or Overdue status from their own dates with no
+SLAs, tasks in Do are pinned in their owner's sidebar, Schedule is now Backlog, and Delegate always
+hands the task to another member, all from a quadrant dock floating at the bottom of the focus
+view.
+
 ### Phase 4: Views & Pausing (Weeks 13–15)
 
 - [ ] Task Board (Kanban) — per project and across projects
@@ -1542,6 +1602,11 @@ can be removed in place.
 
 ## 14. Decisions
 
+- **2026-10-29 — SLAs are removed; quadrants get actions.** Tasks show only Due today or Overdue
+  from their own due date, and the owner is notified once when a task becomes overdue. Do pins a
+  task in its owner's sidebar, Schedule is renamed Backlog (the default, reserved for personal
+  tasks later), Delegate always reassigns to another member, and Eliminate burns and deletes.
+  The quadrant dock floats at the bottom centre of the focus view. Added as Phase 3.7.
 - **2026-10-29 — Phase dependencies can be linked by dragging a chain.** In the focus view an
   editor drags a chain from a phase's handle onto another phase. The phase it starts from is the
   predecessor, and the existing confirmation and undo apply. A connected link collapses to a
