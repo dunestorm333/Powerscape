@@ -62,7 +62,10 @@ export function undoPhaseTaskRow(db: DB, user: UserRow, undoBatchId: string, row
   } else if (row.action === deletedAction) {
     if (current) throw conflict(CHANGED);
     if (isTask) {
-      const phase = db.prepare("SELECT 1 FROM project_phases WHERE id = ?").pluck().get(oldValues.phase_id);
+      const phase = db
+        .prepare("SELECT 1 FROM project_phases WHERE id = ? AND project_id = ?")
+        .pluck()
+        .get(oldValues.phase_id, oldValues.project_id);
       if (!phase) throw conflict("The phase this task was in no longer exists");
       insertTaskRow(db, oldValues);
     } else {
@@ -73,7 +76,10 @@ export function undoPhaseTaskRow(db: DB, user: UserRow, undoBatchId: string, row
   } else {
     if (!current || current.updated_at !== newValues.updated_at) throw conflict(CHANGED);
     if (isTask) {
-      const phase = db.prepare("SELECT 1 FROM project_phases WHERE id = ?").pluck().get(oldValues.phase_id);
+      const phase = db
+        .prepare("SELECT 1 FROM project_phases WHERE id = ? AND project_id = ?")
+        .pluck()
+        .get(oldValues.phase_id, oldValues.project_id);
       if (!phase) throw conflict("The phase this task was in no longer exists");
       const restored: TaskRow = { ...oldValues, updated_at: nowISO() };
       // The SLA job's at-risk/breach markers describe the current clock. When the restored

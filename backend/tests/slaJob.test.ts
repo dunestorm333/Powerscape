@@ -168,6 +168,17 @@ describe("SLA job transitions", () => {
     ]);
   });
 
+  it("skips tasks of archived and completed projects, but not of active ones", async () => {
+    const t = await mkTask(general, "do");
+    for (const status of ["archived", "completed"]) {
+      await req("PATCH", `/api/projects/${pid}`, ctx.admin, { status });
+      expect(check("2030-02-01")).toEqual({ atRisk: [], breached: [], cleared: [], failed: [] });
+      expect(notes()).toEqual([]);
+    }
+    await req("PATCH", `/api/projects/${pid}`, ctx.admin, { status: "active" });
+    expect(check("2030-02-01").breached).toEqual([t.id]);
+  });
+
   it("a restarted clock notifies again; an unchanged clock restored by undo does not", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     setNow("2030-01-14");
@@ -247,6 +258,23 @@ describe("SLA job error isolation", () => {
       ["task_sla_at_risk", good.id],
       ["task_sla_at_risk", failing.id],
     ]);
+  });
+
+  it("an onError that itself throws neither stops the pass nor escapes the timer", async () => {
+    const bad1 = await mkTask(general, "do");
+    const bad2 = await mkTask(general, "do");
+    const good = await mkTask(general, "do");
+    ctx.db.prepare("UPDATE tasks SET sla_started_at = 'not a time' WHERE id IN (?, ?)").run(bad1.id, bad2.id);
+    const throwing = () => {
+      throw new Error("logger down");
+    };
+    expect(runSlaCheck(ctx.db, at("2030-01-08"), throwing)).toMatchObject({ atRisk: [good.id], failed: [bad1.id, bad2.id] });
+    const stop = startSlaJob(ctx.db, { now: () => at("2030-01-08"), setInterval: () => "h", clearInterval: () => {}, onError: throwing });
+    stop();
+    // A failure of the whole pass reaches the throwing handler too, and is swallowed.
+    ctx.db.exec("ALTER TABLE tasks RENAME TO tasks_gone");
+    expect(() => startSlaJob(ctx.db, { now: () => at("2030-01-08"), setInterval: () => "h", clearInterval: () => {}, onError: throwing })()).not.toThrow();
+    ctx.db.exec("ALTER TABLE tasks_gone RENAME TO tasks");
   });
 
   it("the timer reports a bad task through onError and keeps notifying the rest", async () => {

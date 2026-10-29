@@ -105,6 +105,23 @@ describe("phases", () => {
     expect((await phases(pid)).phases.map((p) => p.id)).toEqual([general, other]);
   });
 
+  it("won't undo a task delete into a phase id that now belongs to another project", async () => {
+    const p2 = await createProject(ctx, ctx.admin, "Other", "2030-01-07", "2030-03-29");
+    const post = (url: string, payload: object) => as(ctx, ctx.admin, { method: "POST", url, payload });
+    const x = ((await post(`/api/projects/${pid}/phases`, { name: "X" })).json() as PhaseDTO).id;
+    const t = await mkTask(x, "2030-01-07", "2030-01-18");
+    const delTask = (await as(ctx, ctx.admin, { method: "DELETE", url: `/api/tasks/${t.task.id}` })).json() as { batchId: string };
+    expect((await as(ctx, ctx.admin, { method: "DELETE", url: `/api/phases/${x}` })).statusCode).toBe(200);
+    // SQLite reuses the highest id once it is deleted: the new phase in the other project gets x.
+    const y = ((await post(`/api/projects/${p2}/phases`, { name: "Y" })).json() as PhaseDTO).id;
+    expect(y).toBe(x);
+    const before = await phases(p2);
+    const undo = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${delTask.batchId}/undo` });
+    expect(undo.statusCode).toBe(409);
+    expect(ctx.db.prepare("SELECT COUNT(*) FROM tasks WHERE id = ?").pluck().get(t.task.id)).toBe(0);
+    expect(await phases(p2)).toEqual(before);
+  });
+
   it("undoes a delete that moved tasks, restoring the phase, its tasks and ends", async () => {
     const other = ((await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "B" } })).json() as PhaseDTO).id;
     const t = await mkTask(general, "2030-01-07", "2030-01-18");

@@ -207,4 +207,78 @@ describe("dependencies and auto-shift", () => {
     const res = await as(ctx, bob.cookie, { method: "POST", url: `/api/audit/batches/${moved.batchId}/undo` });
     expect(res.statusCode).toBe(403);
   });
+
+  describe("undo and redo re-check project access", () => {
+    const undoUrl = (batch: string) => `/api/audit/batches/${batch}/undo`;
+    const post = (cookie: string, url: string, payload?: object) =>
+      as(ctx, cookie, { method: "POST", url, ...(payload ? { payload } : {}) });
+    /** Alice owns A and B; bob is an editor on both. */
+    async function team(tag = "") {
+      const alice = await createUser(ctx, `alice${tag}@example.com`);
+      const bob = await createUser(ctx, `bob${tag}@example.com`);
+      const a = await createProject(ctx, alice.cookie, "A", "2026-01-05", "2026-01-09");
+      const b = await createProject(ctx, alice.cookie, "B", "2026-02-02", "2026-02-06");
+      for (const id of [a, b]) await post(alice.cookie, `/api/projects/${id}/members`, { userId: bob.id, role: "editor" });
+      const demote = () => post(alice.cookie, `/api/projects/${b}/members`, { userId: bob.id, role: "viewer" });
+      const remove = () => as(ctx, alice.cookie, { method: "DELETE", url: `/api/projects/${b}/members/${bob.id}` });
+      return { alice, bob, a, b, demote, remove };
+    }
+
+    it("refuses to undo or redo a project move once the author is a viewer or removed", async () => {
+      for (const how of ["demote", "remove"] as const) {
+        const { alice, bob, a, b, demote, remove } = await team(how);
+        const lose = how === "demote" ? demote : remove;
+        const moved = (await post(bob.cookie, `/api/projects/${b}/move`, { startDate: "2026-02-09", predictedEndDate: "2026-02-13" })).json() as MoveResultDTO;
+        const stuck = how === "demote" ? 403 : 404;
+        // Undo path.
+        await lose();
+        expect((await post(bob.cookie, undoUrl(moved.batchId))).statusCode).toBe(stuck);
+        expect((await getProject(alice.cookie, b)).startDate).toBe("2026-02-09");
+        // Redo path: restore access, undo, lose access again.
+        await post(alice.cookie, `/api/projects/${b}/members`, { userId: bob.id, role: "editor" });
+        const undone = await post(bob.cookie, undoUrl(moved.batchId));
+        expect(undone.statusCode).toBe(200);
+        await lose();
+        expect((await post(bob.cookie, undoUrl((undone.json() as { batchId: string }).batchId))).statusCode).toBe(stuck);
+        expect((await getProject(alice.cookie, b)).startDate).toBe("2026-02-02");
+        expect(a).toBeGreaterThan(0);
+      }
+    });
+
+    it("refuses to undo or redo a link added or removed by someone who lost access to one end", async () => {
+      for (const how of ["demote", "remove"] as const) {
+        const { alice, bob, a, b, demote, remove } = await team(how);
+        const lose = how === "demote" ? demote : remove;
+        const stuck = how === "demote" ? 403 : 404;
+        const links = async () =>
+          ((await as(ctx, alice.cookie, { method: "GET", url: `/api/projects/${b}` })).json() as { dependencies: { id: number }[] }).dependencies;
+        // Added: undo refused, link stays.
+        const added = (await link(bob.cookie, a, b)).json() as { batchId: string };
+        await lose();
+        expect((await post(bob.cookie, undoUrl(added.batchId))).statusCode).toBe(stuck);
+        expect(await links()).toHaveLength(1);
+        // Removed: undo refused, link stays gone.
+        await post(alice.cookie, `/api/projects/${b}/members`, { userId: bob.id, role: "editor" });
+        const depId = (await links())[0]!.id;
+        const removed = (await as(ctx, bob.cookie, { method: "DELETE", url: `/api/projects/${b}/dependencies/${depId}` })).json() as { batchId: string };
+        await lose();
+        expect((await post(bob.cookie, undoUrl(removed.batchId))).statusCode).toBe(stuck);
+        expect(await links()).toHaveLength(0);
+        // Redo of an undo made while still an editor is refused too.
+        await post(alice.cookie, `/api/projects/${b}/members`, { userId: bob.id, role: "editor" });
+        const restored = await post(bob.cookie, undoUrl(removed.batchId));
+        expect(restored.statusCode).toBe(200);
+        await lose();
+        expect((await post(bob.cookie, undoUrl((restored.json() as { batchId: string }).batchId))).statusCode).toBe(stuck);
+        expect(await links()).toHaveLength(1);
+      }
+    });
+
+    it("still lets a system admin and a current editor undo a project move", async () => {
+      const { bob, b } = await team();
+      const moved = (await post(bob.cookie, `/api/projects/${b}/move`, { startDate: "2026-02-09", predictedEndDate: "2026-02-13" })).json() as MoveResultDTO;
+      expect((await post(ctx.admin, undoUrl(moved.batchId))).statusCode).toBe(200);
+      expect((await getProject(ctx.admin, b)).startDate).toBe("2026-02-02");
+    });
+  });
 });

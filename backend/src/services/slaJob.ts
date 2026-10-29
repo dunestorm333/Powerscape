@@ -18,8 +18,8 @@ import type { TaskRow } from "./phaseService.js";
  * (an SLA clock starts on the UTC date of `sla_started_at`, `isSlaMet` compares the UTC date of
  * the completion time). "Today" here is the UTC date of the job's clock.
  *
- * Tasks of paused (on hold) projects are skipped: no at-risk or breach notifications while a
- * project is paused (spec §2.7). Marker writes don't touch `updated_at`: they are bookkeeping by
+ * Tasks of paused (on hold), archived and completed projects are skipped: no at-risk or breach
+ * notifications for work that is paused (spec §2.7) or finished. Marker writes don't touch `updated_at`: they are bookkeeping by
  * the system, not edits, so they don't block undoing a user's change.
  */
 
@@ -33,6 +33,15 @@ export interface SlaCheckResult {
   cleared: number[];
   /** Tasks whose check failed this pass (reported to `onError`); the others were still processed. */
   failed: number[];
+}
+
+/** Reports an error without letting a failing handler (e.g. a throwing logger) escape the job. */
+function safeReport(onError: ((err: unknown) => void) | undefined, err: unknown): void {
+  try {
+    onError?.(err);
+  } catch {
+    // Nothing more can be done; the job must keep running.
+  }
 }
 
 type JobRow = TaskRow & { project_owner_id: number; project_name: string };
@@ -52,7 +61,7 @@ export function runSlaCheck(db: DB, now: Date = new Date(), onError?: (err: unkn
       `SELECT t.*, p.owner_id AS project_owner_id, p.name AS project_name
        FROM tasks t JOIN projects p ON p.id = t.project_id
        WHERE t.status <> 'done' AND t.sla_started_at IS NOT NULL AND t.sla_due_date IS NOT NULL
-         AND t.sla_days IS NOT NULL AND p.status <> 'on_hold'
+         AND t.sla_days IS NOT NULL AND p.status NOT IN ('on_hold', 'archived', 'completed')
        ORDER BY t.id`,
     )
     .all() as JobRow[];
@@ -105,7 +114,7 @@ export function runSlaCheck(db: DB, now: Date = new Date(), onError?: (err: unkn
       if (outcome) result[outcome].push(t.id);
     } catch (err) {
       result.failed.push(t.id);
-      onError?.(err);
+      safeReport(onError, err);
     }
   }
   return result;
@@ -135,7 +144,7 @@ export function startSlaJob(db: DB, options: SlaJobOptions = {}): () => void {
     try {
       runSlaCheck(db, now(), options.onError);
     } catch (err) {
-      options.onError?.(err);
+      safeReport(options.onError, err);
     }
   };
   tick();

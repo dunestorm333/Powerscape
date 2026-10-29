@@ -212,6 +212,8 @@ export function undoBatch(db: DB, user: UserRow, batchId: string): UndoResultDTO
           restoredLinks.set(projectId, (restoredLinks.get(projectId) ?? new Set<number>()).add(predecessorId));
         });
       } else if (row.action === "project_moved") {
+        // Access is re-checked now; the enclosing transaction rolls back the batch on rejection.
+        requireProjectRole(db, user, row.entity_id, "editor");
         const from = JSON.parse(row.new_values!) as { startDate: string; predictedEndDate: string };
         const to = JSON.parse(row.old_values!) as { startDate: string; predictedEndDate: string };
         const current = getProjectRow(db, row.entity_id);
@@ -226,12 +228,17 @@ export function undoBatch(db: DB, user: UserRow, batchId: string): UndoResultDTO
           newEnd: to.predictedEndDate,
         });
       } else if (row.action === "dependency_added") {
+        const link = JSON.parse(row.new_values!) as ReturnType<typeof toDependencyDTO>;
+        requireProjectRole(db, user, link.sourceProjectId, "editor");
+        requireProjectRole(db, user, link.targetProjectId, "editor");
         const dep = db.prepare("SELECT * FROM dependencies WHERE id = ?").get(row.entity_id) as DependencyRow | undefined;
         if (!dep) throw conflict("That link has already been removed");
         db.prepare("DELETE FROM dependencies WHERE id = ?").run(row.entity_id);
         writeAudit(db, user.id, undoBatchId, "dependency_removed", "dependency", dep.id, toDependencyDTO(dep), null);
       } else {
         const old = JSON.parse(row.old_values!) as ReturnType<typeof toDependencyDTO>;
+        requireProjectRole(db, user, old.sourceProjectId, "editor");
+        requireProjectRole(db, user, old.targetProjectId, "editor");
         const edges = (db.prepare("SELECT * FROM dependencies").all() as DependencyRow[]).map((d) => ({
           sourceProjectId: d.source_project_id,
           targetProjectId: d.target_project_id,

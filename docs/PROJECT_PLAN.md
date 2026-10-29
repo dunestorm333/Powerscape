@@ -614,10 +614,11 @@ Effective stakeholders = project stakeholders − task rows with `is_excluded = 
 > `tasks` table has `priority`, `estimated_hours`, `predicted_end_date` and `actual_end_date`
 > columns, and it has a `checklist_items` table. Phase 3 adds a migration that drops
 > `checklist_items` and **rebuilds** `tasks` with the columns above, keeping `start_date` and
-> `due_date` (SQLite can't drop columns used in a table CHECK, and no tasks exist yet, so nothing
-> needs converting). It also creates `project_phases` (with dates) and `phase_dependencies`, adds an
-> index on `sla_due_date` for the SLA job, creates a **General** phase starting on each existing
-> project's start date, and creates and seeds `quadrant_slas`.
+> `due_date` (SQLite can't drop columns used in a table CHECK). It also creates `project_phases`
+> (with dates) and `phase_dependencies`, adds an index on `sla_due_date` for the SLA job, creates
+> a **General** phase for each existing project starting on the earlier of the project's start
+> date and its earliest existing task start (so no converted task starts before its phase), moves
+> existing tasks into it (migration `003` converts them), and creates and seeds `quadrant_slas`.
 
 The full DDL, with indexes on every foreign key, is the first migration:
 `backend/src/db/migrations/001_init.sql`. Later schema changes are new numbered
@@ -911,8 +912,10 @@ TASK PHASES
                                                 (done/total and %), blocked state and dependencies
   POST   /api/projects/:projectId/phases      → name, startDate (default: project start);
                                                 no endDate: it is derived from the phase's tasks
-  PATCH  /api/phases/:id                      → rename, describe, reorder; endDate is not accepted
+  PATCH  /api/phases/:id                      → rename, describe; endDate is not accepted
                                                 (rejected by the schema); change it via task due dates
+  POST   /api/projects/:projectId/phases/reorder → reorder: the full ordered list of phase ids
+                                                ({phaseIds})
   POST   /api/phases/:id/move/preview         → shift a phase by N working days (its start and all
                                                 its tasks' dates): returns other phases that would
                                                 shift (and whether the project must extend)
@@ -1447,7 +1450,10 @@ with dependencies and project pausing, so the timeline is **20 weeks** (up from 
 - **2026-10-26 — "Groups" are renamed "project phases", and phases escalate in priority.** A
   phase's priority rises as its end date approaches and the more tasks remain open. The
   mechanism is still to be decided (§13).
+- **2026-10-29 — Phase 3 built, with two gaps.** Phase escalation is not built (approach still
+  open, §13). Moving a project does not yet move its phases and tasks (open product question:
+  carry them along for pure translations).
 
 ---
 
-*Last updated: 2026-10-28*
+*Last updated: 2026-10-29*
