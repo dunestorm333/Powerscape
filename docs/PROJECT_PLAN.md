@@ -1348,6 +1348,61 @@ and makes an expanded project bar a taller block that contains its phases.
 **Deliverable**: The app, API and docs consistently say "Subscribers" with all existing data
 preserved, moving a project moves its tasks' dates with it, project moves can be locked, and expanded roadmap projects show their phases inside a taller block.
 
+### Phase 3.6: Draggable phase dependency chains (short, between Phases 3 and 4)
+
+Phase dependencies are set today only through the "Depends on…" picker, and the canvas never
+draws the connections. This phase lets an editor drag a chain from one phase to another in the
+project focus view to link them. Once connected, the chain collapses to a very small link that
+shows the dependency while keeping the canvas compact.
+
+- [ ] Chain handle: each phase column header in the focus view's phase canvas has a small
+      chain-link handle on its right edge, shown to editors only (viewers see the links but no
+      handles). The handle has a tooltip ("Drag to a phase that waits on this one") and a
+      grab cursor
+- [ ] Dragging the chain: pressing on the handle and dragging draws a chain of small links from
+      the handle to the pointer. The chain sags and sways slightly as it follows the pointer
+      (spring animation) and lengthens or shortens with the distance. It works with mouse, touch
+      and pen (pointer events), and the canvas scrolls horizontally when the pointer nears its
+      edge. The phase the chain starts from becomes the **predecessor**: dropping on phase B
+      makes B depend on the starting phase (finish → start, §2.4)
+- [ ] Drop targets: while dragging, phases that can be linked highlight as the chain nears them,
+      and the chain end snaps to the hovered column's header. Phases that can't be linked (the
+      phase itself, an existing link, or a link that would create a cycle) are dimmed and show
+      the reason, using the same rules and wording as the picker. Dropping on an invalid phase
+      or on empty canvas, or pressing Esc, retracts the chain back into its handle and changes
+      nothing
+- [ ] Connecting: dropping on a valid phase opens the existing "Make B depend on A?" confirmation
+      with its shift preview (dependent phases that would move, project extension), so the
+      result and undo match the picker exactly. On confirm the chain pulls tight and shrinks into
+      the compact link; on cancel it retracts
+- [ ] Compact link: a connected dependency is drawn as a hairline connector from the predecessor
+      column's right edge to the dependent column's left edge, with a single small chain-link
+      glyph (about 12 px) at its midpoint, so it takes no extra space between columns. Links to
+      phases in other lanes route around columns rather than across task cards. Waiting and
+      unblocked links differ by icon as well as colour (a lock on the glyph while the dependent
+      phase is waiting), never colour alone. When a predecessor completes, its outgoing links play
+      the existing brief unlock highlight
+- [ ] Link actions: hovering or focusing a compact link enlarges it slightly and shows "B waits on
+      A". Clicking it (or Enter when focused) opens a small menu with **Remove link**, which uses
+      the existing removal and undo. Links are keyboard-focusable in canvas order
+- [ ] Unchanged: the "Depends on…" picker, "Waiting on" chips and their remove buttons stay as the
+      keyboard and screen-reader way to add and remove dependencies, and nothing here changes
+      the API, the data model or the scheduler. The roadmap doesn't draw phase dependency links
+      (only project dependency arrows), which stays as is
+- [ ] Reduced motion: with `prefers-reduced-motion`, the chain is drawn as a straight line with no
+      sag, sway, tightening or retract animation, and connecting replaces it with the compact link
+      straight away
+- [ ] Tests: drag-and-drop from a handle onto a phase opens the confirmation with the right
+      predecessor and dependent and adds the dependency on confirm; cancel, Esc and drops on
+      empty canvas or invalid phases leave dependencies unchanged; self, duplicate and cyclic
+      targets are refused with the picker's reasons; viewers get no handles; compact links render
+      for every dependency, show the waiting lock, and remove via their menu with undo; links are
+      reachable by keyboard; reduced motion skips the animations
+
+**Deliverable**: In the project focus view, editors link phases by dragging an animated chain
+from one phase to another, and every phase dependency shows on the canvas as a small link that
+can be removed in place.
+
 ### Phase 4: Views & Pausing (Weeks 13–15)
 
 - [ ] Task Board (Kanban) — per project and across projects
@@ -1468,6 +1523,12 @@ preserved, moving a project moves its tasks' dates with it, project moves can be
   - how the switcher looks, and whether the roadmap URL carries the roadmap.
 
 ## 14. Decisions
+
+- **2026-10-29 — Phase dependencies can be linked by dragging a chain.** In the focus view an
+  editor drags a chain from a phase's handle onto another phase. The phase it starts from is the
+  predecessor, and the existing confirmation and undo apply. A connected link collapses to a
+  hairline with a small chain glyph to keep the canvas compact. The picker stays as the
+  accessible route. The roadmap doesn't draw phase links. Added as Phase 3.6.
 
 - **2026-10-29 — Roadmap project bars grow into blocks that contain their phases.** Expanding
   a project makes its bar taller, with phases drawn inside it on the same lines as their labels
