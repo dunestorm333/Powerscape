@@ -185,8 +185,13 @@ export interface MemberDTO {
   email: string;
 }
 
+/** A roadmap row: the project plus its task roll-up (done ÷ all tasks across its phases, §2.4). */
+export interface ProjectListItemDTO extends ProjectDTO {
+  progress: Progress;
+}
+
 export interface ProjectListDTO {
-  projects: ProjectDTO[];
+  projects: ProjectListItemDTO[];
   dependencies: DependencyDTO[];
 }
 

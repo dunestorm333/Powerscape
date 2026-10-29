@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { defaultCalendar, type PhaseDTO, type PhaseListDTO, type TaskDTO } from "@powerscape/shared";
+import { defaultCalendar, type PhaseDTO, type PhaseListDTO, type ProjectListDTO, type TaskDTO } from "@powerscape/shared";
 import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 
@@ -444,5 +444,31 @@ describe("tasks", () => {
     await as(ctx, ctx.admin, { method: "DELETE", url: `/api/projects/${pid}/members/${eve.id}` });
     expect((await as(ctx, eve.cookie, { method: "POST", url: undoUrl(made.batchId) })).statusCode).toBe(404);
     expect((await phases(pid)).tasks).toHaveLength(1);
+  });
+});
+
+describe("roadmap progress roll-up", () => {
+  it("includes each project's done ÷ all tasks across its phases in the project list, for viewers too", async () => {
+    const design = (
+      await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "Design" } })
+    ).json() as PhaseDTO;
+    const a = await mkTask(general, "2030-01-07", "2030-01-08");
+    await mkTask(general, "2030-01-07", "2030-01-09");
+    const c = await mkTask(design.id, "2030-01-07", "2030-01-10");
+    await mkTask(design.id, "2030-01-07", "2030-01-11");
+    expect((await patch(a.task.id, { status: "done" })).statusCode).toBe(200);
+    expect((await patch(c.task.id, { status: "done" })).statusCode).toBe(200);
+    const empty = await createProject(ctx, ctx.admin, "Empty", "2030-01-07", "2030-02-01");
+
+    const viewer = await createUser(ctx, "vera@example.com");
+    await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/members`, payload: { userId: viewer.id, role: "viewer" } });
+
+    const adminList = (await as(ctx, ctx.admin, { method: "GET", url: "/api/projects" })).json() as ProjectListDTO;
+    expect(adminList.projects.find((p) => p.id === pid)!.progress).toEqual({ done: 2, total: 4, percent: 50 });
+    expect(adminList.projects.find((p) => p.id === empty)!.progress).toEqual({ done: 0, total: 0, percent: null });
+
+    const viewerList = (await as(ctx, viewer.cookie, { method: "GET", url: "/api/projects" })).json() as ProjectListDTO;
+    expect(viewerList.projects.map((p) => p.id)).toEqual([pid]);
+    expect(viewerList.projects[0]!.progress).toEqual({ done: 2, total: 4, percent: 50 });
   });
 });

@@ -6,8 +6,10 @@ import {
   type ProjectCreateInput,
   type ProjectDTO,
   type ProjectListDTO,
+  type ProjectListItemDTO,
   type ProjectRole,
   type ProjectStatus,
+  progressOf,
   projectCreateSchema,
   projectUpdateSchema,
 } from "@powerscape/shared";
@@ -96,7 +98,20 @@ export function listProjects(db: DB, user: UserRow, includeArchived: boolean): P
     .filter((d) => visible.has(d.source_project_id) && visible.has(d.target_project_id))
     .map(toDependencyDTO);
 
-  return { projects: rows.map((r) => toProjectDTO(r, r.my_role)), dependencies };
+  // Task roll-up per project (done ÷ all tasks across its phases), so the roadmap can fill bars
+  // without loading every project's phases.
+  const counts = new Map(
+    (
+      db
+        .prepare("SELECT project_id, COUNT(*) AS total, SUM(status = 'done') AS done FROM tasks GROUP BY project_id")
+        .all() as { project_id: number; total: number; done: number }[]
+    ).map((c) => [c.project_id, c]),
+  );
+  const projects: ProjectListItemDTO[] = rows.map((r) => {
+    const c = counts.get(r.id);
+    return { ...toProjectDTO(r, r.my_role), progress: progressOf(c?.done ?? 0, c?.total ?? 0) };
+  });
+  return { projects, dependencies };
 }
 
 export function listMembers(db: DB, projectId: number): MemberDTO[] {
