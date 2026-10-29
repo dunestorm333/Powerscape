@@ -97,3 +97,31 @@ export function previewDependencyAdd(
   const deps = [...dependencies, { sourcePhaseId: predecessorId, targetPhaseId: successorId }];
   return shiftDependentPhases([predecessorId], phases, tasks, deps, cal);
 }
+
+/**
+ * Where a chain dragged from `sourceId` can land (§3.6): every phase mapped to null when dropping
+ * on it would make it depend on the source, or to the reason it can't (the phase itself, an
+ * existing link, or a loop), in the picker's wording.
+ */
+export function chainTargets(
+  sourceId: number,
+  phases: readonly Pick<PhaseDTO, "id" | "name">[],
+  dependencies: readonly Dep[],
+): Map<number, string | null> {
+  const source = phases.find((p) => p.id === sourceId);
+  const linked = new Set(dependencies.filter((d) => d.sourcePhaseId === sourceId).map((d) => d.targetPhaseId));
+  const edges = dependencies.map((d) => ({ sourceProjectId: d.sourcePhaseId, targetProjectId: d.targetPhaseId }));
+  const name = source?.name ?? "that phase";
+  return new Map(
+    phases.map((p) => [
+      p.id,
+      p.id === sourceId
+        ? "the chain starts here"
+        : linked.has(p.id)
+          ? `already depends on ${name}`
+          : wouldCreateCycle(edges, sourceId, p.id)
+            ? `${name} already depends on this phase`
+            : null,
+    ]),
+  );
+}

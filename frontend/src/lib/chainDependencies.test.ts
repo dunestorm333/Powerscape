@@ -1,146 +1,99 @@
 /*
- * Tests for Phase 3.6: Draggable phase dependency chains.
- * Tests the logic that ChainOverlay uses to determine valid drop targets.
+ * Phase 3.6: where a dragged chain can land, the rope behind it, and the routing of compact links.
  */
 import { describe, expect, it } from "vitest";
+import { assignLanes, chainLinkShapes, createRope, routeLink, stepRope, type ColumnBox } from "./phaseChain";
+import { chainTargets } from "./phaseDependencies";
 
-function phase(id: number, name = `P${id}`, orderIndex = id) {
-  return { id, name, orderIndex };
-}
+const phases = [1, 2, 3, 4].map((id) => ({ id, name: `P${id}` }));
+const dep = (id: number, sourcePhaseId: number, targetPhaseId: number) => ({ id, sourcePhaseId, targetPhaseId });
 
-/** Edge with the property names used by the cycle checker. */
-function edge(sourcePhaseId: number, targetPhaseId: number) {
-  return { sourceProjectId: sourcePhaseId, targetProjectId: targetPhaseId };
-}
-
-/** Dependency with the property names used for duplicate detection. */
-function dependency(sourcePhaseId: number, targetPhaseId: number) {
-  return { sourcePhaseId, targetPhaseId };
-}
-
-/**
- * Cycle check: would adding sourcePhaseId -> targetPhaseId create a cycle?
- * Checks if targetPhaseId can reach sourcePhaseId through existing edges (BFS).
- */
-function wouldCreateCycle(
-  edges: { sourceProjectId: number; targetProjectId: number }[],
-  newTargetId: number,
-  newSourceId: number,
-): boolean {
-  const adj = new Map<number, number[]>();
-  for (const { sourceProjectId, targetProjectId } of edges) {
-    if (!adj.has(sourceProjectId)) adj.set(sourceProjectId, []);
-    adj.get(sourceProjectId)!.push(targetProjectId);
-  }
-  const visited = new Set<number>();
-  const queue = [newTargetId];
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    if (current === newSourceId) return true;
-    if (visited.has(current)) continue;
-    visited.add(current);
-    for (const next of adj.get(current) ?? []) {
-      if (!visited.has(next)) queue.push(next);
-    }
-  }
-  return false;
-}
-
-/**
- * Determine if a phase can be the target of a chain-link from a source phase.
- * Mirrors ChainOverlay's drop target logic.
- */
-function canBeChainTarget(
-  sourcePhaseId: number,
-  targetPhaseId: number,
-  dependencies: { sourcePhaseId: number; targetPhaseId: number }[],
-  edges: { sourceProjectId: number; targetProjectId: number }[],
-): { valid: boolean; disabledReason: string | null } {
-  if (sourcePhaseId === targetPhaseId) return { valid: false, disabledReason: "cannot link to itself" };
-
-  const existingAsSource = new Set(
-    dependencies.filter((d) => d.sourcePhaseId === sourcePhaseId).map((d) => d.targetPhaseId),
-  );
-  if (existingAsSource.has(targetPhaseId)) return { valid: false, disabledReason: "link already exists" };
-
-  const cycle = wouldCreateCycle(edges, targetPhaseId, sourcePhaseId);
-  if (cycle) return { valid: false, disabledReason: "it already depends on this phase" };
-
-  return { valid: true, disabledReason: null };
-}
-
-describe("chain overlay drop target logic", () => {
-  it("rejects self-link", () => {
-    const result = canBeChainTarget(1, 1, [], []);
-    expect(result.valid).toBe(false);
-    expect(result.disabledReason).toBe("cannot link to itself");
+describe("chainTargets", () => {
+  it("allows every other phase when nothing is linked", () => {
+    const t = chainTargets(1, phases, []);
+    expect(t.get(1)).toBe("the chain starts here");
+    expect([2, 3, 4].map((id) => t.get(id))).toEqual([null, null, null]);
   });
 
-  it("rejects duplicate link", () => {
-    const deps = [dependency(1, 2)];
-    const edges = [edge(1, 2)];
-    const result = canBeChainTarget(1, 2, deps, edges);
-    expect(result.valid).toBe(false);
-    expect(result.disabledReason).toBe("link already exists");
+  it("rules out phases that already depend on the source", () => {
+    expect(chainTargets(1, phases, [dep(1, 1, 2)]).get(2)).toBe("already depends on P1");
   });
 
-  it("rejects links that create a cycle", () => {
-    // 1 -> 2 -> 3: linking 3 -> 1 would create a cycle.
-    const edges = [edge(1, 2), edge(2, 3)];
-    const result = canBeChainTarget(3, 1, [], edges);
-    expect(result.valid).toBe(false);
-    expect(result.disabledReason).toBe("it already depends on this phase");
+  it("rules out links that would create a loop, directly or through other phases", () => {
+    const t = chainTargets(3, phases, [dep(1, 1, 2), dep(2, 2, 3)]);
+    expect(t.get(1)).toBe("P3 already depends on this phase");
+    expect(t.get(2)).toBe("P3 already depends on this phase");
+    expect(t.get(4)).toBeNull();
   });
 
-  it("accepts valid links", () => {
-    const edges = [edge(2, 3)];
-    const result = canBeChainTarget(1, 3, [], edges);
-    expect(result.valid).toBe(true);
-    expect(result.disabledReason).toBeNull();
-  });
-
-  it("accepts links to phases not yet linked", () => {
-    const edges = [edge(1, 2)];
-    const result = canBeChainTarget(1, 3, [], edges);
-    expect(result.valid).toBe(true);
-  });
-
-  it("rejects multi-hop cycle", () => {
-    // 1 -> 2 -> 3 -> 4: linking 4 -> 1 would create a cycle.
-    const edges = [edge(1, 2), edge(2, 3), edge(3, 4)];
-    const result = canBeChainTarget(4, 1, [], edges);
-    expect(result.valid).toBe(false);
-  });
-
-  it("accepts forward link in a chain (no cycle)", () => {
-    // 1 -> 2 -> 3: linking 1 -> 3 is fine (no cycle).
-    const edges = [edge(1, 2), edge(2, 3)];
-    const result = canBeChainTarget(1, 3, [], edges);
-    expect(result.valid).toBe(true);
+  it("lets a phase link to one it is only indirectly related to downstream", () => {
+    expect(chainTargets(1, phases, [dep(1, 1, 2), dep(2, 2, 3)]).get(3)).toBeNull();
   });
 });
 
-describe("chain target computation", () => {
-  it("computes valid targets for a source phase", () => {
-    const sourcePhaseId = 1;
-    const phases = [
-      { id: 1, name: "Research", orderIndex: 1 },
-      { id: 2, name: "Design", orderIndex: 2 },
-      { id: 3, name: "Build", orderIndex: 3 },
-      { id: 4, name: "Launch", orderIndex: 4 },
-    ];
-    const dependencies = [dependency(1, 2)];
-    const edges = [edge(1, 2)];
+describe("rope", () => {
+  it("keeps both ends pinned and sags below the line between them", () => {
+    const a = { x: 0, y: 0 };
+    const b = { x: 200, y: 0 };
+    const rope = createRope(a, b);
+    for (let i = 0; i < 120; i++) stepRope(rope, a, b, { dt: 1 / 60, slack: 1.1 });
+    const pts = rope.points;
+    expect(pts[0]).toMatchObject(a);
+    expect(pts[pts.length - 1]).toMatchObject(b);
+    expect(pts[Math.floor(pts.length / 2)].y).toBeGreaterThan(10);
+  });
 
-    const targets = phases
-      .filter((p) => p.id !== sourcePhaseId)
-      .map((p) => ({ phase: p, ...canBeChainTarget(sourcePhaseId, p.id, dependencies, edges) }));
+  it("pulls straight when tightened", () => {
+    const a = { x: 0, y: 0 };
+    const b = { x: 200, y: 0 };
+    const rope = createRope(a, b);
+    for (let i = 0; i < 120; i++) stepRope(rope, a, b, { dt: 1 / 60, slack: 1, pull: 0.3 });
+    expect(Math.max(...rope.points.map((p) => Math.abs(p.y)))).toBeLessThan(3);
+  });
 
-    // Phase 2: has existing link 1->2, so duplicate.
-    expect(targets.find((t) => t.phase.id === 2)!.valid).toBe(false);
-    // Phase 3: valid.
-    expect(targets.find((t) => t.phase.id === 3)!.valid).toBe(true);
-    // Phase 4: valid.
-    expect(targets.find((t) => t.phase.id === 4)!.valid).toBe(true);
+  it("gains links as the drag lengthens and loses them as it shortens", () => {
+    const a = { x: 0, y: 0 };
+    const rope = createRope(a, { x: 50, y: 0 });
+    const short = rope.points.length;
+    stepRope(rope, a, { x: 400, y: 0 }, { dt: 1 / 60, slack: 1.1 });
+    expect(rope.points.length).toBeGreaterThan(short);
+    stepRope(rope, a, { x: 50, y: 0 }, { dt: 1 / 60, slack: 1.1 });
+    expect(rope.points.length).toBe(short);
+  });
+
+  it("alternates face-on and edge-on links along the chain", () => {
+    const links = chainLinkShapes([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 20, y: 0 }]);
+    expect(links.map((l) => l.faceOn)).toEqual([true, false]);
+    expect(links[0]).toMatchObject({ x: 5, y: 0, angle: 0 });
+  });
+});
+
+describe("routeLink", () => {
+  const col = (left: number): ColumnBox => ({ left, right: left + 100, top: 20, anchorY: 42 });
+
+  it("draws neighbouring columns as a short straight link in the gap", () => {
+    const r = routeLink(col(0), col(116), true, 0);
+    expect(r.d).toBe("M100,42 L116,42");
+    expect(r.glyph).toEqual({ x: 108, y: 42 });
+  });
+
+  it("routes links that skip columns over their tops, stacked by lane", () => {
+    const r0 = routeLink(col(0), col(232), false, 0);
+    const r1 = routeLink(col(0), col(232), false, 1);
+    expect(r0.glyph.y).toBeLessThan(20);
+    expect(r1.glyph.y).toBeLessThan(r0.glyph.y);
+    expect(r0.d.startsWith("M100,42")).toBe(true);
+    expect(r0.d.endsWith("H232")).toBe(true);
+  });
+
+  it("gives overlapping routed links separate lanes, and disjoint ones the same", () => {
+    const lanes = assignLanes([
+      { id: 1, from: 0, to: 2 },
+      { id: 2, from: 0, to: 3 },
+      { id: 3, from: 3, to: 5 },
+    ]);
+    expect(lanes.get(1)).toBe(0);
+    expect(lanes.get(2)).toBe(1);
+    expect(lanes.get(3)).toBe(0);
   });
 });

@@ -1,48 +1,34 @@
 import { Link2 } from "lucide-react";
-import { useRef, type PointerEvent } from "react";
+import type { PointerEvent } from "react";
 import { useCanvas } from "../canvasContext";
 
 /**
- * A chain-link handle on a phase column header (§3.6).
- * Shown to editors only (viewers see links but no handles).
- * On pointer down, starts a chain that follows the pointer.
+ * The chain-link handle on a phase column header (§3.6), for editors only: pressing and dragging
+ * pulls a chain out of it to the phase that should wait on this one. The "Depends on…" picker
+ * stays the keyboard and screen-reader way to add a dependency, so the handle isn't focusable.
  */
 export function ChainHandle({ phaseId }: { phaseId: number }) {
   const c = useCanvas();
-  const btnRef = useRef<HTMLButtonElement>(null);
-
   if (!c.canEdit) return null;
+  const active = c.chain?.sourceId === phaseId;
 
-  function onPointerDown(e: PointerEvent) {
-    // Only the primary button starts the chain (mouse left-click, pen, touch).
-    if (e.button !== 0) return;
+  function onPointerDown(e: PointerEvent<HTMLSpanElement>) {
+    if (e.button !== 0 || c.chain) return;
     e.preventDefault();
-    const rect = btnRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    // Anchor the chain at the handle's position.
-    c.setChainSource({ phaseId, pointerX: rect.right, pointerY: rect.top + rect.height / 2 });
-  }
-
-  function onPointerUp(e: PointerEvent) {
-    if (c.chainSource?.phaseId === phaseId) {
-      e.preventDefault();
-      c.setChainSource(null);
-    }
+    c.startChain(phaseId, { x: e.clientX, y: e.clientY });
   }
 
   return (
-    <button
-      ref={btnRef}
-      type="button"
-      aria-label="Drag to link this phase to another"
+    <span
+      data-chain-handle={phaseId}
       title="Drag to a phase that waits on this one"
-      className="shrink-0 cursor-grab text-zinc-500 hover:text-zinc-200 active:cursor-grabbing"
+      aria-hidden
       onPointerDown={onPointerDown}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
-      tabIndex={-1}
+      className={`-mr-0.5 mt-0.5 shrink-0 cursor-grab touch-none rounded p-0.5 transition-colors active:cursor-grabbing ${
+        active ? "bg-indigo-500/20 text-indigo-300" : "text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
+      }`}
     >
       <Link2 size={14} />
-    </button>
+    </span>
   );
 }

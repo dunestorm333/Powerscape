@@ -1,5 +1,5 @@
 import type { PhaseDTO, TaskDTO } from "@powerscape/shared";
-import { ArrowLeft, ArrowRight, CircleCheck, Ellipsis, GripVertical, Link2, Pencil, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowRight, Ban, CircleCheck, Ellipsis, GripVertical, Link2, Pencil, Trash2, TriangleAlert } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useRef, useState, type DragEvent } from "react";
 import { insertionIndex, progressLabel } from "../../lib/phaseCanvas";
@@ -61,6 +61,19 @@ export function PhaseLane({
     }
     wasBlocked.current = phase.isBlocked;
   }, [phase.isBlocked]);
+
+  // While a chain is dragged (§3.6): phases it can link to light up, the others dim with the reason.
+  const chainReason = c.chainTargets?.get(phase.id);
+  const chainState =
+    c.chain === null || chainReason === undefined
+      ? null
+      : c.chain.sourceId === phase.id
+        ? "source"
+        : chainReason !== null
+          ? "blocked"
+          : c.chain.overId === phase.id
+            ? "over"
+            : "open";
 
   const draggingTask = c.drag?.kind === "task" ? c.drag : null;
   // Drop slots count the other tasks only: the dragged row stays (faded) where it was, so the
@@ -137,6 +150,14 @@ export function PhaseLane({
       className={`relative flex max-h-full w-[min(320px,calc(100vw-5rem))] shrink-0 flex-col rounded-xl border bg-zinc-900/70 ${
         complete ? "border-emerald-500/30" : phase.isBlocked ? "border-zinc-700 border-dashed" : "border-zinc-800"
       } ${c.drag?.kind === "phase" && c.drag.phaseId === phase.id ? "opacity-40" : ""} ${
+        chainState === "over"
+            ? "ring-2 ring-indigo-400 shadow-lg shadow-indigo-500/20"
+            : chainState === "open"
+              ? "ring-1 ring-indigo-400/40"
+              : chainState === "source"
+                ? "ring-1 ring-zinc-500"
+                : ""
+      } ${
         unlocked ? "ring-2 ring-emerald-400/70 transition-shadow duration-500 motion-reduce:transition-none" : ""
       }`}
     >
@@ -146,29 +167,41 @@ export function PhaseLane({
         </div>
       )}
 
+      {/* Dimmed with a scrim: the entrance animation owns the column's own opacity. */}
+      {chainState === "blocked" && chainReason && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-start justify-center rounded-xl bg-zinc-950/60 px-3 pt-24">
+          <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-zinc-800 px-2 py-0.5 text-xs text-zinc-300 ring-1 ring-zinc-700">
+            <Ban size={11} className="shrink-0" aria-hidden /> <span className="truncate">{chainReason}</span>
+          </span>
+        </div>
+      )}
+      {chainState === "over" && (
+        <div className="pointer-events-none absolute inset-x-3 top-24 z-20 flex justify-center">
+          <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-indigo-500 px-2 py-0.5 text-xs font-medium text-white shadow">
+            <Link2 size={11} className="shrink-0" aria-hidden /> <span className="truncate">Waits on {c.phases.find((p) => p.id === c.chain?.sourceId)?.name}</span>
+          </span>
+        </div>
+      )}
+
       <header className="space-y-2 border-b border-zinc-800 p-3">
         <div className="flex items-start gap-1.5">
           {c.canEdit && (
-            <>
-              <span
-                draggable
-                title="Drag to reorder phases"
-                onDragStart={(e) => {
-                  e.dataTransfer.effectAllowed = "move";
-                  e.dataTransfer.setData(PHASE_DRAG_TYPE, String(phase.id));
-                  e.dataTransfer.setData("text/plain", phase.name);
-                  if (sectionRef.current) e.dataTransfer.setDragImage(sectionRef.current, 24, 24);
-                  c.setDrag({ kind: "phase", phaseId: phase.id });
-                }}
-                onDragEnd={c.endDrag}
-                className="mt-0.5 -ml-1 cursor-grab text-zinc-600 hover:text-zinc-300 active:cursor-grabbing"
-                aria-hidden
-              >
-                <GripVertical size={16} />
-              </span>
-              {/* Chain-link handle for dependency dragging (§3.6) */}
-              <ChainHandle phaseId={phase.id} />
-            </>
+            <span
+              draggable
+              title="Drag to reorder phases"
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData(PHASE_DRAG_TYPE, String(phase.id));
+                e.dataTransfer.setData("text/plain", phase.name);
+                if (sectionRef.current) e.dataTransfer.setDragImage(sectionRef.current, 24, 24);
+                c.setDrag({ kind: "phase", phaseId: phase.id });
+              }}
+              onDragEnd={c.endDrag}
+              className="mt-0.5 -ml-1 cursor-grab text-zinc-600 hover:text-zinc-300 active:cursor-grabbing"
+              aria-hidden
+            >
+              <GripVertical size={16} />
+            </span>
           )}
           <div className="min-w-0 flex-1">
             {renaming ? (
@@ -204,6 +237,7 @@ export function PhaseLane({
               {phase.endDate && <span className="ml-1 text-zinc-500">· end from last task</span>}
             </div>
           </div>
+          <ChainHandle phaseId={phase.id} />
           {c.canEdit && (
             <Menu
               label={`Actions for phase ${phase.name}`}
