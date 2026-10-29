@@ -190,6 +190,7 @@ is the task's only priority: there is no separate low/medium/high/critical field
   - 🔵 Delegate (urgent + not important)
   - ⚪ Eliminate (neither)
 - Users can drag tasks between quadrants to reclassify. Moving a task into **Delegate** prompts (optionally) to reassign its owner.
+- Dropping a task on **Eliminate** in the project view's quadrant dock deletes it: its card catches fire, with flames ringing it and an orange glow, chars and crumbles to ash, and is then deleted with the usual Undo toast and no confirmation. With reduced motion it is just deleted. (Reclassify in the task menu still sets Eliminate without deleting.)
 
 #### SLA presets
 
@@ -1375,7 +1376,8 @@ shows the dependency while keeping the canvas compact.
       with its shift preview (dependent phases that would move, project extension), so the
       result and undo match the picker exactly. On confirm the chain pulls tight and shrinks into
       the compact link; on cancel it retracts
-- [ ] Compact link: a connected dependency is drawn as a hairline connector from the predecessor
+- [ ] Compact link: a connected dependency is drawn as a fine chain (the roadmap's chain style at
+      about three quarters of its size, in the amber and indigo colours of the focus view) from the predecessor
       column's right edge to the dependent column's left edge, with a single small chain-link
       glyph (about 12 px) at its midpoint, so it takes no extra space between columns. Links to
       phases in other lanes route around columns rather than across task cards. Waiting and
@@ -1402,6 +1404,9 @@ shows the dependency while keeping the canvas compact.
       so linked projects form single lines. Once chained onward its handle is in use until the link
       is removed. The server enforces this, and the Dependencies card follows it. Phases still allow
       several links
+- [ ] Spacing: phase columns sit 36 px apart so a short length of chain shows between neighbours,
+      and a link that skips columns routes over their tops with the same 12 px clearance from
+      the columns on every side
 - [ ] Reduced motion: with `prefers-reduced-motion`, the chain is drawn as a straight line with no
       sag, sway, tightening or retract animation, and connecting replaces it with the compact link
       straight away
@@ -1549,6 +1554,13 @@ can be removed in place.
 - **2026-10-29 — Dependencies look like chains everywhere.** Removing a phase link breaks its
   chain apart, and the roadmap's project dependency arrows become small chains. Added to
   Phase 3.6.
+- **2026-10-29 — Dropping a task on Eliminate burns and deletes it.** In the project view's
+  quadrant dock, the dropped task's card catches fire and crumbles to ash, then is deleted with
+  an Undo toast and no confirmation (the menu's Reclassify still sets Eliminate). Reduced motion
+  skips the animation.
+- **2026-10-29 — Phase links in the focus view use a finer chain.** They match the roadmap's
+  chain style but thinner, keep the focus view's colours, and sit in wider gaps between
+  columns. Added to Phase 3.6.
 
 - **2026-10-29 — Roadmap project bars grow into blocks that contain their phases.** Expanding
   a project makes its bar taller, with phases drawn inside it on the same lines as their labels
