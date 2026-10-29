@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BAR_H, BAR_Y, BLOCK_PAD, blockHeight, layoutRows, PHASE_ROW_H, PHASES_PAD, phaseGeometry, phaseLineTop, phasesWithTasks, ROW_H } from "./timelineRows";
+import { BAR_H, BAR_Y, BLOCK_PAD, blockHeight, layoutRows, PHASE_ROW_H, PHASES_PAD, phaseGeometry, phaseLineTop, phasesWithTasks, ROW_H, SUMMARY_LINES } from "./timelineRows";
 import { Scale } from "./timelineScale";
 
 describe("layoutRows", () => {
@@ -21,10 +21,12 @@ describe("layoutRows", () => {
     expect(phaseLineTop(l.byId.get(2)!, 2)).toBe(2 * ROW_H + 2 * PHASE_ROW_H);
   });
 
-  it("keeps one line for a loading or empty phase list", () => {
-    const l = layoutRows([1], () => 0);
-    expect(l.rows[0]!.lines).toBe(1);
-    expect(l.height).toBe(ROW_H + PHASE_ROW_H + PHASES_PAD);
+  it("keeps room for the label summary when there are few or no phases", () => {
+    for (const n of [0, 1]) {
+      const l = layoutRows([1], () => n);
+      expect(l.rows[0]!.lines).toBe(SUMMARY_LINES);
+      expect(l.height).toBe(ROW_H + SUMMARY_LINES * PHASE_ROW_H + PHASES_PAD);
+    }
   });
 });
 

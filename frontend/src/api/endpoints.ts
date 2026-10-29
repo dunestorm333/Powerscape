@@ -101,6 +101,7 @@ export const endpoints = {
     api<DependencyResultDTO>(`/api/projects/${successorId}/dependencies`, { method: "POST", body }),
   removeDependency: (projectId: number, depId: number) =>
     api<{ batchId: string }>(`/api/projects/${projectId}/dependencies/${depId}`, { method: "DELETE" }),
+  members: (projectId: number) => api<MemberDTO[]>(`/api/projects/${projectId}/members`),
   addMember: (projectId: number, body: MemberAddInput) =>
     api<MemberDTO[]>(`/api/projects/${projectId}/members`, { method: "POST", body }),
   removeMember: (projectId: number, userId: number) =>

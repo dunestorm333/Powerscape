@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { DependencyType, ProjectDetailDTO, ProjectDTO, ProjectRole, ProjectStatus } from "@powerscape/shared";
-import { Archive, Link2, Trash2, UserPlus } from "lucide-react";
+import { Archive, Crown, Link2, Trash2, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { useMoveProject } from "../../hooks/useMoveProject";
@@ -371,6 +371,8 @@ function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isAdmin: b
                   aria-label={`Role for ${m.displayName}`}
                   className="input w-auto py-1 text-xs"
                   value={m.role}
+                  disabled={m.isOwner}
+                  title={m.isOwner ? "Owners are always admins" : undefined}
                   onChange={(e) =>
                     add.mutate(
                       { userId: m.userId, role: e.target.value as ProjectRole },
@@ -384,6 +386,20 @@ function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isAdmin: b
                 </select>
                 <Button
                   variant="ghost"
+                  aria-label={m.isOwner ? `Remove ${m.displayName} as an owner` : `Make ${m.displayName} an owner`}
+                  aria-pressed={m.isOwner}
+                  title={m.isOwner ? "Owner (click to remove)" : "Make owner"}
+                  onClick={() =>
+                    add.mutate(
+                      { userId: m.userId, role: "admin", isOwner: !m.isOwner },
+                      { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) },
+                    )
+                  }
+                >
+                  <Crown size={14} className={m.isOwner ? "text-amber-400" : undefined} />
+                </Button>
+                <Button
+                  variant="ghost"
                   aria-label={`Remove ${m.displayName}`}
                   onClick={() => remove.mutate(m.userId, { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) })}
                 >
@@ -391,9 +407,7 @@ function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isAdmin: b
                 </Button>
               </div>
             ) : (
-              <Badge tone={m.userId === project.ownerId ? "indigo" : "zinc"}>
-                {m.userId === project.ownerId ? "Owner" : m.role}
-              </Badge>
+              <Badge tone={m.isOwner ? "amber" : "zinc"}>{m.isOwner ? "Owner" : m.role}</Badge>
             )}
           </li>
         ))}

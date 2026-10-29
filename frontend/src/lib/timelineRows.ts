@@ -15,6 +15,8 @@ export const PHASE_BAR_H = 16;
 export const PHASE_BAR_Y = (PHASE_ROW_H - PHASE_BAR_H) / 2;
 /** Space below the last phase line of an expanded row. */
 export const PHASES_PAD = 10;
+/** Lines the label column needs for an expanded project's summary (subscribers, tasks). */
+export const SUMMARY_LINES = 2;
 
 export interface RowLayout {
   projectId: number;
@@ -39,14 +41,14 @@ export interface RowsLayout {
 
 /**
  * Lays out rows top to bottom. `linesFor(id)` is null for a collapsed project, else the number
- * of phase lines to show (a loading or empty list still gets one line for its message).
+ * of phase lines to show; an expanded row gets at least SUMMARY_LINES so its label summary fits.
  */
 export function layoutRows(projectIds: readonly number[], linesFor: (id: number) => number | null): RowsLayout {
   const rows: RowLayout[] = [];
   let top = 0;
   projectIds.forEach((projectId, index) => {
     const n = linesFor(projectId);
-    const lines = n === null ? 0 : Math.max(1, n);
+    const lines = n === null ? 0 : Math.max(SUMMARY_LINES, n);
     const height = ROW_H + (lines > 0 ? lines * PHASE_ROW_H + PHASES_PAD : 0);
     rows.push({ projectId, index, top, height, barTop: top + BAR_Y, barCenter: top + ROW_H / 2, phasesTop: top + ROW_H, lines });
     top += height;

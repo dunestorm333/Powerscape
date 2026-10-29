@@ -199,8 +199,8 @@ describe("phase canvas logic", () => {
   it("offers members and subscribers as owners, defaulting to me", () => {
     const options = ownerOptions(
       [
-        { userId: 2, role: "editor", displayName: "Zed", email: "" },
-        { userId: 1, role: "admin", displayName: "Amy", email: "" },
+        { userId: 2, role: "editor", isOwner: false, displayName: "Zed", email: "" },
+        { userId: 1, role: "admin", isOwner: true, displayName: "Amy", email: "" },
       ],
       [
         { id: 1, projectId: 1, userId: 3, role: "reviewer", displayName: "Bob", email: "" },

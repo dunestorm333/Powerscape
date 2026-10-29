@@ -20,7 +20,9 @@ import { blockHeight, layoutRows, phasesWithTasks } from "../../lib/timelineRows
 import { bands, computeRange, Scale, shortDate, ticks, type Zoom } from "../../lib/timelineScale";
 import { useMe } from "../../queries/useAuth";
 import { usePhaseLists, type PhaseListState } from "../../queries/usePhases";
-import { useProjects } from "../../queries/useProjects";
+import { useUsers } from "../../queries/useTeam";
+import { taskMembers } from "../../lib/taskMembers";
+import { useProjectOwnerIds, useProjects } from "../../queries/useProjects";
 import { useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText } from "../shared/ui";
 import { DependencyArrow } from "./DependencyArrow";
@@ -175,7 +177,7 @@ function TimelineControls({ onToday, onCreate }: { onToday: () => void; onCreate
   );
 }
 
-function phasesState(s: PhaseListState | undefined): "loading" | "error" | "ready" {
+function loadState(s: PhaseListState | undefined): "loading" | "error" | "ready" {
   if (s?.data) return "ready";
   return s?.isError ? "error" : "loading";
 }
@@ -214,6 +216,20 @@ function TimelineCanvas({
   const expandedIds = useMemo(() => projects.filter((p) => expanded.has(p.id)).map((p) => p.id), [projects, expanded]);
   const phaseStates = usePhaseLists(expandedIds);
   const phaseLists = useMemo(() => new Map(expandedIds.map((id, i) => [id, phaseStates[i]])), [expandedIds, phaseStates]);
+  const users = useUsers();
+  const ownerIds = useProjectOwnerIds(expandedIds);
+  // Each expanded project's owners and task owners, from the phase lists already loaded for the sub-bars.
+  const members = useMemo(
+    () =>
+      new Map(
+        expandedIds.map((id, i) => {
+          const tasks = phaseLists.get(id)?.data?.tasks;
+          const owners = ownerIds[i];
+          return [id, tasks && owners && users.data ? taskMembers(tasks, users.data, owners) : undefined];
+        }),
+      ),
+    [expandedIds, phaseLists, ownerIds, users.data],
+  );
 
   // Every vertical position below comes from this layout.
   const layout = useMemo(
@@ -445,8 +461,8 @@ function TimelineCanvas({
                   project={p}
                   height={row.height}
                   expanded={expanded.has(p.id)}
-                  phases={state?.data && phasesWithTasks(state.data.phases)}
-                  phasesState={phasesState(state)}
+                  members={members.get(p.id)}
+                  membersState={users.isError ? "error" : users.data ? loadState(state) : "loading"}
                   active={active?.project.id === p.id}
                   transition={rowTransition}
                   onToggle={toggleExpanded}
@@ -569,7 +585,7 @@ function TimelineCanvas({
                       projectName={p.name}
                       color={p.colorTag}
                       phases={state?.data && phasesWithTasks(state.data.phases)}
-                      state={phasesState(state)}
+                      state={loadState(state)}
                       row={row}
                       scale={scale}
                       today={today}

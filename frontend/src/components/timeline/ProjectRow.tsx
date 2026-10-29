@@ -1,10 +1,15 @@
-import type { PhaseDTO, ProjectListItemDTO } from "@powerscape/shared";
-import { ChevronRight, Lock, Pin } from "lucide-react";
+import type { ProjectListItemDTO } from "@powerscape/shared";
+import { ChevronRight, CircleCheck, Lock, Pin, Users } from "lucide-react";
 import { motion, type Transition } from "motion/react";
 import { memo, type KeyboardEvent, type PointerEvent } from "react";
 import { instant, shiftTransition } from "../../lib/animations";
+import type { TaskMember } from "../../lib/taskMembers";
 import { fillWidth, progressText, type ScheduleStatus } from "../../lib/timelineProgress";
 import { BAR_H, PHASE_ROW_H, ROW_H } from "../../lib/timelineRows";
+import { Avatar } from "../projects/TaskRow";
+
+/** Member chips shown in an expanded label; a "+n" beside them covers the rest. */
+const MAX_CHIPS = 2;
 
 export interface BarHandlers {
   onPointerDown: (e: PointerEvent<SVGGElement>) => void;
@@ -23,14 +28,15 @@ export const canEdit = (p: { myRole: string; status: string }) => p.myRole !== "
 
 /**
  * The label block left of a project's bar (§2.1): toggle to show its phases, colour dot, title,
- * progress and up to three lines of description; when expanded, one line per phase below.
+ * progress and up to three lines of description; when expanded, a summary below: who owns its
+ * tasks and how many are done (the phases themselves are on the sub-bars).
  */
 export const ProjectLabel = memo(function ProjectLabel({
   project: p,
   height,
   expanded,
-  phases,
-  phasesState,
+  members,
+  membersState,
   active,
   transition,
   onToggle,
@@ -39,14 +45,14 @@ export const ProjectLabel = memo(function ProjectLabel({
   project: ProjectListItemDTO;
   height: number;
   expanded: boolean;
-  phases: PhaseDTO[] | undefined;
-  phasesState: "loading" | "error" | "ready";
+  members: TaskMember[] | undefined;
+  membersState: "loading" | "error" | "ready";
   active: boolean;
   transition: Transition;
   onToggle: (projectId: number) => void;
   onOpen: (projectId: number) => void;
 }) {
-  const phaseListId = `timeline-phases-${p.id}`;
+  const summaryId = `timeline-summary-${p.id}`;
   return (
     <motion.div
       layout="position"
@@ -60,7 +66,7 @@ export const ProjectLabel = memo(function ProjectLabel({
           type="button"
           onClick={() => onToggle(p.id)}
           aria-expanded={expanded}
-          aria-controls={expanded ? phaseListId : undefined}
+          aria-controls={expanded ? summaryId : undefined}
           aria-label={`${expanded ? "Hide" : "Show"} phases of ${p.name}`}
           title={expanded ? "Hide phases" : "Show phases"}
           className="flex w-8 shrink-0 items-center justify-center text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
@@ -91,32 +97,55 @@ export const ProjectLabel = memo(function ProjectLabel({
         </button>
       </div>
       {expanded && (
-        // The sub-bars on the timeline carry the full, focusable descriptions; these lines are a
-        // visual index that stays in view when the timeline scrolls sideways.
-        <ul id={phaseListId} aria-hidden className="pr-4 pl-10 text-xs text-zinc-400">
-          {phasesState === "ready" && phases?.length === 0 ? (
-            <li className="flex items-center text-zinc-500" style={{ height: PHASE_ROW_H }}>
-              No phases with tasks
-            </li>
-          ) : phasesState === "ready" && phases ? (
-            phases.map((ph) => (
-              <li key={ph.id} className="flex items-center gap-2" style={{ height: PHASE_ROW_H }}>
-                <span className="truncate">{ph.name}</span>
-                <span className="ml-auto shrink-0 text-zinc-500 tabular-nums">
-                  {ph.progress.percent === null ? "—" : `${ph.progress.percent}%`}
-                </span>
-              </li>
-            ))
-          ) : (
-            <li className="flex items-center text-zinc-500" style={{ height: PHASE_ROW_H }}>
-              {phasesState === "error" ? "Couldn't load phases" : "Loading phases…"}
-            </li>
-          )}
+        <ul id={summaryId} className="pr-4 pl-10 text-xs text-zinc-400">
+          <li className="flex min-w-0 items-center gap-2" style={{ height: PHASE_ROW_H }}>
+            <Users size={14} className="shrink-0 text-zinc-500" aria-label="Members" />
+            <MemberSummary members={members} state={membersState} />
+          </li>
+          <li className="flex items-center gap-2" style={{ height: PHASE_ROW_H }}>
+            <CircleCheck size={14} className="shrink-0 text-zinc-500" aria-hidden />
+            {p.progress.total === 0 ? (
+              <span className="text-zinc-500">No tasks</span>
+            ) : (
+              <span className="tabular-nums">
+                {p.progress.done} of {p.progress.total} tasks done
+              </span>
+            )}
+          </li>
         </ul>
       )}
     </motion.div>
   );
 });
+
+function MemberSummary({ members, state }: { members: TaskMember[] | undefined; state: "loading" | "error" | "ready" }) {
+  if (state !== "ready" || !members) {
+    return <span className="text-zinc-500">{state === "error" ? "Couldn't load members" : "Loading…"}</span>;
+  }
+  if (members.length === 0) return <span className="text-zinc-500">No members</span>;
+  const title = members
+    .map((m) => `${m.name}${m.isOwner ? " (owner)" : ""}, ${m.tasks} task${m.tasks === 1 ? "" : "s"}`)
+    .join("; ");
+  const rest = members.length - MAX_CHIPS;
+  return (
+    <span className="flex min-w-0 items-center gap-1.5" title={title}>
+      {members.slice(0, MAX_CHIPS).map((m) => (
+        // Owners get a gold border around their name.
+        <span
+          key={m.id}
+          className={`flex min-w-0 items-center gap-1 rounded-full border py-px pr-2 pl-px ${
+            m.isOwner ? "border-amber-400" : "border-zinc-700"
+          }`}
+        >
+          <Avatar name={m.name} />
+          <span className="truncate">{m.name}</span>
+        </span>
+      ))}
+      {rest > 0 && <span className="shrink-0 text-zinc-500 tabular-nums">+{rest}</span>}
+      <span className="sr-only">: {title}</span>
+    </span>
+  );
+}
 
 /**
  * A project's bar, filled to its overall progress (done ÷ all tasks across its phases), with a

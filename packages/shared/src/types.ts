@@ -181,6 +181,8 @@ export interface DependencyDTO {
 export interface MemberDTO {
   userId: number;
   role: ProjectRole;
+  /** Owners (the primary owner plus any co-owners) are always project admins. */
+  isOwner: boolean;
   displayName: string;
   email: string;
 }

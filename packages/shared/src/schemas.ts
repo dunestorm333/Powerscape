@@ -99,6 +99,8 @@ export const dependencyCreateSchema = z.object({
 export const memberAddSchema = z.object({
   userId: z.number().int().positive(),
   role: projectRole,
+  /** Omitted keeps the member's current ownership; true needs role admin. */
+  isOwner: z.boolean().optional(),
 });
 
 export type LoginInput = z.input<typeof loginSchema>;

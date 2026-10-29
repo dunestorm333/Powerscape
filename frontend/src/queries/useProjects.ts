@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   DependencyCreateInput,
   MemberAddInput,
+  MemberDTO,
   ProjectChangeDTO,
   ProjectCreateInput,
   ProjectDetailDTO,
@@ -14,6 +15,7 @@ export const projectKeys = {
   all: ["projects"] as const,
   list: () => [...projectKeys.all, "list"] as const,
   detail: (id: number) => [...projectKeys.all, "detail", id] as const,
+  members: (id: number) => [...projectKeys.all, "members", id] as const,
 };
 
 export function useProjects() {
@@ -22,6 +24,26 @@ export function useProjects() {
 
 export function useProject(id: number) {
   return useQuery({ queryKey: projectKeys.detail(id), queryFn: () => endpoints.project(id) });
+}
+
+/**
+ * Ids of each project's owners, for the roadmap's expanded projects. Under projectKeys.all, so a
+ * member change refreshes them. Undefined while a project's members load or fail to.
+ */
+export function useProjectOwnerIds(projectIds: readonly number[]): (number[] | undefined)[] {
+  return useQueries({
+    queries: projectIds.map((id) => ({
+      queryKey: projectKeys.members(id),
+      queryFn: () => endpoints.members(id),
+      staleTime: 30_000,
+    })),
+    combine: combineOwnerIds,
+  });
+}
+
+// Module-level so TanStack Query keeps the combined result stable until a query changes.
+function combineOwnerIds(results: { data?: MemberDTO[] }[]): (number[] | undefined)[] {
+  return results.map((r) => r.data?.filter((m) => m.isOwner).map((m) => m.userId));
 }
 
 function useInvalidateProjects() {

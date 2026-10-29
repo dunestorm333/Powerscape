@@ -74,6 +74,46 @@ describe("project CRUD and access", () => {
     expect(res.statusCode).toBe(409);
   });
 
+  it("lets admins mark members as co-owners, who stay admins", async () => {
+    const alice = await createUser(ctx, "alice@example.com");
+    const bob = await createUser(ctx, "bob@example.com");
+    const id = await createProject(ctx, alice.cookie, "Alpha", "2026-01-05", "2026-01-09");
+    const members = async () =>
+      (await as(ctx, alice.cookie, { method: "GET", url: `/api/projects/${id}/members` })).json() as { userId: number; isOwner: boolean }[];
+
+    // The primary owner is flagged from the start; a plain member isn't.
+    await as(ctx, alice.cookie, { method: "POST", url: `/api/projects/${id}/members`, payload: { userId: bob.id, role: "editor" } });
+    expect((await members()).map((m) => [m.userId, m.isOwner])).toEqual([[alice.id, true], [bob.id, false]]);
+
+    // Owners must be admins.
+    const asEditor = await as(ctx, alice.cookie, {
+      method: "POST",
+      url: `/api/projects/${id}/members`,
+      payload: { userId: bob.id, role: "editor", isOwner: true },
+    });
+    expect(asEditor.statusCode).toBe(409);
+    await as(ctx, alice.cookie, {
+      method: "POST",
+      url: `/api/projects/${id}/members`,
+      payload: { userId: bob.id, role: "admin", isOwner: true },
+    });
+    expect((await members()).find((m) => m.userId === bob.id)?.isOwner).toBe(true);
+
+    // Omitting isOwner keeps it, and a co-owner can't be demoted below admin.
+    const demote = await as(ctx, alice.cookie, { method: "POST", url: `/api/projects/${id}/members`, payload: { userId: bob.id, role: "viewer" } });
+    expect(demote.statusCode).toBe(409);
+
+    // Ownership can be taken away again, but not from the primary owner.
+    await as(ctx, alice.cookie, { method: "POST", url: `/api/projects/${id}/members`, payload: { userId: bob.id, role: "admin", isOwner: false } });
+    expect((await members()).find((m) => m.userId === bob.id)?.isOwner).toBe(false);
+    const stripPrimary = await as(ctx, alice.cookie, {
+      method: "POST",
+      url: `/api/projects/${id}/members`,
+      payload: { userId: alice.id, role: "admin", isOwner: false },
+    });
+    expect(stripPrimary.statusCode).toBe(409);
+  });
+
   it("archives instead of deleting and hides archived projects by default", async () => {
     const id = await createProject(ctx, ctx.admin, "Alpha", "2026-01-05", "2026-01-09");
     await as(ctx, ctx.admin, { method: "DELETE", url: `/api/projects/${id}` });

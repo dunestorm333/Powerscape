@@ -86,8 +86,8 @@ export function projectRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   });
 
   app.post<IdParams>("/api/projects/:id/members", async (req) => {
-    const { userId, role } = memberAddSchema.parse(req.body);
-    return addMember(db, requireUser(req), parseId(req.params.id), userId, role);
+    const { userId, role, isOwner } = memberAddSchema.parse(req.body);
+    return addMember(db, requireUser(req), parseId(req.params.id), userId, role, isOwner);
   });
 
   app.delete<{ Params: { id: string; userId: string } }>("/api/projects/:id/members/:userId", async (req) =>
