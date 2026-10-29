@@ -62,7 +62,7 @@ export function usePhaseUndo(projectId: number) {
 
 /**
  * Toast after a write, with Undo for its batch. Mentions phases shifted by the change and a phase
- * that now ends after the project (the confirmation dialog for both comes with phase dependencies).
+ * that now ends after the project (writes that the user confirmed first go through usePhaseShift).
  */
 export function useWriteToast(projectId: number) {
   const toast = useUiStore((s) => s.toast);
@@ -161,6 +161,41 @@ export function useUpdateTask(projectId: number) {
   return useMutation({
     mutationFn: ({ id, input }: { id: number; input: TaskUpdateInput }) => endpoints.updateTask(id, input),
     onMutate: ({ id, input }) => applyOptimistic(qc, projectId, optimisticTaskEdit(id, input)),
+    onError: (_err, _vars, context) => rollback(qc, projectId, context),
+    onSettled: () => invalidateProject(qc, projectId),
+  });
+}
+
+// ---- Shifting phases and phase dependencies (§2.4) ----
+
+/** Applies a phase move (its start, all its tasks, and dependents pushed later). */
+export function useMovePhase(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, startDate }: { id: number; startDate: string }) => endpoints.movePhase(id, startDate),
+    onSettled: () => invalidateProject(qc, projectId),
+  });
+}
+
+export function useAddPhaseDependency(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ phaseId, predecessorId }: { phaseId: number; predecessorId: number }) =>
+      endpoints.addPhaseDependency(phaseId, predecessorId),
+    onSettled: () => invalidateProject(qc, projectId),
+  });
+}
+
+export function useRemovePhaseDependency(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ phaseId, dependencyId }: { phaseId: number; dependencyId: number }) =>
+      endpoints.removePhaseDependency(phaseId, dependencyId),
+    onMutate: ({ dependencyId }) =>
+      applyOptimistic(qc, projectId, (list) => ({
+        ...list,
+        dependencies: list.dependencies.filter((d) => d.id !== dependencyId),
+      })),
     onError: (_err, _vars, context) => rollback(qc, projectId, context),
     onSettled: () => invalidateProject(qc, projectId),
   });

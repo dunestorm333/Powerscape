@@ -1,0 +1,141 @@
+/*
+ * Human-readable text and link targets for in-app notifications (PROJECT_PLAN.md §2.5, §2.4,
+ * §2.6). Payloads are JSON written by the backend (notificationService.ts, phaseEvents.ts,
+ * slaJob.ts) and typed `unknown` here: every field is read defensively, and a type this build
+ * doesn't know yet still gets a sensible line instead of breaking the list.
+ */
+import type { NotificationDTO } from "@powerscape/shared";
+
+export interface NotificationText {
+  title: string;
+  /** Secondary line (project name, dates), or null. */
+  detail: string | null;
+  tone: "info" | "success" | "warning" | "danger";
+}
+
+/** Where clicking a notification goes: a project, optionally a phase or task in it. */
+export interface NotificationTarget {
+  projectId: number;
+  phaseId?: number;
+  taskId?: number;
+}
+
+type Payload = Record<string, unknown>;
+
+function payloadOf(n: Pick<NotificationDTO, "payload">): Payload {
+  return n.payload !== null && typeof n.payload === "object" && !Array.isArray(n.payload) ? (n.payload as Payload) : {};
+}
+
+const str = (p: Payload, key: string): string | null => {
+  const v = p[key];
+  return typeof v === "string" && v.trim() !== "" ? v : null;
+};
+
+const id = (p: Payload, key: string): number | null => {
+  const v = p[key];
+  return typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null;
+};
+
+/** "3 Nov 2026" from an ISO date, or the input when it isn't one. */
+export function shortDay(date: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
+}
+
+/** "project_schedule_conflict" -> "Project schedule conflict". */
+function humanise(type: string): string {
+  const words = type.replace(/[_-]+/g, " ").trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : "Update";
+}
+
+export function notificationText(n: Pick<NotificationDTO, "type" | "payload">): NotificationText {
+  const p = payloadOf(n);
+  const project = str(p, "projectName");
+  const quoted = (s: string | null, fallback: string) => (s ? `“${s}”` : fallback);
+
+  switch (n.type) {
+    case "project_started":
+      return { title: `${quoted(project, "A project")} has started`, detail: null, tone: "info" };
+    case "project_completed":
+      return { title: `${quoted(project, "A project")} is complete`, detail: null, tone: "success" };
+    case "project_delayed": {
+      const oldEnd = str(p, "oldEnd");
+      const newEnd = str(p, "newEnd");
+      const cause = str(p, "causeProjectName");
+      const dates = oldEnd && newEnd ? `Now ends ${shortDay(newEnd)} (was ${shortDay(oldEnd)})` : null;
+      const because = cause ? `because ${quoted(cause, "")} moved` : null;
+      return {
+        title: `${quoted(project, "A project")} was pushed back`,
+        detail: [dates, because].filter(Boolean).join(", ") || null,
+        tone: "warning",
+      };
+    }
+    case "phase_unblocked": {
+      const phase = str(p, "phaseName");
+      return { title: `${quoted(phase, "A phase")} is ready to start`, detail: project, tone: "success" };
+    }
+    case "task_sla_at_risk": {
+      const task = str(p, "taskTitle");
+      const due = str(p, "slaDueDate");
+      return {
+        title: `${quoted(task, "A task")} is at risk of missing its SLA`,
+        detail: [project, due ? `SLA due ${shortDay(due)}` : null].filter(Boolean).join(" · ") || null,
+        tone: "warning",
+      };
+    }
+    case "task_sla_breached": {
+      const task = str(p, "taskTitle");
+      const due = str(p, "slaDueDate");
+      return {
+        title: `${quoted(task, "A task")} breached its SLA`,
+        detail: [project, due ? `SLA was due ${shortDay(due)}` : null].filter(Boolean).join(" · ") || null,
+        tone: "danger",
+      };
+    }
+    case "project_paused":
+      return { title: `${quoted(project, "A project")} was paused`, detail: null, tone: "warning" };
+    case "project_resumed":
+      return { title: `${quoted(project, "A project")} was resumed`, detail: null, tone: "info" };
+    default:
+      // Types added later (e.g. schedule conflicts): a readable label and the project, if any.
+      return { title: humanise(String(n.type)), detail: project, tone: "info" };
+  }
+}
+
+/** Where a notification leads, from its payload and entity; null when it names no project. */
+export function notificationTarget(n: Pick<NotificationDTO, "entityType" | "entityId" | "payload">): NotificationTarget | null {
+  const p = payloadOf(n);
+  const projectId = id(p, "projectId") ?? (n.entityType === "project" ? n.entityId : null);
+  if (projectId === null) return null;
+  const taskId = id(p, "taskId") ?? (n.entityType === "task" ? n.entityId : null);
+  if (taskId !== null) return { projectId, taskId };
+  const phaseId = id(p, "phaseId") ?? (n.entityType === "phase" ? n.entityId : null);
+  if (phaseId !== null) return { projectId, phaseId };
+  return { projectId };
+}
+
+/** "just now", "5 min ago", "3 h ago", "2 d ago", then the date. */
+export function relativeTime(createdAt: string, now: number): string {
+  const then = Date.parse(createdAt);
+  if (Number.isNaN(then)) return "";
+  const s = Math.max(0, Math.round((now - then) / 1000));
+  if (s < 60) return "just now";
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} h ago`;
+  const d = Math.floor(h / 24);
+  if (d < 7) return `${d} d ago`;
+  return new Date(then).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** Accessible name of the bell: "Notifications, 3 unread". */
+export function bellLabel(unread: number): string {
+  return unread > 0 ? `Notifications, ${unread} unread` : "Notifications";
+}
+
+/** Text for the bell's badge: the count, capped at "99+". */
+export function badgeText(unread: number): string | null {
+  if (unread <= 0) return null;
+  return unread > 99 ? "99+" : String(unread);
+}

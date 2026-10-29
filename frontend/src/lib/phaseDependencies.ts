@@ -1,0 +1,99 @@
+/*
+ * Pure logic for phase dependencies in the focus view (PROJECT_PLAN.md §2.4): which phases can
+ * be added as a predecessor, the predecessor/successor chips of a phase, and a client-side
+ * preview of what adding a dependency would shift (the API applies it directly, without a
+ * preview endpoint, so the confirmation is computed here with the shared scheduler, the same
+ * engine the server runs).
+ */
+import {
+  isPhaseComplete,
+  shiftDependentPhases,
+  wouldCreateCycle,
+  type PhaseDependencyDTO,
+  type PhaseDTO,
+  type PhaseShiftResult,
+  type TaskDTO,
+  type WorkingCalendar,
+} from "@powerscape/shared";
+
+type PhaseLike = Pick<PhaseDTO, "id" | "name" | "orderIndex" | "progress">;
+type Dep = Pick<PhaseDependencyDTO, "id" | "sourcePhaseId" | "targetPhaseId">;
+
+const byOrder = (a: Pick<PhaseDTO, "orderIndex" | "id">, b: Pick<PhaseDTO, "orderIndex" | "id">) =>
+  a.orderIndex - b.orderIndex || a.id - b.id;
+
+export interface PredecessorOption<P extends PhaseLike = PhaseLike> {
+  phase: P;
+  /** Set when choosing this phase can't work; the option is shown disabled with this reason. */
+  disabledReason: string | null;
+}
+
+/**
+ * Phases that `phaseId` could depend on, in phase order: every other phase of the project that
+ * isn't already a predecessor. Phases downstream of it are listed but disabled, since linking
+ * them would create a loop (the API rejects that too, and its message is shown if it does).
+ */
+export function predecessorOptions<P extends PhaseLike>(
+  phaseId: number,
+  phases: readonly P[],
+  dependencies: readonly Dep[],
+): PredecessorOption<P>[] {
+  const existing = new Set(dependencies.filter((d) => d.targetPhaseId === phaseId).map((d) => d.sourcePhaseId));
+  const edges = dependencies.map((d) => ({ sourceProjectId: d.sourcePhaseId, targetProjectId: d.targetPhaseId }));
+  return [...phases]
+    .filter((p) => p.id !== phaseId && !existing.has(p.id))
+    .sort(byOrder)
+    .map((phase) => ({
+      phase,
+      disabledReason: wouldCreateCycle(edges, phase.id, phaseId) ? "it already depends on this phase" : null,
+    }));
+}
+
+export interface DependencyChip<P extends PhaseLike = PhaseLike> {
+  dependencyId: number;
+  phase: P;
+  complete: boolean;
+}
+
+export interface PhaseLinks<P extends PhaseLike = PhaseLike> {
+  /** Phases this one waits for: incomplete ones first (they are what blocks it), then phase order. */
+  predecessors: DependencyChip<P>[];
+  /** Phases waiting for this one, in phase order. */
+  successors: DependencyChip<P>[];
+}
+
+export function phaseLinks<P extends PhaseLike>(phaseId: number, phases: readonly P[], dependencies: readonly Dep[]): PhaseLinks<P> {
+  const byId = new Map(phases.map((p) => [p.id, p]));
+  const chip = (dependencyId: number, id: number): DependencyChip<P> | null => {
+    const phase = byId.get(id);
+    return phase ? { dependencyId, phase, complete: isPhaseComplete(phase.progress) } : null;
+  };
+  const predecessors = dependencies
+    .filter((d) => d.targetPhaseId === phaseId)
+    .map((d) => chip(d.id, d.sourcePhaseId))
+    .filter((c): c is DependencyChip<P> => c !== null)
+    .sort((a, b) => Number(a.complete) - Number(b.complete) || byOrder(a.phase, b.phase));
+  const successors = dependencies
+    .filter((d) => d.sourcePhaseId === phaseId)
+    .map((d) => chip(d.id, d.targetPhaseId))
+    .filter((c): c is DependencyChip<P> => c !== null)
+    .sort((a, b) => byOrder(a.phase, b.phase));
+  return { predecessors, successors };
+}
+
+/**
+ * What adding `predecessorId -> successorId` would shift: the successor (and everything after
+ * it) is pushed to start after the predecessor ends, carrying its tasks by working days. Mirrors
+ * the server, which shifts downstream of the predecessor once the link exists.
+ */
+export function previewDependencyAdd(
+  successorId: number,
+  predecessorId: number,
+  phases: readonly Pick<PhaseDTO, "id" | "startDate" | "endDate">[],
+  tasks: readonly Pick<TaskDTO, "id" | "phaseId" | "startDate" | "dueDate">[],
+  dependencies: readonly Pick<PhaseDependencyDTO, "sourcePhaseId" | "targetPhaseId">[],
+  cal: WorkingCalendar,
+): PhaseShiftResult {
+  const deps = [...dependencies, { sourcePhaseId: predecessorId, targetPhaseId: successorId }];
+  return shiftDependentPhases([predecessorId], phases, tasks, deps, cal);
+}

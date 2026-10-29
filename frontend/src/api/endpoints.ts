@@ -10,13 +10,21 @@ import type {
   MemberDTO,
   MoveInput,
   MoveResultDTO,
+  NotificationDTO,
+  NotificationListDTO,
   PhaseCreateInput,
+  PhaseDependencyDTO,
+  PhaseMoveResultDTO,
   PhaseDateChange,
   PhaseDTO,
   PhaseListDTO,
   PhaseUpdateInput,
   StakeholderDTO,
+  StakeholderRole,
   TaskCreateInput,
+  TaskDatesInput,
+  TaskStakeholderListDTO,
+  TaskStakeholderSetInput,
   TaskDateChange,
   TaskDTO,
   TaskUpdateInput,
@@ -48,6 +56,18 @@ export interface PhaseWriteResultDTO {
 
 export interface TaskWriteResultDTO extends PhaseWriteResultDTO {
   task: TaskDTO;
+}
+
+/** POST /api/phases/:id/move(/preview): the shift, the touched phases as they are (or would be). */
+export type PhaseMoveWriteDTO = PhaseMoveResultDTO & { phases: PhaseDTO[] };
+
+/** POST /api/phases/:id/dependencies: the link plus what it shifted. */
+export interface PhaseDependencyWriteDTO extends PhaseWriteResultDTO {
+  dependency: PhaseDependencyDTO;
+}
+
+export interface TaskStakeholderWriteDTO extends TaskStakeholderListDTO {
+  batchId: string | null;
 }
 
 export const endpoints = {
@@ -105,7 +125,46 @@ export const endpoints = {
     api<TaskWriteResultDTO>(`/api/projects/${projectId}/tasks`, { method: "POST", body }),
   updateTask: (id: number, body: TaskUpdateInput) => api<TaskWriteResultDTO>(`/api/tasks/${id}`, { method: "PATCH", body }),
   deleteTask: (id: number) => api<PhaseWriteResultDTO>(`/api/tasks/${id}`, { method: "DELETE" }),
+  previewTaskDates: (id: number, body: TaskDatesInput) =>
+    api<PhaseMoveWriteDTO>(`/api/tasks/${id}/dates/preview`, { method: "POST", body }),
+
+  // Shifting phases and phase dependencies
+  previewPhaseMove: (id: number, startDate: string) =>
+    api<PhaseMoveWriteDTO>(`/api/phases/${id}/move/preview`, { method: "POST", body: { startDate } }),
+  movePhase: (id: number, startDate: string) =>
+    api<PhaseMoveWriteDTO & { batchId: string }>(`/api/phases/${id}/move`, { method: "POST", body: { startDate } }),
+  addPhaseDependency: (phaseId: number, predecessorId: number) =>
+    api<PhaseDependencyWriteDTO>(`/api/phases/${phaseId}/dependencies`, { method: "POST", body: { predecessorId } }),
+  removePhaseDependency: (phaseId: number, depId: number) =>
+    api<{ phases: PhaseDTO[]; batchId: string }>(`/api/phases/${phaseId}/dependencies/${depId}`, { method: "DELETE" }),
+
+  // Stakeholders (§6.1 STAKEHOLDERS)
   stakeholders: (projectId: number) => api<StakeholderDTO[]>(`/api/projects/${projectId}/stakeholders`),
+  setStakeholder: (projectId: number, userId: number, role: StakeholderRole) =>
+    api<{ stakeholder: StakeholderDTO; batchId: string | null }>(`/api/projects/${projectId}/stakeholders`, {
+      method: "POST",
+      body: { userId, role },
+    }),
+  removeStakeholder: (projectId: number, userId: number) =>
+    api<{ batchId: string }>(`/api/projects/${projectId}/stakeholders/${userId}`, { method: "DELETE" }),
+  taskStakeholders: (taskId: number) => api<TaskStakeholderListDTO>(`/api/tasks/${taskId}/stakeholders`),
+  setTaskStakeholder: (taskId: number, body: TaskStakeholderSetInput) =>
+    api<TaskStakeholderWriteDTO>(`/api/tasks/${taskId}/stakeholders`, { method: "POST", body }),
+  removeTaskStakeholder: (taskId: number, userId: number) =>
+    api<TaskStakeholderWriteDTO>(`/api/tasks/${taskId}/stakeholders/${userId}`, { method: "DELETE" }),
+
+  // Notifications (§6.1 NOTIFICATIONS)
+  notifications: (params: { unread?: boolean; before?: number; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (params.unread) q.set("unread", "1");
+    if (params.before !== undefined) q.set("before", String(params.before));
+    if (params.limit !== undefined) q.set("limit", String(params.limit));
+    const qs = q.toString();
+    return api<NotificationListDTO>(`/api/notifications${qs ? `?${qs}` : ""}`);
+  },
+  markNotification: (id: number, read = true) =>
+    api<NotificationDTO>(`/api/notifications/${id}`, { method: "PATCH", body: { read } }),
+  markAllNotificationsRead: () => api<{ updated: number }>("/api/notifications/read-all", { method: "POST" }),
 
   undo: (batchId: string) => api<UndoResultDTO>(`/api/audit/batches/${batchId}/undo`, { method: "POST" }),
 };
