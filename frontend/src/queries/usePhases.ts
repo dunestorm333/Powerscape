@@ -105,6 +105,7 @@ export function useWriteToast(projectId: number) {
     const parts = [message];
     if (shifted > 0) parts.push(`${shifted} phase${shifted === 1 ? "" : "s"} shifted`);
     if (result?.exceedsProjectEnd) parts.push("a phase now ends after the project");
+    if (result?.projectStartChange) parts.push(`project now starts ${result.projectStartChange.newStart}`);
     toast({
       message: parts.join(" · "),
       action: result?.batchId

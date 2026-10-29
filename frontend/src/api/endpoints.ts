@@ -52,6 +52,8 @@ export interface PhaseWriteResultDTO {
   taskChanges: TaskDateChange[];
   phases: PhaseDTO[];
   exceedsProjectEnd: boolean;
+  /** Set when a task now starts before the project, which moved its start earlier to match. */
+  projectStartChange?: { oldStart: string; newStart: string } | null;
   batchId: string;
 }
 

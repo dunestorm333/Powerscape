@@ -427,6 +427,42 @@ describe("tasks", () => {
   });
 });
 
+describe("project start follows its earliest task", () => {
+  const project = async () =>
+    ((await as(ctx, ctx.admin, { method: "GET", url: `/api/projects/${pid}` })).json() as { project: { startDate: string; predictedEndDate: string } }).project;
+
+  it("moves earlier when a task starts before it, without carrying other tasks, and undoes", async () => {
+    const a = await mkTask(general, "2030-01-08", "2030-01-11");
+    const edit = (await (await patch(a.task.id, { startDate: "2029-12-20", dueDate: "2029-12-28" })).json()) as TaskResultDTO;
+    expect(edit.projectStartChange).toEqual({ oldStart: "2030-01-07", newStart: "2029-12-20" });
+    expect(await project()).toMatchObject({ startDate: "2029-12-20", predictedEndDate: "2030-03-29" });
+    expect((await phase(general)).startDate).toBe("2029-12-20");
+
+    // Moving it back later does not shrink the project.
+    const later = (await (await patch(a.task.id, { startDate: "2030-01-08", dueDate: "2030-01-11" })).json()) as TaskResultDTO;
+    expect(later.projectStartChange).toBeNull();
+    expect((await project()).startDate).toBe("2029-12-20");
+
+  });
+
+  it("is restored by undo and reapplied by redo", async () => {
+    const a = await mkTask(general, "2030-01-08", "2030-01-11");
+    const edit = (await (await patch(a.task.id, { startDate: "2029-12-20", dueDate: "2029-12-28" })).json()) as TaskResultDTO;
+    const undone = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${edit.batchId}/undo` });
+    expect(undone.statusCode).toBe(200);
+    expect((await project()).startDate).toBe("2030-01-07");
+    const redo = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${(undone.json() as { batchId: string }).batchId}/undo` });
+    expect(redo.statusCode).toBe(200);
+    expect((await project()).startDate).toBe("2029-12-20");
+  });
+
+  it("also applies to a new task", async () => {
+    const r = await mkTask(general, "2030-01-02", "2030-01-04");
+    expect(r.projectStartChange).toEqual({ oldStart: "2030-01-07", newStart: "2030-01-02" });
+    expect((await project()).startDate).toBe("2030-01-02");
+  });
+});
+
 describe("roadmap progress roll-up", () => {
   it("includes each project's done ÷ all tasks across its phases in the project list, for viewers too", async () => {
     const design = (

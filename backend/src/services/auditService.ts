@@ -5,6 +5,7 @@ export type AuditAction =
   | "project_created"
   | "project_updated"
   | "project_moved"
+  | "project_start_extended"
   | "dependency_added"
   | "dependency_removed"
   | "phase_created"

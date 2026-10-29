@@ -1,4 +1,6 @@
 import {
+  defaultCalendar,
+  earliestPhaseStart,
   QUADRANT_LABELS,
   QUADRANTS,
   TASK_STATUSES,
@@ -160,6 +162,9 @@ function TaskSheetBody({
   const dirty = Object.keys(changes).length > 0;
   const phase = c.phases.find((p) => p.id === task.phaseId);
   const formPhase = c.phases.find((p) => p.id === form.phaseId);
+  // A phase starts with its earliest task, so a task may start as early as it likes; only the
+  // phases it waits on limit it (it can't start before they finish).
+  const earliestStart = formPhase ? earliestPhaseStart(formPhase.id, c.phases, c.dependencies, defaultCalendar) : null;
   const owner = c.ownerName(task.ownerId);
 
   async function submit(e: FormEvent) {
@@ -272,8 +277,8 @@ function TaskSheetBody({
                 endLabel="due date"
                 value={{ start: form.startDate, end: form.dueDate }}
                 onChange={(r) => setForm((f) => ({ ...f, startDate: r.start, dueDate: r.end }))}
-                min={formPhase?.startDate}
-                hint={[formPhase && `The phase starts ${formatDate(formPhase.startDate)}.`, "Moving the last task moves the phase end."]
+                min={earliestStart ?? undefined}
+                hint={[earliestStart && `Can't start before ${formatDate(earliestStart)}, when the phases it waits on finish.`, "The phase start and end follow its tasks."]
                   .filter(Boolean)
                   .join(" ")}
               />

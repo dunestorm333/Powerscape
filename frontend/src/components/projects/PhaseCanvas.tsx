@@ -173,7 +173,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
       { id: task.id, input },
       {
         onSuccess: (result) => {
-          if (message || result.phaseChanges.length > 0 || result.exceedsProjectEnd) writeToast(message ?? "Saved", result);
+          if (message || result.phaseChanges.length > 0 || result.exceedsProjectEnd || result.projectStartChange) writeToast(message ?? "Saved", result);
         },
         onError: fail,
       },
@@ -267,7 +267,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
         preview: placementPreview({ taskId: null, phaseId: input.phaseId, startDate: input.startDate, dueDate: input.dueDate }),
         apply: () => createTask.mutateAsync(input),
         onApplied: (result) => {
-          if (result.phaseChanges.length > 0 || result.exceedsProjectEnd) writeToast(`Added “${result.task.title}”`, result);
+          if (result.phaseChanges.length > 0 || result.exceedsProjectEnd || result.projectStartChange) writeToast(`Added “${result.task.title}”`, result);
         },
       }),
     renamePhase: (phase, name) => updatePhase.mutate({ id: phase.id, name }, { onError: fail }),

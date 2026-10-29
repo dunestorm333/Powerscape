@@ -170,6 +170,8 @@ export interface PhaseScheduleResult {
   phases: PhaseDTO[];
   /** True when one of those phases now ends after the project, so the UI offers to extend it. */
   exceedsProjectEnd: boolean;
+  /** Set when a task now starts before the project, so the project start moved earlier to match. */
+  projectStartChange: { oldStart: string; newStart: string } | null;
 }
 
 export interface CompleteOptions {
@@ -210,6 +212,7 @@ export function completePhaseWrite(w: PhaseWrite, options: CompleteOptions = {})
   }
 
   const transitioned = reconcileBlocking(w);
+  const projectStartChange = extendProjectStart(w);
 
   const ids = new Set([...touched, ...phaseChanges.map((c) => c.phaseId), ...transitioned]);
   const projectEnd = getProjectRow(db, projectId).predicted_end_date;
@@ -219,7 +222,32 @@ export function completePhaseWrite(w: PhaseWrite, options: CompleteOptions = {})
     taskChanges,
     phases,
     exceedsProjectEnd: phases.some((p) => effectivePhaseEnd(p.startDate, p.endDate) > projectEnd),
+    projectStartChange,
   };
+}
+
+/**
+ * A task that starts before its project pulls the project start earlier to match (the project
+ * contents stay where they are, unlike a project move). The project never shrinks from here:
+ * moving tasks later leaves its start alone. Audited under the write's batch, so undo restores it.
+ */
+function extendProjectStart(w: PhaseWrite): { oldStart: string; newStart: string } | null {
+  const { db, userId, batchId, projectId } = w;
+  const earliest = db.prepare("SELECT MIN(start_date) FROM tasks WHERE project_id = ?").pluck().get(projectId) as string | null;
+  const project = getProjectRow(db, projectId);
+  if (earliest === null || earliest >= project.start_date) return null;
+  db.prepare("UPDATE projects SET start_date = ?, updated_at = ? WHERE id = ?").run(earliest, nowISO(), projectId);
+  writeAudit(
+    db,
+    userId,
+    batchId,
+    "project_start_extended",
+    "project",
+    projectId,
+    { startDate: project.start_date },
+    { startDate: earliest },
+  );
+  return { oldStart: project.start_date, newStart: earliest };
 }
 
 /**

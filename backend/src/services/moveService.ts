@@ -176,6 +176,7 @@ export function removeDependency(db: DB, user: UserRow, projectId: number, depen
 
 const UNDOABLE = new Set([
   "project_moved",
+  "project_start_extended",
   "dependency_added",
   "dependency_removed",
   "phase_created",
@@ -229,6 +230,14 @@ export function undoBatch(db: DB, user: UserRow, batchId: string): UndoResultDTO
         undoPhaseDependencyRow(db, user, undoBatchId, row, (projectId, predecessorId) => {
           restoredLinks.set(projectId, (restoredLinks.get(projectId) ?? new Set<number>()).add(predecessorId));
         });
+      } else if (row.action === "project_start_extended") {
+        requireProjectRole(db, user, row.entity_id, "editor");
+        const from = JSON.parse(row.new_values!) as { startDate: string };
+        const to = JSON.parse(row.old_values!) as { startDate: string };
+        const current = getProjectRow(db, row.entity_id);
+        if (current.start_date !== from.startDate) throw conflict("This project has changed since, so this can't be undone");
+        db.prepare("UPDATE projects SET start_date = ?, updated_at = ? WHERE id = ?").run(to.startDate, nowISO(), row.entity_id);
+        writeAudit(db, user.id, undoBatchId, "project_start_extended", "project", row.entity_id, from, to);
       } else if (row.action === "project_moved") {
         // Access is re-checked now; the enclosing transaction rolls back the batch on rejection.
         requireProjectRole(db, user, row.entity_id, "editor");

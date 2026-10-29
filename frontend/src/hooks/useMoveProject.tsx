@@ -92,12 +92,18 @@ export function useMoveProject() {
         <div className="space-y-4">
           <ul className="divide-y divide-zinc-800 overflow-hidden rounded-lg border border-zinc-800">
             {pending.preview.changes.map((c) => (
-              <li key={c.projectId} className="flex items-center justify-between gap-3 px-3 py-2">
-                <span className="truncate font-medium">{nameOf(c.projectId)}</span>
-                <span className="flex shrink-0 items-center gap-2 text-xs text-zinc-400 tabular-nums">
-                  {formatDate(c.oldStart)}
-                  <ArrowRight size={12} />
-                  <span className="text-zinc-100">{formatDate(c.newStart)}</span>
+              <li key={c.projectId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2">
+                <span className="min-w-0 truncate font-medium">{nameOf(c.projectId)}</span>
+                <span className="flex shrink-0 flex-wrap items-center gap-2 text-xs text-zinc-400 tabular-nums">
+                  <span>
+                    <span className="sr-only">from </span>
+                    {formatDate(c.oldStart)} – {formatDate(c.oldEnd)}
+                  </span>
+                  <ArrowRight size={12} aria-hidden />
+                  <span className="text-zinc-100">
+                    <span className="sr-only">to </span>
+                    {formatDate(c.newStart)} – {formatDate(c.newEnd)}
+                  </span>
                 </span>
               </li>
             ))}
