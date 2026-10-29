@@ -30,6 +30,9 @@ interface UiState {
    */
   toastHost: HTMLElement | null;
   setToastHost: (host: HTMLElement | null) => void;
+  /** A phase to bring into view once its project's panel shows its phases (e.g. from a notification). */
+  phaseToFocus: number | null;
+  setPhaseToFocus: (phaseId: number | null) => void;
 }
 
 let nextToastId = 1;
@@ -60,4 +63,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   resumeToast: (id, reason) => timers.get(id)?.resume(reason),
   toastHost: null,
   setToastHost: (toastHost) => set({ toastHost }),
+  phaseToFocus: null,
+  setPhaseToFocus: (phaseToFocus) => set({ phaseToFocus }),
 }));

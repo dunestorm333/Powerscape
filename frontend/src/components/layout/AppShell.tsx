@@ -1,6 +1,7 @@
 import { Link, Outlet, useNavigate } from "@tanstack/react-router";
 import { GanttChart, LogOut, Settings } from "lucide-react";
 import { useMe, useLogout } from "../../queries/useAuth";
+import { NotificationBell } from "../notifications/NotificationBell";
 import { CreateProjectDialog } from "../projects/CreateProjectDialog";
 import { Toaster } from "../shared/ui";
 
@@ -30,7 +31,8 @@ function Sidebar() {
     <nav aria-label="Main" className="flex w-60 shrink-0 flex-col border-r border-zinc-800 bg-zinc-950">
       <div className="flex items-center gap-2.5 px-4 py-4">
         <img src="/favicon.svg" alt="" className="size-7" />
-        <span className="text-base font-semibold tracking-tight">Powerscape</span>
+        <span className="min-w-0 flex-1 text-base font-semibold tracking-tight">Powerscape</span>
+        <NotificationBell />
       </div>
 
       <div className="space-y-0.5 px-2">

@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { Pin, X } from "lucide-react";
 import { motion, useReducedMotion, type Transition, type Variants } from "motion/react";
 import { useEffect, useState, type CSSProperties } from "react";
@@ -95,6 +95,16 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
   const { data: users = [] } = useUsers();
   const { data: phaseList } = usePhaseList(projectId);
   const [view, setView] = useState<"phases" | "details">("phases");
+  // A task link (/projects/:id/tasks/:taskId) or a phase asked for from a notification lives on
+  // the phase canvas: switch to it.
+  const { taskId } = useParams({ strict: false }) as { taskId?: string };
+  const phaseToFocus = useUiStore((s) => s.phaseToFocus);
+  const [shownFor, setShownFor] = useState<string | number | null>(null);
+  const wanted = taskId ?? phaseToFocus;
+  if (wanted != null && wanted !== shownFor) {
+    setShownFor(wanted);
+    if (view !== "phases") setView("phases");
+  }
   const [portal, setPortal] = useState<HTMLDivElement | null>(null);
   const [toastHost, setToastHostEl] = useState<HTMLDivElement | null>(null);
   const setToastHost = useUiStore((s) => s.setToastHost);
@@ -139,7 +149,13 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
           aria-describedby={undefined}
           // Menus, inline editors and forms inside the panel handle Esc themselves (closing just them).
           onEscapeKeyDown={(e) => {
-            if ((document.activeElement as HTMLElement | null)?.closest("[data-esc-local]")) e.preventDefault();
+            if ((document.activeElement as HTMLElement | null)?.closest("[data-esc-local]")) {
+              e.preventDefault();
+            } else if (taskId) {
+              // Esc closes the innermost level first (§5.5): an open task sheet before the panel.
+              e.preventDefault();
+              document.querySelector<HTMLElement>("[data-task-sheet-close]")?.click();
+            }
           }}
           // Toasts render inside the panel while it's open; this guards any shown before it opened.
           onInteractOutside={(e) => {

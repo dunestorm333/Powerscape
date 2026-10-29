@@ -1,11 +1,12 @@
 import type { PhaseDTO, TaskDTO } from "@powerscape/shared";
-import { ArrowLeft, ArrowRight, CircleCheck, Ellipsis, GripVertical, Lock, Pencil, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, CircleCheck, Ellipsis, GripVertical, Pencil, Trash2, TriangleAlert } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { Fragment, useRef, useState, type DragEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type DragEvent } from "react";
 import { insertionIndex, progressLabel } from "../../lib/phaseCanvas";
 import { shortDate } from "../../lib/timelineScale";
 import { ESC_LOCAL, Menu } from "../shared/Menu";
 import { PHASE_DRAG_TYPE, useCanvas } from "./canvasContext";
+import { PhaseDependencies } from "./PhaseDependencies";
 import { AddTaskRow } from "./TaskForm";
 import { TaskRow } from "./TaskRow";
 
@@ -46,6 +47,19 @@ export function PhaseLane({
   const [name, setName] = useState(phase.name);
   const { progress } = phase;
   const complete = progress.total > 0 && progress.done === progress.total;
+
+  // A phase that unlocks while on screen gets a brief highlight (§5.2).
+  const wasBlocked = useRef(phase.isBlocked);
+  const [unlocked, setUnlocked] = useState(false);
+  useEffect(() => {
+    if (wasBlocked.current && !phase.isBlocked) {
+      setUnlocked(true);
+      const t = setTimeout(() => setUnlocked(false), 1800);
+      wasBlocked.current = phase.isBlocked;
+      return () => clearTimeout(t);
+    }
+    wasBlocked.current = phase.isBlocked;
+  }, [phase.isBlocked]);
 
   const draggingTask = c.drag?.kind === "task" ? c.drag : null;
   // Drop slots count the other tasks only: the dragged row stays (faded) where it was, so the
@@ -121,7 +135,9 @@ export function PhaseLane({
       animate={{ opacity: 1, y: 0, transition: { delay: reduced ? 0 : 0.32 + index * 0.06, duration: 0.3 } }}
       className={`relative flex max-h-full w-[min(320px,calc(100vw-5rem))] shrink-0 flex-col rounded-xl border bg-zinc-900/70 ${
         complete ? "border-emerald-500/30" : phase.isBlocked ? "border-zinc-700 border-dashed" : "border-zinc-800"
-      } ${c.drag?.kind === "phase" && c.drag.phaseId === phase.id ? "opacity-40" : ""}`}
+      } ${c.drag?.kind === "phase" && c.drag.phaseId === phase.id ? "opacity-40" : ""} ${
+        unlocked ? "ring-2 ring-emerald-400/70 transition-shadow duration-500 motion-reduce:transition-none" : ""
+      }`}
     >
       {phaseDropEdge && (
         <div className={`absolute inset-y-0 ${phaseDropEdge === "before" ? "-left-2.5" : "-right-2.5"}`}>
@@ -198,6 +214,11 @@ export function PhaseLane({
                   },
                 },
                 {
+                  label: "Change start…",
+                  icon: <CalendarDays size={14} />,
+                  onSelect: () => c.changePhaseStart(phase),
+                },
+                {
                   label: "Move left",
                   icon: <ArrowLeft size={14} />,
                   disabled: position.index === 0,
@@ -250,14 +271,7 @@ export function PhaseLane({
           </div>
         </div>
 
-        {phase.isBlocked && (
-          <div className="flex items-start gap-1.5 rounded-md bg-amber-500/10 px-2 py-1.5 text-xs text-amber-300">
-            <Lock size={12} className="mt-0.5 shrink-0" aria-hidden />
-            <span>
-              <span className="font-semibold">Waiting on</span> {phase.waitingOn.join(", ")}
-            </span>
-          </div>
-        )}
+        <PhaseDependencies phase={phase} />
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-2">

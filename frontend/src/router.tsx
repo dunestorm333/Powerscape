@@ -104,6 +104,13 @@ const projectRoute = createRoute({
   component: () => null,
 });
 
+/** A task's detail sheet inside the project's panel (§5.5: the URL reflects the focus state). */
+const projectTaskRoute = createRoute({
+  getParentRoute: () => roadmapRoute,
+  path: "/projects/$projectId/tasks/$taskId",
+  component: () => null,
+});
+
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings",
@@ -113,7 +120,7 @@ const settingsRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   loginRoute,
   inviteRoute,
-  appRoute.addChildren([roadmapRoute.addChildren([timelineRoute, projectRoute]), settingsRoute]),
+  appRoute.addChildren([roadmapRoute.addChildren([timelineRoute, projectRoute, projectTaskRoute]), settingsRoute]),
 ]);
 
 export function createAppRouter(queryClient: QueryClient) {

@@ -36,6 +36,7 @@ export function Modal({
   description,
   children,
   wide = false,
+  returnFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -43,6 +44,11 @@ export function Modal({
   description?: string;
   children: ReactNode;
   wide?: boolean;
+  /**
+   * Where focus goes when the modal closes, when what opened it is gone (e.g. a menu item):
+   * otherwise it would fall to the page body, outside any surrounding dialog.
+   */
+  returnFocus?: () => HTMLElement | null | undefined;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -57,7 +63,17 @@ export function Modal({
                 exit={{ opacity: 0 }}
               />
             </Dialog.Overlay>
-            <Dialog.Content asChild {...(description ? {} : { "aria-describedby": undefined })}>
+            <Dialog.Content
+              asChild
+              {...(description ? {} : { "aria-describedby": undefined })}
+              onCloseAutoFocus={(e) => {
+                const target = returnFocus?.();
+                if (target) {
+                  e.preventDefault();
+                  target.focus();
+                }
+              }}
+            >
               <motion.div
                 className={`fixed top-1/2 left-1/2 z-50 max-h-[85vh] w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-900 p-6 shadow-2xl ${wide ? "max-w-xl" : "max-w-md"}`}
                 initial={{ opacity: 0, scale: 0.96, x: "-50%", y: "-48%" }}

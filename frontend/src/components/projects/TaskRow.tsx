@@ -32,7 +32,7 @@ export function TaskRow({ task, index, count, blocked }: { task: TaskDTO; index:
   const otherPhases = c.phases.filter((p) => p.id !== task.phaseId);
 
   const items: MenuEntry[] = [
-    { label: "Edit…", icon: <Pencil size={14} />, onSelect: () => c.editTask(task) },
+    { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
     { heading: "Reclassify" },
     ...QUADRANTS.map((q) => {
       const Icon = QUADRANT_STYLE[q].icon;
@@ -103,7 +103,9 @@ export function TaskRow({ task, index, count, blocked }: { task: TaskDTO; index:
       <div className="min-w-0 flex-1">
         <button
           type="button"
-          onClick={() => c.editTask(task)}
+          data-task-open
+          aria-haspopup="dialog"
+          onClick={() => c.openTask(task)}
           className={`block w-full text-left leading-snug break-words hover:text-indigo-300 ${done ? "text-zinc-500 line-through" : "text-zinc-100"}`}
         >
           {task.title}

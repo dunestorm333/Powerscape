@@ -1,0 +1,125 @@
+import type { PhaseDTO, ProjectDTO } from "@powerscape/shared";
+import { useRef, useState } from "react";
+import { ShiftConfirmDialog } from "../components/projects/ShiftConfirmDialog";
+import { shiftConfirmation, type ShiftConfirmation, type ShiftKind, type ShiftPreview } from "../lib/shiftConfirm";
+import { useMoveProject } from "./useMoveProject";
+
+export interface ShiftRequest<R> {
+  kind: ShiftKind;
+  /** For a phase move: the phase being moved. */
+  subjectPhaseId?: number;
+  /** Dialog title, e.g. "Move Design to start 16 Nov?". */
+  title: string;
+  /** What the change would do: the server's preview endpoint, or the shared scheduler. */
+  preview: () => Promise<ShiftPreview>;
+  /** Applies the change (the endpoint the preview mirrors). */
+  apply: () => Promise<R>;
+  /** After it applied: typically the undo toast. */
+  onApplied: (result: R) => void;
+}
+
+export type ShiftOutcome = "applied" | "cancelled";
+
+interface Pending {
+  request: ShiftRequest<unknown>;
+  confirmation: ShiftConfirmation;
+  resolve: (outcome: ShiftOutcome) => void;
+}
+
+/**
+ * Preview -> (confirm when other phases move or the project would be too short) -> apply ->
+ * undo toast, for phase moves, task date edits and new phase dependencies (§2.4). The same
+ * pattern as useMoveProject; an accepted project extension then runs as a normal project move.
+ *
+ * `request` resolves once the change applied or was cancelled, and rejects with the preview's
+ * or apply's error when there was no dialog to show it in.
+ */
+export function usePhaseShift(project: ProjectDTO, phases: readonly PhaseDTO[]) {
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [extend, setExtend] = useState(true);
+  // Kept past `pending`: focus is restored after the dialog's exit animation.
+  const lastOpener = useRef<HTMLElement | null>(null);
+  const moveProject = useMoveProject();
+
+  async function request<R>(req: ShiftRequest<R>): Promise<ShiftOutcome> {
+    // What had focus when the change was asked for, to return to after the dialog.
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setChecking(true);
+    let confirmation: ShiftConfirmation;
+    try {
+      const preview = await req.preview();
+      confirmation = shiftConfirmation({
+        kind: req.kind,
+        subjectPhaseId: req.subjectPhaseId,
+        preview,
+        phases,
+        projectEnd: project.predictedEndDate,
+      });
+    } finally {
+      setChecking(false);
+    }
+    if (!confirmation.needsConfirmation) {
+      setApplying(true);
+      try {
+        req.onApplied(await req.apply());
+        return "applied";
+      } finally {
+        setApplying(false);
+      }
+    }
+    return new Promise<ShiftOutcome>((resolve) => {
+      setError(null);
+      setExtend(true);
+      lastOpener.current = opener;
+      setPending({ request: req as ShiftRequest<unknown>, confirmation, resolve });
+    });
+  }
+
+  async function confirm() {
+    if (!pending) return;
+    setApplying(true);
+    setError(null);
+    try {
+      const result = await pending.request.apply();
+      const extension = pending.confirmation.extension;
+      setPending(null);
+      pending.request.onApplied(result);
+      pending.resolve("applied");
+      if (extension && extend) void moveProject.requestMove(project, project.startDate, extension.to);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setApplying(false);
+    }
+  }
+
+  function cancel() {
+    if (!pending || applying) return;
+    pending.resolve("cancelled");
+    setPending(null);
+  }
+
+  const dialog = (
+    <>
+      <ShiftConfirmDialog
+        open={pending !== null}
+        title={pending?.request.title ?? ""}
+        kind={pending?.request.kind ?? "phaseMove"}
+        confirmation={pending?.confirmation ?? null}
+        extend={extend}
+        onExtendChange={setExtend}
+        busy={applying}
+        error={error}
+        onConfirm={() => void confirm()}
+        onCancel={cancel}
+        returnFocus={() => (lastOpener.current?.isConnected ? lastOpener.current : null)}
+      />
+      {moveProject.dialog}
+    </>
+  );
+
+  return { request, dialog, busy: checking || applying };
+}

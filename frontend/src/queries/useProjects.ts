@@ -4,6 +4,7 @@ import type {
   MemberAddInput,
   ProjectChangeDTO,
   ProjectCreateInput,
+  ProjectDetailDTO,
   ProjectListDTO,
   ProjectUpdateInput,
 } from "@powerscape/shared";
@@ -43,6 +44,12 @@ export function useApplyDateChanges() {
         }),
       };
     });
+    // The open focus panel reads the project's detail entry: keep its dates in step too.
+    for (const c of changes) {
+      qc.setQueryData<ProjectDetailDTO>(projectKeys.detail(c.projectId), (d) =>
+        d ? { ...d, project: { ...d.project, startDate: c.newStart, predictedEndDate: c.newEnd } } : d,
+      );
+    }
   };
 }
 
