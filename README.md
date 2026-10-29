@@ -7,7 +7,7 @@ See [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) for the full plan and roadmap.
 
 ## What works today
 
-Phases 1 and 2 of the plan:
+Phases 1–3 of the plan (except phase escalation):
 
 - Invite-only accounts with server-side sessions (local email + password)
 - Projects with owners, members (viewer / editor / admin), colours, status and pinning
@@ -15,16 +15,29 @@ Phases 1 and 2 of the plan:
 - Dependencies (finish→start, start→start, finish→finish, with lag/lead) and cycle detection
 - Auto-shift that respects every predecessor, never moves pinned or completed projects, and
   asks for confirmation before moving others
-- One-click undo for moves and dependency changes
+- Project focus view: opening a project shows its phases as checklists of dated tasks, with an
+  inspector and a task detail sheet
+- Phases with a start date, an end that follows their last task, progress bars and a project
+  roll-up; drag tasks within and between phases
+- Phase dependencies (finish→start) with blocked state, a To-do gate, and confirmed shifting
+  of dependent phases and the project end
+- Eisenhower quadrant per task with drag-to-reclassify (Delegate offers reassignment), SLA due
+  dates and statuses, and a background SLA job that flags at-risk and breached tasks
+- Project stakeholders with task-level add/exclude overrides
+- In-app notifications (bell with unread count) for milestones, unblocked phases and SLA alerts
+- Timeline bars filled to progress, expandable phase sub-bars and "behind" markers
+- Undo for moves, dependency changes and phase/task edits
+- Light, dark and device themes saved per user
 - Admin settings: invitations, roles, deactivation
 
-Tasks, checklists, the Eisenhower matrix, stakeholders, notifications, the other views and
-Microsoft Entra SSO are later phases.
+Phase escalation, the board / Eisenhower / team views, the SLA presets editor (the API exists),
+project pausing and Microsoft Entra SSO are still to come.
 
 ## Repository layout
 
 ```
-packages/shared   Types, Zod schemas, working calendar and the auto-shift scheduler
+packages/shared   Types, Zod schemas, working calendar, the auto-shift scheduler, and phase,
+                  Eisenhower/SLA and stakeholder rules
 backend           Fastify + better-sqlite3 API (also serves the built frontend in production)
 frontend          React 19 + Vite SPA
 ```

@@ -1270,25 +1270,25 @@ with dependencies and project pausing, so the timeline is **20 weeks** (up from 
 
 ### Phase 3: Tasks, Project Phases & Stakeholders (Weeks 8–12)
 
-- [ ] Migration: drop `checklist_items`, rebuild `tasks` without priority (keeping start/due dates); add dated project phases and phase dependencies; create a General phase per project; seed `quadrant_slas`
-- [ ] Task CRUD within phases, owner selection, start and due dates per task
-- [ ] Phase end follows its last task: recompute the phase end on every task add/move/delete,
+- [x] Migration: drop `checklist_items`, rebuild `tasks` without priority (keeping start/due dates); add dated project phases and phase dependencies; create a General phase per project; seed `quadrant_slas`
+- [x] Task CRUD within phases, owner selection, start and due dates per task
+- [x] Phase end follows its last task: recompute the phase end on every task add/move/delete,
       extend-project and dependent-phase shift prompts when it changes, shift a whole phase
-- [ ] Eisenhower quadrant per task with drag-to-reclassify (Delegate offers reassignment)
-- [ ] SLA presets, SLA due date/status, background SLA job with at-risk and breach notifications
-- [ ] Project phases as checklists: create/rename/reorder/delete, start date (end date derived from tasks), progress bar
+- [x] Eisenhower quadrant per task with drag-to-reclassify (Delegate offers reassignment)
+- [x] SLA presets, SLA due date/status, background SLA job with at-risk and breach notifications
+- [x] Project phases as checklists: create/rename/reorder/delete, start date (end date derived from tasks), progress bar
       (done ÷ total), project roll-up, drag tasks within and between phases
 - [ ] Phase escalation (approach to be decided first — §13)
-- [ ] Project focus view (§5.5) replaces the project page: overlay route over the roadmap, phase
+- [x] Project focus view (§5.5) replaces the project page: overlay route over the roadmap, phase
       canvas with tasks grouped by phase, inspector, project-colour theming, task detail sheet;
       basic open/close transition (refined in Phase 6)
-- [ ] Phase dependencies: finish → start, cycle check, blocked state, To-do gate, deferred SLA start,
+- [x] Phase dependencies: finish → start, cycle check, blocked state, To-do gate, deferred SLA start,
       phase date moves and shifting via the shared scheduler with confirm/undo, unblock notifications
-- [ ] Timeline: expandable projects with phase sub-bars filled to progress; project bars filled to
+- [x] Timeline: expandable projects with phase sub-bars filled to progress; project bars filled to
       overall progress; "behind" marker
-- [ ] Project stakeholders + task-level overrides (add / exclude)
-- [ ] In-app notifications for stakeholder milestone events
-- [ ] Tests: SLA due dates across weekends, reclassification resets, at-risk/breach transitions, met/missed;
+- [x] Project stakeholders + task-level overrides (add / exclude)
+- [x] In-app notifications for stakeholder milestone events
+- [x] Tests: SLA due dates across weekends, reclassification resets, at-risk/breach transitions, met/missed;
       progress maths (incl. empty phases and roll-up), phase completion and blocking, multi-predecessor
       phases, cycle rejection, deferred SLA start, phase end following the latest task due date
       (add, move, delete last task, empty phase), phase date shifting and project extension;
