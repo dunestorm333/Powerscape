@@ -1,14 +1,14 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { defaultCalendar, QUADRANT_LABELS, type PhaseDTO, type ProjectDetailDTO, type Quadrant, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
+import { defaultCalendar, QUADRANT_LABELS, type PhaseDTO, type ProjectDetailDTO, type Quadrant, type TaskDTO, type TaskUpdateInput, wouldCreateCycle } from "@powerscape/shared";
 import { Plus } from "lucide-react";
-import { AnimatePresence } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, useReducedMotion } from "motion/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { endpoints } from "../../api/endpoints";
 import { usePhaseShift, type ShiftOutcome } from "../../hooks/usePhaseShift";
 import { defaultOwnerId, moveIdTo, ownerOptions, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
-import { previewDependencyAdd } from "../../lib/phaseDependencies";
 import { previewTaskPlacement, type TaskPlacement } from "../../lib/taskShift";
+import { previewDependencyAdd } from "../../lib/phaseDependencies";
 import { shortDate } from "../../lib/timelineScale";
 import { useMe } from "../../queries/useAuth";
 import {
@@ -28,12 +28,13 @@ import {
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText } from "../shared/ui";
-import { CanvasContext, type CanvasApi, type DragItem, type DropTarget } from "./canvasContext";
+import { CanvasContext, ChainContext, type CanvasApi, type ChainTarget, type ChainContextValue, type DragItem, type DropTarget } from "./canvasContext";
 import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog } from "./PhaseDialogs";
 import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
 import { QuadrantDock } from "./QuadrantDock";
 import { TaskSheet } from "./TaskSheet";
+import { ChainOverlay, CompactLink } from "./chain";
 
 /**
  * The focus view's main area (§5.5): a date ruler, then the project's phases in order as columns,
@@ -72,6 +73,17 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
   const [deleting, setDeleting] = useState<PhaseDTO | null>(null);
   const [addingPhase, setAddingPhase] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  // ---- Chain-link dependency dragging (§3.6) ----
+  const [chainSource, setChainSource] = useState<{ phaseId: number; pointerX: number; pointerY: number } | null>(null);
+  const [chainTarget, setChainTarget] = useState<ChainTarget | null>(null);
+  const [chainPointerX, setChainPointerX] = useState(0);
+  const [chainPointerY, setChainPointerY] = useState(0);
+  const reduced = useReducedMotion();
+  const handleRefs = useRef<Map<number, HTMLButtonElement | null>>(new Map());
+  const setChainHandleRef = useCallback((phaseId: number, el: HTMLButtonElement | null) => {
+    handleRefs.current.set(phaseId, el);
+  }, []);
   // The task sheet follows the URL (/projects/:id/tasks/:taskId); focus returns to what opened it.
   const { taskId: taskParam } = useParams({ strict: false }) as { taskId?: string };
   const sheetTaskId = taskParam ? Number(taskParam) : null;
@@ -185,6 +197,12 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
       setDrop(null);
     },
     findTask: (id) => tasks.find((t) => t.id === id),
+    // Chain-link state (§3.6)
+    chainSource,
+    setChainSource,
+    chainTarget,
+    setChainTarget,
+    chainHandleRef: setChainHandleRef,
     // The To-do gate is the server's: a blocked phase's task comes back as a 409, shown as a toast.
     tick: (task) => patch(task, { status: toggledStatus(task.status) }, null),
     moveTask: (task, phaseId, index) => {
@@ -284,8 +302,58 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
   const phaseDrop = drag?.kind === "phase" && drop?.kind === "phase" ? drop.index : null;
   const others = drag?.kind === "phase" ? phases.filter((p) => p.id !== drag.phaseId) : phases;
 
+  // Chain context value.
+  const chainCtx: ChainContextValue = useMemo(
+    () => ({ source: chainSource, target: chainTarget, canEdit, reducedMotion: reduced, pointerX: chainPointerX, pointerY: chainPointerY }),
+    [chainSource, chainTarget, canEdit, reduced, chainPointerX, chainPointerY],
+  );
+
+  // Handle chain-link confirmation (from ChainOverlay when a valid drop is detected).
+  useEffect(() => {
+    function onConfirm(e: Event) {
+      const { sourcePhase, targetPhase } = (e as CustomEvent).detail as {
+        sourcePhase: import("@powerscape/shared").PhaseDTO;
+        targetPhase: import("@powerscape/shared").PhaseDTO;
+      };
+
+      const previewPromise = Promise.resolve(previewDependencyAdd(
+        targetPhase.id,
+        sourcePhase.id,
+        phases,
+        tasks,
+        dependencies,
+        defaultCalendar));
+
+      const onApplied = (result: Awaited<ReturnType<typeof addDependency.mutateAsync>>) => {
+        writeToast(`Linked ${sourcePhase.name} → ${targetPhase.name}`, result);
+      };
+
+      void shift
+        .request({
+          kind: "dependency",
+          title: `Link ${sourcePhase.name} → ${targetPhase.name}?`,
+          preview: () => previewPromise,
+          apply: () => addDependency.mutateAsync({ phaseId: targetPhase.id, predecessorId: sourcePhase.id }),
+          onApplied,
+        })
+        .then(() => {
+          api.setChainSource(null);
+          api.setChainTarget(null);
+        })
+        .catch(() => {
+          api.setChainSource(null);
+          api.setChainTarget(null);
+        });
+    }
+
+    document.addEventListener("chain-link-confirm", onConfirm);
+    return () => document.removeEventListener("chain-link-confirm", onConfirm);
+  }, [api, phases, tasks, dependencies, shift, writeToast, addDependency]);
+
+
   return (
     <CanvasContext.Provider value={api}>
+      <ChainContext.Provider value={chainCtx}>
       <div className="relative h-full min-h-0">
       <div
         inert={sheetTaskId !== null}
@@ -317,6 +385,28 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
             onSelect={focusPhase}
           />
         </div>
+
+        {/* Chain overlay: renders the animated chain during dragging (§3.6) */}
+        <ChainOverlay />
+        <svg
+          className="pointer-events-none absolute inset-0"
+          style={{ width: "100%", height: "100%", overflow: "visible" }}
+          aria-hidden
+        >
+          {dependencies.map((dep) => {
+            const sourcePhase = phases.find((p) => p.id === dep.sourcePhaseId);
+            const targetPhase = phases.find((p) => p.id === dep.targetPhaseId);
+            if (!sourcePhase || !targetPhase) return null;
+            return (
+              <CompactLink
+                key={dep.id}
+                dependency={dep}
+                sourcePhase={sourcePhase}
+                targetPhase={targetPhase}
+              />
+            );
+          })}
+        </svg>
 
         <div ref={scrollRef} className="flex min-h-0 flex-1 items-start gap-4 overflow-x-auto px-6 pb-6">
           {phases.map((phase, i) => {
@@ -385,6 +475,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
             .then((result) => writeToast(`Deleted phase ${phase.name}`, result))
         }
       />
+      </ChainContext.Provider>
     </CanvasContext.Provider>
   );
 }

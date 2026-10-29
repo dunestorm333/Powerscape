@@ -1,5 +1,5 @@
 import type { PhaseDTO, TaskDTO } from "@powerscape/shared";
-import { ArrowLeft, ArrowRight, CircleCheck, Ellipsis, GripVertical, Pencil, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowRight, CircleCheck, Ellipsis, GripVertical, Link2, Pencil, Trash2, TriangleAlert } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useRef, useState, type DragEvent } from "react";
 import { insertionIndex, progressLabel } from "../../lib/phaseCanvas";
@@ -9,6 +9,7 @@ import { PHASE_DRAG_TYPE, useCanvas } from "./canvasContext";
 import { PhaseDependencies } from "./PhaseDependencies";
 import { AddTaskRow } from "./TaskForm";
 import { TaskRow } from "./TaskRow";
+import { ChainHandle } from "./chain/ChainHandle";
 
 /** Thin insertion marker shown where a dragged task or phase would land. */
 function DropLine({ vertical = false }: { vertical?: boolean }) {
@@ -148,22 +149,26 @@ export function PhaseLane({
       <header className="space-y-2 border-b border-zinc-800 p-3">
         <div className="flex items-start gap-1.5">
           {c.canEdit && (
-            <span
-              draggable
-              title="Drag to reorder phases"
-              onDragStart={(e) => {
-                e.dataTransfer.effectAllowed = "move";
-                e.dataTransfer.setData(PHASE_DRAG_TYPE, String(phase.id));
-                e.dataTransfer.setData("text/plain", phase.name);
-                if (sectionRef.current) e.dataTransfer.setDragImage(sectionRef.current, 24, 24);
-                c.setDrag({ kind: "phase", phaseId: phase.id });
-              }}
-              onDragEnd={c.endDrag}
-              className="mt-0.5 -ml-1 cursor-grab text-zinc-600 hover:text-zinc-300 active:cursor-grabbing"
-              aria-hidden
-            >
-              <GripVertical size={16} />
-            </span>
+            <>
+              <span
+                draggable
+                title="Drag to reorder phases"
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData(PHASE_DRAG_TYPE, String(phase.id));
+                  e.dataTransfer.setData("text/plain", phase.name);
+                  if (sectionRef.current) e.dataTransfer.setDragImage(sectionRef.current, 24, 24);
+                  c.setDrag({ kind: "phase", phaseId: phase.id });
+                }}
+                onDragEnd={c.endDrag}
+                className="mt-0.5 -ml-1 cursor-grab text-zinc-600 hover:text-zinc-300 active:cursor-grabbing"
+                aria-hidden
+              >
+                <GripVertical size={16} />
+              </span>
+              {/* Chain-link handle for dependency dragging (§3.6) */}
+              <ChainHandle phaseId={phase.id} />
+            </>
           )}
           <div className="min-w-0 flex-1">
             {renaming ? (
