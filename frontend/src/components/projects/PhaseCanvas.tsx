@@ -206,6 +206,9 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
     scroller: () => scrollRef.current,
     // The To-do gate is the server's: a blocked phase's task comes back as a 409, shown as a toast.
     tick: (task) => patch(task, { status: toggledStatus(task.status) }, null),
+    setStatus: (task, status) => {
+      if (status !== task.status) patch(task, { status }, null);
+    },
     moveTask: (task, phaseId, index) => {
       const siblings = (groups.get(phaseId) ?? []).filter((t) => t.id !== task.id);
       const at = Math.max(0, Math.min(index, siblings.length));
@@ -264,7 +267,11 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
       shift.request({
         kind: "taskCreate",
         title: `Add “${input.title}” to ${phaseName(input.phaseId)}?`,
-        preview: placementPreview({ taskId: null, phaseId: input.phaseId, startDate: input.startDate, dueDate: input.dueDate }),
+        // A sub-task shares its parent's dates, so it never shifts anything.
+        preview:
+          input.startDate === undefined || input.dueDate === undefined
+            ? async () => ({ phaseChanges: [], taskChanges: [], exceedsProjectEnd: false })
+            : placementPreview({ taskId: null, phaseId: input.phaseId, startDate: input.startDate, dueDate: input.dueDate }),
         apply: () => createTask.mutateAsync(input),
         onApplied: (result) => {
           if (result.phaseChanges.length > 0 || result.exceedsProjectEnd || result.projectStartChange) writeToast(`Added “${result.task.title}”`, result);
@@ -443,7 +450,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
       />
       <DeletePhaseDialog
         phase={deleting}
-        taskCount={deleting ? (groups.get(deleting.id)?.length ?? 0) : 0}
+        taskCount={deleting ? tasks.filter((t) => t.phaseId === deleting.id).length : 0}
         onClose={() => setDeleting(null)}
         onDelete={(phase, moveTasksTo) =>
           deletePhase

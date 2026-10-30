@@ -427,6 +427,90 @@ describe("tasks", () => {
   });
 });
 
+describe("sub-tasks", () => {
+  const sub = async (parentId: number, extra: Record<string, unknown> = {}, phaseId = general) =>
+    as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/tasks`, payload: { phaseId, title: "T", parentId, ...extra } });
+  const all = async () => (await phases(pid)).tasks;
+
+  it("creates sub-tasks under a top-level task, in the parent's phase, one level deep", async () => {
+    const parent = (await mkTask(general, "2030-01-07", "2030-01-18")).task;
+    const res = await sub(parent.id, { title: "Child" });
+    expect(res.statusCode).toBe(201);
+    const child = ((res.json() as TaskResultDTO).task);
+    expect(child).toMatchObject({ parentId: parent.id, phaseId: general, orderIndex: 0 });
+    expect(parent.parentId).toBeNull();
+    // A second sub-task is ordered after the first, and top-level order is untouched.
+    expect(((await (await sub(parent.id)).json()) as TaskResultDTO).task.orderIndex).toBe(1);
+    expect((await all()).find((t) => t.id === parent.id)!.orderIndex).toBe(0);
+
+    // Not a third level, not another phase, not another project.
+    expect((await sub(child.id)).statusCode).toBe(400);
+    const other = ((await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "B" } })).json() as PhaseDTO).id;
+    expect((await sub(parent.id, {}, other)).statusCode).toBe(400);
+    const p2 = await createProject(ctx, ctx.admin, "Other", "2030-01-07", "2030-03-29");
+    expect((await addTask(general, "2030-01-08", "2030-01-10", { parentId: parent.id }, ctx.admin, p2)).statusCode).toBe(400);
+    expect((await sub(999999)).statusCode).toBe(404);
+  });
+
+  it("keeps a sub-task in its parent's phase; moving the parent moves its sub-tasks", async () => {
+    const parent = (await mkTask(general, "2030-01-07", "2030-01-18")).task;
+    const child = ((await (await sub(parent.id)).json()) as TaskResultDTO).task;
+    const other = ((await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "B" } })).json() as PhaseDTO).id;
+    expect((await patch(child.id, { phaseId: other })).statusCode).toBe(400);
+    expect((await patch(parent.id, { phaseId: other })).statusCode).toBe(200);
+    const tasks = await all();
+    expect(tasks.find((t) => t.id === child.id)).toMatchObject({ phaseId: other, parentId: parent.id });
+  });
+
+  it("deleting a parent deletes its sub-tasks, and one undo restores them all", async () => {
+    const parent = (await mkTask(general, "2030-01-07", "2030-01-18")).task;
+    const c1 = ((await (await sub(parent.id, { title: "c1" })).json()) as TaskResultDTO).task;
+    const c2 = ((await (await sub(parent.id, { title: "c2" })).json()) as TaskResultDTO).task;
+    const del = (await (await as(ctx, ctx.admin, { method: "DELETE", url: `/api/tasks/${parent.id}` })).json()) as { batchId: string };
+    expect(await all()).toEqual([]);
+    const undo = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${del.batchId}/undo` });
+    expect(undo.statusCode).toBe(200);
+    expect((await all()).map((t) => [t.id, t.parentId]).sort()).toEqual([[parent.id, null], [c1.id, parent.id], [c2.id, parent.id]].sort());
+  });
+
+  it("deleting a sub-task leaves its siblings in order", async () => {
+    const parent = (await mkTask(general, "2030-01-07", "2030-01-18")).task;
+    const c1 = ((await (await sub(parent.id)).json()) as TaskResultDTO).task;
+    const c2 = ((await (await sub(parent.id)).json()) as TaskResultDTO).task;
+    await as(ctx, ctx.admin, { method: "DELETE", url: `/api/tasks/${c1.id}` });
+    expect((await all()).find((t) => t.id === c2.id)!.orderIndex).toBe(0);
+  });
+
+  it("sub-tasks have no dates of their own: they share the parent's, follow it, and stay out of the schedule", async () => {
+    const parent = (await mkTask(general, "2030-01-07", "2030-01-11")).task;
+    // Dates are optional for a sub-task, and any given are ignored in favour of the parent's.
+    const res = await as(ctx, ctx.admin, {
+      method: "POST",
+      url: `/api/projects/${pid}/tasks`,
+      payload: { phaseId: general, parentId: parent.id, title: "Child", status: "done", startDate: "2030-02-01", dueDate: "2030-02-20" },
+    });
+    expect(res.statusCode).toBe(201);
+    const child = (res.json() as TaskResultDTO).task;
+    expect(child).toMatchObject({ startDate: "2030-01-07", dueDate: "2030-01-11", dueStatus: null });
+    // The phase's end comes from top-level dates; the sub-task still counts toward progress.
+    expect(await phase(general)).toMatchObject({ endDate: "2030-01-11", progress: { done: 1, total: 2 } });
+
+    // Editing a sub-task's dates is refused; moving the parent's dates moves the sub-task's.
+    expect((await patch(child.id, { dueDate: "2030-01-30" })).statusCode).toBe(400);
+    await patch(parent.id, { startDate: "2030-01-08", dueDate: "2030-01-18" });
+    expect((await all()).find((t) => t.id === child.id)).toMatchObject({ startDate: "2030-01-08", dueDate: "2030-01-18" });
+    expect((await phase(general)).endDate).toBe("2030-01-18");
+
+    // Sub-tasks are only To do or Done.
+    expect((await patch(child.id, { status: "in_progress" })).statusCode).toBe(400);
+    expect((await sub(parent.id, { status: "review" })).statusCode).toBe(400);
+    expect((await patch(child.id, { status: "todo" })).statusCode).toBe(200);
+
+    // A top-level task still needs dates.
+    expect((await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/tasks`, payload: { phaseId: general, title: "No dates" } })).statusCode).toBe(400);
+  });
+});
+
 describe("project start follows its earliest task", () => {
   const project = async () =>
     ((await as(ctx, ctx.admin, { method: "GET", url: `/api/projects/${pid}` })).json() as { project: { startDate: string; predictedEndDate: string } }).project;

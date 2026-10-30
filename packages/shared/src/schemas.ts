@@ -96,12 +96,13 @@ export const dependencyCreateSchema = z.object({
   lagDays: z.number().int().min(-365).max(365).default(0),
 });
 
-export const memberAddSchema = z.object({
-  userId: z.number().int().positive(),
-  role: projectRole,
-  /** Omitted keeps the member's current ownership; true needs role admin. */
-  isOwner: z.boolean().optional(),
-});
+/** Adds a member or changes their role. A project has one owner, changed through `ownerId` on the project. */
+export const memberAddSchema = z
+  .object({
+    userId: z.number().int().positive(),
+    role: projectRole,
+  })
+  .strict();
 
 export type LoginInput = z.input<typeof loginSchema>;
 export type RegisterInput = z.input<typeof registerSchema>;
@@ -168,13 +169,20 @@ const taskDateRangeMessage = { message: "Due date must be on or after the start 
 export const taskCreateSchema = z
   .object({
     phaseId: positiveId,
+    /** Makes this a sub-task of that top-level task (same phase). */
+    parentId: positiveId.optional(),
     title: z.string().trim().min(1).max(300),
     description: z.string().max(10_000).default(""),
     ownerId: positiveId.optional(),
     status: taskStatus.default("todo"),
-    startDate: isoDate,
-    dueDate: isoDate,
+    /** Sub-tasks have no dates of their own: they take their parent's. Required otherwise. */
+    startDate: isoDate.optional(),
+    dueDate: isoDate.optional(),
     quadrant: quadrant.default(DEFAULT_QUADRANT),
+  })
+  .refine((v) => v.parentId !== undefined || (v.startDate !== undefined && v.dueDate !== undefined), {
+    message: "Give a start date and a due date",
+    path: ["dueDate"],
   })
   .refine(taskDateRange, taskDateRangeMessage);
 

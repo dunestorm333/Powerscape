@@ -45,7 +45,7 @@ export function runOverdueCheck(db: DB, now: Date = new Date(), onError?: (err: 
       `SELECT t.id, t.owner_id, t.title, t.due_date, t.eisenhower_quadrant AS quadrant,
               p.id AS project_id, p.name AS project_name
        FROM tasks t JOIN projects p ON p.id = t.project_id
-       WHERE t.status <> 'done' AND t.owner_id IS NOT NULL AND t.due_date < @today
+       WHERE t.status <> 'done' AND t.parent_id IS NULL AND t.owner_id IS NOT NULL AND t.due_date < @today
          AND p.status NOT IN ('on_hold', 'archived', 'completed')
          AND NOT EXISTS (SELECT 1 FROM notifications n
                          WHERE n.type = 'task_overdue' AND n.entity_type = 'task' AND n.entity_id = t.id)

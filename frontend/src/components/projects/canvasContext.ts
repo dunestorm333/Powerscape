@@ -1,4 +1,4 @@
-import type { PhaseDependencyDTO, PhaseDTO, Quadrant, TaskCreateInput, TaskDTO } from "@powerscape/shared";
+import type { PhaseDependencyDTO, PhaseDTO, Quadrant, TaskCreateInput, TaskDTO, TaskStatus } from "@powerscape/shared";
 import { createContext, useContext } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
 import type { OwnerOption } from "../../lib/phaseCanvas";
@@ -34,6 +34,8 @@ export interface CanvasApi {
   setDrop: (drop: DropTarget) => void;
   findTask: (id: number) => TaskDTO | undefined;
   tick: (task: TaskDTO) => void;
+  /** Sets a task's status (the card's stepped slider). */
+  setStatus: (task: TaskDTO, status: TaskStatus) => void;
   /** Moves a task to `index` among the other tasks of `phaseId`. */
   moveTask: (task: TaskDTO, phaseId: number, index: number) => void;
   reclassify: (task: TaskDTO, quadrant: Quadrant) => void;

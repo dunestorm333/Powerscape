@@ -9,7 +9,9 @@ import { BAR_H, PHASE_ROW_H, ROW_H } from "../../lib/timelineRows";
 import { Avatar } from "../projects/TaskRow";
 
 /** Member chips shown in an expanded label; a "+n" beside them covers the rest. */
-const MAX_CHIPS = 2;
+const MAX_CHIPS = 6;
+/** Up to this many members are shown with their names; more than that shrinks to avatars so six fit the label. */
+const MAX_NAMED = 2;
 
 export interface BarHandlers {
   onPointerDown: (e: PointerEvent<SVGGElement>) => void;
@@ -127,18 +129,20 @@ function MemberSummary({ members, state }: { members: TaskMember[] | undefined; 
     .map((m) => `${m.name}${m.isOwner ? " (owner)" : ""}, ${m.tasks} task${m.tasks === 1 ? "" : "s"}`)
     .join("; ");
   const rest = members.length - MAX_CHIPS;
+  const named = members.length <= MAX_NAMED;
   return (
     <span className="flex min-w-0 items-center gap-1.5" title={title}>
       {members.slice(0, MAX_CHIPS).map((m) => (
         // Owners get a gold border around their name.
         <span
           key={m.id}
-          className={`flex min-w-0 items-center gap-1 rounded-full border py-px pr-2 pl-px ${
+          className={`flex min-w-0 items-center gap-1 rounded-full border py-px pl-px ${named ? "pr-2" : "shrink-0 pr-px"} ${
             m.isOwner ? "border-amber-400" : "border-zinc-700"
           }`}
+          title={named ? undefined : `${m.name}${m.isOwner ? " (owner)" : ""}`}
         >
           <Avatar name={m.name} />
-          <span className="truncate">{m.name}</span>
+          {named ? <span className="truncate">{m.name}</span> : <span className="sr-only">{m.name}</span>}
         </span>
       ))}
       {rest > 0 && <span className="shrink-0 text-zinc-500 tabular-nums">+{rest}</span>}
@@ -272,9 +276,12 @@ export const ProjectBar = memo(function ProjectBar({
             transition={transition}
             rx={7}
             fill="none"
-            className={conflict ? "stroke-rose-400" : p.isPinned ? "stroke-zinc-50" : "stroke-transparent"}
-            strokeOpacity={conflict ? 1 : 0.5}
-            strokeWidth={conflict ? 2 : 1}
+            // Every block gets a border in its own colour; pinned blocks swap it for a dashed
+            // light one, and a conflict for a heavier red one.
+            stroke={p.colorTag}
+            className={conflict ? "stroke-rose-400" : p.isPinned ? "stroke-zinc-50" : undefined}
+            strokeOpacity={conflict ? 1 : p.isPinned ? 0.5 : done ? 0.5 : 0.9}
+            strokeWidth={conflict ? 2 : 1.5}
             strokeDasharray={p.isPinned && !conflict ? "3 2" : undefined}
             pointerEvents="none"
           />

@@ -45,6 +45,8 @@ export interface TaskDTO {
   id: number;
   projectId: ProjectId;
   phaseId: number;
+  /** The task this is a sub-task of; null for a top-level task. Sub-tasks are one level deep. */
+  parentId: number | null;
   orderIndex: number;
   ownerId: number;
   title: string;

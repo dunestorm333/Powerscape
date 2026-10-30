@@ -1,8 +1,8 @@
 import type { PhaseDTO, TaskDTO } from "@powerscape/shared";
 import { ArrowLeft, ArrowRight, Ban, CircleCheck, Ellipsis, GripVertical, Link2, Pencil, Trash2, TriangleAlert } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { Fragment, useEffect, useRef, useState, type DragEvent } from "react";
-import { insertionIndex, progressLabel } from "../../lib/phaseCanvas";
+import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { insertionIndex, progressLabel, subtasksByParent } from "../../lib/phaseCanvas";
 import { shortDate } from "../../lib/timelineScale";
 import { ESC_LOCAL, Menu } from "../shared/Menu";
 import { PHASE_DRAG_TYPE, useCanvas } from "./canvasContext";
@@ -41,6 +41,7 @@ export function PhaseLane({
   index: number;
 }) {
   const c = useCanvas();
+  const subtasks = useMemo(() => subtasksByParent(c.tasks), [c.tasks]);
   const reduced = useReducedMotion() ?? false;
   const listRef = useRef<HTMLUListElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
@@ -320,7 +321,7 @@ export function PhaseLane({
             return (
               <Fragment key={task.id}>
                 {slot !== -1 && dropIndex === slot && <DropLine />}
-                <TaskRow task={task} index={i} count={tasks.length} blocked={phase.isBlocked} />
+                <TaskRow task={task} index={i} count={tasks.length} blocked={phase.isBlocked} subtasks={subtasks.get(task.id)} />
               </Fragment>
             );
           })}

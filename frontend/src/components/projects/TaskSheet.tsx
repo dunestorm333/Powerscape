@@ -3,7 +3,6 @@ import {
   earliestPhaseStart,
   QUADRANT_LABELS,
   QUADRANTS,
-  TASK_STATUSES,
   type Quadrant,
   type TaskDTO,
   type TaskStatus,
@@ -19,6 +18,7 @@ import { Button, ErrorText, Field, formatDate } from "../shared/ui";
 import { useCanvas } from "./canvasContext";
 import { TaskSubscribers } from "./Subscribers";
 import { DueBadge, QuadrantBadge } from "./TaskBadges";
+import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
 import { TASK_STATUS_LABEL } from "./TaskForm";
 
 const KEYS = ["title", "description", "ownerId", "status", "quadrant", "phaseId", "startDate", "dueDate"] as const;
@@ -161,6 +161,7 @@ function TaskSheetBody({
   const changes = Object.fromEntries(KEYS.filter((k) => form[k] !== current[k]).map((k) => [k, form[k]])) as TaskUpdateInput;
   const dirty = Object.keys(changes).length > 0;
   const phase = c.phases.find((p) => p.id === task.phaseId);
+  const parent = task.parentId === null ? undefined : c.findTask(task.parentId);
   const formPhase = c.phases.find((p) => p.id === form.phaseId);
   // A phase starts with its earliest task, so a task may start as early as it likes; only the
   // phases it waits on limit it (it can't start before they finish).
@@ -190,8 +191,18 @@ function TaskSheetBody({
       <header className="flex items-start justify-between gap-3 border-b border-zinc-800 px-6 py-4">
         <div className="min-w-0">
           <div className="text-xs font-semibold tracking-wide text-zinc-500 uppercase">
-            Task{phase ? ` · ${phase.name}` : ""}
+            {parent ? "Sub-task" : "Task"}{phase ? ` · ${phase.name}` : ""}
           </div>
+          {parent && (
+            <button
+              type="button"
+              onClick={() => c.openTask(parent)}
+              className="mt-0.5 block max-w-full truncate text-left text-xs text-zinc-400 hover:text-indigo-300"
+              title={`Open ${parent.title}`}
+            >
+              Part of {parent.title}
+            </button>
+          )}
           <h2 id={`task-sheet-${task.id}-title`} className="mt-0.5 text-lg leading-snug font-semibold break-words">
             {task.title}
           </h2>
@@ -216,13 +227,16 @@ function TaskSheetBody({
           </p>
         )}
 
+        {(task.parentId === null || task.completedAt) && (
         <section aria-label="Due" className="rounded-lg border border-zinc-800 bg-zinc-950/40 p-3">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
-            <Fact label="Due date">{formatDate(task.dueDate)}</Fact>
-            <Fact label="Status">{task.dueStatus ? <DueBadge task={task} /> : "—"}</Fact>
+            {/* Sub-tasks have no dates of their own. */}
+            {task.parentId === null && <Fact label="Due date">{formatDate(task.dueDate)}</Fact>}
+            {task.parentId === null && <Fact label="Status">{task.dueStatus ? <DueBadge task={task} /> : "—"}</Fact>}
             {task.completedAt && <Fact label="Completed">{formatDateTime(task.completedAt)}</Fact>}
           </dl>
         </section>
+        )}
 
         <fieldset disabled={!c.canEdit} className="space-y-4">
           <legend className="sr-only">Task details</legend>
@@ -243,15 +257,6 @@ function TaskSheetBody({
                 ))}
               </select>
             </Field>
-            <Field label="Status">
-              <select className="input" value={form.status} onChange={(e) => set("status", e.target.value as TaskStatus)}>
-                {TASK_STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {TASK_STATUS_LABEL[s]}
-                  </option>
-                ))}
-              </select>
-            </Field>
             <Field label="Quadrant" hint="Delegate hands the task to another owner">
               <select className="input" value={form.quadrant} onChange={(e) => set("quadrant", e.target.value as Quadrant)}>
                 {QUADRANTS.map((q) => (
@@ -262,7 +267,13 @@ function TaskSheetBody({
               </select>
             </Field>
             <Field label="Phase">
-              <select className="input" value={form.phaseId} onChange={(e) => set("phaseId", Number(e.target.value))}>
+              <select
+                className="input"
+                value={form.phaseId}
+                disabled={task.parentId !== null}
+                title={task.parentId !== null ? "A sub-task stays in its parent's phase" : undefined}
+                onChange={(e) => set("phaseId", Number(e.target.value))}
+              >
                 {c.phases.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -270,6 +281,7 @@ function TaskSheetBody({
                 ))}
               </select>
             </Field>
+            {task.parentId === null && (
             <div className="col-span-2">
               <DateRangePicker
                 label="Dates"
@@ -283,6 +295,7 @@ function TaskSheetBody({
                   .join(" ")}
               />
             </div>
+            )}
           </div>
         </fieldset>
 
@@ -291,7 +304,18 @@ function TaskSheetBody({
 
       <footer className="space-y-3 border-t border-zinc-800 px-6 py-3">
         <ErrorText error={error} />
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          {/* The status: a big stepped slider (a sub-task has only To do and Done), on the same row as Save. */}
+          <StatusStepper
+            size="lg"
+            steps={task.parentId === null ? undefined : SUBTASK_STEPS}
+            status={form.status}
+            disabled={!c.canEdit}
+            onChange={(status) => set("status", status)}
+            lockedReason={phase?.isBlocked && task.status === "todo" ? "This phase is waiting on another phase" : undefined}
+            showLabel={false}
+          />
+          <div className="ml-auto flex items-center gap-2">
           {c.canEdit && dirty && (
             <Button onClick={() => setForm(current)} disabled={busy}>
               Discard changes
@@ -304,6 +328,7 @@ function TaskSheetBody({
           ) : (
             <Button onClick={onClose}>Close</Button>
           )}
+          </div>
         </div>
       </footer>
     </form>

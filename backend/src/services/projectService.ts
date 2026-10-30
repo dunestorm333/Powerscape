@@ -118,8 +118,8 @@ export function listMembers(db: DB, projectId: number): MemberDTO[] {
   return (
     db
       .prepare(
-        `SELECT m.user_id, m.role, m.is_owner, u.display_name, u.email
-         FROM project_members m JOIN users u ON u.id = m.user_id
+        `SELECT m.user_id, m.role, (m.user_id = p.owner_id) AS is_owner, u.display_name, u.email
+         FROM project_members m JOIN users u ON u.id = m.user_id JOIN projects p ON p.id = m.project_id
          WHERE m.project_id = ? ORDER BY u.display_name`,
       )
       .all(projectId) as { user_id: number; role: ProjectRole; is_owner: number; display_name: string; email: string }[]
@@ -139,12 +139,12 @@ function requireActiveUser(db: DB, userId: number): void {
   if (active !== 1) throw badRequest("Owner must be an active user");
 }
 
-/** Adds or updates a member; `isOwner` undefined keeps the current flag (new members aren't owners). */
-function upsertMember(db: DB, projectId: number, userId: number, role: ProjectRole, isOwner?: boolean): void {
+/** Adds a member or changes their role. */
+function upsertMember(db: DB, projectId: number, userId: number, role: ProjectRole): void {
   db.prepare(
-    `INSERT INTO project_members (project_id, user_id, role, is_owner) VALUES (?, ?, ?, ?)
-     ON CONFLICT (project_id, user_id) DO UPDATE SET role = excluded.role, is_owner = COALESCE(?, is_owner)`,
-  ).run(projectId, userId, role, isOwner ? 1 : 0, isOwner === undefined ? null : isOwner ? 1 : 0);
+    `INSERT INTO project_members (project_id, user_id, role) VALUES (?, ?, ?)
+     ON CONFLICT (project_id, user_id) DO UPDATE SET role = excluded.role`,
+  ).run(projectId, userId, role);
 }
 
 export function createProject(db: DB, user: UserRow, input: ProjectCreateInput): ProjectDTO {
@@ -170,7 +170,7 @@ export function createProject(db: DB, user: UserRow, input: ProjectCreateInput):
       );
     const id = Number(result.lastInsertRowid);
     // The owner is always a project admin; so is the creator, so they can keep managing it.
-    upsertMember(db, id, ownerId, "admin", true);
+    upsertMember(db, id, ownerId, "admin");
     if (user.id !== ownerId) upsertMember(db, id, user.id, "admin");
     createGeneralPhase(db, id, data.startDate);
     const row = getProjectRow(db, id);
@@ -207,7 +207,7 @@ export function updateProject(db: DB, user: UserRow, projectId: number, input: u
     }
     if (data.ownerId !== undefined) {
       requireActiveUser(db, data.ownerId);
-      upsertMember(db, projectId, data.ownerId, "admin", true);
+      upsertMember(db, projectId, data.ownerId, "admin");
     }
     if (data.status === "completed" && data.actualEndDate === undefined && !before.actual_end_date) {
       sets.push("actual_end_date = ?");
@@ -231,20 +231,13 @@ export function addMember(
   projectId: number,
   userId: number,
   role: ProjectRole,
-  isOwner?: boolean,
 ): MemberDTO[] {
   requireProjectRole(db, user, projectId, "admin");
   const exists = db.prepare("SELECT 1 FROM users WHERE id = ? AND is_active = 1").pluck().get(userId);
   if (!exists) throw badRequest("User not found or inactive");
   const project = getProjectRow(db, projectId);
   if (project.owner_id === userId && role !== "admin") throw conflict("The owner is always a project admin");
-  if (project.owner_id === userId && isOwner === false) throw conflict("Transfer ownership before removing the primary owner");
-  const wasOwner = db
-    .prepare("SELECT is_owner FROM project_members WHERE project_id = ? AND user_id = ?")
-    .pluck()
-    .get(projectId, userId) === 1;
-  if ((isOwner ?? wasOwner) && role !== "admin") throw conflict("Owners are always project admins");
-  upsertMember(db, projectId, userId, role, isOwner);
+  upsertMember(db, projectId, userId, role);
   return listMembers(db, projectId);
 }
 

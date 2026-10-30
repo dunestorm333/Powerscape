@@ -106,6 +106,18 @@ describe("overdue notification", () => {
   });
 });
 
+describe("sub-tasks and due status", () => {
+  it("have no due status and never trigger an overdue notification", async () => {
+    const parent = await mkTask({ dueDate: "2030-01-08" });
+    const child = (
+      await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/tasks`, payload: { phaseId, parentId: parent.id, title: "Child" } })
+    ).json() as TaskResultDTO;
+    expect((await get(child.task.id)).dueStatus).toBeNull();
+    expect((await get(parent.id)).dueStatus).toBe("overdue");
+    expect(runOverdueCheck(ctx.db, new Date("2030-01-11T06:00:00.000Z")).notified).toEqual([parent.id]);
+  });
+});
+
 describe("Do pins the task for its owner", () => {
   it("lists open Do tasks by due date, across projects, and drops them on done, move out and delete", async () => {
     const p2 = await createProject(ctx, ctx.admin, "Beta", "2030-01-07", "2030-03-29");

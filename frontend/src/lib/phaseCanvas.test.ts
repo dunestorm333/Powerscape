@@ -17,7 +17,9 @@ import {
   rulerLayout,
   rulerMonths,
   rulerOffset,
+  subtasksByParent,
   tasksByPhase,
+  withDerived,
   toggledStatus,
 } from "./phaseCanvas";
 
@@ -46,6 +48,7 @@ function task(id: number, phaseId: number, orderIndex: number, overrides: Partia
     id,
     projectId: 1,
     phaseId,
+    parentId: null,
     orderIndex,
     ownerId: 1,
     title: `Task ${id}`,
@@ -210,6 +213,20 @@ describe("phase canvas logic", () => {
     ]);
     expect(defaultOwnerId(options, 3, 1)).toBe(3);
     expect(defaultOwnerId(options, 9, 1)).toBe(1);
+  });
+
+  it("keeps sub-tasks under their parent: out of the phase's checklist, in its progress, and moved and removed with it", () => {
+    const l: PhaseListDTO = {
+      ...list(),
+      tasks: [task(10, 1, 0), task(11, 1, 1), task(12, 1, 0, { parentId: 10, status: "done" }), task(13, 1, 1, { parentId: 10 })],
+    };
+    expect(tasksByPhase(l.phases, l.tasks).get(1)!.map((t) => t.id)).toEqual([10, 11]);
+    expect([...subtasksByParent(l.tasks)].map(([id, ts]) => [id, ts.map((t) => t.id)])).toEqual([[10, [12, 13]]]);
+    expect(withDerived(l).phases.find((p) => p.id === 1)!.progress).toMatchObject({ done: 1, total: 4 });
+
+    const moved = moveTaskInList(l, 10, 2, 0);
+    expect(moved.tasks.filter((t) => t.parentId === 10).map((t) => t.phaseId)).toEqual([2, 2]);
+    expect(removeTask(l, 10).tasks.map((t) => t.id)).toEqual([11]);
   });
 
   it("counts open tasks per quadrant", () => {

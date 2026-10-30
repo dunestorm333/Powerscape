@@ -367,6 +367,7 @@ function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isAdmin: b
   const { data: users = [] } = useUsers();
   const add = useAddMember(project.id);
   const remove = useRemoveMember(project.id);
+  const transfer = useUpdateProject(project.id);
   const toast = useUiStore((s) => s.toast);
   const memberIds = new Set(members.map((m) => m.userId));
   const candidates = users.filter((u) => u.isActive && !memberIds.has(u.id));
@@ -388,8 +389,6 @@ function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isAdmin: b
                   aria-label={`Role for ${m.displayName}`}
                   className="input w-auto py-1 text-xs"
                   value={m.role}
-                  disabled={m.isOwner}
-                  title={m.isOwner ? "Owners are always admins" : undefined}
                   onChange={(e) =>
                     add.mutate(
                       { userId: m.userId, role: e.target.value as ProjectRole },
@@ -403,17 +402,21 @@ function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isAdmin: b
                 </select>
                 <Button
                   variant="ghost"
-                  aria-label={m.isOwner ? `Remove ${m.displayName} as an owner` : `Make ${m.displayName} an owner`}
-                  aria-pressed={m.isOwner}
-                  title={m.isOwner ? "Owner (click to remove)" : "Make owner"}
-                  onClick={() =>
-                    add.mutate(
-                      { userId: m.userId, role: "admin", isOwner: !m.isOwner },
-                      { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) },
-                    )
-                  }
+                  aria-label={`Make ${m.displayName} the owner`}
+                  title="Make owner"
+                  disabled={transfer.isPending}
+                  onClick={() => {
+                    if (!window.confirm(`Make ${m.displayName} the owner of ${project.name}? A project has one owner, so ${users.find((u) => u.id === project.ownerId)?.displayName ?? "the current owner"} stays on as an admin.`)) return;
+                    transfer.mutate(
+                      { ownerId: m.userId },
+                      {
+                        onSuccess: () => toast({ message: `${m.displayName} is now the owner` }),
+                        onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
+                      },
+                    );
+                  }}
                 >
-                  <Crown size={14} className={m.isOwner ? "text-amber-400" : undefined} />
+                  <Crown size={14} />
                 </Button>
                 <Button
                   variant="ghost"

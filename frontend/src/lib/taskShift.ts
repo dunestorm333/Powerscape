@@ -26,7 +26,7 @@ export interface TaskPlacement {
 
 type Schedule = {
   phases: readonly Pick<PhaseDTO, "id" | "startDate" | "endDate">[];
-  tasks: readonly Pick<TaskDTO, "id" | "phaseId" | "startDate" | "dueDate">[];
+  tasks: readonly (Pick<TaskDTO, "id" | "phaseId" | "startDate" | "dueDate"> & { parentId?: number | null })[];
   dependencies: readonly Pick<PhaseDependencyDTO, "sourcePhaseId" | "targetPhaseId">[];
 };
 
@@ -40,8 +40,9 @@ export function previewTaskPlacement(schedule: Schedule, placement: TaskPlacemen
     startDate: placement.startDate,
     dueDate: placement.dueDate,
   };
+  // A task's sub-tasks move to its new phase with it.
   const tasks = before
-    ? schedule.tasks.map((t) => (t.id === before.id ? placed : t))
+    ? schedule.tasks.map((t) => (t.id === before.id ? placed : t.parentId === before.id ? { ...t, phaseId: placement.phaseId } : t))
     : [...schedule.tasks, placed];
 
   // Source first, then target, like the server.

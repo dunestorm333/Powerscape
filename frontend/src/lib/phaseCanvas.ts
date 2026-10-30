@@ -24,19 +24,32 @@ import {
 
 const byOrder = (a: TaskDTO, b: TaskDTO) => a.orderIndex - b.orderIndex || a.id - b.id;
 
-/** Each phase's tasks in checklist order. Every phase has an entry, even when empty. */
+/**
+ * Each phase's top-level tasks in checklist order (sub-tasks hang under their parent, see
+ * `subtasksByParent`). Every phase has an entry, even when empty.
+ */
 export function tasksByPhase(phases: readonly PhaseDTO[], tasks: readonly TaskDTO[]): Map<number, TaskDTO[]> {
   const groups = new Map<number, TaskDTO[]>(phases.map((p) => [p.id, []]));
-  for (const t of tasks) groups.get(t.phaseId)?.push(t);
+  for (const t of tasks) if (t.parentId === null) groups.get(t.phaseId)?.push(t);
+  for (const list of groups.values()) list.sort(byOrder);
+  return groups;
+}
+
+/** Sub-tasks by parent id, each in order. */
+export function subtasksByParent(tasks: readonly TaskDTO[]): Map<number, TaskDTO[]> {
+  const groups = new Map<number, TaskDTO[]>();
+  for (const t of tasks) {
+    if (t.parentId !== null) groups.set(t.parentId, [...(groups.get(t.parentId) ?? []), t]);
+  }
   for (const list of groups.values()) list.sort(byOrder);
   return groups;
 }
 
 /** Recomputes every phase's progress and derived end, and the project's progress, from its tasks. */
 export function withDerived(list: PhaseListDTO): PhaseListDTO {
-  const groups = tasksByPhase(list.phases, list.tasks);
+  // Progress and the derived end count every task of the phase, sub-tasks included.
   const phases = list.phases.map((p) => {
-    const tasks = groups.get(p.id) ?? [];
+    const tasks = list.tasks.filter((t) => t.phaseId === p.id);
     return { ...p, progress: phaseProgress(tasks), endDate: derivePhaseEnd(tasks.map((t) => t.dueDate)) };
   });
   const done = list.tasks.filter((t) => t.status === "done").length;
@@ -67,14 +80,16 @@ export function moveTaskInList(list: PhaseListDTO, taskId: number, toPhaseId: nu
     ...list,
     tasks: list.tasks.map((t) => {
       const o = order.get(t.id);
-      return o ? { ...t, ...o } : t;
+      if (o) return { ...t, ...o };
+      // Sub-tasks follow their parent to its new phase.
+      return t.parentId === taskId ? { ...t, phaseId: toPhaseId } : t;
     }),
   });
 }
 
-/** Removes a task from the cached list. */
+/** Removes a task, and its sub-tasks, from the cached list. */
 export function removeTask(list: PhaseListDTO, taskId: number): PhaseListDTO {
-  return withDerived({ ...list, tasks: list.tasks.filter((t) => t.id !== taskId) });
+  return withDerived({ ...list, tasks: list.tasks.filter((t) => t.id !== taskId && t.parentId !== taskId) });
 }
 
 /** Puts the phases in the given id order (optimistic reorder). */

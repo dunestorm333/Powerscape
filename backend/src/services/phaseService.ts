@@ -53,6 +53,7 @@ export interface TaskRow {
   id: number;
   project_id: number;
   phase_id: number;
+  parent_id: number | null;
   order_index: number;
   owner_id: number;
   title: string;
@@ -71,6 +72,7 @@ export const TASK_COLUMNS = [
   "id",
   "project_id",
   "phase_id",
+  "parent_id",
   "order_index",
   "owner_id",
   "title",
@@ -122,12 +124,15 @@ export function writePhaseRow(db: DB, row: PhaseRow): void {
   db.prepare(`UPDATE project_phases SET ${PHASE_COLUMNS.map((c) => `${c} = @${c}`).join(", ")} WHERE id = @id`).run(row);
 }
 
+// Audit snapshots written before migration 009 have no parent_id; undo restores them as top-level.
+const withParent = (row: TaskRow): TaskRow => ({ ...row, parent_id: row.parent_id ?? null });
+
 export function insertTaskRow(db: DB, row: TaskRow): void {
-  db.prepare(`INSERT INTO tasks (${TASK_COLUMNS.join(", ")}) VALUES (${TASK_COLUMNS.map((c) => `@${c}`).join(", ")})`).run(row);
+  db.prepare(`INSERT INTO tasks (${TASK_COLUMNS.join(", ")}) VALUES (${TASK_COLUMNS.map((c) => `@${c}`).join(", ")})`).run(withParent(row));
 }
 
 export function writeTaskRow(db: DB, row: TaskRow): void {
-  db.prepare(`UPDATE tasks SET ${TASK_COLUMNS.map((c) => `${c} = @${c}`).join(", ")} WHERE id = @id`).run(row);
+  db.prepare(`UPDATE tasks SET ${TASK_COLUMNS.map((c) => `${c} = @${c}`).join(", ")} WHERE id = @id`).run(withParent(row));
 }
 
 /**
@@ -179,6 +184,7 @@ export function toTaskDTO(row: TaskRow, today: string = workspaceToday()): TaskD
     id: row.id,
     projectId: row.project_id,
     phaseId: row.phase_id,
+    parentId: row.parent_id,
     orderIndex: row.order_index,
     ownerId: row.owner_id,
     title: row.title,
@@ -188,7 +194,8 @@ export function toTaskDTO(row: TaskRow, today: string = workspaceToday()): TaskD
     dueDate: row.due_date,
     quadrant: row.eisenhower_quadrant,
     quadrantSetAt: row.quadrant_set_at,
-    dueStatus: dueStatus({ dueDate: row.due_date, done: row.status === "done", today }),
+    // Sub-tasks have no dates of their own, so no due status.
+    dueStatus: row.parent_id === null ? dueStatus({ dueDate: row.due_date, done: row.status === "done", today }) : null,
     completedAt: row.completed_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

@@ -53,13 +53,14 @@ function saveTask(db: DB, userId: number, batchId: string, before: TaskRow, patc
 }
 
 /**
- * Where `movingId` lands among a phase's other tasks (append when `index` is omitted), and
- * the sibling updates that keep order_index contiguous.
+ * Where `movingId` lands among its siblings (append when `index` is omitted), and the sibling
+ * updates that keep order_index contiguous. Siblings are the phase's top-level tasks, or the
+ * sub-tasks of one parent when `parentId` is given.
  */
-function planOrder(db: DB, phaseId: number, movingId: number | null, index: number | undefined) {
+function planOrder(db: DB, phaseId: number, movingId: number | null, index: number | undefined, parentId: number | null = null) {
   const siblings = db
-    .prepare("SELECT id, order_index FROM tasks WHERE phase_id = ? AND id IS NOT ? ORDER BY order_index, id")
-    .all(phaseId, movingId) as { id: number; order_index: number }[];
+    .prepare("SELECT id, order_index FROM tasks WHERE phase_id = ? AND parent_id IS ? AND id IS NOT ? ORDER BY order_index, id")
+    .all(phaseId, parentId, movingId) as { id: number; order_index: number }[];
   const at = Math.min(index ?? siblings.length, siblings.length);
   const shift = movingId === null ? 0 : 1;
   const moves = new Map<number, number>();
@@ -90,7 +91,19 @@ export function createTask(db: DB, user: UserRow, projectId: number, input: unkn
   return db.transaction(() => {
     const phase = getPhaseRow(db, data.phaseId);
     if (phase.project_id !== projectId) throw badRequest("That phase belongs to a different project");
-    checkTaskDates(data.startDate, data.dueDate);
+    let startDate = data.startDate!;
+    let dueDate = data.dueDate!;
+    if (data.parentId !== undefined) {
+      const parent = getTaskRow(db, data.parentId);
+      if (parent.project_id !== projectId) throw badRequest("That parent task belongs to a different project");
+      if (parent.parent_id !== null) throw badRequest("Sub-tasks can't have sub-tasks");
+      if (parent.phase_id !== phase.id) throw badRequest("A sub-task stays in its parent's phase");
+      if (data.status !== "todo" && data.status !== "done") throw badRequest("Sub-tasks are either To do or Done");
+      // No dates of their own: a sub-task shares its parent's, so it never moves the phase.
+      startDate = parent.start_date;
+      dueDate = parent.due_date;
+    }
+    checkTaskDates(startDate, dueDate);
     const ownerId = data.ownerId ?? user.id;
     ownerOk(db, projectId, ownerId);
     if (data.status !== "todo") requireUnblocked(db, phase);
@@ -98,18 +111,19 @@ export function createTask(db: DB, user: UserRow, projectId: number, input: unkn
     const w = beginPhaseWrite(db, user.id, batchId, projectId);
 
     const now = nowISO();
-    const { at, moves } = planOrder(db, phase.id, null, undefined);
+    const { at, moves } = planOrder(db, phase.id, null, undefined, data.parentId ?? null);
     const base = {
       id: 0,
       project_id: projectId,
       phase_id: phase.id,
+      parent_id: data.parentId ?? null,
       order_index: at,
       owner_id: ownerId,
       title: data.title,
       description: data.description,
       status: data.status,
-      start_date: data.startDate,
-      due_date: data.dueDate,
+      start_date: startDate,
+      due_date: dueDate,
       eisenhower_quadrant: data.quadrant as Quadrant,
       quadrant_set_at: now,
       completed_at: null,
@@ -147,6 +161,9 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
     if (phase.project_id !== before.project_id) throw badRequest("That phase belongs to a different project");
     touched.add(phase.id);
 
+    if (before.parent_id !== null && (data.startDate !== undefined || data.dueDate !== undefined)) {
+      throw badRequest("Sub-tasks don't have dates of their own");
+    }
     const startDate = data.startDate ?? before.start_date;
     const dueDate = data.dueDate ?? before.due_date;
     // Only re-check against the phase when the task's dates or phase are changing.
@@ -159,9 +176,17 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
     if (toDelegate && (data.ownerId === undefined || data.ownerId === before.owner_id)) {
       throw badRequest("Choose another member to delegate this task to");
     }
+    if (before.parent_id !== null && phaseChanged) throw badRequest("A sub-task stays in its parent's phase");
+    if (before.parent_id !== null && data.status !== undefined && data.status !== "todo" && data.status !== "done") {
+      throw badRequest("Sub-tasks are either To do or Done");
+    }
+    const children = phaseChanged
+      ? (db.prepare("SELECT * FROM tasks WHERE parent_id = ? ORDER BY order_index, id").all(taskId) as TaskRow[])
+      : [];
     const status = data.status ?? before.status;
     // To-do gate: a blocked phase's tasks can't leave To do, and started work can't move into one.
     if (status !== "todo" && (before.status === "todo" || phaseChanged)) requireUnblocked(db, phase);
+    if (children.some((c) => c.status !== "todo")) requireUnblocked(db, phase);
     const batchId = randomUUID();
     const w = beginPhaseWrite(db, user.id, batchId, before.project_id);
 
@@ -182,7 +207,7 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
 
     const reorder = phaseChanged || data.orderIndex !== undefined;
     const order = reorder
-      ? planOrder(db, phase.id, taskId, data.orderIndex)
+      ? planOrder(db, phase.id, taskId, data.orderIndex, before.parent_id)
       : null;
     if (phaseChanged) patch.phase_id = phase.id;
     if (order) patch.order_index = order.at;
@@ -190,7 +215,14 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
     const unchanged = (Object.keys(patch) as (keyof TaskRow)[]).every((k) => patch[k] === before[k]);
     const after = unchanged ? before : saveTask(db, user.id, batchId, before, patch);
     if (order) applySiblingOrder(db, user.id, batchId, order.moves);
+    // Sub-tasks follow their parent's dates.
+    if (before.parent_id === null && (startDate !== before.start_date || dueDate !== before.due_date)) {
+      const kids = db.prepare("SELECT * FROM tasks WHERE parent_id = ?").all(taskId) as TaskRow[];
+      for (const kid of kids) saveTask(db, user.id, batchId, kid, { start_date: startDate, due_date: dueDate });
+    }
     if (phaseChanged) {
+      // Its sub-tasks go with it.
+      for (const child of children) saveTask(db, user.id, batchId, getTaskRow(db, child.id), { phase_id: phase.id });
       applySiblingOrder(db, user.id, batchId, planOrder(db, before.phase_id, null, undefined).moves);
     }
     if (data.ownerId !== undefined && data.ownerId !== before.owner_id) {
@@ -226,11 +258,18 @@ export function deleteTask(db: DB, user: UserRow, taskId: number): TaskDeleteRes
   return db.transaction(() => {
     const batchId = randomUUID();
     const w = beginPhaseWrite(db, user.id, batchId, before.project_id);
-    // Its subscriber overrides go with it (cascade); audit them so undo restores them too.
+    // Its sub-tasks are deleted first, each audited, so undo (which runs backwards) restores the
+    // parent before them. Subscriber overrides go with their task (cascade); audit them too.
+    const children = db.prepare("SELECT * FROM tasks WHERE parent_id = ? ORDER BY order_index, id").all(taskId) as TaskRow[];
+    for (const child of children) {
+      auditTaskSubscribersRemoved(db, user.id, batchId, child);
+      db.prepare("DELETE FROM tasks WHERE id = ?").run(child.id);
+      writeAudit(db, user.id, batchId, "task_deleted", "task", child.id, child, null);
+    }
     auditTaskSubscribersRemoved(db, user.id, batchId, before);
     db.prepare("DELETE FROM tasks WHERE id = ?").run(taskId);
     writeAudit(db, user.id, batchId, "task_deleted", "task", taskId, before, null);
-    applySiblingOrder(db, user.id, batchId, planOrder(db, before.phase_id, null, undefined).moves);
+    applySiblingOrder(db, user.id, batchId, planOrder(db, before.phase_id, null, undefined, before.parent_id).moves);
     // Deleting the last open task can complete the phase and unblock its successors.
     return { ...completePhaseWrite(w, { touched: [before.phase_id] }), batchId };
   })();

@@ -1,4 +1,4 @@
-import { defaultCalendar, todayISO, type PhaseDTO, type TaskStatus } from "@powerscape/shared";
+import { defaultCalendar, todayISO, type PhaseDTO, type TaskDTO, type TaskStatus } from "@powerscape/shared";
 import { Plus } from "lucide-react";
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { errorMessage } from "../../api/client";
@@ -7,6 +7,7 @@ import { Button, ErrorText } from "../shared/ui";
 import { DateRangePicker } from "../shared/DateRangePicker";
 import { ESC_LOCAL } from "../shared/Menu";
 import { useCanvas } from "./canvasContext";
+import { SubtaskArrow } from "./SubtaskArrow";
 
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   todo: "To do",
@@ -115,6 +116,98 @@ export function AddTaskRow({ phase }: { phase: PhaseDTO }) {
         <Button type="submit" variant="primary" disabled={!form.title.trim() || !form.startDate || !form.dueDate || busy}>
           {busy ? "Adding…" : "Add"}
         </Button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Inline "Add sub-task" under a task: just a title. The sub-task starts with its parent's owner and
+ * phase, and shares its dates (sub-tasks have none of their own); everything else is edited in its own sheet. One level deep, so sub-tasks
+ * don't get this row.
+ */
+export function AddSubtaskRow({ parent }: { parent: TaskDTO }) {
+  const c = useCanvas();
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const openButton = useRef<HTMLButtonElement>(null);
+
+  if (!c.canEdit) return null;
+
+  function close() {
+    setOpen(false);
+    setTitle("");
+    setError(null);
+    requestAnimationFrame(() => openButton.current?.focus());
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!title.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const outcome = await c.createTask({
+        phaseId: parent.phaseId,
+        parentId: parent.id,
+        title: title.trim(),
+        ownerId: parent.ownerId,
+      });
+      if (outcome === "applied") {
+        // Stay open for the next one.
+        setTitle("");
+        inputRef.current?.focus();
+      }
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <button
+        ref={openButton}
+        type="button"
+        onClick={() => setOpen(true)}
+        className="mt-0.5 flex w-full items-center gap-1.5 rounded-md py-0.5 pr-1 text-left text-xs text-zinc-500 transition-colors hover:bg-zinc-800/70 hover:text-zinc-200"
+      >
+        <SubtaskArrow className="opacity-60" />
+        <Plus size={12} /> Add sub-task
+      </button>
+    );
+  }
+
+  return (
+    <form
+      onSubmit={submit}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          close();
+        }
+      }}
+      {...ESC_LOCAL}
+      className="mt-1 flex items-start gap-1.5"
+    >
+      <SubtaskArrow className="opacity-60" />
+      <div className="min-w-0 flex-1 space-y-1">
+      <input
+        ref={inputRef}
+        autoFocus
+        className="input py-1 text-[13px]"
+        placeholder="Sub-task title, Enter to add"
+        aria-label={`New sub-task of ${parent.title}`}
+        maxLength={300}
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        onBlur={() => !title.trim() && !busy && close()}
+      />
+      {error && <ErrorText error={new Error(error)} />}
       </div>
     </form>
   );

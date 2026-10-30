@@ -1481,6 +1481,46 @@ SLAs, tasks in Do are pinned in their owner's sidebar, Schedule is now Backlog, 
 hands the task to another member, all from a quadrant dock floating at the bottom of the focus
 view.
 
+### Phase 3.8: Sub-tasks, single owner and task card refinements (short, between Phases 3 and 4)
+
+Tasks can have sub-tasks, one level deep, to break a task into steps without giving each its own
+schedule. Alongside it: a project has exactly one owner, task status becomes a stepped slider on
+a clearer card, roadmap blocks get borders, and a seed script builds a sample database.
+
+- [x] Sub-tasks: a task can have sub-tasks (`parent_id`); a sub-task can't have its own, and
+      always stays in its parent's phase and project. Moving the parent to another phase moves its
+      sub-tasks; deleting it deletes them, as one undo step
+- [x] No dates of their own: a sub-task shares its parent's dates, follows them when they change,
+      and can't be given others. So it never moves a phase's start or end, shows no due status and
+      never triggers an overdue notification. It does count toward the phase's progress
+- [x] Simple status: a sub-task is only To do or Done, not the four-step status of a task
+- [x] Single owner: a project has exactly one owner, `projects.owner_id`; the per-member owner
+      flag from migration 006 is dropped (migration 008) and "is the owner" is derived. Members
+      are added with a role only; the owner can't be demoted below admin. Ownership changes
+      through the project's Owner field or a crown button on a member, and the previous owner
+      stays on as an admin
+- [x] Status stepper: a task's status is a stepped slider of four icon steps (To do, In progress,
+      Review, Done) with a sliding thumb, used on the task card (directly under the title) and,
+      large, in the task sheet's footer beside Save. A sub-task uses the same widget with only To
+      do and Done, small on its row and large in its sheet. Steps after To do are disabled while the
+      phase is blocked; the arrow keys move between steps
+- [x] Task card: the title, description (clamped to three lines) and status form a tinted header
+      under a hard border and above a divider, followed by the badges, owner and dates. Sub-tasks
+      are listed below with a square elbow arrow, an inline "Add sub-task" (title only) and no
+      dragging. The task sheet says "Part of ..." for a sub-task and hides its dates and phase
+- [x] Roadmap: every project block has a border in its colour (pinned stay dashed, conflicts
+      red), and an expanded row shows up to six member avatars before the "+n" overflow, with
+      names only for one or two members
+- [x] Seed script: `npm run seed -w @powerscape/backend` builds a sample database (users, projects,
+      phases, dependencies, tasks, sub-tasks) with the password `Password123`; it refuses to
+      replace an existing file unless forced (`-- --force` or `SEED_FORCE=1`)
+- [x] Tests: one level deep, same phase and project, moves and deletes with the parent (undo
+      restores all), shared dates, only To do or Done, no due status or overdue notification,
+      progress counts them; one owner, ownership transfer moves the flag, `isOwner` is rejected
+
+**Deliverable**: Tasks can be broken into one level of dateless sub-tasks, projects have a single
+owner, status is a stepped slider on a clearer card, and a sample database is one command away.
+
 ### Phase 4: Views & Pausing (Weeks 13–15)
 
 - [ ] Task Board (Kanban) — per project and across projects
