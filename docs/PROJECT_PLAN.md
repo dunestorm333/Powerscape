@@ -1294,7 +1294,243 @@ with dependencies and project pausing, so the timeline is **20 weeks** (up from 
       (add, move, delete last task, empty phase), phase date shifting and project extension;
       stakeholder resolution; notifications; task/phase APIs
 
-**Deliverable**: Tasks organised into dependent phases (checklists), prioritised on the Eisenhower matrix with SLAs and notifications, and stakeholders.
+**Deliverable**: Tasks organised into dependent phases (checklists), prioritised on the Eisenhower matrix with SLAs and notifications, and subscribers.
+
+### Phase 3.5: Subscribers rename, project moves, move lock and roadmap phase blocks (short, between Phases 3 and 4)
+
+"Stakeholders" is the wrong word for people who are notified about a project or task, so the
+term becomes **Subscribers** everywhere; the rename changes no behaviour. This phase also makes
+moving a project bar carry its phases and tasks with it, adds a lock to prevent accidental moves,
+and makes an expanded project bar a taller block that contains its phases.
+
+- [x] Docs: replace "stakeholder(s)" with "subscriber(s)" throughout this plan (§2.5, §4, §6.1,
+      §9 and §13–14), the README and the Phase 3 implementation plan
+- [x] Migration 005: rename the stakeholder tables and columns to their subscriber equivalents
+      (existing migrations 001–004 are never edited), keeping data, constraints and indexes
+- [x] Backend: rename services, routes and endpoints (`/api/.../stakeholders` becomes
+      `/api/.../subscribers`), access rules, notification event names and audit/undo entry types;
+      existing audit rows of the old type stay undoable
+- [x] Shared package: rename types, Zod schemas, DTOs and the resolution logic and its tests
+- [x] Frontend: rename queries, endpoints, components, lib helpers and all user-facing labels
+- [x] Project moves carry tasks: moving a project (drag, or a dependency-driven auto-shift) shifts
+      its phases' start dates and every task's start and due dates by the same number of working
+      days, so the derived phase ends and the project end move with it. Done tasks keep their
+      dates. The move preview and confirm dialog mention the task and phase shifts, and the whole
+      move, including the task and SLA dates, is one audit batch that a single undo reverses. Each
+      shifted task's SLA start and due dates move by the same number of working days, so its SLA
+      window keeps its length and its at-risk and breach status is recomputed. Tasks whose SLA has
+      already ended (met or missed) keep their SLA dates.
+- [x] Move lock: a toggle in the roadmap header bar (next to the zoom control) that locks the project
+      bars so they can't be moved, to prevent accidental drags. While locked, dragging and the
+      arrow-key move do nothing, bars show a default cursor, and the header and bar labels say the
+      roadmap is locked; opening a project, expanding phases and zooming still work. The toggle is
+      a button with `aria-pressed`, off by default, and remembered per user in this browser (like
+      the expanded rows). It only guards moves made on the roadmap, not edits made in a project's
+      focus view.
+- [x] Phases inside the project block: expanding a project on the roadmap makes its bar a taller
+      block that extends down over the project's phase rows, with each phase drawn inside it as a
+      bar (or a diamond marker for a phase with no dates yet, e.g. "General · No tasks") on the
+      same line as its label in the left column, which keeps its phase rows as today. The block
+      keeps the project's colour and progress fill, and the title strip stays at the top. Phases
+      are no longer drawn as separate bars outside the block. Collapsing animates the block back
+      to its original single-row height and hides the phases. Dragging the block, the move lock
+      and dependency arrows keep working in both states, with arrows still attaching to the
+      project's own row, and the expanded state is remembered as today.
+- [x] Tests: the renamed suites pass unchanged in behaviour; a migration test confirms existing
+      data survives; a final search finds no remaining "stakeholder" outside old migrations and
+      this note; project move shifts phase and task dates across weekends, skips done tasks,
+      applies to dependents of an auto-shift, and undoes in one step; SLA dates shift with the task and
+      statuses are recomputed, while met or missed SLAs stay fixed; the lock blocks drag and keyboard
+      moves, still allows opening a project, and is remembered (and survives unavailable storage); an
+      expanded project renders its phases inside a taller block and collapsing restores the
+      original height; dragging and the lock work in both states; a phase with no dates renders
+      as a marker inside the block
+
+**Deliverable**: The app, API and docs consistently say "Subscribers" with all existing data
+preserved, moving a project moves its tasks' dates with it, project moves can be locked, and expanded roadmap projects show their phases inside a taller block.
+
+### Phase 3.6: Draggable phase dependency chains (short, between Phases 3 and 4)
+
+Phase dependencies are set today only through the "Depends on…" picker, and the canvas never
+draws the connections. This phase lets an editor drag a chain from one phase to another in the
+project focus view to link them. Once connected, the chain collapses to a very small link that
+shows the dependency while keeping the canvas compact.
+
+- [x] Chain handle: each phase column header in the focus view's phase canvas has a small
+      chain-link handle on its right edge, shown to editors only (viewers see the links but no
+      handles). The handle has a tooltip ("Drag to a phase that waits on this one") and a
+      grab cursor
+- [x] Dragging the chain: pressing on the handle and dragging draws a chain of small links from
+      the handle to the pointer. The chain sags and sways slightly as it follows the pointer
+      (spring animation) and lengthens or shortens with the distance. It works with mouse, touch
+      and pen (pointer events), and the canvas scrolls horizontally when the pointer nears its
+      edge. The phase the chain starts from becomes the **predecessor**: dropping on phase B
+      makes B depend on the starting phase (finish → start, §2.4)
+- [x] Drop targets: while dragging, phases that can be linked highlight as the chain nears them,
+      and the chain end snaps to the hovered column's header. Phases that can't be linked (the
+      phase itself, an existing link, or a link that would create a cycle) are dimmed and show
+      the reason, using the same rules and wording as the picker. Dropping on an invalid phase
+      or on empty canvas, or pressing Esc, retracts the chain back into its handle and changes
+      nothing
+- [x] Connecting: dropping on a valid phase opens the existing "Make B depend on A?" confirmation
+      with its shift preview (dependent phases that would move, project extension), so the
+      result and undo match the picker exactly. On confirm the chain pulls tight and shrinks into
+      the compact link; on cancel it retracts
+- [x] Compact link: a connected dependency is drawn as a fine chain (the roadmap's chain style at
+      about three quarters of its size, in the amber and indigo colours of the focus view) from the predecessor
+      column's right edge to the dependent column's left edge, with a single small chain-link
+      glyph (about 12 px) at its midpoint, so it takes no extra space between columns. Links to
+      phases in other lanes route around columns rather than across task cards. Waiting and
+      unblocked links differ by icon as well as colour (a lock on the glyph while the dependent
+      phase is waiting), never colour alone. When a predecessor completes, its outgoing links play
+      the existing brief unlock highlight
+- [x] Link actions: hovering or focusing a compact link enlarges it slightly and shows "B waits on
+      A". Clicking it (or Enter when focused) opens a small menu with **Remove link**, which uses
+      the existing removal and undo. Links are keyboard-focusable in canvas order
+- [x] Unchanged: the "Depends on…" picker, "Waiting on" chips and their remove buttons stay as the
+      keyboard and screen-reader way to add and remove dependencies, and nothing here changes
+      the API, the data model or the scheduler. The roadmap doesn't draw phase dependency links
+- [x] Breaking a link: removing a dependency (link menu, chip, or undoing a new link) breaks
+      its connector into chain links that snap apart and fly off, fading; reduced motion just
+      removes it
+- [x] Roadmap chains: project dependency arrows on the roadmap are drawn as small taut chains
+      along the same curves, with a ring on each bar they attach to, following the bars' spring
+- [x] Chaining projects: each roadmap bar an editor can change has a chain handle on its right
+      edge. Dragging it onto another bar links them (finish → start) the same way as phases:
+      targets highlight or dim with the reason, the chain snaps and pulls tight, and an Undo toast
+      follows. Hovering a chain shows a glyph whose menu has **Remove link**, and the chain breaks
+      apart. Linking needs edit rights on both projects; the move lock doesn't apply
+- [x] One chain per project: a project leads on to at most one project and waits on at most one,
+      so linked projects form single lines. Once chained onward its handle is in use until the link
+      is removed. The server enforces this, and the Dependencies card follows it. Phases still allow
+      several links
+- [x] Spacing: phase columns sit 36 px apart so a short length of chain shows between neighbours,
+      and a link that skips columns routes over their tops with the same 12 px clearance from
+      the columns on every side
+- [x] Reduced motion: with `prefers-reduced-motion`, the chain is drawn as a straight line with no
+      sag, sway, tightening or retract animation, and connecting replaces it with the compact link
+      straight away
+- [ ] Tests: drag-and-drop from a handle onto a phase opens the confirmation with the right
+      predecessor and dependent and adds the dependency on confirm; cancel, Esc and drops on
+      empty canvas or invalid phases leave dependencies unchanged; self, duplicate and cyclic
+      targets are refused with the picker's reasons; viewers get no handles; compact links render
+      for every dependency, show the waiting lock, and remove via their menu with undo; links are
+      reachable by keyboard; reduced motion skips the animations
+
+**Deliverable**: In the project focus view, editors link phases by dragging an animated chain
+from one phase to another, and every phase dependency shows on the canvas as a small link that
+can be removed in place.
+
+### Phase 3.7: Due status instead of SLAs, and quadrant actions (short, between Phases 3 and 4)
+
+SLAs add a second deadline on top of each task's own schedule, which is more than the team needs.
+This phase removes them in favour of a simple due status taken from the task's dates, and gives
+each Eisenhower quadrant a clear action: Do pins a task for its owner, Schedule becomes Backlog,
+Delegate hands the task to someone else, and Eliminate (unchanged) burns and deletes it. The
+quadrant dock also moves to float at the bottom of the focus view, where it reads as a drop target.
+
+- [x] Remove SLAs: quadrants no longer carry an SLA. The SLA due date and status, the SLA clock
+      (including its deferred start for blocked phases and its pause for paused projects), the
+      SLA presets (`quadrant_slas`), the presets endpoint, the background SLA job and its at-risk
+      and breach notifications all go. A new migration drops the SLA columns and table, keeping
+      every task and its quadrant (earlier migrations are never edited). Existing SLA
+      notifications stay in the bell as they are
+- [x] Due status: a task shows **Due today** on its due date and **Overdue** once that date has
+      passed, in the workspace's time zone, until it is done. Otherwise it shows nothing extra,
+      and a task with no due date never shows either. The status sits where the SLA status was
+      (task cards, task detail, and later the matrix and board), with Overdue in red and Due today
+      in amber, each with an icon and text, never colour alone. Done tasks show no status
+- [x] Overdue notification: the task owner gets one in-app notification on the morning a task
+      becomes overdue, replacing the SLA breach notification; there is no "at risk" warning.
+      A daily job sends it, once per task, and skips done tasks and tasks with no owner
+- [x] Do pins the task: moving a task into **Do** pins it for its owner. Pinned tasks appear in a
+      **Pinned** list at the top of the sidebar, across all projects, each showing its title,
+      project, and due status, ordered by due date (undated last), and opening the task in its
+      project's focus view when clicked. A task leaves the list when it is done, moved out of Do,
+      deleted, or reassigned (it then pins for its new owner). A task in Do with no owner pins
+      for no one until it gets one
+- [x] Schedule becomes Backlog: the **Schedule** quadrant is renamed **Backlog** everywhere
+      (labels, badges, dock, menu, API values), and existing Schedule tasks become Backlog. It is
+      also the default for new tasks, as Schedule was. For now Backlog behaves like Schedule did
+      apart from having no SLA; it is reserved for the backlog of personal tasks, which come later
+- [x] Delegate reassigns: moving a task into **Delegate** (dock, matrix or menu) always opens the
+      reassignment dialog instead of an optional prompt. It lists the project's members other
+      than the current owner, and the task only moves into Delegate once a new owner is chosen;
+      cancelling leaves the task's quadrant and owner unchanged. The change is one undo step and
+      the new owner is notified
+- [x] Eliminate unchanged: dropping a task on Eliminate still burns and deletes it (§2.6)
+- [x] Floating quadrant dock: the Do / Backlog / Delegate / Eliminate dock moves from the top of
+      the phase canvas to float at the bottom centre of the project focus view, as a raised bar
+      with a shadow that stays put while the canvas scrolls, so it is clearly where tasks can be
+      dropped. It keeps its open-task counts. While a task is dragged it lifts and grows slightly,
+      each quadrant shows as a larger drop target with its action ("Pin", "Backlog", "Reassign",
+      "Burn"), and the one under the pointer highlights. It sits above the canvas but below the
+      task sheet, menus and dialogs, leaves room so the last task in each column can still be
+      scrolled into view, and fits a narrow window by shortening to icons and counts
+- [x] Tests: the migration drops the SLA columns and table and keeps tasks and quadrants; Due
+      today and Overdue across the date boundary and in the workspace time zone, none for done or
+      undated tasks; the overdue notification is sent once and skips done and unowned tasks;
+      moving into Do pins for the owner and the Pinned list updates on done, move out, delete and
+      reassignment; Schedule tasks become Backlog and new tasks default to Backlog; Delegate
+      requires a different member, cancel changes nothing, and undo restores both quadrant and
+      owner; no SLA job, endpoint or label remains; the dock floats at the bottom centre while
+      the canvas scrolls, enlarges while a task is dragged, and drops on it still reclassify
+
+**Deliverable**: Tasks show a simple Due today or Overdue status from their own dates with no
+SLAs, tasks in Do are pinned in their owner's sidebar, Schedule is now Backlog, and Delegate always
+hands the task to another member, all from a quadrant dock floating at the bottom of the focus
+view.
+
+### Phase 3.8: Sub-tasks, single owner and task card refinements (short, between Phases 3 and 4)
+
+Tasks can have sub-tasks, one level deep, to break a task into steps without giving each its own
+schedule. Alongside it: a project has exactly one owner, task status becomes a stepped slider on
+a clearer card, roadmap blocks get borders, and a seed script builds a sample database.
+
+- [x] Sub-tasks: a task can have sub-tasks (`parent_id`); a sub-task can't have its own, and
+      always stays in its parent's phase and project. Moving the parent to another phase moves its
+      sub-tasks; deleting it deletes them, as one undo step
+- [x] No dates of their own: a sub-task shares its parent's dates, follows them when they change,
+      and can't be given others. So it never moves a phase's start or end, shows no due status and
+      never triggers an overdue notification. It does count toward the phase's progress
+- [x] Simple status: a sub-task is only To do or Done, not the four-step status of a task
+- [ ] Promote a sub-task: a sub-task can be moved out of its parent to become a top-level task, from
+      its actions menu ("Make this a task") and from its sheet. It stays in the same phase and is
+      placed directly after its former parent. It keeps its title, description, owner, quadrant
+      and To do / Done status, takes its former parent's dates (now editable like any task's), and
+      from then on has the full four-step status, a due status and overdue notifications. Because
+      its dates already match, the phase's start and end don't move. It is one undo step, which
+      returns it under its parent
+- [x] Single owner: a project has exactly one owner, `projects.owner_id`; the per-member owner
+      flag from migration 006 is dropped (migration 008) and "is the owner" is derived. Members
+      are added with a role only; the owner can't be demoted below admin. Ownership changes
+      through the project's Owner field or a crown button on a member, and the previous owner
+      stays on as an admin
+- [x] Status stepper: a task's status is a stepped slider of four icon steps (To do, In progress,
+      Review, Done) with a sliding thumb, used on the task card (directly under the title) and,
+      large, in the task sheet's footer beside Save. A sub-task uses the same widget with only To
+      do and Done, small on its row and large in its sheet. Steps after To do are disabled while the
+      phase is blocked; the arrow keys move between steps
+- [x] Task card: the title, description (clamped to three lines) and status form a tinted header
+      under a hard border and above a divider, followed by the badges, owner and dates. Sub-tasks
+      are listed below with a square elbow arrow, an inline "Add sub-task" (title only) and no
+      dragging. The task sheet says "Part of ..." for a sub-task and hides its dates and phase
+- [x] Roadmap: every project block has a border in its colour (pinned stay dashed, conflicts
+      red), and an expanded row shows up to six member avatars before the "+n" overflow, with
+      names only for one or two members
+- [x] Seed script: `npm run seed -w @powerscape/backend` builds a sample database (users, projects,
+      phases, dependencies, tasks, sub-tasks) with the password `Password123`; it refuses to
+      replace an existing file unless forced (`-- --force` or `SEED_FORCE=1`)
+- [x] Tests: one level deep, same phase and project, moves and deletes with the parent (undo
+      restores all), shared dates, only To do or Done, no due status or overdue notification,
+      progress counts them; one owner, ownership transfer moves the flag, `isOwner` is rejected
+- [ ] Tests for promoting: the sub-task becomes top-level in the same phase right after its former
+      parent, keeps its fields, gains its own dates and due status, leaves the phase dates
+      unchanged, can then have sub-tasks of its own, and one undo puts it back under its parent
+
+**Deliverable**: Tasks can be broken into one level of dateless sub-tasks (and a sub-task promoted
+back to a task), projects have a single owner, status is a stepped slider on a clearer card, and a
+sample database is one command away.
 
 ### Phase 4: Views & Pausing (Weeks 13–15)
 
@@ -1417,6 +1653,38 @@ with dependencies and project pausing, so the timeline is **20 weeks** (up from 
 
 ## 14. Decisions
 
+- **2026-10-30 — A sub-task can be promoted to a task.** It stays in its phase, sits right after
+  its former parent, keeps its fields and takes the parent's dates so no phase date moves. Added
+  to Phase 3.8, which was otherwise built, so it now has an open item.
+- **2026-10-29 — SLAs are removed; quadrants get actions.** Tasks show only Due today or Overdue
+  from their own due date, and the owner is notified once when a task becomes overdue. Do pins a
+  task in its owner's sidebar, Schedule is renamed Backlog (the default, reserved for personal
+  tasks later), Delegate always reassigns to another member, and Eliminate burns and deletes.
+  The quadrant dock floats at the bottom centre of the focus view. Added as Phase 3.7.
+- **2026-10-29 — Phase dependencies can be linked by dragging a chain.** In the focus view an
+  editor drags a chain from a phase's handle onto another phase. The phase it starts from is the
+  predecessor, and the existing confirmation and undo apply. A connected link collapses to a
+  hairline with a small chain glyph to keep the canvas compact. The picker stays as the
+  accessible route. The roadmap doesn't draw phase links. Added as Phase 3.6.
+- **2026-10-29 — Projects are chained on the roadmap, one chain each.** Editors drag a chain
+  from a bar's handle to link projects and unchain them from the chain's menu. Each project leads
+  on to at most one project and waits on at most one, enforced by the server; phases keep
+  allowing several links. Added to Phase 3.6.
+- **2026-10-29 — Dependencies look like chains everywhere.** Removing a phase link breaks its
+  chain apart, and the roadmap's project dependency arrows become small chains. Added to
+  Phase 3.6.
+- **2026-10-29 — Dropping a task on Eliminate burns and deletes it.** In the project view's
+  quadrant dock, the dropped task's card catches fire and crumbles to ash, then is deleted with
+  an Undo toast and no confirmation (the menu's Reclassify still sets Eliminate). Reduced motion
+  skips the animation.
+- **2026-10-29 — Phase links in the focus view use a finer chain.** They match the roadmap's
+  chain style but thinner, keep the focus view's colours, and sit in wider gaps between
+  columns. Added to Phase 3.6.
+
+- **2026-10-29 — Roadmap project bars grow into blocks that contain their phases.** Expanding
+  a project makes its bar taller, with phases drawn inside it on the same lines as their labels
+  (stacked lanes); collapsing shrinks it back. The left label column keeps its phase rows. Added
+  to Phase 3.5.
 - **2026-10-28 — The sidebar no longer lists projects.** Projects are opened from the
   roadmap, and the space below Roadmap and Settings is reserved for a team / roadmap
   switcher (§13).
@@ -1456,4 +1724,4 @@ with dependencies and project pausing, so the timeline is **20 weeks** (up from 
 
 ---
 
-*Last updated: 2026-10-29*
+*Last updated: 2026-10-30*
