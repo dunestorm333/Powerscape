@@ -6,8 +6,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { endpoints } from "../../api/endpoints";
 import { usePhaseShift, type ShiftOutcome } from "../../hooks/usePhaseShift";
-import { datesForPhaseMove, defaultOwnerId, moveIdTo, ownerOptions, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
-import { previewDependencyAdd } from "../../lib/phaseDependencies";
+import { defaultOwnerId, moveIdTo, ownerOptions, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
+import { chainTargets, previewDependencyAdd } from "../../lib/phaseDependencies";
 import { previewTaskPlacement, type TaskPlacement } from "../../lib/taskShift";
 import { shortDate } from "../../lib/timelineScale";
 import { useMe } from "../../queries/useAuth";
@@ -17,9 +17,8 @@ import {
   useCreateTask,
   useDeletePhase,
   useDeleteTask,
-  useMovePhase,
   usePhaseList,
-  useProjectStakeholders,
+  useProjectSubscribers,
   useRemovePhaseDependency,
   useReorderPhases,
   useUpdatePhase,
@@ -29,13 +28,13 @@ import {
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText } from "../shared/ui";
-import { CanvasContext, type CanvasApi, type DragItem, type DropTarget } from "./canvasContext";
+import { CanvasContext, type CanvasApi, type ChainDragState, type DragItem, type DropTarget } from "./canvasContext";
 import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog } from "./PhaseDialogs";
 import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
-import { PhaseStartDialog } from "./PhaseStartDialog";
 import { QuadrantDock } from "./QuadrantDock";
 import { TaskSheet } from "./TaskSheet";
+import { centreOf, ChainDrag, ChainLinks, idUnder, type ChainTargeting } from "./chain";
 
 /**
  * The focus view's main area (§5.5): a date ruler, then the project's phases in order as columns,
@@ -50,7 +49,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
   const projectId = project.id;
   const me = useMe();
   const { data: list, error, isLoading } = usePhaseList(projectId);
-  const { data: stakeholders = [] } = useProjectStakeholders(projectId);
+  const { data: subscribers = [] } = useProjectSubscribers(projectId);
   const { data: users = [] } = useUsers();
   const toast = useUiStore((s) => s.toast);
   const writeToast = useWriteToast(projectId);
@@ -62,7 +61,6 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
   const updatePhase = useUpdatePhase(projectId);
   const reorderPhases = useReorderPhases(projectId);
   const deletePhase = useDeletePhase(projectId);
-  const movePhase = useMovePhase(projectId);
   const addDependency = useAddPhaseDependency(projectId);
   const removeDependency = useRemovePhaseDependency(projectId);
   const navigate = useNavigate();
@@ -71,11 +69,16 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
 
   const [drag, setDrag] = useState<DragItem | null>(null);
   const [drop, setDrop] = useState<DropTarget>(null);
-  const [movingPhase, setMovingPhase] = useState<PhaseDTO | null>(null);
   const [delegating, setDelegating] = useState<TaskDTO | null>(null);
   const [deleting, setDeleting] = useState<PhaseDTO | null>(null);
   const [addingPhase, setAddingPhase] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  // A chain dragged from a phase handle (§3.6): `chain` while it's held, `chainRun` until its
+  // retract or connect animation ends.
+  const [chain, setChain] = useState<ChainDragState | null>(null);
+  const [chainRun, setChainRun] = useState<{ key: number; sourceId: number; start: { x: number; y: number } } | null>(null);
   // The task sheet follows the URL (/projects/:id/tasks/:taskId); focus returns to what opened it.
   const { taskId: taskParam } = useParams({ strict: false }) as { taskId?: string };
   const sheetTaskId = taskParam ? Number(taskParam) : null;
@@ -85,12 +88,17 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
   const phases = useMemo(() => list?.phases ?? [], [list]);
   const tasks = useMemo(() => list?.tasks ?? [], [list]);
   const groups = useMemo(() => tasksByPhase(phases, tasks), [phases, tasks]);
-  const owners = useMemo(() => ownerOptions(detail.members, stakeholders), [detail.members, stakeholders]);
+  const owners = useMemo(() => ownerOptions(detail.members, subscribers), [detail.members, subscribers]);
   const names = useMemo(() => new Map(users.map((u) => [u.id, u.displayName])), [users]);
   const dependencies = useMemo(() => list?.dependencies ?? [], [list]);
   const phaseName = (id: number) => phases.find((p) => p.id === id)?.name ?? "another phase";
   const fail = (err: unknown) => toast({ message: errorMessage(err), tone: "error" });
   const shift = usePhaseShift(project, phases);
+  const chainSourceId = chain?.sourceId ?? null;
+  const linkTargets = useMemo(
+    () => (chainSourceId === null ? null : chainTargets(chainSourceId, phases, dependencies)),
+    [chainSourceId, phases, dependencies],
+  );
 
   function focusPhase(phaseId: number) {
     const col = scrollRef.current?.querySelector<HTMLElement>(`[data-phase-col="${phaseId}"]`);
@@ -165,7 +173,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
       { id: task.id, input },
       {
         onSuccess: (result) => {
-          if (message || result.phaseChanges.length > 0 || result.exceedsProjectEnd) writeToast(message ?? "Saved", result);
+          if (message || result.phaseChanges.length > 0 || result.exceedsProjectEnd || result.projectStartChange) writeToast(message ?? "Saved", result);
         },
         onError: fail,
       },
@@ -175,6 +183,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
   const api: CanvasApi = {
     canEdit,
     phases,
+    tasks,
     dependencies,
     owners,
     defaultOwnerId: defaultOwnerId(owners, me.id, project.ownerId),
@@ -188,8 +197,18 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
       setDrop(null);
     },
     findTask: (id) => tasks.find((t) => t.id === id),
+    chain,
+    chainTargets: linkTargets,
+    startChain: (phaseId, pointer) => {
+      setChain({ sourceId: phaseId, overId: null });
+      setChainRun({ key: Date.now(), sourceId: phaseId, start: pointer });
+    },
+    scroller: () => scrollRef.current,
     // The To-do gate is the server's: a blocked phase's task comes back as a 409, shown as a toast.
     tick: (task) => patch(task, { status: toggledStatus(task.status) }, null),
+    setStatus: (task, status) => {
+      if (status !== task.status) patch(task, { status }, null);
+    },
     moveTask: (task, phaseId, index) => {
       const siblings = (groups.get(phaseId) ?? []).filter((t) => t.id !== task.id);
       const at = Math.max(0, Math.min(index, siblings.length));
@@ -197,9 +216,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
         if ((groups.get(phaseId) ?? []).findIndex((t) => t.id === task.id) === at) return;
         patch(task, { orderIndex: at }, null);
       } else {
-        const target = phases.find((p) => p.id === phaseId);
-        const dates = target ? datesForPhaseMove(task, target, defaultCalendar) : null;
-        const message = `Moved “${task.title}” to ${phaseName(phaseId)}${dates ? `, now ${shortDate(dates.startDate)} – ${shortDate(dates.dueDate)}` : ""}`;
+        const message = `Moved “${task.title}” to ${phaseName(phaseId)}`;
         // Both phases' ends can change (§2.4): confirm first if that shifts others or outgrows the project.
         shift
           .request({
@@ -208,10 +225,10 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
             preview: placementPreview({
               taskId: task.id,
               phaseId,
-              startDate: dates?.startDate ?? task.startDate,
-              dueDate: dates?.dueDate ?? task.dueDate,
+              startDate: task.startDate,
+              dueDate: task.dueDate,
             }),
-            apply: () => updateTask.mutateAsync({ id: task.id, input: { phaseId, orderIndex: at, ...dates } }),
+            apply: () => updateTask.mutateAsync({ id: task.id, input: { phaseId, orderIndex: at } }),
             onApplied: (result) => writeToast(message, result),
           })
           .catch(fail);
@@ -220,13 +237,14 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
     reclassify: (task, quadrant: Quadrant) => {
       if (quadrant === task.quadrant) return;
       if (quadrant === "delegate") setDelegating(task);
+      else if (quadrant === "do") patch(task, { quadrant }, `Pinned “${task.title}”`);
       else patch(task, { quadrant }, `“${task.title}” is now ${QUADRANT_LABELS[quadrant]}`);
     },
     openTask,
     // Confirmed first: the row (and focus with it) goes away, so the Undo toast may be a long
     // Tab away for keyboard users.
-    deleteTask: (task) => {
-      if (!window.confirm(`Delete “${task.title}”? You can undo this from the notification.`)) return;
+    deleteTask: (task, opts) => {
+      if (!opts?.confirmed && !window.confirm(`Delete “${task.title}”? You can undo this from the notification.`)) return;
       deleteTask.mutate(task.id, {
         onSuccess: (result) => {
           writeToast(`Deleted “${task.title}”`, result);
@@ -238,7 +256,10 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
               ?.focus();
           }
         },
-        onError: fail,
+        onError: (error) => {
+          opts?.onFailed?.();
+          fail(error);
+        },
       });
     },
     // A task past its phase's end moves that end (§2.4): confirm first if that shifts others.
@@ -246,10 +267,14 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
       shift.request({
         kind: "taskCreate",
         title: `Add “${input.title}” to ${phaseName(input.phaseId)}?`,
-        preview: placementPreview({ taskId: null, phaseId: input.phaseId, startDate: input.startDate, dueDate: input.dueDate }),
+        // A sub-task shares its parent's dates, so it never shifts anything.
+        preview:
+          input.startDate === undefined || input.dueDate === undefined
+            ? async () => ({ phaseChanges: [], taskChanges: [], exceedsProjectEnd: false })
+            : placementPreview({ taskId: null, phaseId: input.phaseId, startDate: input.startDate, dueDate: input.dueDate }),
         apply: () => createTask.mutateAsync(input),
         onApplied: (result) => {
-          if (result.phaseChanges.length > 0 || result.exceedsProjectEnd) writeToast(`Added “${result.task.title}”`, result);
+          if (result.phaseChanges.length > 0 || result.exceedsProjectEnd || result.projectStartChange) writeToast(`Added “${result.task.title}”`, result);
         },
       }),
     renamePhase: (phase, name) => updatePhase.mutate({ id: phase.id, name }, { onError: fail }),
@@ -263,9 +288,8 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
       });
     },
     deletePhase: setDeleting,
-    changePhaseStart: setMovingPhase,
     focusPhase,
-    addDependency: (phase, predecessor) => {
+    addDependency: (phase, predecessor) =>
       shift
         .request({
           kind: "dependency",
@@ -274,8 +298,10 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
           apply: () => addDependency.mutateAsync({ phaseId: phase.id, predecessorId: predecessor.id }),
           onApplied: (result) => writeToast(`${phase.name} now waits for ${predecessor.name}`, result),
         })
-        .catch(fail);
-    },
+        .catch((err: unknown) => {
+          fail(err);
+          return "cancelled" as const;
+        }),
     removeDependency: (phase, dependencyId, other) =>
       removeDependency.mutate(
         { phaseId: phase.id, dependencyId },
@@ -287,6 +313,26 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
     return isLoading ? <p className="p-6 text-zinc-400">Loading phases…</p> : <div className="p-6"><ErrorText error={error} /></div>;
   }
 
+  // A dragged chain hangs from the phase's handle and snaps to a header's title row, on the side
+  // facing the handle.
+  const phaseTargeting: ChainTargeting = {
+    anchor: () => (chainRun ? centreOf(`[data-chain-handle="${chainRun.sourceId}"]`) : null),
+    targetAt: (p) => idUnder(p, "data-phase-col"),
+    snapPoint: (id, from) => {
+      const header = document.querySelector(`[data-phase-col="${id}"] header`);
+      if (!header) return null;
+      const r = header.getBoundingClientRect();
+      return { x: r.left + r.width / 2 >= from.x ? r.left : r.right, y: r.top + 22 };
+    },
+    canLink: (id) => linkTargets?.get(id) === null,
+    scroller: () => scrollRef.current,
+  };
+
+  // Columns sit far enough apart to show the chain between neighbours. Links that skip columns
+  // are routed over them, which needs a little room above.
+  const orderOf = new Map(phases.map((p, i) => [p.id, i]));
+  const skipsColumns = dependencies.some((d) => orderOf.get(d.targetPhaseId) !== (orderOf.get(d.sourcePhaseId) ?? -2) + 1);
+
   const phaseDrop = drag?.kind === "phase" && drop?.kind === "phase" ? drop.index : null;
   const others = drag?.kind === "phase" ? phases.filter((p) => p.id !== drag.phaseId) : phases;
 
@@ -295,13 +341,12 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
       <div className="relative h-full min-h-0">
       <div
         inert={sheetTaskId !== null}
-        className={`flex h-full min-h-0 flex-col transition-[opacity,filter] duration-300 motion-reduce:transition-none ${
+        className={`relative flex h-full min-h-0 flex-col transition-[opacity,filter] duration-300 motion-reduce:transition-none ${
           sheetTaskId !== null ? "opacity-50 saturate-50" : ""
         }`}
       >
         <div className="shrink-0 space-y-3 px-6 pt-4 pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <QuadrantDock tasks={tasks} />
+          <div className="flex flex-wrap items-center justify-end gap-3">
             {canEdit && (
               <Button
                 variant="ghost"
@@ -324,7 +369,13 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
           />
         </div>
 
-        <div ref={scrollRef} className="flex min-h-0 flex-1 items-start gap-4 overflow-x-auto px-6 pb-6">
+        <div
+          ref={(el) => {
+            scrollRef.current = el;
+            setScroller(el);
+          }}
+          className={`relative flex min-h-0 flex-1 items-start gap-9 overflow-x-auto px-6 pb-28 ${skipsColumns ? "pt-8" : ""}`}
+        >
           {phases.map((phase, i) => {
             const slot = others.indexOf(phase);
             const edge =
@@ -347,12 +398,13 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
             );
           })}
           <AddPhaseColumn
-            projectStart={project.startDate}
             open={addingPhase}
             onOpenChange={setAddingPhase}
-            onCreate={(name, startDate) => createPhase.mutateAsync({ name, startDate })}
+            onCreate={(name) => createPhase.mutateAsync({ name })}
           />
+          <ChainLinks container={scroller} />
         </div>
+        <QuadrantDock tasks={tasks} />
       </div>
       <AnimatePresence>
         {sheetTaskId !== null && (
@@ -368,42 +420,37 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
       </AnimatePresence>
       </div>
 
-      <PhaseStartDialog
-        phase={movingPhase}
-        onClose={() => setMovingPhase(null)}
-        onMove={(phase, startDate) =>
-          shift.request({
-            kind: "phaseMove",
-            subjectPhaseId: phase.id,
-            title: `Move “${phase.name}” to start ${shortDate(startDate)}?`,
-            preview: () => endpoints.previewPhaseMove(phase.id, startDate),
-            apply: () => movePhase.mutateAsync({ id: phase.id, startDate }),
-            onApplied: (result) =>
-              writeToast(`Moved ${phase.name} to start ${shortDate(startDate)}`, {
-                ...result,
-                // The moved phase itself isn't "shifted"; the toast counts dependents.
-                phaseChanges: result.phaseChanges.filter((ch) => ch.phaseId !== phase.id),
-              }),
-          })
-        }
-      />
+      {chainRun && (
+        <ChainDrag
+          key={chainRun.key}
+          sourceId={chainRun.sourceId}
+          targeting={phaseTargeting}
+          start={chainRun.start}
+          onOver={(overId) => setChain((ch) => (ch && ch.overId !== overId ? { ...ch, overId } : ch))}
+          onDrop={(targetId) => {
+            setChain(null);
+            const source = phases.find((p) => p.id === chainRun.sourceId);
+            const target = phases.find((p) => p.id === targetId);
+            return source && target ? api.addDependency(target, source) : Promise.resolve("cancelled");
+          }}
+          onDone={() => {
+            setChain(null);
+            setChainRun(null);
+          }}
+        />
+      )}
       {shift.dialog}
       <DelegateDialog
         task={delegating}
         onClose={() => setDelegating(null)}
         onConfirm={(task, ownerId) => {
           setDelegating(null);
-          const reassigned = ownerId !== task.ownerId;
-          patch(
-            task,
-            reassigned ? { quadrant: "delegate", ownerId } : { quadrant: "delegate" },
-            reassigned ? `Delegated “${task.title}” to ${names.get(ownerId) ?? "them"}` : `“${task.title}” is now Delegate`,
-          );
+          patch(task, { quadrant: "delegate", ownerId }, `Delegated “${task.title}” to ${names.get(ownerId) ?? "them"}`);
         }}
       />
       <DeletePhaseDialog
         phase={deleting}
-        taskCount={deleting ? (groups.get(deleting.id)?.length ?? 0) : 0}
+        taskCount={deleting ? tasks.filter((t) => t.phaseId === deleting.id).length : 0}
         onClose={() => setDeleting(null)}
         onDelete={(phase, moveTasksTo) =>
           deletePhase

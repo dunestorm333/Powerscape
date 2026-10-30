@@ -2,18 +2,15 @@ import { randomUUID } from "node:crypto";
 import {
   defaultCalendar,
   derivePhaseEnd,
-  earliestPhaseStart,
+  effectivePhaseEnd,
   isPhaseBehind,
   isPhaseComplete,
-  isSlaMet,
   phaseCreateSchema,
   phaseProgress,
   phaseReorderSchema,
   phaseUpdateSchema,
   projectProgress,
-  slaClockStart,
-  slaDueDate,
-  slaStatus,
+  dueStatus,
   todayISO,
   type PhaseDTO,
   type PhaseDependencyDTO,
@@ -24,6 +21,7 @@ import {
 } from "@powerscape/shared";
 import { nowISO, type DB } from "../db/sqlite.js";
 import { badRequest, conflict, notFound } from "../errors.js";
+import { workspaceToday } from "./workspaceTime.js";
 import { requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
@@ -31,7 +29,6 @@ import { deletePhaseDependency, type PhaseDependencyRow } from "./phaseDependenc
 import {
   beginPhaseWrite,
   completePhaseWrite,
-  loadProjectSchedule,
   requireUnblocked,
   type PhaseScheduleResult,
 } from "./phaseSchedule.js";
@@ -56,6 +53,7 @@ export interface TaskRow {
   id: number;
   project_id: number;
   phase_id: number;
+  parent_id: number | null;
   order_index: number;
   owner_id: number;
   title: string;
@@ -65,13 +63,6 @@ export interface TaskRow {
   due_date: string;
   eisenhower_quadrant: Quadrant;
   quadrant_set_at: string;
-  sla_started_at: string | null;
-  sla_days: number | null;
-  sla_due_date: string | null;
-  sla_breached_at: string | null;
-  /** Set by the SLA job when it first finds the task at risk (one notification per clock). */
-  sla_at_risk_at: string | null;
-  sla_met: number | null;
   completed_at: string | null;
   created_at: string;
   updated_at: string;
@@ -81,6 +72,7 @@ export const TASK_COLUMNS = [
   "id",
   "project_id",
   "phase_id",
+  "parent_id",
   "order_index",
   "owner_id",
   "title",
@@ -90,12 +82,6 @@ export const TASK_COLUMNS = [
   "due_date",
   "eisenhower_quadrant",
   "quadrant_set_at",
-  "sla_started_at",
-  "sla_days",
-  "sla_due_date",
-  "sla_breached_at",
-  "sla_at_risk_at",
-  "sla_met",
   "completed_at",
   "created_at",
   "updated_at",
@@ -138,28 +124,32 @@ export function writePhaseRow(db: DB, row: PhaseRow): void {
   db.prepare(`UPDATE project_phases SET ${PHASE_COLUMNS.map((c) => `${c} = @${c}`).join(", ")} WHERE id = @id`).run(row);
 }
 
-// Audit snapshots written before migration 004 have no sla_at_risk_at; undo restores them as null.
-const withMarkers = (row: TaskRow): TaskRow => ({ ...row, sla_at_risk_at: row.sla_at_risk_at ?? null });
+// Audit snapshots written before migration 009 have no parent_id; undo restores them as top-level.
+const withParent = (row: TaskRow): TaskRow => ({ ...row, parent_id: row.parent_id ?? null });
 
 export function insertTaskRow(db: DB, row: TaskRow): void {
-  db.prepare(`INSERT INTO tasks (${TASK_COLUMNS.join(", ")}) VALUES (${TASK_COLUMNS.map((c) => `@${c}`).join(", ")})`).run(
-    withMarkers(row),
-  );
+  db.prepare(`INSERT INTO tasks (${TASK_COLUMNS.join(", ")}) VALUES (${TASK_COLUMNS.map((c) => `@${c}`).join(", ")})`).run(withParent(row));
 }
 
 export function writeTaskRow(db: DB, row: TaskRow): void {
-  db.prepare(`UPDATE tasks SET ${TASK_COLUMNS.map((c) => `${c} = @${c}`).join(", ")} WHERE id = @id`).run(withMarkers(row));
+  db.prepare(`UPDATE tasks SET ${TASK_COLUMNS.map((c) => `${c} = @${c}`).join(", ")} WHERE id = @id`).run(withParent(row));
 }
 
-/** The phase end is the latest task due date, or NULL while the phase is empty (spec §2.4). */
+/**
+ * A phase starts with its earliest task and ends with its latest due date (spec §2.4). While it
+ * has no tasks it keeps its start and has no end.
+ */
 export function recomputePhaseEnd(db: DB, phaseId: number): void {
-  const phase = db.prepare("SELECT end_date FROM project_phases WHERE id = ?").get(phaseId) as { end_date: string | null } | undefined;
+  const phase = db.prepare("SELECT start_date, end_date FROM project_phases WHERE id = ?").get(phaseId) as
+    | { start_date: string; end_date: string | null }
+    | undefined;
   if (!phase) return;
-  const due = db.prepare("SELECT due_date FROM tasks WHERE phase_id = ?").pluck().all(phaseId) as string[];
-  const end = derivePhaseEnd(due);
-  if (end !== phase.end_date) {
+  const tasks = db.prepare("SELECT start_date, due_date FROM tasks WHERE phase_id = ?").all(phaseId) as { start_date: string; due_date: string }[];
+  const end = derivePhaseEnd(tasks.map((t) => t.due_date));
+  const start = tasks.length === 0 ? phase.start_date : tasks.reduce((min, t) => (t.start_date < min ? t.start_date : min), tasks[0]!.start_date);
+  if (end !== phase.end_date || start !== phase.start_date) {
     // updated_at is left alone: undo uses it to spot edits to the phase itself, not derived changes.
-    db.prepare("UPDATE project_phases SET end_date = ? WHERE id = ?").run(end, phaseId);
+    db.prepare("UPDATE project_phases SET start_date = ?, end_date = ? WHERE id = ?").run(start, end, phaseId);
   }
 }
 
@@ -189,26 +179,12 @@ export function waitingOn(
     .map((p) => p.name);
 }
 
-export function toTaskDTO(row: TaskRow): TaskDTO {
-  const completed = row.status === "done" ? { slaMet: row.sla_met !== 0 } : null;
-  // Tasks converted from before SLAs existed have no SLA data: their clock never started.
-  const status =
-    row.sla_days === null && !completed
-      ? ("not_started" as const)
-      : slaStatus(
-          {
-            slaStartedAt: row.sla_started_at,
-            slaDueDate: row.sla_due_date,
-            slaDays: row.sla_days ?? 0,
-            completed,
-            today: todayISO(),
-          },
-          cal,
-        );
+export function toTaskDTO(row: TaskRow, today: string = workspaceToday()): TaskDTO {
   return {
     id: row.id,
     projectId: row.project_id,
     phaseId: row.phase_id,
+    parentId: row.parent_id,
     orderIndex: row.order_index,
     ownerId: row.owner_id,
     title: row.title,
@@ -218,11 +194,8 @@ export function toTaskDTO(row: TaskRow): TaskDTO {
     dueDate: row.due_date,
     quadrant: row.eisenhower_quadrant,
     quadrantSetAt: row.quadrant_set_at,
-    slaStartedAt: row.sla_started_at,
-    slaDueDate: row.sla_due_date,
-    slaStatus: status,
-    slaMet: row.sla_met === null ? null : row.sla_met === 1,
-    effectiveDeadline: row.sla_due_date && row.sla_due_date < row.due_date ? row.sla_due_date : row.due_date,
+    // Sub-tasks have no dates of their own, so no due status.
+    dueStatus: row.parent_id === null ? dueStatus({ dueDate: row.due_date, done: row.status === "done", today }) : null,
     completedAt: row.completed_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -266,7 +239,7 @@ export function loadPhaseList(db: DB, projectId: number): PhaseListDTO {
   return {
     phases,
     dependencies,
-    tasks: taskRows.map(toTaskDTO),
+    tasks: taskRows.map((t) => toTaskDTO(t)),
     progress: projectProgress(phases.map((p) => p.progress)),
   };
 }
@@ -275,51 +248,10 @@ export function isPhaseBlocked(db: DB, phase: PhaseRow): boolean {
   return loadPhaseList(db, phase.project_id).phases.find((p) => p.id === phase.id)?.isBlocked ?? false;
 }
 
-// ---- SLA ----
-
-export function slaPresetDays(db: DB, quadrant: Quadrant): number {
-  const days = db.prepare("SELECT target_working_days FROM quadrant_slas WHERE quadrant = ?").pluck().get(quadrant) as
-    | number
-    | undefined;
-  if (days === undefined) throw badRequest("Unknown quadrant");
-  return days;
-}
-
-/**
- * The SLA columns for a (re)started clock. `started` is null while the phase is blocked. The SLA
- * job's at-risk/breach markers are left alone: the job treats a marker set before the clock's
- * start as belonging to an earlier clock (slaJob.ts), so a recomputed but unchanged clock does
- * not notify twice.
- */
-export function slaClock(
-  quadrantSetAt: string,
-  slaDays: number,
-  phase: Pick<PhaseRow, "start_date" | "unblocked_at">,
-  blocked: boolean,
-): Pick<TaskRow, "sla_days" | "sla_started_at" | "sla_due_date"> {
-  const started = slaClockStart({
-    quadrantSetAt,
-    phaseStartDate: phase.start_date,
-    phaseUnblockedAt: phase.unblocked_at,
-    phaseBlocked: blocked,
-  });
-  return {
-    sla_days: slaDays,
-    sla_started_at: started,
-    sla_due_date: started ? slaDueDate(started, slaDays, cal) : null,
-  };
-}
-
 /** Completion bookkeeping when a task's status changes to or from done. */
-export function completionPatch(
-  before: Pick<TaskRow, "status">,
-  after: Pick<TaskRow, "status" | "sla_due_date">,
-): Partial<Pick<TaskRow, "completed_at" | "sla_met">> {
-  if (before.status !== "done" && after.status === "done") {
-    const completedAt = nowISO();
-    return { completed_at: completedAt, sla_met: after.sla_due_date ? (isSlaMet(completedAt, after.sla_due_date) ? 1 : 0) : null };
-  }
-  if (before.status === "done" && after.status !== "done") return { completed_at: null, sla_met: null };
+export function completionPatch(before: Pick<TaskRow, "status">, after: Pick<TaskRow, "status">): Partial<Pick<TaskRow, "completed_at">> {
+  if (before.status !== "done" && after.status === "done") return { completed_at: nowISO() };
+  if (before.status === "done" && after.status !== "done") return { completed_at: null };
   return {};
 }
 
@@ -340,10 +272,15 @@ export function createPhase(db: DB, user: UserRow, projectId: number, input: unk
   return db.transaction(() => {
     const project = getProjectRow(db, projectId);
     const next = db.prepare("SELECT COALESCE(MAX(order_index) + 1, 0) FROM project_phases WHERE project_id = ?").pluck().get(projectId) as number;
+    const last = db
+      .prepare("SELECT start_date, end_date FROM project_phases WHERE project_id = ? ORDER BY order_index DESC, id DESC LIMIT 1")
+      .get(projectId) as Pick<PhaseRow, "start_date" | "end_date"> | undefined;
+    // Empty until it has tasks, then it takes its dates from them; meanwhile it sits where the previous phase ends.
+    const startDate = last ? effectivePhaseEnd(last.start_date, last.end_date) : project.start_date;
     const id = Number(
       db
         .prepare("INSERT INTO project_phases (project_id, name, description, order_index, start_date) VALUES (?, ?, ?, ?, ?)")
-        .run(projectId, data.name, data.description, next, data.startDate ?? project.start_date).lastInsertRowid,
+        .run(projectId, data.name, data.description, next, startDate).lastInsertRowid,
     );
     const row = getPhaseRow(db, id);
     const batchId = randomUUID();
@@ -441,33 +378,21 @@ export function deletePhase(db: DB, user: UserRow, phaseId: number, moveTasksTo:
       if (target.project_id !== phase.project_id || target.id === phaseId) {
         throw badRequest("Tasks can only move to another phase of the same project");
       }
-      // Merging into a later phase (typically the successor) moves its start earlier to the
-      // earliest moved task, as long as its remaining predecessors allow it (the deleted
-      // phase's links are already gone). Moving a start earlier never pushes anyone.
+      // Moved tasks that start before the target does pull its start back to the earliest of them;
+      // the chain below then aligns the target (tasks included) with the phase before it.
       const earliestTask = tasks.reduce((min, t) => (t.start_date < min ? t.start_date : min), tasks[0]!.start_date);
       if (earliestTask < target.start_date) {
-        const schedule = loadProjectSchedule(db, phase.project_id);
-        const allowed = earliestPhaseStart(target.id, schedule.phases, schedule.dependencies, cal);
-        if (allowed !== null && earliestTask < allowed) {
-          throw conflict(
-            `These tasks start before "${target.name}" can start (its predecessors allow ${allowed} at the earliest)`,
-            { earliestStart: allowed },
-          );
-        }
         const moved: PhaseRow = { ...target, start_date: earliestTask, updated_at: nowISO() };
         writePhaseRow(db, moved);
         writeAudit(db, user.id, batchId, "phase_updated", "phase", target.id, target, moved);
         target = moved;
       }
       const base = db.prepare("SELECT COUNT(*) FROM tasks WHERE phase_id = ?").pluck().get(target.id) as number;
-      const clockBlocked = isPhaseBlocked(db, target);
+      const targetBlocked = isPhaseBlocked(db, target);
       // To-do gate: started or finished work can't move into a blocked phase.
-      if (clockBlocked && tasks.some((t) => t.status !== "todo")) requireUnblocked(db, target);
+      if (targetBlocked && tasks.some((t) => t.status !== "todo")) requireUnblocked(db, target);
       tasks.forEach((before, i) => {
         const after: TaskRow = { ...before, phase_id: target!.id, order_index: base + i, updated_at: nowISO() };
-        if (before.sla_days !== null && before.status !== "done") {
-          Object.assign(after, slaClock(before.quadrant_set_at, before.sla_days, target!, clockBlocked));
-        }
         writeTaskRow(db, after);
         writeAudit(db, user.id, batchId, "task_updated", "task", before.id, before, after);
       });

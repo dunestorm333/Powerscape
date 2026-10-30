@@ -22,11 +22,17 @@ import { requireProjectRole } from "./accessService.js";
 import { writeAudit, type AuditRow } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { recomputePhaseEnd } from "./phaseService.js";
+import { carryProjectContents, countCarried } from "./projectCarry.js";
 import { beginPhaseWrite, completePhaseWrite, type PhaseWrite } from "./phaseSchedule.js";
 import { undoPhaseDependencyRow, undoPhaseTaskRow } from "./phaseUndo.js";
 import { notifyProjectsDelayed } from "./notificationService.js";
 import { getProjectRow, toDependencyDTO, type DependencyRow, type ProjectRow } from "./projectService.js";
-import { STAKEHOLDER_ACTIONS, undoStakeholderRow } from "./stakeholderService.js";
+import {
+  LEGACY_SUBSCRIBER_ACTIONS,
+  LEGACY_SUBSCRIBER_ENTITIES,
+  SUBSCRIBER_ACTIONS,
+  undoSubscriberRow,
+} from "./subscriberService.js";
 
 const cal = defaultCalendar;
 
@@ -89,7 +95,8 @@ export function previewProjectMove(db: DB, user: UserRow, projectId: number, inp
   requireProjectRole(db, user, projectId, "editor");
   const { projects, dependencies } = loadSchedule(db);
   const result = previewMove(projectId, data.startDate, data.predictedEndDate, projects, dependencies, cal);
-  return { changes: toChangeList(result.changes), conflicts: result.conflicts };
+  const changes = toChangeList(result.changes);
+  return { changes, conflicts: result.conflicts, ...countCarried(db, changes) };
 }
 
 export function moveProject(db: DB, user: UserRow, projectId: number, input: unknown): MoveResultDTO {
@@ -102,8 +109,9 @@ export function moveProject(db: DB, user: UserRow, projectId: number, input: unk
     const batchId = randomUUID();
     const changes = toChangeList(result.changes);
     applyDateChanges(db, user.id, batchId, changes);
+    const carried = carryProjectContents(db, user.id, batchId, changes);
     notifyProjectsDelayed(db, user.id, changes, getProjectRow(db, projectId), projectId);
-    return { changes, conflicts: [], batchId };
+    return { changes, conflicts: [], ...carried, batchId };
   })();
 }
 
@@ -121,6 +129,14 @@ export function addDependency(db: DB, user: UserRow, successorId: number, input:
     if (wouldCreateCycle(edges, data.predecessorId, successorId)) {
       throw badRequest("That link would create a circular dependency");
     }
+    // One chain per project (§3.6): each project leads on to at most one other and waits on at
+    // most one, so linked projects form single lines.
+    if (existing.some((d) => d.source_project_id === data.predecessorId)) {
+      throw conflict("That project is already chained to another project. Remove that link first");
+    }
+    if (existing.some((d) => d.target_project_id === successorId)) {
+      throw conflict("This project already waits on another project. Remove that link first");
+    }
 
     const insert = db
       .prepare("INSERT INTO dependencies (source_project_id, target_project_id, dependency_type, lag_days) VALUES (?, ?, ?, ?)")
@@ -137,8 +153,9 @@ export function addDependency(db: DB, user: UserRow, successorId: number, input:
     if (result.conflicts.length > 0) throw conflictError(result);
     const changes = toChangeList(result.changes);
     applyDateChanges(db, user.id, batchId, changes);
+    const carried = carryProjectContents(db, user.id, batchId, changes);
     notifyProjectsDelayed(db, user.id, changes, getProjectRow(db, data.predecessorId), null);
-    return { dependency, changes, batchId };
+    return { dependency, changes, ...carried, batchId };
   })();
 }
 
@@ -159,6 +176,7 @@ export function removeDependency(db: DB, user: UserRow, projectId: number, depen
 
 const UNDOABLE = new Set([
   "project_moved",
+  "project_start_extended",
   "dependency_added",
   "dependency_removed",
   "phase_created",
@@ -169,10 +187,11 @@ const UNDOABLE = new Set([
   "task_deleted",
   "phase_dependency_added",
   "phase_dependency_removed",
-  ...STAKEHOLDER_ACTIONS,
+  ...SUBSCRIBER_ACTIONS,
+  ...LEGACY_SUBSCRIBER_ACTIONS,
 ]);
 
-const STAKEHOLDER_ENTITIES = new Set(["stakeholder", "task_stakeholder"]);
+const SUBSCRIBER_ENTITIES = new Set(["subscriber", "task_subscriber", ...LEGACY_SUBSCRIBER_ENTITIES]);
 
 const PHASE_ENTITIES = new Set(["phase", "task", "phase_dependency"]);
 
@@ -203,14 +222,22 @@ export function undoBatch(db: DB, user: UserRow, batchId: string): UndoResultDTO
       }
     }
     for (const row of rows) {
-      if (STAKEHOLDER_ENTITIES.has(row.entity_type)) {
-        undoStakeholderRow(db, user, undoBatchId, row);
+      if (SUBSCRIBER_ENTITIES.has(row.entity_type)) {
+        undoSubscriberRow(db, user, undoBatchId, row);
       } else if (row.entity_type === "phase" || row.entity_type === "task") {
         undoPhaseTaskRow(db, user, undoBatchId, row, touchedPhases);
       } else if (row.entity_type === "phase_dependency") {
         undoPhaseDependencyRow(db, user, undoBatchId, row, (projectId, predecessorId) => {
           restoredLinks.set(projectId, (restoredLinks.get(projectId) ?? new Set<number>()).add(predecessorId));
         });
+      } else if (row.action === "project_start_extended") {
+        requireProjectRole(db, user, row.entity_id, "editor");
+        const from = JSON.parse(row.new_values!) as { startDate: string };
+        const to = JSON.parse(row.old_values!) as { startDate: string };
+        const current = getProjectRow(db, row.entity_id);
+        if (current.start_date !== from.startDate) throw conflict("This project has changed since, so this can't be undone");
+        db.prepare("UPDATE projects SET start_date = ?, updated_at = ? WHERE id = ?").run(to.startDate, nowISO(), row.entity_id);
+        writeAudit(db, user.id, undoBatchId, "project_start_extended", "project", row.entity_id, from, to);
       } else if (row.action === "project_moved") {
         // Access is re-checked now; the enclosing transaction rolls back the batch on rejection.
         requireProjectRole(db, user, row.entity_id, "editor");

@@ -19,12 +19,13 @@ import type {
   PhaseDTO,
   PhaseListDTO,
   PhaseUpdateInput,
-  StakeholderDTO,
-  StakeholderRole,
+  PinnedTaskDTO,
+  SubscriberDTO,
+  SubscriberRole,
   TaskCreateInput,
   TaskDatesInput,
-  TaskStakeholderListDTO,
-  TaskStakeholderSetInput,
+  TaskSubscriberListDTO,
+  TaskSubscriberSetInput,
   TaskDateChange,
   TaskDTO,
   TaskUpdateInput,
@@ -51,6 +52,8 @@ export interface PhaseWriteResultDTO {
   taskChanges: TaskDateChange[];
   phases: PhaseDTO[];
   exceedsProjectEnd: boolean;
+  /** Set when a task now starts before the project, which moved its start earlier to match. */
+  projectStartChange?: { oldStart: string; newStart: string } | null;
   batchId: string;
 }
 
@@ -66,7 +69,7 @@ export interface PhaseDependencyWriteDTO extends PhaseWriteResultDTO {
   dependency: PhaseDependencyDTO;
 }
 
-export interface TaskStakeholderWriteDTO extends TaskStakeholderListDTO {
+export interface TaskSubscriberWriteDTO extends TaskSubscriberListDTO {
   batchId: string | null;
 }
 
@@ -101,6 +104,7 @@ export const endpoints = {
     api<DependencyResultDTO>(`/api/projects/${successorId}/dependencies`, { method: "POST", body }),
   removeDependency: (projectId: number, depId: number) =>
     api<{ batchId: string }>(`/api/projects/${projectId}/dependencies/${depId}`, { method: "DELETE" }),
+  members: (projectId: number) => api<MemberDTO[]>(`/api/projects/${projectId}/members`),
   addMember: (projectId: number, body: MemberAddInput) =>
     api<MemberDTO[]>(`/api/projects/${projectId}/members`, { method: "POST", body }),
   removeMember: (projectId: number, userId: number) =>
@@ -124,6 +128,7 @@ export const endpoints = {
   createTask: (projectId: number, body: TaskCreateInput) =>
     api<TaskWriteResultDTO>(`/api/projects/${projectId}/tasks`, { method: "POST", body }),
   updateTask: (id: number, body: TaskUpdateInput) => api<TaskWriteResultDTO>(`/api/tasks/${id}`, { method: "PATCH", body }),
+  pinnedTasks: () => api<PinnedTaskDTO[]>("/api/tasks/pinned"),
   deleteTask: (id: number) => api<PhaseWriteResultDTO>(`/api/tasks/${id}`, { method: "DELETE" }),
   previewTaskDates: (id: number, body: TaskDatesInput) =>
     api<PhaseMoveWriteDTO>(`/api/tasks/${id}/dates/preview`, { method: "POST", body }),
@@ -138,20 +143,20 @@ export const endpoints = {
   removePhaseDependency: (phaseId: number, depId: number) =>
     api<{ phases: PhaseDTO[]; batchId: string }>(`/api/phases/${phaseId}/dependencies/${depId}`, { method: "DELETE" }),
 
-  // Stakeholders (§6.1 STAKEHOLDERS)
-  stakeholders: (projectId: number) => api<StakeholderDTO[]>(`/api/projects/${projectId}/stakeholders`),
-  setStakeholder: (projectId: number, userId: number, role: StakeholderRole) =>
-    api<{ stakeholder: StakeholderDTO; batchId: string | null }>(`/api/projects/${projectId}/stakeholders`, {
+  // Subscribers (§6.1 SUBSCRIBERS)
+  subscribers: (projectId: number) => api<SubscriberDTO[]>(`/api/projects/${projectId}/subscribers`),
+  setSubscriber: (projectId: number, userId: number, role: SubscriberRole) =>
+    api<{ subscriber: SubscriberDTO; batchId: string | null }>(`/api/projects/${projectId}/subscribers`, {
       method: "POST",
       body: { userId, role },
     }),
-  removeStakeholder: (projectId: number, userId: number) =>
-    api<{ batchId: string }>(`/api/projects/${projectId}/stakeholders/${userId}`, { method: "DELETE" }),
-  taskStakeholders: (taskId: number) => api<TaskStakeholderListDTO>(`/api/tasks/${taskId}/stakeholders`),
-  setTaskStakeholder: (taskId: number, body: TaskStakeholderSetInput) =>
-    api<TaskStakeholderWriteDTO>(`/api/tasks/${taskId}/stakeholders`, { method: "POST", body }),
-  removeTaskStakeholder: (taskId: number, userId: number) =>
-    api<TaskStakeholderWriteDTO>(`/api/tasks/${taskId}/stakeholders/${userId}`, { method: "DELETE" }),
+  removeSubscriber: (projectId: number, userId: number) =>
+    api<{ batchId: string }>(`/api/projects/${projectId}/subscribers/${userId}`, { method: "DELETE" }),
+  taskSubscribers: (taskId: number) => api<TaskSubscriberListDTO>(`/api/tasks/${taskId}/subscribers`),
+  setTaskSubscriber: (taskId: number, body: TaskSubscriberSetInput) =>
+    api<TaskSubscriberWriteDTO>(`/api/tasks/${taskId}/subscribers`, { method: "POST", body }),
+  removeTaskSubscriber: (taskId: number, userId: number) =>
+    api<TaskSubscriberWriteDTO>(`/api/tasks/${taskId}/subscribers/${userId}`, { method: "DELETE" }),
 
   // Notifications (§6.1 NOTIFICATIONS)
   notifications: (params: { unread?: boolean; before?: number; limit?: number } = {}) => {

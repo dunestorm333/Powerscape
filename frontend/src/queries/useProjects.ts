@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   DependencyCreateInput,
   MemberAddInput,
+  MemberDTO,
   ProjectChangeDTO,
   ProjectCreateInput,
   ProjectDetailDTO,
@@ -14,6 +15,7 @@ export const projectKeys = {
   all: ["projects"] as const,
   list: () => [...projectKeys.all, "list"] as const,
   detail: (id: number) => [...projectKeys.all, "detail", id] as const,
+  members: (id: number) => [...projectKeys.all, "members", id] as const,
 };
 
 export function useProjects() {
@@ -22,6 +24,26 @@ export function useProjects() {
 
 export function useProject(id: number) {
   return useQuery({ queryKey: projectKeys.detail(id), queryFn: () => endpoints.project(id) });
+}
+
+/**
+ * Ids of each project's owners, for the roadmap's expanded projects. Under projectKeys.all, so a
+ * member change refreshes them. Undefined while a project's members load or fail to.
+ */
+export function useProjectOwnerIds(projectIds: readonly number[]): (number[] | undefined)[] {
+  return useQueries({
+    queries: projectIds.map((id) => ({
+      queryKey: projectKeys.members(id),
+      queryFn: () => endpoints.members(id),
+      staleTime: 30_000,
+    })),
+    combine: combineOwnerIds,
+  });
+}
+
+// Module-level so TanStack Query keeps the combined result stable until a query changes.
+function combineOwnerIds(results: { data?: MemberDTO[] }[]): (number[] | undefined)[] {
+  return results.map((r) => r.data?.filter((m) => m.isOwner).map((m) => m.userId));
 }
 
 function useInvalidateProjects() {
@@ -49,6 +71,12 @@ export function useApplyDateChanges() {
       qc.setQueryData<ProjectDetailDTO>(projectKeys.detail(c.projectId), (d) =>
         d ? { ...d, project: { ...d.project, startDate: c.newStart, predictedEndDate: c.newEnd } } : d,
       );
+    }
+    // A project move also carries its phases and tasks (their dates changed on the server), so the
+    // cached phase lists and task queries are out of date.
+    if (changes.length > 0) {
+      void qc.invalidateQueries({ queryKey: ["phases"] });
+      void qc.invalidateQueries({ queryKey: ["tasks"] });
     }
   };
 }
@@ -87,6 +115,30 @@ export function useRemoveDependency(projectId: number) {
   const invalidate = useInvalidateProjects();
   return useMutation({
     mutationFn: (depId: number) => endpoints.removeDependency(projectId, depId),
+    onSuccess: invalidate,
+  });
+}
+
+/** Links two projects from the roadmap (a dragged chain): `predecessorId` → `successorId`, finish → start. */
+export function useLinkProjects() {
+  const invalidate = useInvalidateProjects();
+  const apply = useApplyDateChanges();
+  return useMutation({
+    mutationFn: ({ successorId, predecessorId }: { successorId: number; predecessorId: number }) =>
+      endpoints.addDependency(successorId, { predecessorId }),
+    onSuccess: (result) => {
+      apply(result.changes);
+      return invalidate();
+    },
+  });
+}
+
+/** Removes a project link from the roadmap. */
+export function useUnlinkProjects() {
+  const invalidate = useInvalidateProjects();
+  return useMutation({
+    mutationFn: ({ projectId, dependencyId }: { projectId: number; dependencyId: number }) =>
+      endpoints.removeDependency(projectId, dependencyId),
     onSuccess: invalidate,
   });
 }

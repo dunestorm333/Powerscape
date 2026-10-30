@@ -19,7 +19,7 @@ export function BlockedHatch() {
 }
 
 /**
- * An expanded project's phases on the timeline (§2.4): one line per phase, a sub-bar from its
+ * An expanded project's phases on the timeline (§2.4), drawn inside its block: one line per phase, a sub-bar from its
  * start to its derived end filled to its progress (an empty phase is a marker on its start),
  * in a lighter tone of the project colour. Blocked phases are hatched with a lock, complete
  * ones get a check, and phases behind schedule a badge. Read-only here: activating one opens
@@ -34,6 +34,7 @@ export const PhaseSubBars = memo(function PhaseSubBars({
   scale,
   today,
   transition,
+  shiftX,
   onOpenPhase,
 }: {
   projectName: string;
@@ -44,12 +45,14 @@ export const PhaseSubBars = memo(function PhaseSubBars({
   scale: Scale;
   today: ISODate;
   transition: Transition;
+  /** How far the project block has moved from its saved dates (a drag or move preview). */
+  shiftX: number;
   onOpenPhase: (projectId: number, phaseId: number) => void;
 }) {
   if (state !== "ready" || !phases) return null;
   const light = tint(color, 0.35);
   return (
-    <g role="listitem" aria-label={`Phases of ${projectName}`}>
+    <g role="listitem" aria-label={`Phases of ${projectName}`} transform={`translate(${shiftX} 0)`}>
       {phases.map((phase, i) => (
         <PhaseSubBar
           key={phase.id}

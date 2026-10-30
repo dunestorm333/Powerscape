@@ -1,10 +1,9 @@
 import { defaultCalendar, type PhaseDTO, type PhaseListDTO, type TaskDTO } from "@powerscape/shared";
 import { describe, expect, it } from "vitest";
 import {
-  datesForPhaseMove,
   defaultOwnerId,
-  defaultPhaseStart,
   defaultTaskDates,
+  previousTaskDue,
   insertionIndex,
   moveIdBy,
   moveIdTo,
@@ -18,7 +17,9 @@ import {
   rulerLayout,
   rulerMonths,
   rulerOffset,
+  subtasksByParent,
   tasksByPhase,
+  withDerived,
   toggledStatus,
 } from "./phaseCanvas";
 
@@ -47,6 +48,7 @@ function task(id: number, phaseId: number, orderIndex: number, overrides: Partia
     id,
     projectId: 1,
     phaseId,
+    parentId: null,
     orderIndex,
     ownerId: 1,
     title: `Task ${id}`,
@@ -54,13 +56,9 @@ function task(id: number, phaseId: number, orderIndex: number, overrides: Partia
     status: "todo",
     startDate: "2026-11-02",
     dueDate: "2026-11-06",
-    quadrant: "schedule",
+    quadrant: "backlog",
     quadrantSetAt: "",
-    slaStartedAt: null,
-    slaDueDate: null,
-    slaStatus: "on_track",
-    slaMet: null,
-    effectiveDeadline: "2026-11-06",
+    dueStatus: null,
     completedAt: null,
     createdAt: "",
     updatedAt: "",
@@ -156,62 +154,52 @@ describe("phase canvas logic", () => {
   it("defaults new task dates within the phase", () => {
     const cal = defaultCalendar;
     // Phase not started yet: start on the phase start, due at its end.
-    expect(defaultTaskDates({ startDate: "2026-11-02", endDate: "2026-11-13" }, "2026-10-28", cal)).toEqual({
+    expect(defaultTaskDates({ startDate: "2026-11-02", endDate: "2026-11-13" }, null, "2026-10-28", cal)).toEqual({
       startDate: "2026-11-02",
       dueDate: "2026-11-13",
     });
     // Running phase: start today.
-    expect(defaultTaskDates({ startDate: "2026-10-01", endDate: "2026-11-13" }, "2026-10-28", cal)).toEqual({
+    expect(defaultTaskDates({ startDate: "2026-10-01", endDate: "2026-11-13" }, null, "2026-10-28", cal)).toEqual({
       startDate: "2026-10-28",
       dueDate: "2026-11-13",
     });
     // Empty phase starting on a Saturday: next working day, due a working week later.
-    expect(defaultTaskDates({ startDate: "2026-10-31", endDate: null }, "2026-10-28", cal)).toEqual({
+    expect(defaultTaskDates({ startDate: "2026-10-31", endDate: null }, null, "2026-10-28", cal)).toEqual({
       startDate: "2026-11-02",
       dueDate: "2026-11-06",
     });
     // Phase already over: start today, a working week.
-    expect(defaultTaskDates({ startDate: "2026-09-01", endDate: "2026-09-30" }, "2026-10-28", cal)).toEqual({
+    expect(defaultTaskDates({ startDate: "2026-09-01", endDate: "2026-09-30" }, null, "2026-10-28", cal)).toEqual({
       startDate: "2026-10-28",
       dueDate: "2026-11-03",
     });
   });
 
-  it("carries a task's dates into a later phase, keeping its working-day length", () => {
+  it("starts a new task a working day after the previous one is due, across phases", () => {
     const cal = defaultCalendar;
-    // Mon 9 → Thu 12 Nov is 3 working days; the phase starts Mon 16 Nov.
-    expect(datesForPhaseMove({ startDate: "2026-11-09", dueDate: "2026-11-12" }, { startDate: "2026-11-16" }, cal)).toEqual({
-      startDate: "2026-11-16",
-      dueDate: "2026-11-19",
+    const phases = [
+      { id: 1, orderIndex: 0 },
+      { id: 2, orderIndex: 1 },
+    ];
+    const tasks = [
+      { phaseId: 1, dueDate: "2026-10-30" },
+      { phaseId: 1, dueDate: "2026-10-29" },
+    ];
+    // Phase 2 is empty, so it follows the last task of phase 1 (Fri 30 Oct -> Mon 2 Nov).
+    expect(previousTaskDue(phases, tasks, 2)).toBe("2026-10-30");
+    expect(defaultTaskDates({ startDate: "2026-10-30", endDate: null }, "2026-10-30", "2026-10-28", cal)).toEqual({
+      startDate: "2026-11-02",
+      dueDate: "2026-11-06",
     });
-    // Already fits (moving to an earlier phase): unchanged.
-    expect(datesForPhaseMove({ startDate: "2026-11-20", dueDate: "2026-11-24" }, { startDate: "2026-11-16" }, cal)).toBeNull();
+    expect(previousTaskDue(phases, [], 2)).toBeNull();
+    expect(previousTaskDue(phases, [{ phaseId: 2, dueDate: "2026-11-09" }, ...tasks], 2)).toBe("2026-11-09");
   });
 
-  it("defaults a new phase to start after the last one", () => {
-    const cal = defaultCalendar;
-    expect(defaultPhaseStart([], "2026-11-02", cal)).toBe("2026-11-02");
-    expect(
-      defaultPhaseStart(
-        [
-          { orderIndex: 1, startDate: "2026-11-09", endDate: "2026-11-13" },
-          { orderIndex: 0, startDate: "2026-11-02", endDate: "2026-11-20" },
-        ],
-        "2026-11-02",
-        cal,
-      ),
-    ).toBe("2026-11-16");
-    // Empty last phase ends on its start.
-    expect(defaultPhaseStart([{ orderIndex: 0, startDate: "2026-11-02", endDate: null }], "2026-11-02", cal)).toBe(
-      "2026-11-03",
-    );
-  });
-
-  it("offers members and stakeholders as owners, defaulting to me", () => {
+  it("offers members and subscribers as owners, defaulting to me", () => {
     const options = ownerOptions(
       [
-        { userId: 2, role: "editor", displayName: "Zed", email: "" },
-        { userId: 1, role: "admin", displayName: "Amy", email: "" },
+        { userId: 2, role: "editor", isOwner: false, displayName: "Zed", email: "" },
+        { userId: 1, role: "admin", isOwner: true, displayName: "Amy", email: "" },
       ],
       [
         { id: 1, projectId: 1, userId: 3, role: "reviewer", displayName: "Bob", email: "" },
@@ -227,6 +215,20 @@ describe("phase canvas logic", () => {
     expect(defaultOwnerId(options, 9, 1)).toBe(1);
   });
 
+  it("keeps sub-tasks under their parent: out of the phase's checklist, in its progress, and moved and removed with it", () => {
+    const l: PhaseListDTO = {
+      ...list(),
+      tasks: [task(10, 1, 0), task(11, 1, 1), task(12, 1, 0, { parentId: 10, status: "done" }), task(13, 1, 1, { parentId: 10 })],
+    };
+    expect(tasksByPhase(l.phases, l.tasks).get(1)!.map((t) => t.id)).toEqual([10, 11]);
+    expect([...subtasksByParent(l.tasks)].map(([id, ts]) => [id, ts.map((t) => t.id)])).toEqual([[10, [12, 13]]]);
+    expect(withDerived(l).phases.find((p) => p.id === 1)!.progress).toMatchObject({ done: 1, total: 4 });
+
+    const moved = moveTaskInList(l, 10, 2, 0);
+    expect(moved.tasks.filter((t) => t.parentId === 10).map((t) => t.phaseId)).toEqual([2, 2]);
+    expect(removeTask(l, 10).tasks.map((t) => t.id)).toEqual([11]);
+  });
+
   it("counts open tasks per quadrant", () => {
     expect(
       quadrantCounts([
@@ -234,10 +236,10 @@ describe("phase canvas logic", () => {
         { quadrant: "do", status: "done" },
         { quadrant: "delegate", status: "in_progress" },
       ]),
-    ).toEqual({ do: 1, schedule: 0, delegate: 1, eliminate: 0 });
+    ).toEqual({ do: 1, backlog: 0, delegate: 1, eliminate: 0 });
   });
 
-  it("lays phases out on the ruler, stacking overlaps into lanes", () => {
+  it("lays phases out on the ruler, stacking overlaps into lanes and skipping phases without tasks", () => {
     const layout = rulerLayout(
       [
         { id: 1, startDate: "2026-11-01", endDate: "2026-11-10" },
@@ -251,7 +253,6 @@ describe("phase canvas logic", () => {
     expect(layout.bars).toEqual([
       { phaseId: 1, lane: 0, left: 0, width: 50 },
       { phaseId: 2, lane: 1, left: 20, width: 80 },
-      { phaseId: 3, lane: 0, left: 50, width: 5 },
     ]);
   });
 

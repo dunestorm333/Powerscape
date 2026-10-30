@@ -1,9 +1,10 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { DependencyType, ProjectDetailDTO, ProjectDTO, ProjectRole, ProjectStatus } from "@powerscape/shared";
-import { Archive, Link2, Trash2, UserPlus } from "lucide-react";
+import { Archive, Crown, Link2, Trash2, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { useMoveProject } from "../../hooks/useMoveProject";
+import { chainedTo } from "../../lib/projectChain";
 import {
   useAddDependency,
   useAddMember,
@@ -16,9 +17,10 @@ import {
 } from "../../queries/useProjects";
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
+import { DateRangePicker } from "../shared/DateRangePicker";
 import { Badge, Button, ErrorText, Field, STATUS_LABEL } from "../shared/ui";
 import { ColorPicker } from "./CreateProjectDialog";
-import { ProjectStakeholdersCard } from "./Stakeholders";
+import { ProjectSubscribersCard } from "./Subscribers";
 
 const DEPENDENCY_LABEL: Record<DependencyType, string> = {
   FS: "Finish → start",
@@ -41,7 +43,7 @@ export function ProjectSections({ detail }: { detail: ProjectDetailDTO }) {
       <div className="space-y-6">
         <ScheduleCard project={project} canEdit={canEdit} />
         <MembersCard detail={detail} isAdmin={isAdmin && project.status !== "archived"} />
-        <ProjectStakeholdersCard detail={detail} />
+        <ProjectSubscribersCard detail={detail} />
       </div>
     </div>
   );
@@ -180,13 +182,16 @@ function ScheduleCard({ project, canEdit }: { project: ProjectDTO; canEdit: bool
         <h2 className="font-semibold">Schedule</h2>
         <p className="text-xs text-zinc-500">Changing dates shifts dependent projects. You'll see what moves before it happens.</p>
       </div>
-      <fieldset disabled={!canEdit} className="grid grid-cols-2 gap-3">
-        <Field label="Start">
-          <input type="date" className="input" required value={start} onChange={(e) => setStart(e.target.value)} />
-        </Field>
-        <Field label="Predicted end">
-          <input type="date" className="input" required min={start} value={end} onChange={(e) => setEnd(e.target.value)} />
-        </Field>
+      <fieldset disabled={!canEdit}>
+        <DateRangePicker
+          label="Dates"
+          endLabel="predicted end"
+          value={{ start, end }}
+          onChange={(r) => {
+            setStart(r.start);
+            setEnd(r.end);
+          }}
+        />
       </fieldset>
       {canEdit && (
         <div className="flex justify-end">
@@ -211,8 +216,11 @@ function DependenciesCard({ detail, canEdit }: { detail: ProjectDetailDTO; canEd
   const nameOf = (id: number) => projects.find((p) => p.id === id)?.name ?? `Project #${id}`;
   const predecessors = dependencies.filter((d) => d.targetProjectId === project.id);
   const successors = dependencies.filter((d) => d.sourceProjectId === project.id);
-  const linked = new Set(predecessors.map((d) => d.sourceProjectId));
-  const candidates = projects.filter((p) => p.id !== project.id && !linked.has(p.id) && p.myRole !== "viewer");
+  // One chain per project (§3.6): it waits on at most one project, and each candidate can lead
+  // on to only one, so ones already chained onward are listed disabled.
+  const allLinks = list?.dependencies ?? dependencies;
+  const candidates = projects.filter((p) => p.id !== project.id && p.myRole !== "viewer");
+  const chainedOnward = (id: number) => chainedTo(id, allLinks);
 
   const [form, setForm] = useState<{ predecessorId: number | ""; type: DependencyType; lagDays: number }>({
     predecessorId: "",
@@ -292,7 +300,13 @@ function DependenciesCard({ detail, canEdit }: { detail: ProjectDetailDTO; canEd
           )}
         </div>
       </div>
-      {canEdit && (
+      {canEdit && predecessors.length > 0 && (
+        <p className="border-t border-zinc-800 pt-4 text-zinc-500">
+          A project can wait on one other project. Remove its link to {nameOf(predecessors[0].sourceProjectId)} to choose a
+          different one.
+        </p>
+      )}
+      {canEdit && predecessors.length === 0 && (
         <form onSubmit={submit} className="space-y-3 border-t border-zinc-800 pt-4">
           <div className="grid gap-3 sm:grid-cols-[1fr_150px_90px]">
             <Field label="Add a project this depends on">
@@ -302,11 +316,14 @@ function DependenciesCard({ detail, canEdit }: { detail: ProjectDetailDTO; canEd
                 onChange={(e) => setForm((f) => ({ ...f, predecessorId: e.target.value ? Number(e.target.value) : "" }))}
               >
                 <option value="">Choose a project…</option>
-                {candidates.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
+                {candidates.map((p) => {
+                  const next = chainedOnward(p.id);
+                  return (
+                    <option key={p.id} value={p.id} disabled={next !== null}>
+                      {next === null ? p.name : `${p.name} (already chained to ${nameOf(next)})`}
+                    </option>
+                  );
+                })}
               </select>
             </Field>
             <Field label="Type">
@@ -350,6 +367,7 @@ function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isAdmin: b
   const { data: users = [] } = useUsers();
   const add = useAddMember(project.id);
   const remove = useRemoveMember(project.id);
+  const transfer = useUpdateProject(project.id);
   const toast = useUiStore((s) => s.toast);
   const memberIds = new Set(members.map((m) => m.userId));
   const candidates = users.filter((u) => u.isActive && !memberIds.has(u.id));
@@ -384,6 +402,24 @@ function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isAdmin: b
                 </select>
                 <Button
                   variant="ghost"
+                  aria-label={`Make ${m.displayName} the owner`}
+                  title="Make owner"
+                  disabled={transfer.isPending}
+                  onClick={() => {
+                    if (!window.confirm(`Make ${m.displayName} the owner of ${project.name}? A project has one owner, so ${users.find((u) => u.id === project.ownerId)?.displayName ?? "the current owner"} stays on as an admin.`)) return;
+                    transfer.mutate(
+                      { ownerId: m.userId },
+                      {
+                        onSuccess: () => toast({ message: `${m.displayName} is now the owner` }),
+                        onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
+                      },
+                    );
+                  }}
+                >
+                  <Crown size={14} />
+                </Button>
+                <Button
+                  variant="ghost"
                   aria-label={`Remove ${m.displayName}`}
                   onClick={() => remove.mutate(m.userId, { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) })}
                 >
@@ -391,9 +427,7 @@ function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isAdmin: b
                 </Button>
               </div>
             ) : (
-              <Badge tone={m.userId === project.ownerId ? "indigo" : "zinc"}>
-                {m.userId === project.ownerId ? "Owner" : m.role}
-              </Badge>
+              <Badge tone={m.isOwner ? "amber" : "zinc"}>{m.isOwner ? "Owner" : m.role}</Badge>
             )}
           </li>
         ))}

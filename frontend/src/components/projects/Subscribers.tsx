@@ -1,48 +1,48 @@
-import type { ProjectDetailDTO, StakeholderRole, TaskDTO } from "@powerscape/shared";
+import type { ProjectDetailDTO, SubscriberRole, TaskDTO } from "@powerscape/shared";
 import { BadgeCheck, Bell, Eye, Mail, Trash2, UserPlus, type LucideIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
 import {
-  projectStakeholderCandidates,
-  STAKEHOLDER_ROLE_LABEL,
-  STAKEHOLDER_ROLES,
-  taskStakeholderCandidates,
-  taskStakeholderRows,
+  projectSubscriberCandidates,
+  SUBSCRIBER_ROLE_LABEL,
+  SUBSCRIBER_ROLES,
+  taskSubscriberCandidates,
+  taskSubscriberRows,
   type PersonOption,
-  type TaskStakeholderSource,
-} from "../../lib/stakeholders";
-import { useProjectStakeholders } from "../../queries/usePhases";
+  type TaskSubscriberSource,
+} from "../../lib/subscribers";
+import { useProjectSubscribers } from "../../queries/usePhases";
 import {
-  useRemoveStakeholder,
-  useRemoveTaskStakeholder,
-  useSetStakeholder,
-  useSetTaskStakeholder,
-  useStakeholderUndo,
-  useTaskStakeholders,
-} from "../../queries/useStakeholders";
+  useRemoveSubscriber,
+  useRemoveTaskSubscriber,
+  useSetSubscriber,
+  useSetTaskSubscriber,
+  useSubscriberUndo,
+  useTaskSubscribers,
+} from "../../queries/useSubscribers";
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText } from "../shared/ui";
 
 /*
- * Stakeholders (§2.5): people who are accountable or need visibility. Project stakeholders are
+ * Subscribers (§2.5): people who are accountable or need visibility. Project subscribers are
  * managed by project admins and get read access; tasks inherit them, and editors can override
  * per task (add someone, change their role, or exclude an inherited one).
  */
 
-const ROLE_STYLE: Record<StakeholderRole, { icon: LucideIcon; className: string }> = {
+const ROLE_STYLE: Record<SubscriberRole, { icon: LucideIcon; className: string }> = {
   approver: { icon: BadgeCheck, className: "bg-emerald-500/15 text-emerald-300" },
   reviewer: { icon: Eye, className: "bg-sky-500/15 text-sky-300" },
   notify: { icon: Bell, className: "bg-amber-500/15 text-amber-300" },
   cc: { icon: Mail, className: "bg-zinc-500/15 text-zinc-300" },
 };
 
-export function RoleBadge({ role }: { role: StakeholderRole }) {
+export function RoleBadge({ role }: { role: SubscriberRole }) {
   const { icon: Icon, className } = ROLE_STYLE[role];
   return (
     <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${className}`}>
       <Icon size={11} aria-hidden />
-      {STAKEHOLDER_ROLE_LABEL[role]}
+      {SUBSCRIBER_ROLE_LABEL[role]}
     </span>
   );
 }
@@ -53,8 +53,8 @@ function RoleSelect({
   label,
   disabled,
 }: {
-  value: StakeholderRole;
-  onChange: (role: StakeholderRole) => void;
+  value: SubscriberRole;
+  onChange: (role: SubscriberRole) => void;
   label: string;
   disabled?: boolean;
 }) {
@@ -64,21 +64,21 @@ function RoleSelect({
       className="input w-auto py-1 text-xs"
       value={value}
       disabled={disabled}
-      onChange={(e) => onChange(e.target.value as StakeholderRole)}
+      onChange={(e) => onChange(e.target.value as SubscriberRole)}
     >
-      {STAKEHOLDER_ROLES.map((r) => (
+      {SUBSCRIBER_ROLES.map((r) => (
         <option key={r} value={r}>
-          {STAKEHOLDER_ROLE_LABEL[r]}
+          {SUBSCRIBER_ROLE_LABEL[r]}
         </option>
       ))}
     </select>
   );
 }
 
-/** Toast with Undo for a stakeholder change that recorded a batch. */
-function useStakeholderToast(projectId: number) {
+/** Toast with Undo for a subscriber change that recorded a batch. */
+function useSubscriberToast(projectId: number) {
   const toast = useUiStore((s) => s.toast);
-  const undo = useStakeholderUndo(projectId);
+  const undo = useSubscriberUndo(projectId);
   return {
     done: (message: string, batchId: string | null) =>
       toast({
@@ -101,12 +101,12 @@ function AddPersonForm({
   label,
 }: {
   candidates: PersonOption[];
-  onAdd: (userId: number, role: StakeholderRole) => void;
+  onAdd: (userId: number, role: SubscriberRole) => void;
   busy: boolean;
   label: string;
 }) {
   const [userId, setUserId] = useState<number | "">("");
-  const [role, setRole] = useState<StakeholderRole>("notify");
+  const [role, setRole] = useState<SubscriberRole>("notify");
   if (candidates.length === 0) return null;
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -129,10 +129,10 @@ function AddPersonForm({
           </option>
         ))}
       </select>
-      <select aria-label="Stakeholder role" className="input w-28" value={role} onChange={(e) => setRole(e.target.value as StakeholderRole)}>
-        {STAKEHOLDER_ROLES.map((r) => (
+      <select aria-label="Subscriber role" className="input w-28" value={role} onChange={(e) => setRole(e.target.value as SubscriberRole)}>
+        {SUBSCRIBER_ROLES.map((r) => (
           <option key={r} value={r}>
-            {STAKEHOLDER_ROLE_LABEL[r]}
+            {SUBSCRIBER_ROLE_LABEL[r]}
           </option>
         ))}
       </select>
@@ -143,23 +143,23 @@ function AddPersonForm({
   );
 }
 
-/** The inspector's Stakeholders section: project stakeholders with roles; editable by project admins. */
-export function ProjectStakeholdersCard({ detail }: { detail: ProjectDetailDTO }) {
+/** The inspector's Subscribers section: project subscribers with roles; editable by project admins. */
+export function ProjectSubscribersCard({ detail }: { detail: ProjectDetailDTO }) {
   const { project } = detail;
   const isAdmin = project.myRole === "admin" && project.status !== "archived";
-  const { data: stakeholders = [], error, isLoading } = useProjectStakeholders(project.id);
+  const { data: subscribers = [], error, isLoading } = useProjectSubscribers(project.id);
   const { data: users = [] } = useUsers();
-  const set = useSetStakeholder(project.id);
-  const remove = useRemoveStakeholder(project.id);
-  const { done, fail } = useStakeholderToast(project.id);
-  const candidates = projectStakeholderCandidates(users, stakeholders, project.ownerId);
-  const sorted = [...stakeholders].sort((a, b) => a.displayName.localeCompare(b.displayName));
+  const set = useSetSubscriber(project.id);
+  const remove = useRemoveSubscriber(project.id);
+  const { done, fail } = useSubscriberToast(project.id);
+  const candidates = projectSubscriberCandidates(users, subscribers, project.ownerId);
+  const sorted = [...subscribers].sort((a, b) => a.displayName.localeCompare(b.displayName));
 
   return (
-    <section className="card space-y-4" aria-labelledby="stakeholders-heading">
+    <section className="card space-y-4" aria-labelledby="subscribers-heading">
       <div>
-        <h2 id="stakeholders-heading" className="font-semibold">
-          Stakeholders
+        <h2 id="subscribers-heading" className="font-semibold">
+          Subscribers
         </h2>
         <p className="text-xs text-zinc-500">
           They can see the project and hear when it starts, completes or is delayed, but can't edit it.
@@ -169,7 +169,7 @@ export function ProjectStakeholdersCard({ detail }: { detail: ProjectDetailDTO }
       {isLoading ? (
         <p className="text-zinc-500">Loading…</p>
       ) : sorted.length === 0 ? (
-        <p className="text-zinc-500">No stakeholders yet.</p>
+        <p className="text-zinc-500">No subscribers yet.</p>
       ) : (
         <ul className="divide-y divide-zinc-800">
           {sorted.map((s) => (
@@ -181,21 +181,21 @@ export function ProjectStakeholdersCard({ detail }: { detail: ProjectDetailDTO }
               {isAdmin ? (
                 <div className="flex shrink-0 items-center gap-1">
                   <RoleSelect
-                    label={`Stakeholder role for ${s.displayName}`}
+                    label={`Subscriber role for ${s.displayName}`}
                     value={s.role}
                     onChange={(role) =>
                       set.mutate(
                         { userId: s.userId, role },
-                        { onSuccess: (r) => done(`${s.displayName} is now ${STAKEHOLDER_ROLE_LABEL[role]}`, r.batchId), onError: fail },
+                        { onSuccess: (r) => done(`${s.displayName} is now ${SUBSCRIBER_ROLE_LABEL[role]}`, r.batchId), onError: fail },
                       )
                     }
                   />
                   <Button
                     variant="ghost"
-                    aria-label={`Remove ${s.displayName} as a stakeholder`}
+                    aria-label={`Remove ${s.displayName} as a subscriber`}
                     onClick={() =>
                       remove.mutate(s.userId, {
-                        onSuccess: (r) => done(`Removed ${s.displayName} as a stakeholder`, r.batchId),
+                        onSuccess: (r) => done(`Removed ${s.displayName} as a subscriber`, r.batchId),
                         onError: fail,
                       })
                     }
@@ -214,35 +214,35 @@ export function ProjectStakeholdersCard({ detail }: { detail: ProjectDetailDTO }
       {isAdmin && (
         <div className="border-t border-zinc-800 pt-4">
           <AddPersonForm
-            label="Add a stakeholder"
+            label="Add a subscriber"
             candidates={candidates}
             busy={set.isPending}
             onAdd={(userId, role) =>
               set.mutate(
                 { userId, role },
-                { onSuccess: (r) => done(`Added ${r.stakeholder.displayName} as ${STAKEHOLDER_ROLE_LABEL[role]}`, r.batchId), onError: fail },
+                { onSuccess: (r) => done(`Added ${r.subscriber.displayName} as ${SUBSCRIBER_ROLE_LABEL[role]}`, r.batchId), onError: fail },
               )
             }
           />
-          {candidates.length === 0 && <p className="text-xs text-zinc-500">Everyone who could be a stakeholder already is one.</p>}
+          {candidates.length === 0 && <p className="text-xs text-zinc-500">Everyone who could be a subscriber already is one.</p>}
         </div>
       )}
     </section>
   );
 }
 
-const SOURCE_LABEL: Record<TaskStakeholderSource, string> = {
+const SOURCE_LABEL: Record<TaskSubscriberSource, string> = {
   inherited: "Inherited",
   task: "Task-level",
   excluded: "Excluded here",
 };
 
 /**
- * A task's effective stakeholders (§4.1 resolution), each marked inherited from the project or
+ * A task's effective subscribers (§4.1 resolution), each marked inherited from the project or
  * set on this task, plus inherited ones excluded from it. Editors change roles, exclude, include
  * again and add people; others read.
  */
-export function TaskStakeholders({
+export function TaskSubscribers({
   task,
   canEdit,
   people,
@@ -250,37 +250,37 @@ export function TaskStakeholders({
 }: {
   task: TaskDTO;
   canEdit: boolean;
-  /** Who can be added: project members and stakeholders. */
+  /** Who can be added: project members and subscribers. */
   people: PersonOption[];
   projectOwnerId: number;
 }) {
-  const { data, error, isLoading } = useTaskStakeholders(task.id);
-  const { data: projectStakeholders = [] } = useProjectStakeholders(task.projectId);
-  const set = useSetTaskStakeholder(task.id);
-  const remove = useRemoveTaskStakeholder(task.id);
-  const { done, fail } = useStakeholderToast(task.projectId);
-  const rows = data ? taskStakeholderRows(data.effective, data.overrides, projectStakeholders) : [];
-  const candidates = taskStakeholderCandidates(people, rows, projectOwnerId);
+  const { data, error, isLoading } = useTaskSubscribers(task.id);
+  const { data: projectSubscribers = [] } = useProjectSubscribers(task.projectId);
+  const set = useSetTaskSubscriber(task.id);
+  const remove = useRemoveTaskSubscriber(task.id);
+  const { done, fail } = useSubscriberToast(task.projectId);
+  const rows = data ? taskSubscriberRows(data.effective, data.overrides, projectSubscribers) : [];
+  const candidates = taskSubscriberCandidates(people, rows, projectOwnerId);
   const busy = set.isPending || remove.isPending;
 
-  const setRole = (userId: number, name: string, role: StakeholderRole) =>
+  const setRole = (userId: number, name: string, role: SubscriberRole) =>
     set.mutate(
       { userId, isExcluded: false, role },
-      { onSuccess: (r) => done(`${name} is ${STAKEHOLDER_ROLE_LABEL[role]} on this task`, r.batchId), onError: fail },
+      { onSuccess: (r) => done(`${name} is ${SUBSCRIBER_ROLE_LABEL[role]} on this task`, r.batchId), onError: fail },
     );
 
   return (
-    <section aria-labelledby={`task-${task.id}-stakeholders`} className="space-y-3">
+    <section aria-labelledby={`task-${task.id}-subscribers`} className="space-y-3">
       <div>
-        <h3 id={`task-${task.id}-stakeholders`} className="text-sm font-semibold">
-          Stakeholders
+        <h3 id={`task-${task.id}-subscribers`} className="text-sm font-semibold">
+          Subscribers
         </h3>
         <p className="text-xs text-zinc-500">Inherited from the project unless changed for this task.</p>
       </div>
       {isLoading ? (
         <p className="text-zinc-500">Loading…</p>
       ) : rows.length === 0 ? (
-        <p className="text-zinc-500">No stakeholders on this task.</p>
+        <p className="text-zinc-500">No subscribers on this task.</p>
       ) : (
         <ul className="divide-y divide-zinc-800 rounded-lg border border-zinc-800">
           {rows.map((r) => (
@@ -293,9 +293,9 @@ export function TaskStakeholders({
                   }`}
                   title={
                     r.source === "task" && r.projectRole
-                      ? `Overrides the project role (${STAKEHOLDER_ROLE_LABEL[r.projectRole]})`
+                      ? `Overrides the project role (${SUBSCRIBER_ROLE_LABEL[r.projectRole]})`
                       : r.source === "excluded"
-                        ? "A project stakeholder left out of this task"
+                        ? "A project subscriber left out of this task"
                         : undefined
                   }
                 >
@@ -354,7 +354,7 @@ export function TaskStakeholders({
       <ErrorText error={error} />
       {canEdit && (
         <AddPersonForm
-          label="Add a stakeholder to this task"
+          label="Add a subscriber to this task"
           candidates={candidates}
           busy={busy}
           onAdd={(userId, role) => setRole(userId, people.find((p) => p.id === userId)?.name ?? "They", role)}

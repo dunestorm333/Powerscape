@@ -16,6 +16,7 @@ import {
   deleteTask,
   getTask,
   listProjectTasks,
+  listPinnedTasks,
   listTasks,
   previewTaskDates,
   updateTask,
@@ -31,7 +32,7 @@ const taskFilterSchema = z.object({
   quadrant: quadrant.optional(),
   projectId: z.coerce.number().int().positive().optional(),
   ownerId: z.coerce.number().int().positive().optional(),
-  sla: z.enum(["at_risk", "breached"]).optional(),
+  due: z.enum(["due_today", "overdue"]).optional(),
 });
 
 export function phaseRoutes(app: FastifyInstance, { db }: { db: DB }): void {
@@ -99,6 +100,8 @@ export function phaseRoutes(app: FastifyInstance, { db }: { db: DB }): void {
     reply.code(201);
     return result;
   });
+
+  app.get("/api/tasks/pinned", async (req) => listPinnedTasks(db, requireUser(req)));
 
   app.get("/api/tasks", async (req) => listTasks(db, requireUser(req), taskFilterSchema.parse(req.query)));
 

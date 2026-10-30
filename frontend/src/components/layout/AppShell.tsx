@@ -1,8 +1,10 @@
 import { Link, Outlet, useNavigate } from "@tanstack/react-router";
-import { GanttChart, LogOut, Settings } from "lucide-react";
+import { GanttChart, LogOut, Pin, Settings } from "lucide-react";
 import { useMe, useLogout } from "../../queries/useAuth";
+import { usePinnedTasks } from "../../queries/usePhases";
 import { NotificationBell } from "../notifications/NotificationBell";
 import { CreateProjectDialog } from "../projects/CreateProjectDialog";
+import { DueBadge } from "../projects/TaskBadges";
 import { Toaster } from "../shared/ui";
 
 const navLink =
@@ -22,6 +24,39 @@ export function AppShell() {
   );
 }
 
+/** The user's tasks in Do, across all projects, soonest due first; a click opens the task in its project. */
+function PinnedList() {
+  const { data: pinned = [] } = usePinnedTasks();
+  return (
+    <section aria-labelledby="pinned-heading" className="max-h-[40%] min-h-0 shrink-0 overflow-y-auto px-2 pb-3">
+      <h2 id="pinned-heading" className="flex items-center gap-1.5 px-2.5 pb-1 text-xs font-semibold tracking-wide text-zinc-500 uppercase">
+        <Pin size={12} aria-hidden /> Pinned
+      </h2>
+      {pinned.length === 0 ? (
+        <p className="px-2.5 text-xs text-zinc-500">Tasks you move into Do show up here.</p>
+      ) : (
+        <ul className="space-y-0.5">
+          {pinned.map((t) => (
+            <li key={t.id}>
+              <Link
+                to="/projects/$projectId/tasks/$taskId"
+                params={{ projectId: String(t.projectId), taskId: String(t.id) }}
+                className="block rounded-md px-2.5 py-1.5 hover:bg-zinc-900"
+              >
+                <span className="block truncate text-sm text-zinc-100">{t.title}</span>
+                <span className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-500">
+                  <span className="min-w-0 truncate">{t.projectName}</span>
+                  <DueBadge task={t} />
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function Sidebar() {
   const me = useMe();
   const logout = useLogout();
@@ -34,6 +69,8 @@ function Sidebar() {
         <span className="min-w-0 flex-1 text-base font-semibold tracking-tight">Powerscape</span>
         <NotificationBell />
       </div>
+
+      <PinnedList />
 
       <div className="space-y-0.5 px-2">
         <Link to="/" className={navLink} activeProps={{ className: navActive }} activeOptions={{ exact: true }}>

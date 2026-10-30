@@ -21,6 +21,16 @@ export function todayISO(): ISODate {
   return new Date().toISOString().slice(0, 10);
 }
 
+/** The calendar date at `now` in an IANA time zone (falls back to UTC for an unknown zone). */
+export function todayInZone(timeZone: string, now: Date = new Date()): ISODate {
+  try {
+    // The en-CA locale formats dates as YYYY-MM-DD.
+    return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  } catch {
+    return now.toISOString().slice(0, 10);
+  }
+}
+
 export function addDays(date: ISODate, days: number): ISODate {
   return formatDate(parseDate(date) + days * DAY_MS);
 }

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { projectStakeholderCandidates, taskStakeholderCandidates, taskStakeholderRows } from "./stakeholders";
+import { projectSubscriberCandidates, taskSubscriberCandidates, taskSubscriberRows } from "./subscribers";
 
-describe("project stakeholder candidates", () => {
-  it("active users, not yet stakeholders, never the owner, by name", () => {
+describe("project subscriber candidates", () => {
+  it("active users, not yet subscribers, never the owner, by name", () => {
     const users = [
       { id: 1, displayName: "Owner", isActive: true },
       { id: 2, displayName: "Zoe", isActive: true },
@@ -10,14 +10,14 @@ describe("project stakeholder candidates", () => {
       { id: 4, displayName: "Gone", isActive: false },
       { id: 5, displayName: "Already", isActive: true },
     ];
-    expect(projectStakeholderCandidates(users, [{ userId: 5 }], 1)).toEqual([
+    expect(projectSubscriberCandidates(users, [{ userId: 5 }], 1)).toEqual([
       { id: 3, name: "Amir" },
       { id: 2, name: "Zoe" },
     ]);
   });
 });
 
-describe("task stakeholder rows", () => {
+describe("task subscriber rows", () => {
   const project = [
     { userId: 2, role: "reviewer" as const, displayName: "Zoe" },
     { userId: 3, role: "notify" as const, displayName: "Amir" },
@@ -25,7 +25,7 @@ describe("task stakeholder rows", () => {
   ];
 
   it("marks inherited and task-level rows, then lists excluded inherited ones", () => {
-    const rows = taskStakeholderRows(
+    const rows = taskSubscriberRows(
       [
         { userId: 2, role: "reviewer", displayName: "Zoe", inherited: true },
         { userId: 3, role: "approver", displayName: "Amir", inherited: false },
@@ -52,6 +52,6 @@ describe("task stakeholder rows", () => {
       { id: 2, name: "Zoe" },
       { id: 7, name: "Dev" },
     ];
-    expect(taskStakeholderCandidates(people, [{ userId: 2 }], 1)).toEqual([{ id: 7, name: "Dev" }]);
+    expect(taskSubscriberCandidates(people, [{ userId: 2 }], 1)).toEqual([{ id: 7, name: "Dev" }]);
   });
 });

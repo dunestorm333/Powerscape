@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { createDismissTimer, type DismissTimer } from "../lib/dismissTimer";
 import { browserStorage, readExpanded, writeExpanded } from "../lib/expandedProjects";
+import { readMoveLocked, writeMoveLocked } from "../lib/moveLock";
 import type { Zoom } from "../lib/timelineScale";
 
 export interface Toast {
@@ -46,6 +47,11 @@ interface UiState {
   /** Loads the user's expanded rows from this browser (no-op if already loaded for them). */
   loadExpanded: (userId: number) => void;
   toggleExpanded: (projectId: number) => void;
+  /** Roadmap move lock for `moveLockFor` (the signed-in user): bars can't be dragged or nudged. */
+  moveLocked: boolean;
+  moveLockFor: number | null;
+  loadMoveLock: (userId: number) => void;
+  toggleMoveLock: () => void;
 }
 
 let nextToastId = 1;
@@ -96,5 +102,17 @@ export const useUiStore = create<UiState>((set, get) => ({
     set({ expandedProjects: next });
     const userId = get().expandedFor;
     if (userId !== null) writeExpanded(browserStorage(), userId, next);
+  },
+  moveLocked: false,
+  moveLockFor: null,
+  loadMoveLock: (userId) => {
+    if (get().moveLockFor === userId) return;
+    set({ moveLockFor: userId, moveLocked: readMoveLocked(browserStorage(), userId) });
+  },
+  toggleMoveLock: () => {
+    const moveLocked = !get().moveLocked;
+    set({ moveLocked });
+    const userId = get().moveLockFor;
+    if (userId !== null) writeMoveLocked(browserStorage(), userId, moveLocked);
   },
 }));

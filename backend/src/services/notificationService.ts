@@ -32,7 +32,7 @@ export interface NewNotification {
 export interface NotifyOptions {
   /** The user whose action caused this; they already know, so they aren't notified. */
   exceptUserId?: number;
-  /** Timestamp to record (the SLA job passes its clock). Defaults to now. */
+  /** Timestamp to record (the overdue job passes its clock). Defaults to now. */
   createdAt?: string;
 }
 
@@ -124,10 +124,10 @@ export function markAllNotificationsRead(db: DB, user: UserRow): { updated: numb
   return { updated: changes };
 }
 
-// ---- Project milestones (spec §2.5): to the project's stakeholders ----
+// ---- Project milestones (spec §2.5): to the project's subscribers ----
 
-export function projectStakeholderIds(db: DB, projectId: number): number[] {
-  return db.prepare("SELECT user_id FROM stakeholders WHERE project_id = ? ORDER BY user_id").pluck().all(projectId) as number[];
+export function projectSubscriberIds(db: DB, projectId: number): number[] {
+  return db.prepare("SELECT user_id FROM subscribers WHERE project_id = ? ORDER BY user_id").pluck().all(projectId) as number[];
 }
 
 function projectPayload(project: Pick<ProjectRow, "id" | "name">) {
@@ -145,7 +145,7 @@ export function notifyProjectStatusChange(db: DB, actorId: number, before: Proje
   if (!type) return;
   notify(
     db,
-    projectStakeholderIds(db, after.id),
+    projectSubscriberIds(db, after.id),
     { type, entityType: "project", entityId: after.id, payload: projectPayload(after) },
     { exceptUserId: actorId },
   );
@@ -169,7 +169,7 @@ export function notifyProjectsDelayed(
     const name = db.prepare("SELECT name FROM projects WHERE id = ?").pluck().get(c.projectId) as string;
     notify(
       db,
-      projectStakeholderIds(db, c.projectId),
+      projectSubscriberIds(db, c.projectId),
       {
         type: "project_delayed",
         entityType: "project",

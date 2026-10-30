@@ -1,32 +1,32 @@
-import type { StakeholderRole } from "./types.js";
+import type { SubscriberRole } from "./types.js";
 
-export interface ProjectStakeholderRow {
+export interface ProjectSubscriberRow {
   userId: number;
-  role: StakeholderRole;
+  role: SubscriberRole;
 }
 
-export interface TaskStakeholderOverride {
+export interface TaskSubscriberOverride {
   userId: number;
-  role: StakeholderRole | null;
+  role: SubscriberRole | null;
   isExcluded: boolean;
 }
 
-export interface ResolvedStakeholder {
+export interface ResolvedSubscriber {
   userId: number;
-  role: StakeholderRole;
+  role: SubscriberRole;
   /** True when the entry comes from the project with no task-level change. */
   inherited: boolean;
 }
 
 /**
- * Effective stakeholders = project stakeholders minus excluded rows, plus non-excluded task
+ * Effective subscribers = project subscribers minus excluded rows, plus non-excluded task
  * rows (a task row's role overrides the project role). Spec §4.1.
  */
-export function resolveStakeholders(
-  project: readonly ProjectStakeholderRow[],
-  overrides: readonly TaskStakeholderOverride[],
-): ResolvedStakeholder[] {
-  const result = new Map<number, ResolvedStakeholder>();
+export function resolveSubscribers(
+  project: readonly ProjectSubscriberRow[],
+  overrides: readonly TaskSubscriberOverride[],
+): ResolvedSubscriber[] {
+  const result = new Map<number, ResolvedSubscriber>();
   for (const s of project) result.set(s.userId, { userId: s.userId, role: s.role, inherited: true });
   for (const o of overrides) {
     if (o.isExcluded || o.role === null) result.delete(o.userId);

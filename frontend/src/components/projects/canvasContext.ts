@@ -1,4 +1,4 @@
-import type { PhaseDependencyDTO, PhaseDTO, Quadrant, TaskCreateInput, TaskDTO } from "@powerscape/shared";
+import type { PhaseDependencyDTO, PhaseDTO, Quadrant, TaskCreateInput, TaskDTO, TaskStatus } from "@powerscape/shared";
 import { createContext, useContext } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
 import type { OwnerOption } from "../../lib/phaseCanvas";
@@ -9,11 +9,20 @@ export type DragItem = { kind: "task"; taskId: number; phaseId: number } | { kin
 /** Where the dragged item would land: a task slot in a phase, or a phase slot in the order. */
 export type DropTarget = { kind: "task"; phaseId: number; index: number } | { kind: "phase"; index: number } | null;
 
+/** A chain being dragged from a phase's handle (§3.6): where it started and what it's over. */
+export interface ChainDragState {
+  sourceId: number;
+  /** The phase column under the pointer, if any. */
+  overId: number | null;
+}
+
 /** Shared state and actions of one phase canvas, so lanes and rows don't need prop chains. */
 export interface CanvasApi {
   canEdit: boolean;
   /** Phases in order. */
   phases: PhaseDTO[];
+  /** Every task of the project. */
+  tasks: TaskDTO[];
   /** Finish -> start links between this project's phases. */
   dependencies: PhaseDependencyDTO[];
   owners: OwnerOption[];
@@ -25,27 +34,36 @@ export interface CanvasApi {
   setDrop: (drop: DropTarget) => void;
   findTask: (id: number) => TaskDTO | undefined;
   tick: (task: TaskDTO) => void;
+  /** Sets a task's status (the card's stepped slider). */
+  setStatus: (task: TaskDTO, status: TaskStatus) => void;
   /** Moves a task to `index` among the other tasks of `phaseId`. */
   moveTask: (task: TaskDTO, phaseId: number, index: number) => void;
   reclassify: (task: TaskDTO, quadrant: Quadrant) => void;
   /** Opens the task detail sheet. */
   openTask: (task: TaskDTO) => void;
-  deleteTask: (task: TaskDTO) => void;
+  /** Deletes after a confirmation, unless `confirmed`; `onFailed` runs if it could not be deleted. */
+  deleteTask: (task: TaskDTO, opts?: { confirmed?: boolean; onFailed?: () => void }) => void;
   /** Resolves "cancelled" when the user backs out of the shift confirmation. */
   createTask: (input: TaskCreateInput) => Promise<ShiftOutcome>;
   renamePhase: (phase: PhaseDTO, name: string) => void;
   /** Moves a phase to `index` in the order. */
   placePhase: (phaseId: number, index: number) => void;
   deletePhase: (phase: PhaseDTO) => void;
-  /** Opens the "change start" dialog (a phase move, §2.4). */
-  changePhaseStart: (phase: PhaseDTO) => void;
   /** Adds `predecessor` as a phase `phase` depends on, confirming any shifts first. */
-  addDependency: (phase: PhaseDTO, predecessor: PhaseDTO) => void;
+  addDependency: (phase: PhaseDTO, predecessor: PhaseDTO) => Promise<ShiftOutcome>;
   removeDependency: (phase: PhaseDTO, dependencyId: number, other: PhaseDTO) => void;
   /** Scrolls a phase's column into view and moves focus to it. */
   focusPhase: (phaseId: number) => void;
   /** Ends any drag, clearing the drop indicator. */
   endDrag: () => void;
+  /** The chain being dragged from a phase handle, if any (§3.6). */
+  chain: ChainDragState | null;
+  /** Starts dragging a chain from a phase's handle, at the pointer's position on screen. */
+  startChain: (phaseId: number, pointer: { x: number; y: number }) => void;
+  /** While a chain is dragged: each phase it can't link to, with the reason (null when it can). */
+  chainTargets: Map<number, string | null> | null;
+  /** The horizontally scrolling canvas, for auto-scroll while dragging a chain. */
+  scroller: () => HTMLElement | null;
 }
 
 export const CanvasContext = createContext<CanvasApi | null>(null);

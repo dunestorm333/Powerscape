@@ -1,10 +1,12 @@
 import { QUADRANT_LABELS, QUADRANTS, type TaskDTO } from "@powerscape/shared";
 import { ArrowDown, ArrowRight, ArrowUp, Check, Ellipsis, GripVertical, Pencil, Trash2 } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
 import { shortDate } from "../../lib/timelineScale";
 import { Menu, type MenuEntry } from "../shared/Menu";
 import { TASK_DRAG_TYPE, useCanvas } from "./canvasContext";
-import { QUADRANT_STYLE, QuadrantBadge, SlaBadge } from "./TaskBadges";
+import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
+import { SubtaskArrow } from "./SubtaskArrow";
+import { AddSubtaskRow } from "./TaskForm";
+import { QUADRANT_STYLE, DueBadge, QuadrantBadge } from "./TaskBadges";
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/);
@@ -23,9 +25,20 @@ export function Avatar({ name }: { name: string }) {
 }
 
 /** One checklist item in a phase: tick, title, badges, owner, dates and an actions menu. */
-export function TaskRow({ task, index, count, blocked }: { task: TaskDTO; index: number; count: number; blocked: boolean }) {
+export function TaskRow({
+  task,
+  index,
+  count,
+  blocked,
+  subtasks = [],
+}: {
+  task: TaskDTO;
+  index: number;
+  count: number;
+  blocked: boolean;
+  subtasks?: TaskDTO[];
+}) {
   const c = useCanvas();
-  const reduced = useReducedMotion() ?? false;
   const done = task.status === "done";
   const owner = c.ownerName(task.ownerId);
   const dragging = c.drag?.kind === "task" && c.drag.taskId === task.id;
@@ -72,34 +85,13 @@ export function TaskRow({ task, index, count, blocked }: { task: TaskDTO; index:
         c.setDrag({ kind: "task", taskId: task.id, phaseId: task.phaseId });
       }}
       onDragEnd={c.endDrag}
-      className={`group flex items-start gap-2 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-2 transition-[opacity,box-shadow] hover:border-zinc-700 ${
+      className={`group overflow-hidden rounded-lg border-2 border-zinc-600 bg-zinc-900 transition-[opacity,box-shadow] hover:border-zinc-500 ${
         dragging ? "opacity-40" : ""
       } ${c.canEdit ? "cursor-grab active:cursor-grabbing" : ""}`}
     >
+      {/* The header: title and status on a tinted band, set off from the details below. */}
+      <div className="flex items-start gap-2 border-b-2 border-zinc-600 bg-zinc-800 px-2 py-2">
       {c.canEdit && <GripVertical size={14} className="mt-0.5 -ml-1 shrink-0 text-zinc-600 group-hover:text-zinc-400" aria-hidden />}
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={done}
-        aria-label={`${done ? "Reopen" : "Complete"} ${task.title}`}
-        title={blocked && !done && task.status === "todo" ? "This phase is waiting on another phase" : undefined}
-        disabled={!c.canEdit}
-        onClick={() => c.tick(task)}
-        className={`mt-0.5 flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border transition-colors disabled:cursor-default ${
-          done ? "border-indigo-500 bg-indigo-500 text-[color:var(--on-accent,#fff)]" : "border-zinc-600 hover:border-indigo-400"
-        }`}
-      >
-        {done && (
-          <motion.span
-            initial={reduced ? false : { scale: 0.4, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ type: "spring", stiffness: 600, damping: 22 }}
-          >
-            <Check size={12} strokeWidth={3} />
-          </motion.span>
-        )}
-      </button>
-
       <div className="min-w-0 flex-1">
         <button
           type="button"
@@ -110,9 +102,36 @@ export function TaskRow({ task, index, count, blocked }: { task: TaskDTO; index:
         >
           {task.title}
         </button>
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+        {task.description.trim() && (
+          // A few lines of the description; the full text is in the task sheet.
+          <p className="mt-1 line-clamp-3 text-xs leading-snug break-words whitespace-pre-line text-zinc-400" title={task.description}>
+            {task.description}
+          </p>
+        )}
+        <div className="mt-2">
+          <StatusStepper
+            status={task.status}
+            disabled={!c.canEdit}
+            lockedReason={blocked ? "This phase is waiting on another phase" : undefined}
+            label={`Status of ${task.title}`}
+            onChange={(s) => c.setStatus(task, s)}
+          />
+        </div>
+      </div>
+
+      {c.canEdit && (
+        <Menu
+          label={`Actions for ${task.title}`}
+          trigger={<Ellipsis size={16} />}
+          items={items}
+          className="-mr-1 shrink-0 rounded p-0.5 text-zinc-500 opacity-70 hover:bg-zinc-800 hover:text-zinc-200 group-hover:opacity-100 focus-visible:opacity-100"
+        />
+      )}
+      </div>
+      <div className={`py-2 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"}`}>
+        <div className="flex flex-wrap items-center gap-1.5">
           <QuadrantBadge quadrant={task.quadrant} />
-          <SlaBadge task={task} />
+          <DueBadge task={task} />
         </div>
         <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-zinc-500">
           <span className="flex min-w-0 items-center gap-1.5" title={`Owner: ${owner}`}>
@@ -124,13 +143,63 @@ export function TaskRow({ task, index, count, blocked }: { task: TaskDTO; index:
           </span>
         </div>
       </div>
+      {(subtasks.length > 0 || c.canEdit) && (
+        <div className={`border-t border-zinc-700 py-1.5 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"}`}>
+          {subtasks.length > 0 && (
+            <ul aria-label={`Sub-tasks of ${task.title}`} className="space-y-0.5">
+              {subtasks.map((sub) => (
+                <SubtaskRow key={sub.id} task={sub} blocked={blocked} />
+              ))}
+            </ul>
+          )}
+          <AddSubtaskRow parent={task} />
+        </div>
+      )}
+    </li>
+  );
+}
 
+/** A sub-task under its parent: the To do / Done stepper, title, owner and a short menu. Not draggable. */
+function SubtaskRow({ task, blocked }: { task: TaskDTO; blocked: boolean }) {
+  const c = useCanvas();
+  const done = task.status === "done";
+  const owner = c.ownerName(task.ownerId);
+  const items: MenuEntry[] = [
+    { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
+    "separator",
+    { label: "Delete sub-task", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.deleteTask(task) },
+  ];
+  return (
+    <li data-task-row={task.id} className="group/sub flex items-center gap-1.5 rounded-md py-0.5 pr-0.5 hover:bg-zinc-800/60">
+      <SubtaskArrow />
+            <StatusStepper
+        steps={SUBTASK_STEPS}
+        status={task.status}
+        disabled={!c.canEdit}
+        lockedReason={blocked ? "This phase is waiting on another phase" : undefined}
+        label={`Status of ${task.title}`}
+        showLabel={false}
+        onChange={(s) => c.setStatus(task, s)}
+      />
+      <button
+        type="button"
+        data-task-open
+        aria-haspopup="dialog"
+        onClick={() => c.openTask(task)}
+        className={`min-w-0 flex-1 truncate text-left text-[13px] hover:text-indigo-300 ${done ? "text-zinc-500 line-through" : "text-zinc-200"}`}
+        title={task.title}
+      >
+        {task.title}
+      </button>
+      <span title={`Owner: ${owner}`}>
+        <Avatar name={owner} />
+      </span>
       {c.canEdit && (
         <Menu
           label={`Actions for ${task.title}`}
-          trigger={<Ellipsis size={16} />}
+          trigger={<Ellipsis size={14} />}
           items={items}
-          className="-mr-1 shrink-0 rounded p-0.5 text-zinc-500 opacity-70 hover:bg-zinc-800 hover:text-zinc-200 group-hover:opacity-100 focus-visible:opacity-100"
+          className="shrink-0 rounded p-0.5 text-zinc-500 opacity-70 hover:bg-zinc-800 hover:text-zinc-200 group-hover/sub:opacity-100 focus-visible:opacity-100"
         />
       )}
     </li>

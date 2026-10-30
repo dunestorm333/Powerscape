@@ -20,7 +20,6 @@ import {
   getTaskRow,
   loadPhaseList,
   recomputePhaseEnd,
-  slaClock,
   writePhaseRow,
   writeTaskRow,
   type PhaseRow,
@@ -91,6 +90,26 @@ export function requireUnblocked(db: DB, phase: PhaseRow): void {
   }
 }
 
+// ---- Deriving phase dates ----
+
+/**
+ * One-off at startup: re-derives every phase's start and end from its tasks, for projects saved
+ * before a phase's start followed its first task. Not audited, since nobody made the change.
+ * Returns the number of phases whose dates changed.
+ */
+export function recomputeAllPhaseDates(db: DB): number {
+  const before = db.prepare("SELECT id, start_date, end_date FROM project_phases").all() as Pick<PhaseRow, "id" | "start_date" | "end_date">[];
+  let changed = 0;
+  db.transaction(() => {
+    for (const p of before) {
+      recomputePhaseEnd(db, p.id);
+      const after = db.prepare("SELECT start_date, end_date FROM project_phases WHERE id = ?").get(p.id) as Pick<PhaseRow, "start_date" | "end_date">;
+      if (after.start_date !== p.start_date || after.end_date !== p.end_date) changed++;
+    }
+  })();
+  return changed;
+}
+
 // ---- Writing shifts ----
 
 /** Writes a phase/task shift (as computed by previewPhaseMove or shiftDependentPhases), audited. */
@@ -110,13 +129,6 @@ export function applyPhaseShift(db: DB, userId: number, batchId: string, project
   for (const c of shift.taskChanges) {
     const before = getTaskRow(db, c.taskId);
     const after: TaskRow = { ...before, start_date: c.newStart, due_date: c.newDue, updated_at: now };
-    // A clock that hasn't started yet (blocked, or waiting for the phase start) follows the
-    // phase's new start; a running clock is left alone.
-    const phase = phaseRows.get(before.phase_id) ?? getPhaseRow(db, before.phase_id);
-    const notStarted = before.sla_started_at === null || before.sla_started_at > now;
-    if (before.status !== "done" && before.sla_days !== null && notStarted) {
-      Object.assign(after, slaClock(before.quadrant_set_at, before.sla_days, phase, blocked.get(phase.id) ?? false));
-    }
     writeTaskRow(db, after);
     writeAudit(db, userId, batchId, "task_updated", "task", c.taskId, before, after);
   }
@@ -158,6 +170,8 @@ export interface PhaseScheduleResult {
   phases: PhaseDTO[];
   /** True when one of those phases now ends after the project, so the UI offers to extend it. */
   exceedsProjectEnd: boolean;
+  /** Set when a task now starts before the project, so the project start moved earlier to match. */
+  projectStartChange: { oldStart: string; newStart: string } | null;
 }
 
 export interface CompleteOptions {
@@ -172,7 +186,7 @@ export interface CompleteOptions {
 /**
  * Finishes a write inside its transaction: recomputes derived phase ends, shifts dependent
  * phases (and their tasks) through finish -> start, applies blocked/unblocked transitions
- * (unblocked_at, deferred SLA clocks), calls the unblock hook, and builds the result.
+ * (unblocked_at), calls the unblock hook, and builds the result.
  */
 export function completePhaseWrite(w: PhaseWrite, options: CompleteOptions = {}): PhaseScheduleResult {
   const { db, projectId } = w;
@@ -198,6 +212,7 @@ export function completePhaseWrite(w: PhaseWrite, options: CompleteOptions = {})
   }
 
   const transitioned = reconcileBlocking(w);
+  const projectStartChange = extendProjectStart(w);
 
   const ids = new Set([...touched, ...phaseChanges.map((c) => c.phaseId), ...transitioned]);
   const projectEnd = getProjectRow(db, projectId).predicted_end_date;
@@ -207,16 +222,39 @@ export function completePhaseWrite(w: PhaseWrite, options: CompleteOptions = {})
     taskChanges,
     phases,
     exceedsProjectEnd: phases.some((p) => effectivePhaseEnd(p.startDate, p.endDate) > projectEnd),
+    projectStartChange,
   };
 }
 
 /**
+ * A task that starts before its project pulls the project start earlier to match (the project
+ * contents stay where they are, unlike a project move). The project never shrinks from here:
+ * moving tasks later leaves its start alone. Audited under the write's batch, so undo restores it.
+ */
+function extendProjectStart(w: PhaseWrite): { oldStart: string; newStart: string } | null {
+  const { db, userId, batchId, projectId } = w;
+  const earliest = db.prepare("SELECT MIN(start_date) FROM tasks WHERE project_id = ?").pluck().get(projectId) as string | null;
+  const project = getProjectRow(db, projectId);
+  if (earliest === null || earliest >= project.start_date) return null;
+  db.prepare("UPDATE projects SET start_date = ?, updated_at = ? WHERE id = ?").run(earliest, nowISO(), projectId);
+  writeAudit(
+    db,
+    userId,
+    batchId,
+    "project_start_extended",
+    "project",
+    projectId,
+    { startDate: project.start_date },
+    { startDate: earliest },
+  );
+  return { oldStart: project.start_date, newStart: earliest };
+}
+
+/**
  * Applies blocked-state transitions since `beginPhaseWrite` (spec §2.4):
- * - unblocked: `unblocked_at` = now and the deferred SLA clocks of its To-do tasks start
- *   (latest of classification, unblocking and phase start); then, for a forward action that
- *   is not a dry run, the unblock hook runs (it writes the "you can start" notifications).
- * - (re)blocked: `unblocked_at` is cleared and To-do tasks' clocks are held again; tasks
- *   already started or finished keep their status and clocks.
+ * - unblocked: `unblocked_at` = now; then, for a forward action that is not a dry run, the
+ *   unblock hook runs (it writes the "you can start" notifications).
+ * - (re)blocked: `unblocked_at` is cleared; tasks already started or finished keep their status.
  * Idempotent: rows already in the target state (e.g. restored by undo) are not rewritten, and
  * a phase restored with its `unblocked_at` (redo) does not count as newly unblocked.
  * Returns the ids of phases that changed state.
@@ -232,37 +270,17 @@ function reconcileBlocking(w: PhaseWrite): number[] {
     if (was === undefined || was === blocked) continue;
     changed.push(id);
     const phase = getPhaseRow(db, id);
-    const todo = db.prepare("SELECT * FROM tasks WHERE phase_id = ? AND status = 'todo'").all(id) as TaskRow[];
     if (!blocked) {
       if (phase.unblocked_at !== null) continue;
       const next: PhaseRow = { ...phase, unblocked_at: now, updated_at: now };
       writePhaseRow(db, next);
       writeAudit(db, userId, batchId, "phase_updated", "phase", id, phase, next);
-      for (const t of todo) {
-        if (t.sla_days === null || t.sla_started_at !== null) continue;
-        const task: TaskRow = { ...t, ...slaClock(t.quadrant_set_at, t.sla_days, next, false), updated_at: now };
-        writeTaskRow(db, task);
-        writeAudit(db, userId, batchId, "task_updated", "task", t.id, t, task);
-      }
       unblocked.push(id);
     } else {
       if (phase.unblocked_at !== null) {
         const next: PhaseRow = { ...phase, unblocked_at: null, updated_at: now };
         writePhaseRow(db, next);
         writeAudit(db, userId, batchId, "phase_updated", "phase", id, phase, next);
-      }
-      for (const t of todo) {
-        if (t.sla_started_at === null) continue;
-        const task: TaskRow = {
-          ...t,
-          sla_started_at: null,
-          sla_due_date: null,
-          sla_breached_at: null,
-          sla_at_risk_at: null,
-          updated_at: now,
-        };
-        writeTaskRow(db, task);
-        writeAudit(db, userId, batchId, "task_updated", "task", t.id, t, task);
       }
     }
   }

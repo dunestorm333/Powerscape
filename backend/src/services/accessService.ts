@@ -8,7 +8,7 @@ const RANK: Record<ProjectRole, number> = { viewer: 1, editor: 2, admin: 3 };
 /**
  * Effective project role (PROJECT_PLAN.md §4.1 Access rules): system admins are project
  * admins everywhere; members have their stored role (owners are stored as admins);
- * stakeholders can read.
+ * subscribers can read.
  */
 export function projectRoleFor(db: DB, user: UserRow, projectId: number): ProjectRole | null {
   if (user.system_role === "admin") return "admin";
@@ -17,11 +17,11 @@ export function projectRoleFor(db: DB, user: UserRow, projectId: number): Projec
     .pluck()
     .get(projectId, user.id) as ProjectRole | undefined;
   if (role) return role;
-  const isStakeholder = db
-    .prepare("SELECT 1 FROM stakeholders WHERE project_id = ? AND user_id = ?")
+  const isSubscriber = db
+    .prepare("SELECT 1 FROM subscribers WHERE project_id = ? AND user_id = ?")
     .pluck()
     .get(projectId, user.id);
-  return isStakeholder ? "viewer" : null;
+  return isSubscriber ? "viewer" : null;
 }
 
 export function hasRole(role: ProjectRole | null, minimum: ProjectRole): boolean {

@@ -7,7 +7,7 @@ import { notify } from "./notificationService.js";
  * becomes unblocked, the owners of its tasks are notified that they can start."
  *
  * It runs inside the write transaction that unblocked the phases, after their `unblocked_at`
- * and their To-do tasks' SLA clocks have been set, so the notification rows commit or roll back
+ * has been set, so the notification rows commit or roll back
  * with that change. It is not called for undo/redo or during dry-run previews
  * (phaseSchedule.ts reconcileBlocking). In-app rows only: no external side effects from here.
  */

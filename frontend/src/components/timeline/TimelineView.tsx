@@ -9,20 +9,28 @@ import {
   type ProjectListItemDTO,
   type ShiftResult,
 } from "@powerscape/shared";
-import { CalendarDays, Plus } from "lucide-react";
+import { CalendarDays, Lock, LockOpen, Plus } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { useMoveProject } from "../../hooks/useMoveProject";
 import { barSpring, instant } from "../../lib/animations";
+import { canMoveBar } from "../../lib/moveLock";
 import { scheduleStatus, type ScheduleStatus } from "../../lib/timelineProgress";
-import { layoutRows } from "../../lib/timelineRows";
+import { canLinkProject, chainedTo, projectChainTargets } from "../../lib/projectChain";
+import { cubicAt, sampleCubic, type Cubic, type Point } from "../../lib/phaseChain";
+import { BAR_H, blockHeight, layoutRows, phasesWithTasks } from "../../lib/timelineRows";
 import { bands, computeRange, Scale, shortDate, ticks, type Zoom } from "../../lib/timelineScale";
 import { useMe } from "../../queries/useAuth";
 import { usePhaseLists, type PhaseListState } from "../../queries/usePhases";
-import { useProjects } from "../../queries/useProjects";
+import { useUsers } from "../../queries/useTeam";
+import { taskMembers } from "../../lib/taskMembers";
+import { useLinkProjects, useProjectOwnerIds, useProjects, useUndo, useUnlinkProjects } from "../../queries/useProjects";
+import { errorMessage } from "../../api/client";
 import { useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText } from "../shared/ui";
-import { DependencyArrow } from "./DependencyArrow";
+import { centreOf, ChainBreak, ChainDrag, idUnder, type ChainTargeting } from "../projects/chain";
+import { curveFor, DependencyChain } from "./DependencyChain";
+import { ChainLinkGlyph, ProjectChainHandle, ProjectChainTarget } from "./ProjectChains";
 import { BlockedHatch, PhaseSubBars } from "./PhaseSubBars";
 import { canEdit, ProjectBar, ProjectLabel, type BarHandlers } from "./ProjectRow";
 
@@ -58,13 +66,17 @@ export function TimelineView() {
   const zoom = useUiStore((s) => s.zoom);
   const setCreateOpen = useUiStore((s) => s.setCreateProjectOpen);
   const loadExpanded = useUiStore((s) => s.loadExpanded);
+  const loadMoveLock = useUiStore((s) => s.loadMoveLock);
   const me = useMe();
   const move = useMoveProject();
   const scrollRef = useRef<HTMLDivElement>(null);
   const today = todayISO();
 
-  // Expanded rows are remembered per user in this browser; load them before the first paint.
-  useLayoutEffect(() => loadExpanded(me.id), [me.id, loadExpanded]);
+  // Expanded rows and the move lock are remembered per user in this browser; load them before the first paint.
+  useLayoutEffect(() => {
+    loadExpanded(me.id);
+    loadMoveLock(me.id);
+  }, [me.id, loadExpanded, loadMoveLock]);
 
   const projects = useMemo(() => data?.projects ?? [], [data]);
   const dependencies = useMemo(() => data?.dependencies ?? [], [data]);
@@ -119,11 +131,17 @@ export function TimelineView() {
 function TimelineControls({ onToday, onCreate }: { onToday: () => void; onCreate: () => void }) {
   const zoom = useUiStore((s) => s.zoom);
   const setZoom = useUiStore((s) => s.setZoom);
+  const locked = useUiStore((s) => s.moveLocked);
+  const toggleMoveLock = useUiStore((s) => s.toggleMoveLock);
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 px-6 py-3">
       <div>
         <h1 className="text-lg font-semibold">Roadmap</h1>
-        <p className="text-xs text-zinc-500">Drag a project to reschedule it. Dependent projects follow.</p>
+        <p className="text-xs text-zinc-500">
+          {locked
+            ? "Roadmap locked. Unlock it to move projects."
+            : "Drag a project to reschedule it. Dependent projects follow."}
+        </p>
       </div>
       <div className="flex items-center gap-2">
         <div role="radiogroup" aria-label="Zoom" className="flex rounded-md border border-zinc-800 bg-zinc-900 p-0.5">
@@ -141,6 +159,20 @@ function TimelineControls({ onToday, onCreate }: { onToday: () => void; onCreate
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          aria-pressed={locked}
+          onClick={toggleMoveLock}
+          title={locked ? "Unlock project moves" : "Lock project moves to avoid accidental drags"}
+          className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
+            locked
+              ? "border-indigo-400/60 bg-indigo-500/15 text-indigo-200"
+              : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+          }`}
+        >
+          {locked ? <Lock size={14} aria-hidden /> : <LockOpen size={14} aria-hidden />}
+          {locked ? "Locked" : "Lock moves"}
+        </button>
         <Button onClick={onToday}>Today</Button>
         <Button variant="primary" onClick={onCreate}>
           <Plus size={14} /> New project
@@ -150,7 +182,7 @@ function TimelineControls({ onToday, onCreate }: { onToday: () => void; onCreate
   );
 }
 
-function phasesState(s: PhaseListState | undefined): "loading" | "error" | "ready" {
+function loadState(s: PhaseListState | undefined): "loading" | "error" | "ready" {
   if (s?.data) return "ready";
   return s?.isError ? "error" : "loading";
 }
@@ -178,9 +210,32 @@ function TimelineCanvas({
   const expanded = useUiStore((s) => s.expandedProjects);
   const toggleExpanded = useUiStore((s) => s.toggleExpanded);
   const setPhaseToFocus = useUiStore((s) => s.setPhaseToFocus);
+  const locked = useUiStore((s) => s.moveLocked);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [hoverId, setHoverId] = useState<number | null>(null);
   const justDragged = useRef(false);
+  const bodyRef = useRef<SVGSVGElement>(null);
+  const toast = useUiStore((s) => s.toast);
+  const linkProjects = useLinkProjects();
+  const unlinkProjects = useUnlinkProjects();
+  const undo = useUndo();
+  // A chain dragged from a bar's handle (§3.6): `chain` while it's held, `chainRun` until its
+  // retract or connect animation ends.
+  const [chain, setChain] = useState<{ sourceId: number; overId: number | null } | null>(null);
+  const [chainRun, setChainRun] = useState<{ key: number; sourceId: number; start: Point } | null>(null);
+  // The chain under the pointer shows its glyph, which lingers briefly so the pointer can cross a
+  // bar (the chain runs under it) to reach the glyph.
+  const [hoverLink, setHoverLink] = useState<number | null>(null);
+  const hoverLeave = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverChain = useCallback((id: number, on: boolean) => {
+    if (hoverLeave.current) clearTimeout(hoverLeave.current);
+    hoverLeave.current = null;
+    if (on) setHoverLink(id);
+    else hoverLeave.current = setTimeout(() => setHoverLink((h) => (h === id ? null : h)), 700);
+  }, []);
+  useEffect(() => () => {
+    if (hoverLeave.current) clearTimeout(hoverLeave.current);
+  }, []);
 
   const byId = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
 
@@ -188,13 +243,27 @@ function TimelineCanvas({
   const expandedIds = useMemo(() => projects.filter((p) => expanded.has(p.id)).map((p) => p.id), [projects, expanded]);
   const phaseStates = usePhaseLists(expandedIds);
   const phaseLists = useMemo(() => new Map(expandedIds.map((id, i) => [id, phaseStates[i]])), [expandedIds, phaseStates]);
+  const users = useUsers();
+  const ownerIds = useProjectOwnerIds(expandedIds);
+  // Each expanded project's owners and task owners, from the phase lists already loaded for the sub-bars.
+  const members = useMemo(
+    () =>
+      new Map(
+        expandedIds.map((id, i) => {
+          const tasks = phaseLists.get(id)?.data?.tasks;
+          const owners = ownerIds[i];
+          return [id, tasks && owners && users.data ? taskMembers(tasks, users.data, owners) : undefined];
+        }),
+      ),
+    [expandedIds, phaseLists, ownerIds, users.data],
+  );
 
   // Every vertical position below comes from this layout.
   const layout = useMemo(
     () =>
       layoutRows(
         projects.map((p) => p.id),
-        (id) => (expanded.has(id) ? (phaseLists.get(id)?.data?.phases.length ?? 1) : null),
+        (id) => (expanded.has(id) ? phasesWithTasks(phaseLists.get(id)?.data?.phases ?? []).length || 1 : null),
       ),
     [projects, expanded, phaseLists],
   );
@@ -262,10 +331,102 @@ function TimelineCanvas({
   };
   const conflictIds = new Set(preview?.conflicts.map((c) => c.projectId));
 
+  const chainSourceId = chain?.sourceId ?? null;
+  const chainTargets = useMemo(
+    () => (chainSourceId === null ? null : projectChainTargets(chainSourceId, projects, dependencies)),
+    [chainSourceId, projects, dependencies],
+  );
+  const chainTargeting: ChainTargeting = {
+    anchor: () => (chainRun ? centreOf(`[data-project-chain-handle="${chainRun.sourceId}"]`) : null),
+    targetAt: (p) => idUnder(p, "data-project-target"),
+    // Snaps to the start of the bar's title strip (finish → start), or its end if it lies behind.
+    snapPoint: (id, from) => {
+      const bar = document.querySelector(`[data-project-bar="${id}"]`);
+      if (!bar) return null;
+      const r = bar.getBoundingClientRect();
+      return { x: r.left + r.width / 2 >= from.x ? r.left : r.right, y: r.top + BAR_H / 2 };
+    },
+    canLink: (id) => chainTargets?.get(id) === null,
+    scroller: () => scrollRef.current,
+  };
+  const nameOf = (id: number) => byId.get(id)?.name ?? "another project";
+
+  function linkTo(targetId: number): Promise<"applied" | "cancelled"> {
+    const sourceId = chainRun?.sourceId;
+    setChain(null);
+    if (sourceId === undefined) return Promise.resolve("cancelled");
+    return linkProjects.mutateAsync({ successorId: targetId, predecessorId: sourceId }).then(
+      (result) => {
+        const shifted = result.changes.length;
+        toast({
+          message: `${nameOf(targetId)} now waits for ${nameOf(sourceId)}${shifted ? `, and ${shifted} project${shifted === 1 ? "" : "s"} moved` : ""}`,
+          action: { label: "Undo", onClick: () => undo.mutate(result.batchId) },
+        });
+        return "applied" as const;
+      },
+      (err: unknown) => {
+        toast({ message: errorMessage(err), tone: "error" });
+        return "cancelled" as const;
+      },
+    );
+  }
+
+  function unlink(d: DependencyDTO) {
+    unlinkProjects.mutate(
+      { projectId: d.targetProjectId, dependencyId: d.id },
+      {
+        onSuccess: ({ batchId }) =>
+          toast({
+            message: `${nameOf(d.targetProjectId)} no longer waits for ${nameOf(d.sourceProjectId)}`,
+            action: { label: "Undo", onClick: () => undo.mutate(batchId) },
+          }),
+        onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
+      },
+    );
+  }
+
+  // Each link's curve as drawn, so a link that goes away (Remove link, the Dependencies card, an
+  // undo) can break apart where it was; links that go with a project just disappear.
+  const curves = new Map<number, { curve: Cubic; projects: [number, number] }>();
+  for (const d of dependencies) {
+    const pred = byId.get(d.sourceProjectId);
+    const succ = byId.get(d.targetProjectId);
+    if (!pred || !succ) continue;
+    const a = scale.bar(display(pred).start, display(pred).end);
+    const b = scale.bar(display(succ).start, display(succ).end);
+    const curve = curveFor(d.type, {
+      predX: a.x,
+      predEnd: a.x + a.width,
+      succX: b.x,
+      succEnd: b.x + b.width,
+      y1: layout.byId.get(pred.id)!.barCenter,
+      y2: layout.byId.get(succ.id)!.barCenter,
+    });
+    curves.set(d.id, { curve, projects: [pred.id, succ.id] });
+  }
+  const drawnCurves = useRef(curves);
+  const [breaks, setBreaks] = useState<{ key: number; path: Point[]; at: Point }[]>([]);
+  useEffect(() => {
+    const svg = bodyRef.current;
+    if (reduced || !svg) return;
+    const ids = new Set(dependencies.map((d) => d.id));
+    const r = svg.getBoundingClientRect();
+    const toScreen = (p: Point) => ({ x: p.x + r.left, y: p.y + r.top });
+    const broken = [...drawnCurves.current]
+      .filter(([id, link]) => !ids.has(id) && link.projects.every((pid) => byId.has(pid)))
+      .map(([id, { curve }]) => ({ key: performance.now() + id, path: sampleCubic(curve, 3).map(toScreen), at: toScreen(cubicAt(curve, 0.5)) }));
+    if (broken.length > 0) setBreaks((all) => [...all, ...broken]);
+    // Runs when the links change; the curves are read from the previous render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dependencies]);
+  useEffect(() => {
+    drawnCurves.current = curves;
+  });
+
   // Handlers are created once per project and read the latest state through a ref, so memoised
   // rows don't re-render on every hover or pointer move.
-  const latest = useRef({ drag, scale, move, byId, navigate });
-  latest.current = { drag, scale, move, byId, navigate };
+  const latest = useRef({ drag, scale, move, byId, navigate, locked });
+  latest.current = { drag, scale, move, byId, navigate, locked };
 
   const openProject = useCallback((projectId: number) => {
     void latest.current.navigate({ to: "/projects/$projectId", params: { projectId: String(projectId) } });
@@ -286,7 +447,7 @@ function TimelineCanvas({
     h = {
       onPointerDown: (e: PointerEvent<SVGGElement>) => {
         const p = project();
-        if (!canEdit(p) || latest.current.move.busy || e.button !== 0) return;
+        if (!canMoveBar(canEdit(p), latest.current.locked) || latest.current.move.busy || e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         setDrag({ projectId: id, originX: e.clientX, deltaDays: 0, moved: false });
       },
@@ -319,9 +480,9 @@ function TimelineCanvas({
       },
       onKeyDown: (e: KeyboardEvent<SVGGElement>) => {
         const p = project();
-        const { move } = latest.current;
+        const { move, locked } = latest.current;
         if (e.key === "Enter") openProject(id);
-        if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && canEdit(p) && !move.busy) {
+        if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && canMoveBar(canEdit(p), locked) && !move.busy) {
           e.preventDefault();
           const step = (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 7 : 1);
           void move.requestMove(p, addDays(p.startDate, step), addDays(p.predictedEndDate, step));
@@ -419,8 +580,8 @@ function TimelineCanvas({
                   project={p}
                   height={row.height}
                   expanded={expanded.has(p.id)}
-                  phases={state?.data?.phases}
-                  phasesState={phasesState(state)}
+                  members={members.get(p.id)}
+                  membersState={users.isError ? "error" : users.data ? loadState(state) : "loading"}
                   active={active?.project.id === p.id}
                   transition={rowTransition}
                   onToggle={toggleExpanded}
@@ -430,11 +591,8 @@ function TimelineCanvas({
             })}
           </div>
 
-          <svg width={scale.width} height={bodyHeight} className="shrink-0" role="list" aria-label="Project timeline">
+          <svg ref={bodyRef} width={scale.width} height={bodyHeight} className="shrink-0 overflow-visible" role="list" aria-label="Project timeline">
             <defs>
-              <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
-                <path d="M0,0 L8,4 L0,8 z" className="fill-zinc-500" />
-              </marker>
               <BlockedHatch />
             </defs>
 
@@ -497,7 +655,7 @@ function TimelineCanvas({
               const a = scale.bar(display(pred).start, display(pred).end);
               const b = scale.bar(display(succ).start, display(succ).end);
               return (
-                <DependencyArrow
+                <DependencyChain
                   key={d.id}
                   dependency={d}
                   predX={a.x}
@@ -507,6 +665,7 @@ function TimelineCanvas({
                   y1={layout.byId.get(pred.id)!.barCenter}
                   y2={layout.byId.get(succ.id)!.barCenter}
                   instantly={drag !== null || reduced}
+                  onHover={(on) => hoverChain(d.id, on)}
                 />
               );
             })}
@@ -533,6 +692,8 @@ function TimelineCanvas({
                     shiftOrder={shiftOrder.get(p.id)}
                     reduced={reduced}
                     editable={canEdit(p)}
+                    locked={locked}
+                    blockHeight={blockHeight(row)}
                     status={statuses.get(p.id)!}
                     handlers={handlersFor(p.id)}
                   />
@@ -540,21 +701,102 @@ function TimelineCanvas({
                     <PhaseSubBars
                       projectName={p.name}
                       color={p.colorTag}
-                      phases={state?.data?.phases}
-                      state={phasesState(state)}
+                      phases={state?.data && phasesWithTasks(state.data.phases)}
+                      state={loadState(state)}
                       row={row}
                       scale={scale}
                       today={today}
                       transition={rowTransition}
+                      shiftX={geometry.x - original.x}
                       onOpenPhase={openPhase}
                     />
                   )}
                 </g>
               );
             })}
+
+            {/* Chains (§3.6): link glyphs, drop targets while one is dragged, and each linkable bar's handle. */}
+            {!chain &&
+              dependencies.map((d) => {
+                const pred = byId.get(d.sourceProjectId);
+                const succ = byId.get(d.targetProjectId);
+                const link = curves.get(d.id);
+                if (!pred || !succ || !link || !canLinkProject(pred) || !canLinkProject(succ)) return null;
+                const mid = cubicAt(link.curve, 0.5);
+                return (
+                  <ChainLinkGlyph
+                    key={`l${d.id}`}
+                    x={mid.x}
+                    y={mid.y}
+                    transition={drag !== null ? instant : rowTransition}
+                    visible={hoverLink === d.id}
+                    onHover={(on) => hoverChain(d.id, on)}
+                    label={`${succ.name} waits on ${pred.name}`}
+                    onRemove={() => unlink(d)}
+                  />
+                );
+              })}
+            {chain &&
+              projects.map((p) => {
+                const reason = chainTargets?.get(p.id);
+                if (reason === undefined || p.id === chain.sourceId) return null;
+                const row = layout.byId.get(p.id)!;
+                const g = scale.bar(display(p).start, display(p).end);
+                const over = chain.overId === p.id;
+                return (
+                  <ProjectChainTarget
+                    key={`t${p.id}`}
+                    x={g.x}
+                    y={row.barTop}
+                    width={g.width}
+                    height={blockHeight(row)}
+                    state={reason === null ? (over ? "over" : "open") : over ? "blocked-over" : "blocked"}
+                    label={reason === null ? `Waits on ${nameOf(chain.sourceId)}` : reason}
+                  />
+                );
+              })}
+            {!drag?.moved &&
+              projects.filter(canLinkProject).map((p) => {
+                const g = scale.bar(display(p).start, display(p).end);
+                const next = chainedTo(p.id, dependencies);
+                return (
+                  <ProjectChainHandle
+                    key={`h${p.id}`}
+                    projectId={p.id}
+                    name={p.name}
+                    x={g.x + g.width}
+                    y={layout.byId.get(p.id)!.barCenter}
+                    transition={rowTransition}
+                    active={chain?.sourceId === p.id}
+                    chainedTo={next === null ? null : nameOf(next)}
+                    onStart={(pointer) => {
+                      if (chainRun) return;
+                      setChain({ sourceId: p.id, overId: null });
+                      setChainRun({ key: Date.now(), sourceId: p.id, start: pointer });
+                    }}
+                  />
+                );
+              })}
           </svg>
         </div>
       </div>
+      {chainRun && (
+        <ChainDrag
+          key={chainRun.key}
+          sourceId={chainRun.sourceId}
+          targeting={chainTargeting}
+          start={chainRun.start}
+          onOver={(overId) => setChain((c) => (c && c.overId !== overId ? { ...c, overId } : c))}
+          onDrop={linkTo}
+          onDone={() => {
+            setChain(null);
+            setChainRun(null);
+          }}
+        />
+      )}
+      {breaks.map((b) => (
+        <ChainBreak key={b.key} path={b.path} at={b.at} tone="metal" onDone={() => setBreaks((all) => all.filter((x) => x !== b))} />
+      ))}
     </div>
   );
 }

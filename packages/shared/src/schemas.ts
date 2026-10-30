@@ -96,10 +96,13 @@ export const dependencyCreateSchema = z.object({
   lagDays: z.number().int().min(-365).max(365).default(0),
 });
 
-export const memberAddSchema = z.object({
-  userId: z.number().int().positive(),
-  role: projectRole,
-});
+/** Adds a member or changes their role. A project has one owner, changed through `ownerId` on the project. */
+export const memberAddSchema = z
+  .object({
+    userId: z.number().int().positive(),
+    role: projectRole,
+  })
+  .strict();
 
 export type LoginInput = z.input<typeof loginSchema>;
 export type RegisterInput = z.input<typeof registerSchema>;
@@ -112,11 +115,11 @@ export type MoveInput = z.input<typeof moveSchema>;
 export type DependencyCreateInput = z.input<typeof dependencyCreateSchema>;
 export type MemberAddInput = z.input<typeof memberAddSchema>;
 
-// ---- Phase 3: tasks, project phases, stakeholders, notifications ----
+// ---- Phase 3: tasks, project phases, subscribers, notifications ----
 
 export const quadrant = z.enum(QUADRANTS);
 export const taskStatus = z.enum(TASK_STATUSES);
-export const stakeholderRole = z.enum(["reviewer", "approver", "notify", "cc"]);
+export const subscriberRole = z.enum(["reviewer", "approver", "notify", "cc"]);
 export const notificationType = z.enum([
   "project_started",
   "project_completed",
@@ -127,6 +130,8 @@ export const notificationType = z.enum([
   "project_schedule_conflict",
   "task_sla_at_risk",
   "task_sla_breached",
+  "task_overdue",
+  "task_delegated",
 ]);
 
 const positiveId = z.number().int().positive();
@@ -139,8 +144,6 @@ export const phaseCreateSchema = z
   .object({
     name: z.string().trim().min(1).max(200),
     description: z.string().max(10_000).default(""),
-    /** Defaults to the project's start date when omitted. */
-    startDate: isoDate.optional(),
   })
   .strict();
 
@@ -166,13 +169,20 @@ const taskDateRangeMessage = { message: "Due date must be on or after the start 
 export const taskCreateSchema = z
   .object({
     phaseId: positiveId,
+    /** Makes this a sub-task of that top-level task (same phase). */
+    parentId: positiveId.optional(),
     title: z.string().trim().min(1).max(300),
     description: z.string().max(10_000).default(""),
     ownerId: positiveId.optional(),
     status: taskStatus.default("todo"),
-    startDate: isoDate,
-    dueDate: isoDate,
+    /** Sub-tasks have no dates of their own: they take their parent's. Required otherwise. */
+    startDate: isoDate.optional(),
+    dueDate: isoDate.optional(),
     quadrant: quadrant.default(DEFAULT_QUADRANT),
+  })
+  .refine((v) => v.parentId !== undefined || (v.startDate !== undefined && v.dueDate !== undefined), {
+    message: "Give a start date and a due date",
+    path: ["dueDate"],
   })
   .refine(taskDateRange, taskDateRangeMessage);
 
@@ -200,29 +210,14 @@ export const taskDatesSchema = z
   .refine((v) => v.startDate !== undefined || v.dueDate !== undefined, "Give a start date or a due date")
   .refine(taskDateRange, taskDateRangeMessage);
 
-export const quadrantSlaUpdateSchema = z.object({
-  targetWorkingDays: z.number().int().min(1).max(365),
-});
-
-/**
- * PUT /api/sla-presets: new targets for one or more quadrants, in working days (minimum 1).
- * Applies to tasks classified afterwards; existing SLA due dates are kept (spec §2.6).
- */
-const slaDays = quadrantSlaUpdateSchema.shape.targetWorkingDays;
-export const slaPresetsUpdateSchema = z
-  .object({ do: slaDays, schedule: slaDays, delegate: slaDays, eliminate: slaDays })
-  .partial()
-  .strict()
-  .refine((v) => Object.keys(v).length > 0, "Give a target for at least one quadrant");
-
-export const stakeholderSetSchema = z.object({
+export const subscriberSetSchema = z.object({
   userId: positiveId,
-  role: stakeholderRole,
+  role: subscriberRole,
 });
 
-/** A per-task override: set a role for a user, or exclude an inherited project stakeholder. */
-export const taskStakeholderSetSchema = z.discriminatedUnion("isExcluded", [
-  z.object({ userId: positiveId, isExcluded: z.literal(false), role: stakeholderRole }),
+/** A per-task override: set a role for a user, or exclude an inherited project subscriber. */
+export const taskSubscriberSetSchema = z.discriminatedUnion("isExcluded", [
+  z.object({ userId: positiveId, isExcluded: z.literal(false), role: subscriberRole }),
   z.object({ userId: positiveId, isExcluded: z.literal(true) }),
 ]);
 
@@ -234,7 +229,5 @@ export type PhaseDependencyCreateInput = z.input<typeof phaseDependencyCreateSch
 export type TaskCreateInput = z.input<typeof taskCreateSchema>;
 export type TaskUpdateInput = z.input<typeof taskUpdateSchema>;
 export type TaskDatesInput = z.input<typeof taskDatesSchema>;
-export type QuadrantSlaUpdateInput = z.input<typeof quadrantSlaUpdateSchema>;
-export type SlaPresetsUpdateInput = z.input<typeof slaPresetsUpdateSchema>;
-export type StakeholderSetInput = z.input<typeof stakeholderSetSchema>;
-export type TaskStakeholderSetInput = z.input<typeof taskStakeholderSetSchema>;
+export type SubscriberSetInput = z.input<typeof subscriberSetSchema>;
+export type TaskSubscriberSetInput = z.input<typeof taskSubscriberSetSchema>;

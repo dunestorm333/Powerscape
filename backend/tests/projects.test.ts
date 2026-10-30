@@ -74,6 +74,27 @@ describe("project CRUD and access", () => {
     expect(res.statusCode).toBe(409);
   });
 
+  it("has exactly one owner: the primary owner, who stays an admin; transferring moves the flag", async () => {
+    const alice = await createUser(ctx, "alice@example.com");
+    const bob = await createUser(ctx, "bob@example.com");
+    const id = await createProject(ctx, alice.cookie, "Alpha", "2026-01-05", "2026-01-09");
+    const members = async () =>
+      (await as(ctx, alice.cookie, { method: "GET", url: `/api/projects/${id}/members` })).json() as { userId: number; isOwner: boolean }[];
+    const add = (payload: Record<string, unknown>) =>
+      as(ctx, alice.cookie, { method: "POST", url: `/api/projects/${id}/members`, payload });
+
+    await add({ userId: bob.id, role: "admin" });
+    expect((await members()).map((m) => [m.userId, m.isOwner])).toEqual([[alice.id, true], [bob.id, false]]);
+
+    // There is no way to flag a second owner, or to demote the owner below admin.
+    expect((await add({ userId: bob.id, role: "admin", isOwner: true })).statusCode).toBe(400);
+    expect((await add({ userId: alice.id, role: "editor" })).statusCode).toBe(409);
+
+    // Transferring ownership moves the single flag.
+    await as(ctx, alice.cookie, { method: "PATCH", url: `/api/projects/${id}`, payload: { ownerId: bob.id } });
+    expect((await members()).map((m) => [m.userId, m.isOwner])).toEqual([[alice.id, false], [bob.id, true]]);
+  });
+
   it("archives instead of deleting and hides archived projects by default", async () => {
     const id = await createProject(ctx, ctx.admin, "Alpha", "2026-01-05", "2026-01-09");
     await as(ctx, ctx.admin, { method: "DELETE", url: `/api/projects/${id}` });
@@ -115,11 +136,22 @@ describe("dependencies and auto-shift", () => {
     expect((await link(alice.cookie, a, b)).statusCode).toBe(404);
   });
 
-  it("previews without writing, then moves a diamond in one transaction", async () => {
+  it("allows one chain out of and one into each project", async () => {
     const a = await createProject(ctx, ctx.admin, "A", "2026-01-05", "2026-01-09");
     const b = await createProject(ctx, ctx.admin, "B", "2026-01-12", "2026-01-16");
     const c = await createProject(ctx, ctx.admin, "C", "2026-01-19", "2026-01-23");
-    await link(ctx.admin, a, c);
+    expect((await link(ctx.admin, a, b)).statusCode).toBe(201);
+    const second = await link(ctx.admin, a, c);
+    expect(second.statusCode).toBe(409);
+    expect(second.json()).toMatchObject({ error: expect.stringContaining("already chained") });
+    expect((await link(ctx.admin, c, b)).statusCode).toBe(409);
+    expect((await link(ctx.admin, b, c)).statusCode).toBe(201);
+  });
+
+  it("previews without writing, then moves a chain in one transaction", async () => {
+    const a = await createProject(ctx, ctx.admin, "A", "2026-01-05", "2026-01-09");
+    const b = await createProject(ctx, ctx.admin, "B", "2026-01-12", "2026-01-16");
+    const c = await createProject(ctx, ctx.admin, "C", "2026-01-19", "2026-01-23");
     await link(ctx.admin, a, b);
     await link(ctx.admin, b, c);
 

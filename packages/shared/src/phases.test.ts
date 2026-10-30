@@ -236,18 +236,18 @@ describe("phase schemas", () => {
     expect(phaseMoveSchema.safeParse({ startDate: "2026-02-01", endDate: "2026-03-01" }).success).toBe(false);
   });
 
-  it("accept a name and optional start date", () => {
+  it("accept a name and reject a start date (it follows the previous phase)", () => {
     expect(phaseCreateSchema.parse({ name: " Design " })).toEqual({ name: "Design", description: "" });
-    expect(phaseCreateSchema.parse({ name: "Design", startDate: "2026-02-01" }).startDate).toBe("2026-02-01");
+    expect(phaseCreateSchema.safeParse({ name: "Design", startDate: "2026-02-01" }).success).toBe(false);
   });
 });
 
 describe("task schemas", () => {
   const base = { phaseId: 1, title: "Write spec", startDate: "2026-01-05", dueDate: "2026-01-09" };
 
-  it("default to the Schedule quadrant and todo, with no priority", () => {
+  it("default to the Backlog quadrant and todo, with no priority", () => {
     const t = taskCreateSchema.parse(base);
-    expect(t).toMatchObject({ quadrant: "schedule", status: "todo" });
+    expect(t).toMatchObject({ quadrant: "backlog", status: "todo" });
     expect(t).not.toHaveProperty("priority");
   });
 

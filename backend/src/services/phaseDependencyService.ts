@@ -1,10 +1,8 @@
 import { randomUUID } from "node:crypto";
 import {
   defaultCalendar,
-  earliestPhaseStart,
   phaseDependencyCreateSchema,
   phaseMoveSchema,
-  previewPhaseMove,
   wouldCreateCycle,
   type PhaseDTO,
   type PhaseDependencyDTO,
@@ -16,12 +14,9 @@ import { requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import {
-  applyPhaseShift,
   beginPhaseWrite,
   completePhaseWrite,
-  dryRun,
   loadPhaseDependencies,
-  loadProjectSchedule,
   type PhaseScheduleResult,
 } from "./phaseSchedule.js";
 import { getPhaseRow, type PhaseRow } from "./phaseService.js";
@@ -63,36 +58,17 @@ export function getPhaseDependencyRow(db: DB, id: number): PhaseDependencyRow | 
 
 // ---- Shifting a phase ----
 
-/**
- * Shifts a phase to start on `startDate`, carrying its tasks by the same working days and
- * pushing dependents later. A phase can't start before its predecessors end (finish -> start):
- * moving it earlier than that is refused with the earliest allowed start.
- */
+/** A phase starts with its first task, so its start is never set directly: change its tasks instead. */
 export function movePhase(db: DB, user: UserRow, phaseId: number, input: unknown): PhaseMoveResult {
-  const data = phaseMoveSchema.parse(input);
+  phaseMoveSchema.parse(input);
   const phase = getPhaseRow(db, phaseId);
   requireProjectRole(db, user, phase.project_id, "editor");
-  return db.transaction(() => {
-    const batchId = randomUUID();
-    const w = beginPhaseWrite(db, user.id, batchId, phase.project_id);
-    const schedule = loadProjectSchedule(db, phase.project_id);
-    const earliest = earliestPhaseStart(phaseId, schedule.phases, schedule.dependencies, cal);
-    if (earliest !== null && data.startDate < earliest) {
-      throw conflict(`This phase can't start before its predecessors end; the earliest start is ${earliest}`, {
-        earliestStart: earliest,
-      });
-    }
-    const shift = previewPhaseMove(phaseId, data.startDate, schedule.phases, schedule.tasks, schedule.dependencies, cal);
-    applyPhaseShift(db, user.id, batchId, phase.project_id, shift);
-    const result = completePhaseWrite(w, { touched: shift.phaseChanges.map((c) => c.phaseId), applied: shift });
-    return { ...result, batchId };
-  })();
+  throw conflict("A phase starts when its first task starts, so its start can't be set; change its tasks instead");
 }
 
-/** Dry run of movePhase: the same changes, nothing written. */
+/** Dry run of movePhase: refused the same way. */
 export function previewPhaseShift(db: DB, user: UserRow, phaseId: number, input: unknown): PhaseMoveResult {
-  const { batchId: _batchId, ...result } = dryRun(db, () => movePhase(db, user, phaseId, input));
-  return result;
+  return movePhase(db, user, phaseId, input);
 }
 
 // ---- Dependencies ----

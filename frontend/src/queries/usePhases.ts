@@ -16,8 +16,15 @@ import { projectKeys } from "./useProjects";
 export const phaseKeys = {
   all: ["phases"] as const,
   list: (projectId: number) => [...phaseKeys.all, projectId] as const,
-  stakeholders: (projectId: number) => ["stakeholders", projectId] as const,
+  subscribers: (projectId: number) => ["subscribers", projectId] as const,
 };
+
+/** The signed-in user's Pinned list (tasks in Do), shown at the top of the sidebar. */
+export const pinnedKey = ["tasks", "pinned"] as const;
+
+export function usePinnedTasks() {
+  return useQuery({ queryKey: pinnedKey, queryFn: endpoints.pinnedTasks, staleTime: 30_000 });
+}
 
 export function usePhaseList(projectId: number) {
   return useQuery({ queryKey: phaseKeys.list(projectId), queryFn: () => endpoints.phases(projectId) });
@@ -48,8 +55,8 @@ function combinePhaseLists(results: { data?: PhaseListDTO; isError: boolean }[])
   return results.map((r) => ({ data: r.data, isError: r.isError }));
 }
 
-export function useProjectStakeholders(projectId: number) {
-  return useQuery({ queryKey: phaseKeys.stakeholders(projectId), queryFn: () => endpoints.stakeholders(projectId) });
+export function useProjectSubscribers(projectId: number) {
+  return useQuery({ queryKey: phaseKeys.subscribers(projectId), queryFn: () => endpoints.subscribers(projectId) });
 }
 
 function invalidateProject(qc: QueryClient, projectId: number) {
@@ -57,6 +64,7 @@ function invalidateProject(qc: QueryClient, projectId: number) {
     qc.invalidateQueries({ queryKey: phaseKeys.list(projectId) }),
     qc.invalidateQueries({ queryKey: projectKeys.all }),
     qc.invalidateQueries({ queryKey: ["tasks"] }),
+    qc.invalidateQueries({ queryKey: pinnedKey }),
   ]);
 }
 
@@ -97,6 +105,7 @@ export function useWriteToast(projectId: number) {
     const parts = [message];
     if (shifted > 0) parts.push(`${shifted} phase${shifted === 1 ? "" : "s"} shifted`);
     if (result?.exceedsProjectEnd) parts.push("a phase now ends after the project");
+    if (result?.projectStartChange) parts.push(`project now starts ${result.projectStartChange.newStart}`);
     toast({
       message: parts.join(" · "),
       action: result?.batchId

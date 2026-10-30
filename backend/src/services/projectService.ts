@@ -86,7 +86,7 @@ export function listProjects(db: DB, user: UserRow, includeArchived: boolean): P
               CASE WHEN ? = 1 THEN 'admin' ELSE COALESCE(m.role, CASE WHEN s.id IS NOT NULL THEN 'viewer' END) END AS my_role
        FROM projects p
        LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = ?
-       LEFT JOIN stakeholders s ON s.project_id = p.id AND s.user_id = ?
+       LEFT JOIN subscribers s ON s.project_id = p.id AND s.user_id = ?
        WHERE (? = 1 OR m.role IS NOT NULL OR s.id IS NOT NULL)
          AND (? = 1 OR p.status <> 'archived')
        ORDER BY p.start_date, p.id`,
@@ -118,12 +118,12 @@ export function listMembers(db: DB, projectId: number): MemberDTO[] {
   return (
     db
       .prepare(
-        `SELECT m.user_id, m.role, u.display_name, u.email
-         FROM project_members m JOIN users u ON u.id = m.user_id
+        `SELECT m.user_id, m.role, (m.user_id = p.owner_id) AS is_owner, u.display_name, u.email
+         FROM project_members m JOIN users u ON u.id = m.user_id JOIN projects p ON p.id = m.project_id
          WHERE m.project_id = ? ORDER BY u.display_name`,
       )
-      .all(projectId) as { user_id: number; role: ProjectRole; display_name: string; email: string }[]
-  ).map((r) => ({ userId: r.user_id, role: r.role, displayName: r.display_name, email: r.email }));
+      .all(projectId) as { user_id: number; role: ProjectRole; is_owner: number; display_name: string; email: string }[]
+  ).map((r) => ({ userId: r.user_id, role: r.role, isOwner: r.is_owner === 1, displayName: r.display_name, email: r.email }));
 }
 
 export function listProjectDependencies(db: DB, projectId: number): DependencyDTO[] {
@@ -139,6 +139,7 @@ function requireActiveUser(db: DB, userId: number): void {
   if (active !== 1) throw badRequest("Owner must be an active user");
 }
 
+/** Adds a member or changes their role. */
 function upsertMember(db: DB, projectId: number, userId: number, role: ProjectRole): void {
   db.prepare(
     `INSERT INTO project_members (project_id, user_id, role) VALUES (?, ?, ?)
@@ -224,7 +225,13 @@ export function updateProject(db: DB, user: UserRow, projectId: number, input: u
   })();
 }
 
-export function addMember(db: DB, user: UserRow, projectId: number, userId: number, role: ProjectRole): MemberDTO[] {
+export function addMember(
+  db: DB,
+  user: UserRow,
+  projectId: number,
+  userId: number,
+  role: ProjectRole,
+): MemberDTO[] {
   requireProjectRole(db, user, projectId, "admin");
   const exists = db.prepare("SELECT 1 FROM users WHERE id = ? AND is_active = 1").pluck().get(userId);
   if (!exists) throw badRequest("User not found or inactive");

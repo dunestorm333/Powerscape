@@ -1,0 +1,342 @@
+/*
+ * Pure geometry for phase dependency chains in the focus view (PROJECT_PLAN.md §3.6): the rope
+ * simulation behind the chain dragged from a phase handle, and the routing of the compact links
+ * drawn between phase columns once phases are connected.
+ */
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** A Verlet rope: points with their previous positions; the first and last are pinned. */
+export interface Rope {
+  points: { x: number; y: number; px: number; py: number }[];
+}
+
+/** Centre-to-centre distance of the chain's links, in px. */
+export const LINK_PITCH = 9;
+
+/** How many points a rope spanning `distance` uses: one per link, at least a short chain. */
+export function ropePointCount(distance: number): number {
+  return Math.max(4, Math.min(120, Math.round(distance / LINK_PITCH) + 2));
+}
+
+/** A rope lying straight from `a` to `b`. */
+export function createRope(a: Point, b: Point): Rope {
+  const n = ropePointCount(Math.hypot(b.x - a.x, b.y - a.y));
+  return {
+    points: Array.from({ length: n }, (_, i) => {
+      const t = i / (n - 1);
+      const x = a.x + (b.x - a.x) * t;
+      const y = a.y + (b.y - a.y) * t;
+      return { x, y, px: x, py: y };
+    }),
+  };
+}
+
+export interface RopeStep {
+  /** Seconds since the last step (clamped, so a stalled frame doesn't explode the rope). */
+  dt: number;
+  /**
+   * Rope length as a multiple of the anchor-to-end distance: above 1 it sags, 1 pulls it tight.
+   */
+  slack: number;
+  gravity?: number;
+  /**
+   * How hard (0–1 per step) the rope is pulled toward the straight line between its ends, for a
+   * chain snapping tight. Constraints alone can't fully beat gravity on a taut rope.
+   */
+  pull?: number;
+  /** Velocity kept per step (0–1): lower settles faster, higher sways longer. */
+  damping?: number;
+  iterations?: number;
+}
+
+/**
+ * Advances the rope one frame with both ends pinned (`a` the handle, `b` the pointer). The chain
+ * grows or loses links at the pointer end as the distance changes, so it lengthens and shortens
+ * with the drag, and its segment length stretches to keep the requested slack.
+ */
+export function stepRope(rope: Rope, a: Point, b: Point, step: RopeStep): void {
+  const { slack, pull = 0, gravity = 1400, damping = 0.965, iterations = 14 } = step;
+  const dt = Math.min(step.dt, 1 / 30);
+  const distance = Math.hypot(b.x - a.x, b.y - a.y);
+  const pts = rope.points;
+
+  // Grow or shrink at the pointer end.
+  const want = ropePointCount(distance);
+  while (pts.length < want) {
+    const last = pts[pts.length - 1];
+    pts.splice(pts.length - 1, 0, { ...last });
+  }
+  while (pts.length > want) pts.splice(pts.length - 2, 1);
+
+  const segment = (Math.max(distance, 1) * slack) / (pts.length - 1);
+
+  for (let i = 1; i < pts.length - 1; i++) {
+    const p = pts[i];
+    const vx = (p.x - p.px) * damping;
+    const vy = (p.y - p.py) * damping;
+    p.px = p.x;
+    p.py = p.y;
+    p.x += vx;
+    p.y += vy + gravity * dt * dt;
+  }
+
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  for (let k = 0; k < iterations; k++) {
+    first.x = first.px = a.x;
+    first.y = first.py = a.y;
+    last.x = last.px = b.x;
+    last.y = last.py = b.y;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p = pts[i];
+      const q = pts[i + 1];
+      const dx = q.x - p.x;
+      const dy = q.y - p.y;
+      const d = Math.hypot(dx, dy) || 0.0001;
+      const diff = (d - segment) / d;
+      // Pinned ends don't move: their neighbour takes the whole correction.
+      const wp = i === 0 ? 0 : i + 1 === pts.length - 1 ? 1 : 0.5;
+      const wq = i === 0 ? 1 : i + 1 === pts.length - 1 ? 0 : 0.5;
+      p.x += dx * diff * wp;
+      p.y += dy * diff * wp;
+      q.x -= dx * diff * wq;
+      q.y -= dy * diff * wq;
+    }
+  }
+
+  if (pull > 0) {
+    for (let i = 1; i < pts.length - 1; i++) {
+      const t = i / (pts.length - 1);
+      const p = pts[i];
+      p.x += (a.x + (b.x - a.x) * t - p.x) * pull;
+      p.y += (a.y + (b.y - a.y) * t - p.y) * pull;
+    }
+  }
+}
+
+/** Positions of a straight chain from `a` to `b`, for reduced motion (no sag or sway). */
+export function straightChain(a: Point, b: Point): Point[] {
+  const n = ropePointCount(Math.hypot(b.x - a.x, b.y - a.y));
+  return Array.from({ length: n }, (_, i) => ({ x: a.x + ((b.x - a.x) * i) / (n - 1), y: a.y + ((b.y - a.y) * i) / (n - 1) }));
+}
+
+/** One link of a drawn chain: centred between two rope points, along their direction. */
+export interface ChainLinkShape {
+  x: number;
+  y: number;
+  /** Degrees. */
+  angle: number;
+  length: number;
+  /** Links alternate between seen face-on (an open ring) and edge-on (a bar). */
+  faceOn: boolean;
+}
+
+export function chainLinkShapes(points: readonly Point[]): ChainLinkShape[] {
+  const links: ChainLinkShape[] = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const p = points[i];
+    const q = points[i + 1];
+    const d = Math.hypot(q.x - p.x, q.y - p.y);
+    links.push({
+      x: (p.x + q.x) / 2,
+      y: (p.y + q.y) / 2,
+      angle: (Math.atan2(q.y - p.y, q.x - p.x) * 180) / Math.PI,
+      // Each link overlaps its neighbours, like interlocked rings.
+      length: d + 6,
+      faceOn: i % 2 === 0,
+    });
+  }
+  return links;
+}
+
+/** Where a phase column sits in the canvas content (px, relative to the scrolling container). */
+export interface ColumnBox {
+  left: number;
+  right: number;
+  top: number;
+  /** Height of the header's title row, where links attach. */
+  anchorY: number;
+}
+
+/** Clearance between a column and a routed link, on the sides and above, in px. */
+const ROUTE_INSET = 12;
+/** Vertical spacing between stacked routing lanes above the columns, in px (fits a chain). */
+const LANE_STEP = 8;
+
+export interface RoutedLink {
+  /** SVG path, in container coordinates. */
+  d: string;
+  /** The path's corners as a polyline (ignoring the small rounding), for breaking it apart. */
+  points: Point[];
+  /** Where the link's glyph sits. */
+  glyph: Point;
+}
+
+/**
+ * The compact connector from the predecessor column's right edge to the dependent column's left
+ * edge. Neighbouring columns get a short straight link in the gap between them; any other pair is
+ * routed up the gap, over the tops of the columns in between (never across task cards), and down
+ * into the dependent's left edge. `lane` stacks routed links that overlap.
+ */
+export function routeLink(source: ColumnBox, target: ColumnBox, adjacent: boolean, lane: number): RoutedLink {
+  const sy = source.anchorY;
+  const ty = target.anchorY;
+  if (adjacent && target.left >= source.right) {
+    const glyph = { x: (source.right + target.left) / 2, y: (sy + ty) / 2 };
+    return {
+      d: `M${source.right},${sy} L${target.left},${ty}`,
+      points: [
+        { x: source.right, y: sy },
+        { x: target.left, y: ty },
+      ],
+      glyph,
+    };
+  }
+  const laneY = Math.min(source.top, target.top) - ROUTE_INSET - lane * LANE_STEP;
+  const x1 = source.right + ROUTE_INSET;
+  const x2 = target.left - ROUTE_INSET;
+  const r = 4;
+  const dir = x2 >= x1 ? 1 : -1;
+  const d = [
+    `M${source.right},${sy}`,
+    `H${x1 - r}`,
+    `Q${x1},${sy} ${x1},${sy - r}`,
+    `V${laneY + r}`,
+    `Q${x1},${laneY} ${x1 + r * dir},${laneY}`,
+    `H${x2 - r * dir}`,
+    `Q${x2},${laneY} ${x2},${laneY + r}`,
+    `V${ty - r}`,
+    `Q${x2},${ty} ${x2 + r},${ty}`,
+    `H${target.left}`,
+  ].join(" ");
+  const points = [
+    { x: source.right, y: sy },
+    { x: x1, y: sy },
+    { x: x1, y: laneY },
+    { x: x2, y: laneY },
+    { x: x2, y: ty },
+    { x: target.left, y: ty },
+  ];
+  return { d, points, glyph: { x: (x1 + x2) / 2, y: laneY } };
+}
+
+/**
+ * Routing lanes for links that skip columns: each gets the lowest lane not used by a routed link
+ * whose span (in phase order) overlaps it, shorter spans first so they sit closest to the columns.
+ */
+export function assignLanes(spans: readonly { id: number; from: number; to: number }[]): Map<number, number> {
+  const sorted = [...spans]
+    .map((s) => ({ ...s, lo: Math.min(s.from, s.to), hi: Math.max(s.from, s.to) }))
+    .sort((a, b) => a.hi - a.lo - (b.hi - b.lo) || a.lo - b.lo);
+  const placed: { lo: number; hi: number; lane: number }[] = [];
+  const lanes = new Map<number, number>();
+  for (const s of sorted) {
+    let lane = 0;
+    while (placed.some((p) => p.lane === lane && p.lo < s.hi && s.lo < p.hi)) lane++;
+    placed.push({ lo: s.lo, hi: s.hi, lane });
+    lanes.set(s.id, lane);
+  }
+  return lanes;
+}
+
+/** Points every `step` px along a polyline, from its start to its end (both included). */
+export function samplePolyline(points: readonly Point[], step: number): Point[] {
+  if (points.length === 0) return [];
+  const out: Point[] = [{ ...points[0] }];
+  let carry = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p = points[i];
+    const q = points[i + 1];
+    const len = Math.hypot(q.x - p.x, q.y - p.y);
+    let at = step - carry;
+    while (at <= len) {
+      out.push({ x: p.x + ((q.x - p.x) * at) / len, y: p.y + ((q.y - p.y) * at) / len });
+      at += step;
+    }
+    carry = len - (at - step);
+  }
+  const last = points[points.length - 1];
+  const tail = out[out.length - 1];
+  if (Math.hypot(last.x - tail.x, last.y - tail.y) > step / 3) out.push({ ...last });
+  return out;
+}
+
+/** A link flying off a broken chain. */
+export interface ChainPiece extends ChainLinkShape {
+  vx: number;
+  vy: number;
+  /** Degrees per second. */
+  spin: number;
+}
+
+/**
+ * A connector broken at `at` (§3.6): the hairline becomes chain links that burst away from the
+ * break, the nearest fastest, each half thrown toward its own end and kicked upward, spinning.
+ * `random` is injectable for tests.
+ */
+export function breakChain(path: readonly Point[], at: Point, random: () => number = Math.random): ChainPiece[] {
+  // A short connector (neighbouring columns) still breaks into a handful of links.
+  let length = 0;
+  for (let i = 0; i < path.length - 1; i++) length += Math.hypot(path[i + 1].x - path[i].x, path[i + 1].y - path[i].y);
+  const step = Math.max(1.5, Math.min(LINK_PITCH, length / 10));
+  return chainLinkShapes(samplePolyline(path, step)).map((link) => {
+    const dx = link.x - at.x;
+    const dy = link.y - at.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const speed = (260 + random() * 200) / (1 + d / 90);
+    return {
+      ...link,
+      // Full-size links even where the connector was sampled finely.
+      length: Math.max(link.length, LINK_PITCH + 6),
+      vx: (dx / d) * speed + (random() - 0.5) * 80,
+      vy: (dy / d) * speed * 0.4 - 160 - random() * 220,
+      spin: (random() - 0.5) * 900,
+    };
+  });
+}
+
+/**
+ * Moves the pieces of a broken chain under gravity by `dt` seconds, in small substeps so a slow
+ * frame doesn't leave them behind the fade.
+ */
+export function stepPieces(pieces: ChainPiece[], dt: number, gravity = 1500): void {
+  let left = Math.min(dt, 0.25);
+  while (left > 0) {
+    const t = Math.min(left, 1 / 60);
+    left -= t;
+    for (const p of pieces) {
+      p.vy += gravity * t;
+      p.vx *= 0.99;
+      p.x += p.vx * t;
+      p.y += p.vy * t;
+      p.angle += p.spin * t;
+    }
+  }
+}
+
+/** A cubic Bézier from `p0` to `p3`, for chains that follow a curve. */
+export interface Cubic {
+  p0: Point;
+  c1: Point;
+  c2: Point;
+  p3: Point;
+}
+
+export function cubicAt({ p0, c1, c2, p3 }: Cubic, t: number): Point {
+  const u = 1 - t;
+  const a = u * u * u;
+  const b = 3 * u * u * t;
+  const c = 3 * u * t * t;
+  const d = t * t * t;
+  return { x: a * p0.x + b * c1.x + c * c2.x + d * p3.x, y: a * p0.y + b * c1.y + c * c2.y + d * p3.y };
+}
+
+/** Points every `step` px along a cubic Bézier (by arc length), both ends included. */
+export function sampleCubic(curve: Cubic, step: number): Point[] {
+  const fine = Array.from({ length: 65 }, (_, i) => cubicAt(curve, i / 64));
+  return samplePolyline(fine, step);
+}

@@ -14,8 +14,9 @@ import { authRoutes } from "./routes/auth.js";
 import { notificationRoutes } from "./routes/notifications.js";
 import { phaseRoutes } from "./routes/phases.js";
 import { projectRoutes } from "./routes/projects.js";
-import { stakeholderRoutes } from "./routes/stakeholders.js";
+import { subscriberRoutes } from "./routes/subscribers.js";
 import { teamRoutes } from "./routes/team.js";
+import { setWorkspaceTimezone } from "./services/workspaceTime.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -28,6 +29,7 @@ export async function buildApp(
   db: DB,
   logger: FastifyServerOptions["logger"] = false,
 ): Promise<FastifyInstance> {
+  setWorkspaceTimezone(config.workspaceTimezone);
   const app = Fastify({ logger, trustProxy: process.env.TRUST_PROXY === "1" });
 
   // Background jobs register their stop functions here (hooks can't be added once the app is
@@ -68,7 +70,7 @@ export async function buildApp(
   teamRoutes(app, { config, db });
   projectRoutes(app, { db });
   phaseRoutes(app, { db });
-  stakeholderRoutes(app, { db });
+  subscriberRoutes(app, { db });
   notificationRoutes(app, { db });
 
   const staticDir = config.staticDir ? resolve(config.staticDir) : null;
