@@ -19,7 +19,9 @@ import { hashPassword, type UserRow } from "../src/services/authService.js";
 import { addDependency } from "../src/services/moveService.js";
 import { addPhaseDependency } from "../src/services/phaseDependencyService.js";
 import { createPhase } from "../src/services/phaseService.js";
+import { runOverdueCheck } from "../src/services/overdueJob.js";
 import { addMember, createProject } from "../src/services/projectService.js";
+import { setProjectSubscriber, setTaskSubscriber } from "../src/services/subscriberService.js";
 import { createTask } from "../src/services/taskService.js";
 
 const PASSWORD = "Password123";
@@ -84,6 +86,8 @@ interface ProjectSpec {
   status: "planning" | "active";
   start: number;
   end: number;
+  /** The project's single owner; defaults to the admin. Always an admin member, so leave them out of `members`. */
+  owner?: { id: number };
   members: { user: { id: number }; role: "admin" | "editor" | "viewer" }[];
   phases: PhaseSpec[];
 }
@@ -96,6 +100,7 @@ function build(spec: ProjectSpec): { projectId: number; phaseIds: number[] } {
     status: spec.status,
     startDate: day(spec.start),
     predictedEndDate: day(spec.end),
+    ownerId: spec.owner?.id,
   });
   for (const m of spec.members) addMember(db, admin, projectId, m.user.id, m.role);
 
@@ -202,8 +207,8 @@ const beacon = build({
   status: "active",
   start: -8,
   end: 55,
+  owner: carol,
   members: [
-    { user: carol, role: "admin" },
     { user: dave, role: "editor" },
     { user: erin, role: "editor" },
   ],
@@ -244,10 +249,8 @@ const helios = build({
   status: "planning",
   start: 20,
   end: 100,
-  members: [
-    { user: bob, role: "admin" },
-    { user: erin, role: "editor" },
-  ],
+  owner: bob,
+  members: [{ user: erin, role: "editor" }],
   phases: [
     {
       name: "Requirements",
@@ -274,7 +277,8 @@ const archive = build({
   status: "active",
   start: -60,
   end: -25,
-  members: [{ user: erin, role: "editor" }],
+  owner: erin,
+  members: [],
   phases: [
     {
       name: "Clean-up",
@@ -294,13 +298,33 @@ try {
 } catch {
   // Dates already allow it or the engine pushed nothing: the link is optional sample data.
 }
-void apollo;
+
+// ---- Subscribers ----
+// Project subscribers are told about a project without being members; a task can add a
+// subscriber of its own or exclude an inherited one. The owner can't also subscribe.
+
+const taskId = (projectId: number, title: string) =>
+  db.prepare("SELECT id FROM tasks WHERE project_id = ? AND title = ?").pluck().get(projectId, title) as number;
+
+setProjectSubscriber(db, admin, apollo.projectId, { userId: erin.id, role: "cc" });
+setProjectSubscriber(db, admin, apollo.projectId, { userId: bob.id, role: "reviewer" });
+setProjectSubscriber(db, admin, beacon.projectId, { userId: ada.id, role: "approver" });
+setProjectSubscriber(db, admin, beacon.projectId, { userId: bob.id, role: "notify" });
+setProjectSubscriber(db, admin, helios.projectId, { userId: ada.id, role: "approver" });
+// Overrides: Carol must approve the design review, and Erin is dropped from the brief.
+setTaskSubscriber(db, admin, taskId(apollo.projectId, "Design review with stakeholders"), { userId: carol.id, isExcluded: false, role: "approver" });
+setTaskSubscriber(db, admin, taskId(apollo.projectId, "Write the brief"), { userId: erin.id, isExcluded: true });
+
+// ---- Notifications ----
+// Tasks past their due date (e.g. "Write the brief") notify their owner, as the hourly job would.
+runOverdueCheck(db);
 
 // ---- Summary ----
 
 const count = (table: string) => db.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get() as number;
 console.log(`Created ${path}`);
 console.log(`  ${count("users")} users, ${count("projects")} projects, ${count("project_phases")} phases, ${count("tasks")} tasks`);
+console.log(`  ${count("subscribers")} project subscribers, ${count("task_subscribers")} task overrides, ${count("notifications")} notifications`);
 console.log(`  Sign in with any of: ${people.map((p) => p.email).join(", ")}`);
 console.log(`  Password for all: ${PASSWORD}`);
 db.close();
