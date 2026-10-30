@@ -307,26 +307,30 @@ describe("leaving a stack", () => {
     expect((await all()).length).toBe(3);
   });
 
-  it("moving a section to the board or to the roadmap leaves the other as an ordinary card", async () => {
+  it("moving a stacked card to the board or to the roadmap moves both sections together", async () => {
     const { top: t, copy } = await stacked();
     const toBoard = await req("POST", `/api/tasks/${t.id}/move-to-board`, {});
     expect(toBoard.statusCode).toBe(200);
-    expect(await get(copy.id)).toMatchObject({ stackId: null, stackedWithId: null });
-    expect(ctx.db.prepare("SELECT COUNT(*) FROM tasks WHERE twin_id IS NOT NULL OR stack_id IS NOT NULL").pluck().get()).toBe(0);
-    // The moved section keeps its sub-tasks and reminder.
-    expect((await req("GET", `/api/tasks/${t.id}`)).json()).toMatchObject({ reminderAt: "2030-01-10T09:00", stackId: null });
-    // Undoing the move brings the stack back.
+    const board = (await req("GET", "/api/personal-project")).json() as ProjectDetailDTO;
+    const onBoard = (await list(board.project.id)).tasks.filter((x) => x.parentId === null);
+    expect(onBoard.map((x) => x.id).sort()).toEqual([t.id, copy.id].sort());
+    expect(onBoard.find((x) => x.id === copy.id)).toMatchObject({ stackId: t.id, stackedWithId: t.id });
+    expect(onBoard.find((x) => x.id === t.id)).toMatchObject({ reminderAt: "2030-01-10T09:00", stackedWithId: copy.id });
+    expect(ctx.db.prepare("SELECT COUNT(*) FROM tasks WHERE parent_id = ? AND project_id = ?").pluck().get(copy.id, board.project.id)).toBe(2);
+    // Undoing the move brings both back.
     expect((await undo((toBoard.json() as { batchId: string }).batchId)).statusCode).toBe(200);
     expect(await get(copy.id)).toMatchObject({ stackId: t.id, stackedWithId: t.id });
+    expect((await list(pid)).tasks.filter((x) => x.parentId === null && x.stackId !== null).length).toBe(2);
 
-    // A section of a board stack moves to the roadmap the same way.
-    const board = (await req("GET", "/api/personal-project")).json() as ProjectDetailDTO;
+    // A board stack moves to the roadmap whole as well.
     const phase = (await list(board.project.id)).phases[0]!.id;
     const mine = await mk({ title: "Mine" }, phase, board.project.id);
     const mineCopy = ((await (await stack(mine.id)).json()) as TaskResultDTO).task;
     const toRoad = await req("POST", `/api/tasks/${mine.id}/move-to-roadmap`, { projectId: pid, phaseId: general });
     expect(toRoad.statusCode).toBe(200);
-    expect((await list(board.project.id)).tasks.find((x) => x.id === mineCopy.id)).toMatchObject({ stackId: null, stackedWithId: null });
+    const road = (await list(pid)).tasks;
+    expect(road.find((x) => x.id === mineCopy.id)).toMatchObject({ stackId: mine.id, stackedWithId: mine.id });
+    expect(road.find((x) => x.id === mine.id)).toMatchObject({ stackId: mine.id });
   });
 
   it("unstack splits the card into two adjacent ordinary cards with their own sub-tasks; undo restacks", async () => {

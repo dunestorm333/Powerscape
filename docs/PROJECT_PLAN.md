@@ -1533,8 +1533,9 @@ holds two tasks.
       deleting a sub-task in one section does the same in the other, but each section ticks its
       own. Defaults: the new section is titled "<title> (copy)" and starts at To do with its
       sub-tasks at To do; filters show the card if either section matches, dimming the other;
-      dropping the card on a dock target applies it to both sections; deleting one section, or
-      moving it to the board or the roadmap, leaves the other as an ordinary card; "Unstack"
+      dropping the card on a dock target applies it to both sections; deleting one section leaves
+      the other as an ordinary card; moving the card to the board or the roadmap moves both
+      sections together until it is unstacked; "Unstack"
       splits them into two adjacent cards with their own sub-tasks. A card holds at most two
       tasks. Each step is one undoable batch
 - [x] Migration: phases take their current derived start and end dates (empty phases get the
