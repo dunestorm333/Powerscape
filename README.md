@@ -30,9 +30,11 @@ Phases 1–3 of the plan (except phase escalation):
 - Undo for moves, dependency changes and phase/task edits
 - Light, dark and device themes saved per user
 - Admin settings: invitations, roles, deactivation
+- A personal board (a private project shown like the roadmap detail, minus phase links) with
+  undoable moves to and from the roadmap; coloured task tags; roadmap-detail filters by tags,
+  completion and member; a Team Overview of per-user workload; and a header Search HUD
 
-Phase escalation, the personal Kanban board, the team view, tags, search
-and Microsoft Entra SSO are still to come.
+Phase escalation and Microsoft Entra SSO are still to come.
 
 ## Repository layout
 
