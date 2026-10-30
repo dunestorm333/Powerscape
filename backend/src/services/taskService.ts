@@ -201,6 +201,11 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
     if (isSub && data.status !== undefined && data.status !== "todo" && data.status !== "done") {
       throw badRequest("Sub-tasks are either To do or Done");
     }
+    // A parent task can only be completed once all of its sub-tasks are.
+    if (!isSub && data.status === "done" && before.status !== "done") {
+      const open = db.prepare("SELECT COUNT(*) FROM tasks WHERE parent_id = ? AND status <> 'done'").pluck().get(taskId) as number;
+      if (open > 0) throw badRequest("Complete all sub-tasks before completing this task");
+    }
     // A stacked card moves as one: both tasks and all their sub-tasks.
     const movers = partner ? [before, partner] : [before];
     const children = phaseChanged

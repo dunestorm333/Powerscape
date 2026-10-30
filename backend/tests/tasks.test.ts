@@ -404,6 +404,18 @@ describe("sub-tasks", () => {
     as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/tasks`, payload: { phaseId, title: "T", parentId, ...extra } });
   const all = async () => (await phases(pid)).tasks;
 
+  it("a parent can only be completed when all its sub-tasks are done", async () => {
+    const parent = (await mkTask(general)).task;
+    const a = ((await (await sub(parent.id, { title: "A" })).json()) as TaskResultDTO).task;
+    const b = ((await (await sub(parent.id, { title: "B" })).json()) as TaskResultDTO).task;
+    const patch = (id: number, payload: Record<string, unknown>) => as(ctx, ctx.admin, { method: "PATCH", url: `/api/tasks/${id}`, payload });
+    expect((await patch(parent.id, { status: "done" })).statusCode).toBe(400);
+    await patch(a.id, { status: "done" });
+    expect((await patch(parent.id, { status: "done" })).statusCode).toBe(400);
+    await patch(b.id, { status: "done" });
+    expect((await patch(parent.id, { status: "done" })).statusCode).toBe(200);
+  });
+
   it("creates sub-tasks under a top-level task, in the parent's phase, one level deep", async () => {
     const parent = (await mkTask(general)).task;
     const res = await sub(parent.id, { title: "Child" });
