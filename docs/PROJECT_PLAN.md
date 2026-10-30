@@ -1433,29 +1433,126 @@ sample database is one command away.
 
 ### Phase 4: Personal Board, Tags & Search
 
-- [ ] Personal (Per-User) Kanban Board — A new section on the left hand side-bar which re-uses the
-      existing code on the Roadmap view. Tasks added here should be separate from the Roadmap.
-      It should support moving tasks to and from the main Roadmap to your Personal Kanban Board.
-- [ ] Team Overview — per-user workload (open tasks, tasks per project)
-- [ ] Tagging support - ability to tag individual tasks with coloured tags.
-- [ ] Filters support in Kanban view by:
-      - Members
+- [x] Personal (Per-User) Kanban Board — A new section on the left hand side-bar which re-uses the
+      existing code on the Roadmap view. The board looks and works like the roadmap detail (phase
+      lanes, task rows, status slider, quadrants and dock, sub-tasks, tags), minus phase links and
+      the project inspector. Each user has a hidden personal project that never appears on the
+      roadmap, in the team overview or in anyone else's search, and that even admins can't open.
+      Tasks added here are separate from the Roadmap. It supports moving tasks to and from the main
+      Roadmap, and both moves are one undoable step. Any task you can edit can be moved to your
+      board, whoever owns it: a confirmation says it leaves the roadmap and is reassigned to you,
+      and its sub-tasks go with it. It is offered in the task sheet, in the card's menu ("Move to
+      my board…") and as a fifth target, My board, in the floating dock: Do, Backlog, Delegate,
+      My board, a divider, then Eliminate last. On the board, "Move to roadmap…" in the card menu or
+      task sheet picks a project, phase and dates. Delegate has no one to hand a task to there.
+- [x] Team Overview — per-user workload (open tasks, tasks per project)
+- [x] Tagging support - ability to tag individual tasks with coloured tags.
+- [x] Filters support in the roadmap detail and the personal board, in a bar at the top by:
+      - Members (hidden on the personal board, which only holds your own tasks)
       - Tags
       - Completion status
 - [x] Settings — account, team management, invitations
-- [ ] Search HUD - Search for tasks, tags, projects and phases. It lives in the header as a
+- [x] Search HUD - Search for tasks, tags, projects and phases. It lives in the header as a
       search box and expands out into a results panel beneath it, like VS Code's search bar:
       results are grouped by type (tasks, tags, projects, phases) and update as you type, the
       arrow keys move through them, Enter opens the highlighted one and Esc closes the panel.
       Opening a result goes to it: a task or phase opens in its project's focus view, a project
       opens its focus view, and a tag applies it as a filter. The panel only shows what the user
       can access
-- [ ] Tests: personal tasks stay off the Roadmap, moving a task to and from the board (and its
+- [x] Duplicate task - copy a task with all its sub-tasks from the card's menu or the task
+      sheet, on the roadmap detail and the personal board. The copy is placed right after the
+      original, keeps its owner, dates, quadrant and tags, and starts again at To do; it is one
+      undoable step
+- [x] Linked duplicate - copy a top-level task from the card's menu or the task sheet so the two
+      cards share their sub-tasks and tags, on the roadmap detail and the personal board. The new
+      card goes right after the original, or into any other phase of the same project, and keeps
+      its own title, description, dates, quadrant, status and owner, which can then differ. A
+      shared sub-task row exists once and its list is shared, but each linked card keeps its own
+      status of it (ticking it on one card leaves the others), and phase and project progress count
+      every (card, sub-task) pair with that card's own status, in the phase of that card: a
+      duplicate in the same phase counts the card and all its sub-tasks again there, and one moved
+      to another phase takes its card and sub-task counts with it. Linked cards
+      show a link badge and are joined by a visible chain between them on the canvas (it reuses
+      the phase dependency chain style; hidden cards drop their chains and hovering a linked card
+      highlights its chains). Deleting a card leaves the others and their sub-tasks intact;
+      "Unlink" gives a card its own copies of the sub-tasks; moving a card to the board or the
+      roadmap unlinks it first. Each step is one undoable batch
+- [x] Tests: personal tasks stay off the Roadmap, moving a task to and from the board (and its
       undo), tags create/assign/remove, each Kanban filter alone and combined, Team Overview
-      counts (open tasks, tasks per project), search across tasks, tags, projects and phases
+      counts (open tasks, tasks per project), search across tasks, tags, projects and phases,
+      duplicating a task with its sub-tasks (and its undo), linked duplicates (shared sub-tasks
+      and tags, independent status and owner, per-card sub-task status and progress, delete holder
+      and non-holder, unlink, groups of three, cross-phase links, moves to the board and roadmap, undo, privacy on the board)
 
 **Deliverable**: A richer user experience for filtering individual tasks and Personal Kanban
 support.
+
+### Phase 4.5: Task reminders, dated phases and stacked cards (short, between Phases 4 and 5)
+
+Tasks lose their start and due dates and get an optional reminder instead, so dates now belong to
+phases, which are set directly rather than derived from their tasks. Linked duplicates, with
+their shared sub-task rows and per-card statuses, are replaced by a simpler stacked card that
+holds two tasks.
+
+- [ ] Phase dates: a phase has its own start and end date, edited in the phase's dialog and by
+      dragging its block on the roadmap, and no longer follows its tasks. Defaults: General
+      spans the project's dates; a new phase starts the working day after the previous phase ends
+      and lasts 10 working days. A phase must still sit within its project's dates (with the
+      existing offer to extend the project), moving its end still shifts dependent phases with the
+      "this will move N phases" confirmation and undo, and the *behind* marker uses the phase's
+      own dates. Empty phases keep their dates
+- [ ] No task dates: tasks have no start or due date anywhere (card, sheet, forms, API, data
+      model), and nothing about a task moves a phase's dates. The task-date preview endpoint and
+      the phase-end-follows-last-task logic are removed. Sub-tasks still have no dates
+- [ ] Reminder: every top-level task can have a reminder, a date and time in the workspace's time
+      zone, set in the task sheet and shown on the card. It is optional; a task without one
+      never notifies. When it is reached, the task's owner gets one in-app notification
+      (`task_reminder`) linking to the task. It isn't sent for done or unowned tasks, and changing
+      the reminder after it fired arms it again. Sub-tasks have no reminder
+- [ ] Due status from the reminder: a task shows **Due today** on its reminder's day and
+      **Overdue** once the reminder time has passed until it is done. The daily overdue job and
+      the `task_overdue` notification are removed, since the reminder notifies the owner. The
+      Pinned list orders by reminder (none last)
+- [ ] Moves and shifts: when a phase moves (a project move, a dependency shift or dragging it),
+      its tasks' reminders move with it by the same number of working days, keeping their time.
+      Moving a task to another phase, to the board or to the roadmap keeps its reminder; "Move to
+      roadmap…" picks only a project and phase
+- [ ] Personal board: board phases have no dates at all (no date fields, no *behind* marker,
+      no shifting), while board tasks have reminders, due status and notifications exactly as on
+      the roadmap
+- [ ] Remove linked duplicates: the Linked duplicate action, link badge, card-to-card chains,
+      Unlink, the holder role and `subtask_card_status` are removed, and progress goes back to
+      counting each task and sub-task once. Existing linked groups are all unlinked by the
+      migration into independent duplicates, each card with its own copies of the sub-tasks and
+      their status for that card
+- [ ] Stacked card: "Stack duplicate" in the card's menu or the task sheet copies a top-level task
+      into a second task drawn in the same card, one section above the other with a stacked edge.
+      Each section is a full task with its own title, description, owner, status, quadrant, tags
+      and reminder, and counts toward progress like any task. The two stay together in one phase
+      and drag as one card. Their sub-task list is replicated: adding, renaming, reordering or
+      deleting a sub-task in one section does the same in the other, but each section ticks its
+      own. Defaults: the new section is titled "<title> (copy)" and starts at To do with its
+      sub-tasks at To do; filters show the card if either section matches, dimming the other;
+      dropping the card on a dock target applies it to both sections; deleting one section, or
+      moving it to the board or the roadmap, leaves the other as an ordinary card; "Unstack"
+      splits them into two adjacent cards with their own sub-tasks. A card holds at most two
+      tasks. Each step is one undoable batch
+- [ ] Migration: phases take their current derived start and end dates (empty phases get the
+      defaults above); open tasks with a due date get a reminder at 09:00 on that date, others
+      none; task start and due dates, the overdue job state and the linking tables are dropped
+- [ ] Tests: phase dates set directly, defaults for General and new phases, project bounds and
+      dependency shifting from a phase's own end, empty phases keeping their dates; tasks
+      rejected with dates; reminder sent once at its time to the owner, skipped for done and
+      unowned tasks, re-armed when changed; Due today and Overdue from the reminder across the
+      time-zone boundary; reminders moving with a shifted phase; board phases without dates and
+      board reminders; the migration (derived phase dates, reminders from due dates, linked groups
+      unlinked with sub-task copies and status); stacking, replicated sub-task edits with
+      per-section status, filters, dock drops on both, delete or move of one section, unstack, and
+      undo of each
+
+**Deliverable**: Phases carry the dates and tasks carry an optional reminder that notifies their
+owner, on the roadmap and the personal board alike, and linked duplicates give way to a stacked
+card holding two tasks with mirrored sub-tasks.
 
 ### Phase 5: Microsoft Entra SSO
 
@@ -1564,6 +1661,54 @@ support.
 
 ## 14. Decisions
 
+- **2026-10-30 — Reminders replace task dates, and stacked cards replace linked duplicates
+  (Phase 4.5).** Tasks no longer have start or due dates; a top-level task has an optional
+  reminder (date and time) that notifies its owner once, and drives Due today and Overdue in place
+  of the due date and the daily overdue job. Phases get their own start and end dates, set
+  directly (General spans the project; a new phase starts after the previous one and lasts 10
+  working days), and a shifted phase moves its tasks' reminders with it. Personal board phases
+  have no dates. Linked duplicates are removed and every existing group is unlinked into
+  independent duplicates. A stacked card holds exactly two full tasks in one phase that drag
+  together; their sub-task list is mirrored but each section ticks its own. This supersedes the
+  derived phase dates (§2.4) and the linked duplicates decision below.
+
+- **2026-10-30 — Linked duplicates.** A linked duplicate is a Duplicate whose two cards share
+  their sub-tasks and tags; everything else (title, description, dates, quadrant, status, owner)
+  is an independent copy. Cards are linked in a group of two or more within one project (on the
+  personal board, within the board), never across projects; sub-tasks themselves can't be linked.
+  A group has a holder, the card whose id the shared sub-task rows keep as their parent, so each
+  sub-task exists once (list, titles and descriptions are shared) but each card keeps its own
+  status of it, and progress counts every card and shared sub-task pair with that card's status;
+  the row's own status is the holder's and other cards' are in `subtask_card_status`, starting at
+  To do for a new card or sub-task, carried by unlink and moves, and handed over with the holder
+  role. A card's entries (itself and each shared sub-task) count only in the phase the card is in,
+  so a duplicate in another phase leaves the original's phase with the original's own entries.
+  Those rows live in the holder's phase with the
+  holder's dates, even when other cards sit in other phases. Defaults: the new card is titled
+  "<title> (copy)", starts at To do, and goes right after the original in the same phase, otherwise
+  at the end of the chosen phase; if the chosen phase already has tasks and the dates fall outside
+  its range the card is shifted to start at the phase start, keeping its duration. Deleting a card
+  never deletes the shared sub-tasks (the survivor keeps them, the holder role passes on), a group
+  left with one card dissolves, and "Unlink" (also done implicitly when moving a card to the board
+  or the roadmap) gives the leaving card its own copies of the sub-tasks. Setting tags on any
+  member sets them on all. A plain Duplicate of a linked card is an independent card with its own
+  copies of the sub-tasks. On the canvas, linked cards are joined by a visible chain between them,
+  in the style of the phase dependency chain; hidden cards drop their chains and hovering a linked
+  card highlights its chains. Every step is one audit batch and undoable.
+- **2026-10-30 — Duplicating a task.** The copy is titled "<title> (copy)" (the original title is
+  cut short if needed to fit) and sits directly after the original, a copied sub-task directly
+  after its original under the same parent. It keeps the description, owner, dates, quadrant
+  (stamped as set now) and tags, and starts again at To do with no completion date, as do its
+  copied sub-tasks. Subscriber overrides and audit history are not copied. It is one audit batch,
+  so one undo removes the copy and its sub-tasks.
+- **2026-10-30 — The personal board is a hidden personal project.** Each user has a private
+  project, never on the roadmap and not even visible to admins, and `/board` shows it with the
+  same phase lanes and task rows as the roadmap detail (no phase links). Personal tasks are
+  ordinary tasks, so they have dates, quadrants, sub-tasks and tags, and moving a task between the
+  roadmap and the board is one undoable step. Moving to the board reassigns the task to you and
+  takes its sub-tasks along. The earlier status-column board and its `personal_tasks` table were
+  dropped (migration 012 converts existing personal tasks). Filters (Tags, Completion, Members)
+  also appear on the roadmap detail.
 - **2026-10-30 — Phase 4 is re-scoped to a personal Kanban board, tags, filters and search.**
   Phase 4 now holds a per-user Kanban board in the sidebar (separate from the Roadmap, tasks can
   move between them), the Team Overview, coloured task tags, Kanban filters (members, tags,
