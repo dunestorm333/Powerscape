@@ -48,6 +48,7 @@ export function PhaseLane({
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(phase.name);
   const { progress } = phase;
+  const hidden = c.hiddenCount(phase.id);
   const complete = progress.total > 0 && progress.done === progress.total;
 
   // A phase that unlocks while on screen gets a brief highlight (§5.2).
@@ -234,12 +235,14 @@ export function PhaseLane({
                 {phase.name}
               </h3>
             )}
-            <div className="mt-0.5 text-xs text-zinc-400 tabular-nums" title={phase.endDate ? "The end is set by the phase's last task" : "An empty phase has no end yet"}>
-              {dates}
-              {phase.endDate && <span className="ml-1 text-zinc-500">· end from last task</span>}
-            </div>
+            {!c.personal && (
+              <div className="mt-0.5 text-xs text-zinc-400 tabular-nums" title={phase.endDate ? "The end is set by the phase's last task" : "An empty phase has no end yet"}>
+                {dates}
+                {phase.endDate && <span className="ml-1 text-zinc-500">· end from last task</span>}
+              </div>
+            )}
           </div>
-          <ChainHandle phaseId={phase.id} />
+          {!c.personal && <ChainHandle phaseId={phase.id} />}
           {c.canEdit && (
             <Menu
               label={`Actions for phase ${phase.name}`}
@@ -291,7 +294,10 @@ export function PhaseLane({
             />
           </div>
           <div className="mt-1 flex items-center justify-between gap-2 text-xs">
-            <span className="text-zinc-400 tabular-nums">{progressLabel(progress)}</span>
+            <span className="text-zinc-400 tabular-nums">
+              {progressLabel(progress)}
+              {hidden > 0 && <span className="text-zinc-500"> · {hidden} hidden</span>}
+            </span>
             <span className="flex items-center gap-1.5">
               {complete && (
                 <span className="inline-flex items-center gap-1 font-medium text-emerald-300">
@@ -307,7 +313,7 @@ export function PhaseLane({
           </div>
         </div>
 
-        <PhaseDependencies phase={phase} />
+        {!c.personal && <PhaseDependencies phase={phase} />}
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
@@ -321,14 +327,14 @@ export function PhaseLane({
             return (
               <Fragment key={task.id}>
                 {slot !== -1 && dropIndex === slot && <DropLine />}
-                <TaskRow task={task} index={i} count={tasks.length} blocked={phase.isBlocked} subtasks={subtasks.get(task.id)} />
+                <TaskRow task={task} index={i} count={tasks.length} blocked={phase.isBlocked} subtasks={subtasks.get(task.subtaskHolderId)} />
               </Fragment>
             );
           })}
           {dropIndex !== null && dropIndex >= others.length && <DropLine />}
           {tasks.length === 0 && dropIndex === null && (
             <li className="rounded-lg border border-dashed border-zinc-800 px-3 py-4 text-center text-xs text-zinc-500">
-              No tasks yet
+              {hidden > 0 ? "All tasks hidden by filters" : "No tasks yet"}
             </li>
           )}
         </ul>

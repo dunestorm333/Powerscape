@@ -1,0 +1,153 @@
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { Search } from "lucide-react";
+import { flattenGroups, groupResults, moveIndex, targetFor, type SearchItem } from "../../lib/search";
+import { useSearch } from "../../queries/useSearch";
+import { useUiStore } from "../../stores/uiStore";
+
+/** The header search box; it expands into a results panel beneath it (combobox + listbox). */
+export function SearchHud() {
+  const [input, setInput] = useState("");
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const uid = useId();
+  const listId = `${uid}-list`;
+  const reduce = useReducedMotion();
+  const navigate = useNavigate();
+  const setPhaseToFocus = useUiStore((s) => s.setPhaseToFocus);
+
+  const { data, isFetching, error, q, pending } = useSearch(input);
+  const groups = useMemo(() => groupResults(q ? data : undefined), [data, q]);
+  const flat = useMemo(() => flattenGroups(groups), [groups]);
+  const hasQuery = input.trim().length > 0;
+  const expanded = open && hasQuery;
+  const busy = pending || isFetching;
+
+  useEffect(() => setActive(-1), [flat]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [open]);
+
+  useEffect(() => {
+    if (active < 0) return;
+    document.getElementById(`${uid}-opt-${flat[active]?.key}`)?.scrollIntoView({ block: "nearest" });
+  }, [active, flat, uid]);
+
+  function choose(item: SearchItem) {
+    const t = targetFor(item);
+    setOpen(false);
+    setInput("");
+    inputRef.current?.blur();
+    if (t.to === "/projects/$projectId" && t.phaseId !== undefined) setPhaseToFocus(t.phaseId);
+    if (t.to === "/board") void navigate({ to: "/board", search: t.search ?? {} });
+    else if (t.to === "/projects/$projectId") void navigate({ to: t.to, params: t.params });
+    else void navigate({ to: t.to, params: t.params });
+  }
+
+  function onKeyDown(e: React.KeyboardEvent) {
+    if (e.key === "Escape") {
+      if (open) {
+        e.preventDefault();
+        setOpen(false);
+      }
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setOpen(true);
+      setActive((a) => moveIndex(a, e.key === "ArrowDown" ? 1 : -1, flat.length));
+    } else if (e.key === "Enter" && expanded && flat[active]) {
+      e.preventDefault();
+      choose(flat[active]!);
+    }
+  }
+
+  let offset = 0;
+  return (
+    <div ref={rootRef} className="relative w-full max-w-md">
+      <div className="relative">
+        <Search size={15} aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-zinc-500" />
+        <input
+          ref={inputRef}
+          type="text"
+          role="combobox"
+          aria-label="Search tasks, tags, projects and phases"
+          aria-expanded={expanded}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={expanded && flat[active] ? `${uid}-opt-${flat[active]!.key}` : undefined}
+          autoComplete="off"
+          placeholder="Search tasks, tags, projects, phases"
+          value={input}
+          onChange={(e) => {
+            setInput(e.target.value);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onKeyDown={onKeyDown}
+          className="w-full rounded-md border border-zinc-800 bg-zinc-900 py-1.5 pr-3 pl-8 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-500 focus:outline-none"
+        />
+      </div>
+      <AnimatePresence>
+        {expanded && (
+          <motion.div
+            initial={reduce ? false : { opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
+            transition={{ duration: reduce ? 0 : 0.12 }}
+            className="card absolute inset-x-0 top-full z-30 mt-1 max-h-96 overflow-y-auto p-1 shadow-xl"
+          >
+            <div role="status" className="sr-only">
+              {busy ? "Searching" : error ? "Search failed" : `${flat.length} results`}
+            </div>
+            <ul id={listId} role="listbox" aria-label="Search results">
+              {groups.map((g) => {
+                const start = offset;
+                offset += g.items.length;
+                return (
+                  <li key={g.key} role="presentation">
+                    <div role="presentation" className="px-2 pt-2 pb-1 text-xs font-semibold tracking-wide text-zinc-500 uppercase">
+                      {g.label}
+                    </div>
+                    <ul role="group" aria-label={g.label}>
+                      {g.items.map((item, i) => {
+                        const idx = start + i;
+                        return (
+                          <li
+                            key={item.key}
+                            id={`${uid}-opt-${item.key}`}
+                            role="option"
+                            aria-selected={idx === active}
+                            onPointerMove={() => idx !== active && setActive(idx)}
+                            onClick={() => choose(item)}
+                            className={`flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm ${idx === active ? "bg-zinc-800 text-zinc-50" : "text-zinc-300"}`}
+                          >
+                            {item.color && <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />}
+                            <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                            {item.detail && <span className="max-w-[45%] shrink-0 truncate text-xs text-zinc-500">{item.detail}</span>}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </li>
+                );
+              })}
+            </ul>
+            {flat.length === 0 && (
+              <p className="px-2 py-3 text-sm text-zinc-500">
+                {error ? "Search failed. Try again." : busy ? "Searching..." : "No results."}
+              </p>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

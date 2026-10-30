@@ -8,16 +8,24 @@ import {
   type TaskStatus,
   type TaskUpdateInput,
 } from "@powerscape/shared";
-import { Lock, X } from "lucide-react";
+import { Copy, Link2, Link2Off, Lock, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
 import { DateRangePicker } from "../shared/DateRangePicker";
+import { useWriteToast } from "../../queries/usePhases";
+import { useSetTaskTags } from "../../queries/useTags";
 import { ESC_LOCAL } from "../shared/Menu";
 import { Button, ErrorText, Field, formatDate } from "../shared/ui";
+import { MoveToBoardButton } from "../board/MoveToBoardButton";
+import { MoveToRoadmapButton } from "../board/MoveToRoadmapDialog";
+import { useMe } from "../../queries/useAuth";
+import { TagPicker } from "../tags/TagPicker";
+import { forCard, isCardScoped } from "../../lib/phaseCanvas";
 import { useCanvas } from "./canvasContext";
 import { TaskSubscribers } from "./Subscribers";
 import { DueBadge, QuadrantBadge } from "./TaskBadges";
+import { LinkBadge } from "./TaskRow";
 import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
 import { TASK_STATUS_LABEL } from "./TaskForm";
 
@@ -63,6 +71,10 @@ export function TaskSheet({
 }) {
   const reduced = useReducedMotion() ?? false;
   const ref = useRef<HTMLDivElement>(null);
+  const c = useCanvas();
+  // A shared sub-task's status is per linked card: show the card it was opened from (else the holder's).
+  const cardId = task && task.parentId !== null ? (c.sheetCardId ?? task.parentId) : null;
+  const shown = task && cardId !== null ? forCard(task, cardId) : task;
 
   useEffect(() => {
     ref.current?.focus({ preventScroll: true });
@@ -100,8 +112,16 @@ export function TaskSheet({
         exit={reduced ? { opacity: 0 } : { opacity: 0, x: 32, scale: 0.98 }}
         transition={reduced ? { duration: 0.15 } : { type: "spring", stiffness: 380, damping: 34 }}
       >
-        {task ? (
-          <TaskSheetBody key={task.id} task={task} projectOwnerId={projectOwnerId} onClose={onClose} onSave={onSave} />
+        {shown ? (
+          <TaskSheetBody
+            key={shown.id}
+            task={shown}
+            projectOwnerId={projectOwnerId}
+            onClose={onClose}
+            onSave={(t, changes) =>
+              onSave(t, cardId !== null && changes.status !== undefined && isCardScoped(t) ? { ...changes, forCardId: cardId } : changes)
+            }
+          />
         ) : (
           <div className="space-y-4 p-6">
             <div className="flex items-start justify-between gap-3">
@@ -110,7 +130,7 @@ export function TaskSheet({
               </h2>
               <CloseButton onClose={onClose} />
             </div>
-            <p className="text-zinc-400">It may have been deleted or moved to another project.</p>
+            <p className="text-zinc-400">It may have been deleted or moved elsewhere.</p>
           </div>
         )}
       </motion.div>
@@ -144,6 +164,9 @@ function TaskSheetBody({
   onSave: (task: TaskDTO, changes: TaskUpdateInput) => Promise<ShiftOutcome>;
 }) {
   const c = useCanvas();
+  const me = useMe();
+  const setTags = useSetTaskTags(task.projectId);
+  const writeToast = useWriteToast(task.projectId);
   const current = valuesOf(task);
   const [base, setBase] = useState(current);
   const [form, setForm] = useState(current);
@@ -209,6 +232,7 @@ function TaskSheetBody({
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
             <QuadrantBadge quadrant={task.quadrant} />
             <DueBadge task={task} />
+            <LinkBadge task={task} c={c} />
             <span>
               {TASK_STATUS_LABEL[task.status]} · {owner}
             </span>
@@ -297,9 +321,18 @@ function TaskSheetBody({
             </div>
             )}
           </div>
+          <div>
+            <span className="label">Tags</span>
+            {/* Saved straight away, separately from the form's Save. */}
+            <TagPicker value={task.tagIds} onChange={(tagIds) =>
+                setTags.mutate({ taskId: task.id, tagIds }, { onSuccess: (r) => r.batchId && writeToast("Tags updated", { batchId: r.batchId }) })
+              }
+            />
+            <ErrorText error={setTags.error} />
+          </div>
         </fieldset>
 
-        <TaskSubscribers task={task} canEdit={c.canEdit} people={c.owners} projectOwnerId={projectOwnerId} />
+        {!c.personal && <TaskSubscribers task={task} canEdit={c.canEdit} people={c.owners} projectOwnerId={projectOwnerId} />}
       </div>
 
       <footer className="space-y-3 border-t border-zinc-800 px-6 py-3">
@@ -316,6 +349,31 @@ function TaskSheetBody({
             showLabel={false}
           />
           <div className="ml-auto flex items-center gap-2">
+          {c.canEdit && (
+            <Button onClick={() => c.duplicateTask(task)} disabled={busy}>
+              <Copy size={14} aria-hidden /> Duplicate
+            </Button>
+          )}
+          {c.canEdit && task.parentId === null && (
+            <Button onClick={() => c.linkedDuplicateTask(task)} disabled={busy}>
+              <Link2 size={14} aria-hidden /> Linked duplicate…
+            </Button>
+          )}
+          {c.canEdit && task.linkGroupId !== null && (
+            <Button onClick={() => c.unlinkTask(task)} disabled={busy}>
+              <Link2Off size={14} aria-hidden /> Unlink
+            </Button>
+          )}
+          {c.canEdit && c.personal && task.parentId === null && <MoveToRoadmapButton task={task} onMoved={onClose} />}
+          {c.canEdit && !c.personal && (
+            <MoveToBoardButton
+              task={task}
+              ownerName={owner}
+              isOwner={task.ownerId === me.id}
+              subtaskCount={c.tasks.filter((t) => t.parentId === task.subtaskHolderId).length}
+              onMoved={onClose}
+            />
+          )}
           {c.canEdit && dirty && (
             <Button onClick={() => setForm(current)} disabled={busy}>
               Discard changes

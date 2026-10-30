@@ -7,7 +7,6 @@ import {
   daysBetween,
   derivePhaseEnd,
   effectivePhaseEnd,
-  phaseProgress,
   progressOf,
   QUADRANTS,
   type ISODate,
@@ -45,15 +44,103 @@ export function subtasksByParent(tasks: readonly TaskDTO[]): Map<number, TaskDTO
   return groups;
 }
 
+type CardStatus = { taskId: number; status: TaskStatus; completedAt: string | null };
+
+/** A sub-task's per-card statuses, or [] when it isn't shared (older cached data may lack the field). */
+const cardStatusesOf = (t: Pick<TaskDTO, "status"> & { cardStatuses?: CardStatus[] }): CardStatus[] => t.cardStatuses ?? [];
+
+/**
+ * A sub-task's status under card `cardId`: that card's own entry when the sub-task is shared by
+ * linked cards, else the row's own status (§Phase 4 revision 4).
+ */
+export function statusFor(task: Pick<TaskDTO, "status" | "cardStatuses">, cardId: number | null | undefined): TaskStatus {
+  if (cardId === null || cardId === undefined) return task.status;
+  return cardStatusesOf(task).find((e) => e.taskId === cardId)?.status ?? task.status;
+}
+
+/** The sub-task as shown under card `cardId`: its status and completion are that card's. */
+export function forCard(task: TaskDTO, cardId: number | null | undefined): TaskDTO {
+  if (cardId === null || cardId === undefined) return task;
+  const entry = cardStatusesOf(task).find((e) => e.taskId === cardId);
+  return entry ? { ...task, status: entry.status, completedAt: entry.completedAt } : task;
+}
+
+/** Whether changing this sub-task's status under a card must name the card (`forCardId`). */
+export const isCardScoped = (task: Pick<TaskDTO, "status" | "cardStatuses">): boolean => cardStatusesOf(task).length > 0;
+
+/** One progress entry: a task, or a (card, shared sub-task) pair, counted in the phase of its card. */
+export interface ProgressEntry {
+  phaseId: number;
+  quadrant: Quadrant;
+  status: TaskStatus;
+}
+
+/**
+ * The progress entries of `tasks`. A shared sub-task adds one per member card, with that card's
+ * own status, attributed to the phase and quadrant of the CARD (not of the holder whose phase the
+ * shared row sits in); falls back to the row's own when the card isn't in `tasks`.
+ */
+export function progressEntries(tasks: readonly Pick<TaskDTO, "id" | "phaseId" | "quadrant" | "status" | "cardStatuses">[]): ProgressEntry[] {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const out: ProgressEntry[] = [];
+  for (const t of tasks) {
+    const entries = cardStatusesOf(t);
+    if (entries.length === 0) {
+      out.push({ phaseId: t.phaseId, quadrant: t.quadrant, status: t.status });
+      continue;
+    }
+    for (const e of entries) {
+      const card = byId.get(e.taskId);
+      out.push({ phaseId: card?.phaseId ?? t.phaseId, quadrant: card?.quadrant ?? t.quadrant, status: e.status });
+    }
+  }
+  return out;
+}
+
+/** Done and total of progress entries, optionally only those in `phaseId`. */
+export function countEntries(
+  tasks: readonly Pick<TaskDTO, "id" | "phaseId" | "quadrant" | "status" | "cardStatuses">[],
+  phaseId?: number,
+): { done: number; total: number } {
+  let done = 0;
+  let total = 0;
+  for (const e of progressEntries(tasks)) {
+    if (phaseId !== undefined && e.phaseId !== phaseId) continue;
+    total++;
+    if (e.status === "done") done++;
+  }
+  return { done, total };
+}
+
 /** Recomputes every phase's progress and derived end, and the project's progress, from its tasks. */
 export function withDerived(list: PhaseListDTO): PhaseListDTO {
-  // Progress and the derived end count every task of the phase, sub-tasks included.
+  // Progress counts every task of the phase, sub-tasks included; a linked card's shared sub-task
+  // entries count in that card's phase. The derived end follows the tasks' rows.
+  const entries = progressEntries(list.tasks);
   const phases = list.phases.map((p) => {
+    const mine = entries.filter((e) => e.phaseId === p.id);
+    const done = mine.filter((e) => e.status === "done").length;
     const tasks = list.tasks.filter((t) => t.phaseId === p.id);
-    return { ...p, progress: phaseProgress(tasks), endDate: derivePhaseEnd(tasks.map((t) => t.dueDate)) };
+    return { ...p, progress: progressOf(done, mine.length), endDate: derivePhaseEnd(tasks.map((t) => t.dueDate)) };
   });
-  const done = list.tasks.filter((t) => t.status === "done").length;
-  return { ...list, phases, progress: progressOf(done, list.tasks.length) };
+  const all = countEntries(list.tasks);
+  return { ...list, phases, progress: progressOf(all.done, all.total) };
+}
+
+/**
+ * Sets a shared sub-task's status for one card only: that card's entry changes, and the row's own
+ * status too when the card is the holder (the row's status is the holder's).
+ */
+export function setCardStatus(list: PhaseListDTO, taskId: number, cardId: number, status: TaskStatus, now = new Date().toISOString()): PhaseListDTO {
+  const completedAt = status === "done" ? now : null;
+  return withDerived({
+    ...list,
+    tasks: list.tasks.map((t) => {
+      if (t.id !== taskId) return t;
+      const cardStatuses = cardStatusesOf(t).map((e) => (e.taskId === cardId ? { ...e, status, completedAt } : e));
+      return t.parentId === cardId ? { ...t, cardStatuses, status, completedAt } : { ...t, cardStatuses };
+    }),
+  });
 }
 
 /** Applies a task edit to the cached list (optimistic update). */
@@ -87,9 +174,46 @@ export function moveTaskInList(list: PhaseListDTO, taskId: number, toPhaseId: nu
   });
 }
 
-/** Removes a task, and its sub-tasks, from the cached list. */
+/**
+ * Removes a task from the cached list. Its sub-tasks go with it, unless it is linked: then the
+ * shared sub-tasks are handed to another member of the group (which becomes the holder) and the
+ * group dissolves when one card is left.
+ */
 export function removeTask(list: PhaseListDTO, taskId: number): PhaseListDTO {
-  return withDerived({ ...list, tasks: list.tasks.filter((t) => t.id !== taskId && t.parentId !== taskId) });
+  const gone = list.tasks.find((t) => t.id === taskId);
+  const heir = gone && gone.linkedTaskIds && gone.linkedTaskIds.length > 0 ? gone.linkedTaskIds[0] : null;
+  if (!gone || heir === null) {
+    return withDerived({ ...list, tasks: list.tasks.filter((t) => t.id !== taskId && t.parentId !== taskId) });
+  }
+  const wasHolder = gone.subtaskHolderId === taskId;
+  const heirTask = list.tasks.find((t) => t.id === heir);
+  const dissolves = gone.linkedTaskIds.length === 1;
+  const tasks = list.tasks
+    .filter((t) => t.id !== taskId)
+    .map((t) => {
+      if (t.parentId === gone.subtaskHolderId) {
+        // A shared sub-task: the gone card's status entry goes; a new holder's status becomes the row's own.
+        const entries = cardStatusesOf(t);
+        const heirEntry = entries.find((e) => e.taskId === heir);
+        const kept = dissolves ? [] : entries.filter((e) => e.taskId !== taskId);
+        if (!wasHolder) return { ...t, cardStatuses: kept };
+        return {
+          ...t,
+          parentId: heir,
+          phaseId: heirTask?.phaseId ?? t.phaseId,
+          cardStatuses: kept,
+          ...(heirEntry ? { status: heirEntry.status, completedAt: heirEntry.completedAt } : {}),
+        };
+      }
+      if (!gone.linkedTaskIds.includes(t.id)) return t;
+      const linkedTaskIds = t.linkedTaskIds.filter((id) => id !== taskId);
+      const subtaskHolderId = wasHolder ? heir : t.subtaskHolderId;
+      // A group left with one card dissolves.
+      return linkedTaskIds.length === 0
+        ? { ...t, linkGroupId: null, linkedTaskIds, subtaskHolderId: t.id }
+        : { ...t, linkedTaskIds, subtaskHolderId };
+    });
+  return withDerived({ ...list, tasks });
 }
 
 /** Puts the phases in the given id order (optimistic reorder). */
@@ -195,9 +319,12 @@ export function defaultOwnerId(options: readonly OwnerOption[], meId: number, pr
   return projectOwnerId;
 }
 
-export function quadrantCounts(tasks: readonly Pick<TaskDTO, "quadrant" | "status">[]): Record<Quadrant, number> {
+export function quadrantCounts(
+  tasks: readonly Pick<TaskDTO, "id" | "phaseId" | "quadrant" | "status" | "cardStatuses">[],
+): Record<Quadrant, number> {
   const counts = Object.fromEntries(QUADRANTS.map((q) => [q, 0])) as Record<Quadrant, number>;
-  for (const t of tasks) if (t.status !== "done") counts[t.quadrant]++;
+  // A sub-task shared by linked cards is open once per card that hasn't finished it.
+  for (const e of progressEntries(tasks)) if (e.status !== "done") counts[e.quadrant]++;
   return counts;
 }
 

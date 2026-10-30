@@ -135,7 +135,7 @@ export function DelegateDialog({
         >
           {candidates.length === 0 ? (
             <p className="rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
-              There is no one else on this project to hand it to. Add a member first.
+              {c.personal ? "Your personal board is private, so there is no one to hand this to." : "There is no one else on this project to hand it to. Add a member first."}
             </p>
           ) : (
             <Field label="New owner">

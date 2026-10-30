@@ -4,7 +4,9 @@ import { Pin, X } from "lucide-react";
 import { motion, useReducedMotion, type Transition, type Variants } from "motion/react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { contrastText } from "../../lib/color";
+import { NO_FILTERS, type KanbanFilterState } from "../../lib/kanbanFilters";
 import { progressLabel } from "../../lib/phaseCanvas";
+import { usePersonalProject } from "../../queries/usePersonalBoard";
 import { usePhaseList } from "../../queries/usePhases";
 import { useProject, useProjects } from "../../queries/useProjects";
 import { useUsers } from "../../queries/useTeam";
@@ -95,11 +97,22 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
   const { data: users = [] } = useUsers();
   const { data: phaseList } = usePhaseList(projectId);
   const [view, setView] = useState<"phases" | "details">("phases");
+  // Filters live here, not in the canvas, so they survive a visit to the Details tab; the panel
+  // is keyed per project, so closing it resets them.
+  const [filters, setFilters] = useState<KanbanFilterState>(NO_FILTERS);
   // A task link (/projects/:id/tasks/:taskId) or a phase asked for from a notification lives on
   // the phase canvas: switch to it.
   const { taskId } = useParams({ strict: false }) as { taskId?: string };
   const phaseToFocus = useUiStore((s) => s.phaseToFocus);
   const [shownFor, setShownFor] = useState<string | number | null>(null);
+  // The personal project is not on the roadmap: a link to it (an old Pinned or search link) goes to
+  // the board. It is recognised by being absent from the project list while still readable.
+  const listed = list?.projects.some((p) => p.id === projectId) ?? true;
+  const personal = usePersonalProject({ enabled: !!detail && !listed });
+  const isPersonal = personal.data?.project.id === projectId;
+  useEffect(() => {
+    if (isPersonal) void navigate({ to: "/board", search: taskId ? { task: Number(taskId) } : {}, replace: true });
+  }, [isPersonal, taskId, navigate]);
   const wanted = taskId ?? phaseToFocus;
   if (wanted != null && wanted !== shownFor) {
     setShownFor(wanted);
@@ -303,7 +316,7 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
                       {isLoading ? <p className="text-zinc-400">Loading…</p> : <ErrorText error={error ?? new Error("Project not found")} />}
                     </div>
                   ) : view === "phases" ? (
-                    <PhaseCanvas detail={detail} />
+                    <PhaseCanvas detail={detail} filters={filters} onFiltersChange={setFilters} />
                   ) : (
                     <div className="h-full overflow-y-auto p-6">
                       <div className="mx-auto max-w-6xl">

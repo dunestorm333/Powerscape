@@ -4,7 +4,9 @@ import { AnimatePresence } from "motion/react";
 import { ApiError, errorMessage } from "./api/client";
 import { Button } from "./components/shared/ui";
 import { AcceptInvitePage, LoginPage } from "./components/auth/AuthPages";
+import { PersonalBoardPage } from "./components/board/PersonalBoardPage";
 import { AppShell } from "./components/layout/AppShell";
+import { TeamOverviewPage } from "./components/overview/TeamOverviewPage";
 import { ProjectFocusOverlay } from "./components/projects/ProjectFocusOverlay";
 import { SettingsPage } from "./components/settings/SettingsPage";
 import { TimelineView } from "./components/timeline/TimelineView";
@@ -117,10 +119,28 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 });
 
+/** Optional `tag` (tag id) pre-filters the board; `task` (task id) opens that task's sheet. */
+const boardRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/board",
+  validateSearch: (search: Record<string, unknown>): { tag?: number; task?: number } => {
+    const tag = Number(search.tag);
+    const task = Number(search.task);
+    return { ...(Number.isInteger(tag) && tag > 0 ? { tag } : {}), ...(Number.isInteger(task) && task > 0 ? { task } : {}) };
+  },
+  component: PersonalBoardPage,
+});
+
+const teamRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/team",
+  component: TeamOverviewPage,
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   inviteRoute,
-  appRoute.addChildren([roadmapRoute.addChildren([timelineRoute, projectRoute, projectTaskRoute]), settingsRoute]),
+  appRoute.addChildren([roadmapRoute.addChildren([timelineRoute, projectRoute, projectTaskRoute]), boardRoute, teamRoute, settingsRoute]),
 ]);
 
 export function createAppRouter(queryClient: QueryClient) {

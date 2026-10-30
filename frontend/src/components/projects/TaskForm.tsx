@@ -29,7 +29,11 @@ export function AddTaskRow({ phase }: { phase: PhaseDTO }) {
   if (!c.canEdit) return null;
 
   function start() {
-    setForm({ title: "", ownerId: c.defaultOwnerId, ...defaultTaskDates(phase, previousTaskDue(c.phases, c.tasks, phase.id), todayISO(), defaultCalendar) });
+    // The personal project's phases start in 2000 and its tasks needn't chain: start from today.
+    const dates = c.personal
+      ? defaultTaskDates({ startDate: todayISO(), endDate: null }, null, todayISO(), defaultCalendar)
+      : defaultTaskDates(phase, previousTaskDue(c.phases, c.tasks, phase.id), todayISO(), defaultCalendar);
+    setForm({ title: "", ownerId: c.defaultOwnerId, ...dates });
     setError(null);
     setOpen(true);
   }
@@ -151,8 +155,9 @@ export function AddSubtaskRow({ parent }: { parent: TaskDTO }) {
     setError(null);
     try {
       const outcome = await c.createTask({
-        phaseId: parent.phaseId,
-        parentId: parent.id,
+        // Shared sub-tasks live under the holder, in its phase.
+        phaseId: c.findTask(parent.subtaskHolderId)?.phaseId ?? parent.phaseId,
+        parentId: parent.subtaskHolderId,
         title: title.trim(),
         ownerId: parent.ownerId,
       });

@@ -20,6 +20,11 @@ import type {
   PhaseListDTO,
   PhaseUpdateInput,
   PinnedTaskDTO,
+  SearchResultsDTO,
+  TagCreateInput,
+  TagDTO,
+  TagUpdateInput,
+  TeamOverviewDTO,
   SubscriberDTO,
   SubscriberRole,
   TaskCreateInput,
@@ -28,6 +33,8 @@ import type {
   TaskSubscriberSetInput,
   TaskDateChange,
   TaskDTO,
+  TaskMoveToBoardInput,
+  TaskMoveToRoadmapInput,
   TaskUpdateInput,
   ProfileUpdateInput,
   ProjectCreateInput,
@@ -127,8 +134,26 @@ export const endpoints = {
     }),
   createTask: (projectId: number, body: TaskCreateInput) =>
     api<TaskWriteResultDTO>(`/api/projects/${projectId}/tasks`, { method: "POST", body }),
+  duplicateTask: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/duplicate`, { method: "POST" }),
+  linkedDuplicateTask: (id: number, body: { phaseId?: number }) =>
+    api<TaskWriteResultDTO>(`/api/tasks/${id}/linked-duplicate`, { method: "POST", body }),
+  unlinkTask: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/unlink`, { method: "POST" }),
   updateTask: (id: number, body: TaskUpdateInput) => api<TaskWriteResultDTO>(`/api/tasks/${id}`, { method: "PATCH", body }),
   pinnedTasks: () => api<PinnedTaskDTO[]>("/api/tasks/pinned"),
+
+  // ---- Phase 4: tags, personal board, team overview, search ----
+  tags: () => api<TagDTO[]>("/api/tags"),
+  createTag: (body: TagCreateInput) => api<TagDTO>("/api/tags", { method: "POST", body }),
+  updateTag: (id: number, body: TagUpdateInput) => api<TagDTO>(`/api/tags/${id}`, { method: "PATCH", body }),
+  deleteTag: (id: number) => api<void>(`/api/tags/${id}`, { method: "DELETE" }),
+  setTaskTags: (taskId: number, tagIds: number[]) => api<TaskDTO & { batchId: string | null }>(`/api/tasks/${taskId}/tags`, { method: "PUT", body: { tagIds } }),
+  personalProject: () => api<ProjectDetailDTO>("/api/personal-project"),
+  moveTaskToBoard: (taskId: number, body: TaskMoveToBoardInput = {}) =>
+    api<TaskDTO & { batchId: string | null }>(`/api/tasks/${taskId}/move-to-board`, { method: "POST", body }),
+  moveTaskToRoadmap: (taskId: number, body: TaskMoveToRoadmapInput) =>
+    api<TaskDTO & { batchId: string | null }>(`/api/tasks/${taskId}/move-to-roadmap`, { method: "POST", body }),
+  teamOverview: () => api<TeamOverviewDTO>("/api/overview/team"),
+  search: (q: string) => api<SearchResultsDTO>(`/api/search?q=${encodeURIComponent(q)}`),
   deleteTask: (id: number) => api<PhaseWriteResultDTO>(`/api/tasks/${id}`, { method: "DELETE" }),
   previewTaskDates: (id: number, body: TaskDatesInput) =>
     api<PhaseMoveWriteDTO>(`/api/tasks/${id}/dates/preview`, { method: "POST", body }),

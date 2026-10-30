@@ -1,8 +1,13 @@
 import { QUADRANT_LABELS, QUADRANTS, type TaskDTO } from "@powerscape/shared";
-import { ArrowDown, ArrowRight, ArrowUp, Check, Ellipsis, GripVertical, Pencil, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Copy, Ellipsis, GripVertical, KanbanSquare, Link2, Link2Off, Milestone, Pencil, Trash2 } from "lucide-react";
+import { forCard } from "../../lib/phaseCanvas";
+import { linkedLabel } from "../../lib/cardChains";
 import { shortDate } from "../../lib/timelineScale";
+import { resolveTags } from "../../lib/tags";
+import { useTags } from "../../queries/useTags";
 import { Menu, type MenuEntry } from "../shared/Menu";
-import { TASK_DRAG_TYPE, useCanvas } from "./canvasContext";
+import { TagChip } from "../tags/TagChip";
+import { TASK_DRAG_TYPE, useCanvas, type CanvasApi } from "./canvasContext";
 import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
 import { SubtaskArrow } from "./SubtaskArrow";
 import { AddSubtaskRow } from "./TaskForm";
@@ -24,6 +29,31 @@ export function Avatar({ name }: { name: string }) {
   );
 }
 
+/** The menu item that moves a task between the roadmap and the personal board. */
+function moveEntry(personal: boolean, task: TaskDTO, c: CanvasApi): MenuEntry {
+  return personal
+    ? { label: "Move to roadmap…", icon: <Milestone size={14} />, onSelect: () => c.moveToRoadmap(task) }
+    : { label: "Move to my board…", icon: <KanbanSquare size={14} />, onSelect: () => c.moveToBoard(task) };
+}
+
+/** The chain badge of a linked card; the tooltip and accessible name list the cards it is linked with. */
+export function LinkBadge({ task, c }: { task: TaskDTO; c: CanvasApi }) {
+  if (task.linkGroupId === null) return null;
+  const titles = task.linkedTaskIds.map((id) => c.findTask(id)?.title ?? "another card");
+  const label = linkedLabel(titles);
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      data-link-badge
+      className="inline-flex items-center gap-1 rounded-md bg-indigo-500/15 px-1.5 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-indigo-400/40"
+    >
+      <Link2 size={11} aria-hidden /> Linked
+    </span>
+  );
+}
+
 /** One checklist item in a phase: tick, title, badges, owner, dates and an actions menu. */
 export function TaskRow({
   task,
@@ -39,6 +69,8 @@ export function TaskRow({
   subtasks?: TaskDTO[];
 }) {
   const c = useCanvas();
+  const { data: allTags = [] } = useTags();
+  const tags = resolveTags(task.tagIds, allTags);
   const done = task.status === "done";
   const owner = c.ownerName(task.ownerId);
   const dragging = c.drag?.kind === "task" && c.drag.taskId === task.id;
@@ -70,12 +102,22 @@ export function TaskRow({
       onSelect: () => c.moveTask(task, p.id, Number.MAX_SAFE_INTEGER),
     })),
     "separator",
+    ...(c.canEdit
+      ? [
+          { label: "Duplicate", icon: <Copy size={14} />, onSelect: () => c.duplicateTask(task) },
+          { label: "Linked duplicate…", icon: <Link2 size={14} />, onSelect: () => c.linkedDuplicateTask(task) },
+          ...(task.linkGroupId !== null ? [{ label: "Unlink", icon: <Link2Off size={14} />, onSelect: () => c.unlinkTask(task) }] : []),
+          moveEntry(c.personal, task, c),
+        ]
+      : []),
     { label: "Delete task", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.deleteTask(task) },
   ];
 
   return (
     <li
       data-task-row={task.id}
+      data-card-id={task.id}
+      data-card-group={task.linkGroupId ?? undefined}
       draggable={c.canEdit}
       onDragStart={(e) => {
         e.stopPropagation();
@@ -85,7 +127,7 @@ export function TaskRow({
         c.setDrag({ kind: "task", taskId: task.id, phaseId: task.phaseId });
       }}
       onDragEnd={c.endDrag}
-      className={`group overflow-hidden rounded-lg border-2 border-zinc-600 bg-zinc-900 transition-[opacity,box-shadow] hover:border-zinc-500 ${
+      className={`group overflow-hidden rounded-lg border-2 border-zinc-600 bg-zinc-900 transition-[opacity,box-shadow] hover:border-zinc-500 data-[chain-peer]:border-indigo-400 data-[chain-peer]:shadow-[0_0_0_2px_rgba(129,140,248,0.35)] ${
         dragging ? "opacity-40" : ""
       } ${c.canEdit ? "cursor-grab active:cursor-grabbing" : ""}`}
     >
@@ -132,7 +174,17 @@ export function TaskRow({
         <div className="flex flex-wrap items-center gap-1.5">
           <QuadrantBadge quadrant={task.quadrant} />
           <DueBadge task={task} />
+          <LinkBadge task={task} c={c} />
         </div>
+        {tags.length > 0 && (
+          <ul aria-label="Tags" className="mt-1.5 flex flex-wrap gap-1">
+            {tags.map((t) => (
+              <li key={t.id}>
+                <TagChip tag={t} />
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-zinc-500">
           <span className="flex min-w-0 items-center gap-1.5" title={`Owner: ${owner}`}>
             <Avatar name={owner} />
@@ -148,7 +200,7 @@ export function TaskRow({
           {subtasks.length > 0 && (
             <ul aria-label={`Sub-tasks of ${task.title}`} className="space-y-0.5">
               {subtasks.map((sub) => (
-                <SubtaskRow key={sub.id} task={sub} blocked={blocked} />
+                <SubtaskRow key={sub.id} task={sub} cardId={task.id} blocked={blocked} />
               ))}
             </ul>
           )}
@@ -160,13 +212,18 @@ export function TaskRow({
 }
 
 /** A sub-task under its parent: the To do / Done stepper, title, owner and a short menu. Not draggable. */
-function SubtaskRow({ task, blocked }: { task: TaskDTO; blocked: boolean }) {
+function SubtaskRow({ task: shared, cardId, blocked }: { task: TaskDTO; cardId: number; blocked: boolean }) {
   const c = useCanvas();
+  // Its status is this card's own when the sub-task is shared by linked cards.
+  const task = forCard(shared, cardId);
   const done = task.status === "done";
   const owner = c.ownerName(task.ownerId);
   const items: MenuEntry[] = [
-    { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
+    { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(shared, cardId) },
     "separator",
+    ...(c.canEdit ? [{ label: "Duplicate", icon: <Copy size={14} />, onSelect: () => c.duplicateTask(task) }] : []),
+    // A sub-task goes to the roadmap with its parent, never alone.
+    ...(c.canEdit && !c.personal ? [moveEntry(false, task, c)] : []),
     { label: "Delete sub-task", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.deleteTask(task) },
   ];
   return (
@@ -179,13 +236,13 @@ function SubtaskRow({ task, blocked }: { task: TaskDTO; blocked: boolean }) {
         lockedReason={blocked ? "This phase is waiting on another phase" : undefined}
         label={`Status of ${task.title}`}
         showLabel={false}
-        onChange={(s) => c.setStatus(task, s)}
+        onChange={(s) => c.setStatus(shared, s, cardId)}
       />
       <button
         type="button"
         data-task-open
         aria-haspopup="dialog"
-        onClick={() => c.openTask(task)}
+        onClick={() => c.openTask(shared, cardId)}
         className={`min-w-0 flex-1 truncate text-left text-[13px] hover:text-indigo-300 ${done ? "text-zinc-500 line-through" : "text-zinc-200"}`}
         title={task.title}
       >

@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { defaultCalendar, QUADRANT_LABELS, type PhaseDTO, type ProjectDetailDTO, type Quadrant, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
 import { Plus } from "lucide-react";
 import { AnimatePresence } from "motion/react";
@@ -6,17 +6,24 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { endpoints } from "../../api/endpoints";
 import { usePhaseShift, type ShiftOutcome } from "../../hooks/usePhaseShift";
-import { defaultOwnerId, moveIdTo, ownerOptions, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
+import { splitHidden, toFullIndex, type KanbanFilterState } from "../../lib/kanbanFilters";
+import { defaultOwnerId, moveIdTo, isCardScoped, ownerOptions, statusFor, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
 import { chainTargets, previewDependencyAdd } from "../../lib/phaseDependencies";
 import { previewTaskPlacement, type TaskPlacement } from "../../lib/taskShift";
 import { shortDate } from "../../lib/timelineScale";
 import { useMe } from "../../queries/useAuth";
+import { MoveToBoardDialog } from "../board/MoveToBoardButton";
+import { KanbanFilters } from "../board/KanbanFilters";
+import { MoveToRoadmapDialog } from "../board/MoveToRoadmapDialog";
 import {
   useAddPhaseDependency,
   useCreatePhase,
   useCreateTask,
   useDeletePhase,
   useDeleteTask,
+  useDuplicateTask,
+  useLinkedDuplicateTask,
+  useUnlinkTask,
   usePhaseList,
   useProjectSubscribers,
   useRemovePhaseDependency,
@@ -28,13 +35,14 @@ import {
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText } from "../shared/ui";
+import { LinkedDuplicateDialog } from "./LinkedDuplicateDialog";
 import { CanvasContext, type CanvasApi, type ChainDragState, type DragItem, type DropTarget } from "./canvasContext";
 import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog } from "./PhaseDialogs";
 import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
 import { QuadrantDock } from "./QuadrantDock";
 import { TaskSheet } from "./TaskSheet";
-import { centreOf, ChainDrag, ChainLinks, idUnder, type ChainTargeting } from "./chain";
+import { centreOf, CardChains, ChainDrag, ChainLinks, idUnder, type ChainTargeting } from "./chain";
 
 /**
  * The focus view's main area (§5.5): a date ruler, then the project's phases in order as columns,
@@ -44,12 +52,27 @@ import { centreOf, ChainDrag, ChainLinks, idUnder, type ChainTargeting } from ".
  * shift other phases or outgrow the project are confirmed first (usePhaseShift). Every write
  * updates the shared cache, so the roadmap behind stays in sync.
  */
-export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
+export function PhaseCanvas({
+  detail,
+  personal = false,
+  filters,
+  onFiltersChange,
+}: {
+  detail: ProjectDetailDTO;
+  /**
+   * The user's personal board (/board): the same canvas without phase dependencies, the date
+   * ruler or the subscribers/project inspector; the task sheet follows `?task=` instead of the project URL.
+   */
+  personal?: boolean;
+  /** Held by the caller so they survive switching tabs in the focus view. */
+  filters: KanbanFilterState;
+  onFiltersChange: (next: KanbanFilterState) => void;
+}) {
   const { project } = detail;
   const projectId = project.id;
   const me = useMe();
   const { data: list, error, isLoading } = usePhaseList(projectId);
-  const { data: subscribers = [] } = useProjectSubscribers(projectId);
+  const { data: subscribers = [] } = useProjectSubscribers(projectId, !personal);
   const { data: users = [] } = useUsers();
   const toast = useUiStore((s) => s.toast);
   const writeToast = useWriteToast(projectId);
@@ -57,6 +80,9 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
   const updateTask = useUpdateTask(projectId);
   const createTask = useCreateTask(projectId);
   const deleteTask = useDeleteTask(projectId);
+  const duplicateTask = useDuplicateTask(projectId);
+  const linkedDuplicate = useLinkedDuplicateTask(projectId);
+  const unlink = useUnlinkTask(projectId);
   const createPhase = useCreatePhase(projectId);
   const updatePhase = useUpdatePhase(projectId);
   const reorderPhases = useReorderPhases(projectId);
@@ -70,6 +96,9 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
   const [drag, setDrag] = useState<DragItem | null>(null);
   const [drop, setDrop] = useState<DropTarget>(null);
   const [delegating, setDelegating] = useState<TaskDTO | null>(null);
+  const [boarding, setBoarding] = useState<TaskDTO | null>(null);
+  const [linking, setLinking] = useState<TaskDTO | null>(null);
+  const [roadmapping, setRoadmapping] = useState<TaskDTO | null>(null);
   const [deleting, setDeleting] = useState<PhaseDTO | null>(null);
   const [addingPhase, setAddingPhase] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -81,16 +110,34 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
   const [chainRun, setChainRun] = useState<{ key: number; sourceId: number; start: { x: number; y: number } } | null>(null);
   // The task sheet follows the URL (/projects/:id/tasks/:taskId); focus returns to what opened it.
   const { taskId: taskParam } = useParams({ strict: false }) as { taskId?: string };
-  const sheetTaskId = taskParam ? Number(taskParam) : null;
+  const { task: taskSearch } = useSearch({ strict: false }) as { task?: number };
+  const sheetTaskId = personal ? (taskSearch ?? null) : taskParam ? Number(taskParam) : null;
+  // The card a shared sub-task was opened from, for its per-card status.
+  const [sheetCard, setSheetCard] = useState<{ taskId: number; cardId: number } | null>(null);
   const opener = useRef<HTMLElement | null>(null);
 
   const canEdit = project.myRole !== "viewer" && project.status !== "archived";
   const phases = useMemo(() => list?.phases ?? [], [list]);
   const tasks = useMemo(() => list?.tasks ?? [], [list]);
   const groups = useMemo(() => tasksByPhase(phases, tasks), [phases, tasks]);
-  const owners = useMemo(() => ownerOptions(detail.members, subscribers), [detail.members, subscribers]);
+  // The filters hide top-level tasks (with their sub-tasks); phases stay and count what is hidden.
+  const shown = useMemo(() => {
+    const visible = new Map<number, TaskDTO[]>();
+    const hidden = new Map<number, number>();
+    for (const [phaseId, list] of groups) {
+      const split = splitHidden(list, filters);
+      visible.set(phaseId, split.visible);
+      hidden.set(phaseId, split.hidden);
+    }
+    return { visible, hidden };
+  }, [groups, filters]);
+  const owners = useMemo(() => {
+    const options = ownerOptions(detail.members, subscribers);
+    // A personal board belongs to its owner alone.
+    return personal && options.length === 0 ? [{ id: me.id, name: me.displayName }] : options;
+  }, [detail.members, subscribers, personal, me.id, me.displayName]);
   const names = useMemo(() => new Map(users.map((u) => [u.id, u.displayName])), [users]);
-  const dependencies = useMemo(() => list?.dependencies ?? [], [list]);
+  const dependencies = useMemo(() => (personal ? [] : (list?.dependencies ?? [])), [list, personal]);
   const phaseName = (id: number) => phases.find((p) => p.id === id)?.name ?? "another phase";
   const fail = (err: unknown) => toast({ message: errorMessage(err), tone: "error" });
   const shift = usePhaseShift(project, phases);
@@ -113,14 +160,19 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
     requestAnimationFrame(() => focusPhase(phaseToFocus));
   }, [phaseToFocus, phases, setPhaseToFocus]);
 
-  function openTask(task: TaskDTO) {
+  function openTask(task: TaskDTO, cardId?: number) {
+    setSheetCard(cardId === undefined ? null : { taskId: task.id, cardId });
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    void navigate({ to: "/projects/$projectId/tasks/$taskId", params: { projectId: String(projectId), taskId: String(task.id) } });
+    if (personal) void navigate({ to: "/board", search: (prev) => ({ ...prev, task: task.id }) });
+    else void navigate({ to: "/projects/$projectId/tasks/$taskId", params: { projectId: String(projectId), taskId: String(task.id) } });
   }
 
   function closeTask() {
     const taskId = sheetTaskId;
-    void navigate({ to: "/projects/$projectId", params: { projectId: String(projectId) } }).then(() =>
+    const closed = personal
+      ? navigate({ to: "/board", search: ({ task: _task, ...rest }) => rest })
+      : navigate({ to: "/projects/$projectId", params: { projectId: String(projectId) } });
+    void closed.then(() =>
       // After the canvas stops being inert: back to what opened the sheet, else the task's row.
       requestAnimationFrame(() => {
         const back = opener.current?.isConnected
@@ -168,6 +220,10 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
     });
   }
 
+  /** A shared sub-task's status belongs to the card it is shown under. */
+  const scope = (task: TaskDTO, cardId: number | undefined): { forCardId?: number } =>
+    cardId !== undefined && isCardScoped(task) ? { forCardId: cardId } : {};
+
   function patch(task: TaskDTO, input: TaskUpdateInput, message: string | null) {
     updateTask.mutate(
       { id: task.id, input },
@@ -182,6 +238,8 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
 
   const api: CanvasApi = {
     canEdit,
+    personal,
+    hiddenCount: (phaseId) => shown.hidden.get(phaseId) ?? 0,
     phases,
     tasks,
     dependencies,
@@ -205,13 +263,19 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
     },
     scroller: () => scrollRef.current,
     // The To-do gate is the server's: a blocked phase's task comes back as a 409, shown as a toast.
-    tick: (task) => patch(task, { status: toggledStatus(task.status) }, null),
-    setStatus: (task, status) => {
-      if (status !== task.status) patch(task, { status }, null);
+    tick: (task, cardId) => {
+      const current = statusFor(task, cardId);
+      patch(task, { status: toggledStatus(current), ...scope(task, cardId) }, null);
     },
+    setStatus: (task, status, cardId) => {
+      if (status !== statusFor(task, cardId)) patch(task, { status, ...scope(task, cardId) }, null);
+    },
+    sheetCardId: sheetCard && sheetCard.taskId === sheetTaskId ? sheetCard.cardId : null,
     moveTask: (task, phaseId, index) => {
+      // `index` counts the tasks on screen; with filters on, translate it to the full order.
       const siblings = (groups.get(phaseId) ?? []).filter((t) => t.id !== task.id);
-      const at = Math.max(0, Math.min(index, siblings.length));
+      const visibleSiblings = (shown.visible.get(phaseId) ?? []).filter((t) => t.id !== task.id);
+      const at = toFullIndex(siblings, visibleSiblings, index);
       if (phaseId === task.phaseId) {
         if ((groups.get(phaseId) ?? []).findIndex((t) => t.id === task.id) === at) return;
         patch(task, { orderIndex: at }, null);
@@ -243,6 +307,21 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
     openTask,
     // Confirmed first: the row (and focus with it) goes away, so the Undo toast may be a long
     // Tab away for keyboard users.
+    duplicateTask: (task) =>
+      duplicateTask.mutate(task.id, {
+        onSuccess: (result) => writeToast(`Duplicated “${task.title}”`, result),
+        onError: fail,
+      }),
+    linkedDuplicateTask: setLinking,
+    unlinkTask: (task) => {
+      if (!window.confirm(`Unlink “${task.title}”? This card gets its own copies of the sub-tasks; the other cards keep theirs.`)) return;
+      unlink.mutate(task.id, {
+        onSuccess: (result) => writeToast(`Unlinked “${task.title}”`, result),
+        onError: fail,
+      });
+    },
+    moveToBoard: setBoarding,
+    moveToRoadmap: setRoadmapping,
     deleteTask: (task, opts) => {
       if (!opts?.confirmed && !window.confirm(`Delete “${task.title}”? You can undo this from the notification.`)) return;
       deleteTask.mutate(task.id, {
@@ -346,7 +425,8 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
         }`}
       >
         <div className="shrink-0 space-y-3 px-6 pt-4 pb-3">
-          <div className="flex flex-wrap items-center justify-end gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <KanbanFilters value={filters} onChange={onFiltersChange} members={personal ? undefined : owners} />
             {canEdit && (
               <Button
                 variant="ghost"
@@ -361,12 +441,14 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
               </Button>
             )}
           </div>
-          <PhaseRuler
-            phases={phases}
-            projectStart={project.startDate}
-            projectEnd={project.predictedEndDate}
-            onSelect={focusPhase}
-          />
+          {!personal && (
+            <PhaseRuler
+              phases={phases}
+              projectStart={project.startDate}
+              projectEnd={project.predictedEndDate}
+              onSelect={focusPhase}
+            />
+          )}
         </div>
 
         <div
@@ -390,7 +472,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
               <PhaseLane
                 key={phase.id}
                 phase={phase}
-                tasks={groups.get(phase.id) ?? []}
+                tasks={shown.visible.get(phase.id) ?? []}
                 position={{ index: i, count: phases.length }}
                 phaseDropEdge={edge}
                 index={i}
@@ -403,6 +485,7 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
             onCreate={(name) => createPhase.mutateAsync({ name })}
           />
           <ChainLinks container={scroller} />
+          <CardChains container={scroller} />
         </div>
         <QuadrantDock tasks={tasks} />
       </div>
@@ -458,6 +541,30 @@ export function PhaseCanvas({ detail }: { detail: ProjectDetailDTO }) {
             .then((result) => writeToast(`Deleted phase ${phase.name}`, result))
         }
       />
+      <LinkedDuplicateDialog
+        task={linking}
+        phases={phases}
+        onClose={() => setLinking(null)}
+        onConfirm={(task, phaseId) => {
+          setLinking(null);
+          linkedDuplicate.mutate(
+            { id: task.id, phaseId },
+            { onSuccess: (result) => writeToast(`Linked duplicate of “${task.title}” created`, result), onError: fail },
+          );
+        }}
+      />
+      <MoveToRoadmapDialog task={roadmapping} onClose={() => setRoadmapping(null)} onMoved={() => sheetTaskId === roadmapping?.id && closeTask()} />
+      {boarding && (
+        <MoveToBoardDialog
+          task={boarding}
+          ownerName={api.ownerName(boarding.ownerId)}
+          isOwner={boarding.ownerId === me.id}
+          subtaskCount={tasks.filter((t) => t.parentId === boarding.subtaskHolderId).length}
+          open
+          onOpenChange={(o) => !o && setBoarding(null)}
+          onMoved={() => sheetTaskId === boarding.id && closeTask()}
+        />
+      )}
     </CanvasContext.Provider>
   );
 }

@@ -1,10 +1,13 @@
+import type { ReactNode } from "react";
+import type { PinnedTaskDTO } from "@powerscape/shared";
 import { Link, Outlet, useNavigate } from "@tanstack/react-router";
-import { GanttChart, LogOut, Pin, Settings } from "lucide-react";
+import { GanttChart, KanbanSquare, LogOut, Pin, Settings, Users } from "lucide-react";
 import { useMe, useLogout } from "../../queries/useAuth";
 import { usePinnedTasks } from "../../queries/usePhases";
 import { NotificationBell } from "../notifications/NotificationBell";
 import { CreateProjectDialog } from "../projects/CreateProjectDialog";
 import { DueBadge } from "../projects/TaskBadges";
+import { SearchHud } from "../search/SearchHud";
 import { Toaster } from "../shared/ui";
 
 const navLink =
@@ -15,12 +18,31 @@ export function AppShell() {
   return (
     <div className="flex h-full">
       <Sidebar />
-      <main className="min-w-0 flex-1 overflow-auto">
-        <Outlet />
-      </main>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex shrink-0 items-center justify-center border-b border-zinc-800 px-4 py-2">
+          <SearchHud />
+        </header>
+        <main className="min-h-0 flex-1 overflow-auto">
+          <Outlet />
+        </main>
+      </div>
       <CreateProjectDialog />
       <Toaster />
     </div>
+  );
+}
+
+/** A Pinned item: personal-board tasks open on /board, roadmap tasks in their project. */
+function PinnedLink({ task, children }: { task: PinnedTaskDTO; children: ReactNode }) {
+  const className = "block rounded-md px-2.5 py-1.5 hover:bg-zinc-900";
+  return task.isPersonal ? (
+    <Link to="/board" search={{ task: task.id }} className={className}>
+      {children}
+    </Link>
+  ) : (
+    <Link to="/projects/$projectId/tasks/$taskId" params={{ projectId: String(task.projectId), taskId: String(task.id) }} className={className}>
+      {children}
+    </Link>
   );
 }
 
@@ -38,17 +60,13 @@ function PinnedList() {
         <ul className="space-y-0.5">
           {pinned.map((t) => (
             <li key={t.id}>
-              <Link
-                to="/projects/$projectId/tasks/$taskId"
-                params={{ projectId: String(t.projectId), taskId: String(t.id) }}
-                className="block rounded-md px-2.5 py-1.5 hover:bg-zinc-900"
-              >
+              <PinnedLink task={t}>
                 <span className="block truncate text-sm text-zinc-100">{t.title}</span>
                 <span className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-500">
-                  <span className="min-w-0 truncate">{t.projectName}</span>
+                  <span className="min-w-0 truncate">{t.isPersonal ? "My board" : t.projectName}</span>
                   <DueBadge task={t} />
                 </span>
-              </Link>
+              </PinnedLink>
             </li>
           ))}
         </ul>
@@ -75,6 +93,12 @@ function Sidebar() {
       <div className="space-y-0.5 px-2">
         <Link to="/" className={navLink} activeProps={{ className: navActive }} activeOptions={{ exact: true }}>
           <GanttChart size={16} /> Roadmap
+        </Link>
+        <Link to="/board" className={navLink} activeProps={{ className: navActive }}>
+          <KanbanSquare size={16} /> My board
+        </Link>
+        <Link to="/team" className={navLink} activeProps={{ className: navActive }}>
+          <Users size={16} /> Team
         </Link>
         <Link to="/settings" className={navLink} activeProps={{ className: navActive }}>
           <Settings size={16} /> Settings

@@ -2,7 +2,7 @@ import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } f
 import type { PhaseCreateInput, PhaseListDTO, PhaseUpdateInput, TaskCreateInput, TaskDTO, TaskUpdateInput } from "@powerscape/shared";
 import { errorMessage } from "../api/client";
 import { endpoints, type PhaseWriteResultDTO } from "../api/endpoints";
-import { moveTaskInList, patchTask, removeTask, reorderPhasesInList } from "../lib/phaseCanvas";
+import { moveTaskInList, patchTask, removeTask, reorderPhasesInList, setCardStatus } from "../lib/phaseCanvas";
 import { useUiStore } from "../stores/uiStore";
 import { projectKeys } from "./useProjects";
 
@@ -55,8 +55,8 @@ function combinePhaseLists(results: { data?: PhaseListDTO; isError: boolean }[])
   return results.map((r) => ({ data: r.data, isError: r.isError }));
 }
 
-export function useProjectSubscribers(projectId: number) {
-  return useQuery({ queryKey: phaseKeys.subscribers(projectId), queryFn: () => endpoints.subscribers(projectId) });
+export function useProjectSubscribers(projectId: number, enabled = true) {
+  return useQuery({ queryKey: phaseKeys.subscribers(projectId), queryFn: () => endpoints.subscribers(projectId), enabled });
 }
 
 function invalidateProject(qc: QueryClient, projectId: number) {
@@ -171,12 +171,47 @@ export function useCreateTask(projectId: number) {
   });
 }
 
+/** Copies a task with its sub-tasks (POST /api/tasks/:id/duplicate); the list is refetched. */
+export function useDuplicateTask(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => endpoints.duplicateTask(id),
+    onSettled: () => invalidateProject(qc, projectId),
+  });
+}
+
+/** Copies a task sharing its sub-tasks and tags (POST /api/tasks/:id/linked-duplicate). */
+export function useLinkedDuplicateTask(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, phaseId }: { id: number; phaseId?: number }) => endpoints.linkedDuplicateTask(id, { phaseId }),
+    onSettled: () => invalidateProject(qc, projectId),
+  });
+}
+
+/** Gives a linked card its own copies of the shared sub-tasks (POST /api/tasks/:id/unlink). */
+export function useUnlinkTask(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => endpoints.unlinkTask(id),
+    onSettled: () => invalidateProject(qc, projectId),
+  });
+}
+
 /** The cached-list edit matching a task update, for optimistic UI. */
 function optimisticTaskEdit(taskId: number, input: TaskUpdateInput) {
   return (list: PhaseListDTO): PhaseListDTO => {
     const current = list.tasks.find((t) => t.id === taskId);
     if (!current) return list;
-    const { phaseId, orderIndex, ...fields } = input;
+    const { phaseId, orderIndex, forCardId, ...fields } = input;
+    // A status change on behalf of one linked card touches only that card's entry.
+    // Without a card, a shared sub-task's status is the holder's.
+    const card = forCardId ?? current.parentId ?? undefined;
+    if (card !== undefined && fields.status !== undefined && (current.cardStatuses ?? []).length > 0) {
+      const { status, ...rest } = fields;
+      const scoped = setCardStatus(list, taskId, card, status);
+      return Object.keys(rest).length > 0 ? patchTask(scoped, taskId, rest) : scoped;
+    }
     const patch: Partial<TaskDTO> = { ...fields };
     let next = patchTask(list, taskId, patch);
     if (phaseId !== undefined || orderIndex !== undefined) {

@@ -1,7 +1,13 @@
 import { defaultCalendar, type PhaseDTO, type PhaseListDTO, type TaskDTO } from "@powerscape/shared";
 import { describe, expect, it } from "vitest";
 import {
+  countEntries,
+  progressEntries,
   defaultOwnerId,
+  forCard,
+  isCardScoped,
+  setCardStatus,
+  statusFor,
   defaultTaskDates,
   previousTaskDue,
   insertionIndex,
@@ -49,8 +55,13 @@ function task(id: number, phaseId: number, orderIndex: number, overrides: Partia
     projectId: 1,
     phaseId,
     parentId: null,
+    linkGroupId: null,
+    subtaskHolderId: id,
+    linkedTaskIds: [],
+    cardStatuses: [],
     orderIndex,
     ownerId: 1,
+    tagIds: [],
     title: `Task ${id}`,
     description: "",
     status: "todo",
@@ -232,11 +243,27 @@ describe("phase canvas logic", () => {
   it("counts open tasks per quadrant", () => {
     expect(
       quadrantCounts([
-        { quadrant: "do", status: "todo" },
-        { quadrant: "do", status: "done" },
-        { quadrant: "delegate", status: "in_progress" },
+        task(1, 1, 0, { quadrant: "do", status: "todo" }),
+        task(2, 1, 1, { quadrant: "do", status: "done" }),
+        task(3, 1, 2, { quadrant: "delegate", status: "in_progress" }),
       ]),
     ).toEqual({ do: 1, backlog: 0, delegate: 1, eliminate: 0 });
+  });
+
+  it("hands a deleted holder's shared sub-tasks to the surviving card and dissolves the group", () => {
+    const l: PhaseListDTO = {
+      ...list(),
+      tasks: [
+        task(10, 1, 0, { linkGroupId: 1, subtaskHolderId: 10, linkedTaskIds: [11] }),
+        task(11, 2, 0, { linkGroupId: 1, subtaskHolderId: 10, linkedTaskIds: [10] }),
+        task(12, 1, 0, { parentId: 10 }),
+      ],
+    };
+    const next = removeTask(l, 10);
+    expect(next.tasks.map((t) => [t.id, t.parentId])).toEqual([[11, null], [12, 11]]);
+    expect(next.tasks[0]).toMatchObject({ linkGroupId: null, linkedTaskIds: [], subtaskHolderId: 11 });
+    // A non-holder going away leaves the sub-tasks under the holder.
+    expect(removeTask(l, 11).tasks.map((t) => t.id)).toEqual([10, 12]);
   });
 
   it("lays phases out on the ruler, stacking overlaps into lanes and skipping phases without tasks", () => {
@@ -270,5 +297,111 @@ describe("phase canvas logic", () => {
     expect(rulerMonths("2026-11-01", "2026-11-30")).toEqual([]);
     expect(rulerOffset({ start: "2026-11-01", end: "2026-11-10" }, "2026-11-01")).toBe(5);
     expect(rulerOffset({ start: "2026-11-01", end: "2026-11-10" }, "2026-12-01")).toBeNull();
+  });
+
+  describe("per-card sub-task status on linked cards", () => {
+    const entries = (a: "todo" | "done", b: "todo" | "done") => [
+      { taskId: 10, status: a, completedAt: a === "done" ? "t" : null },
+      { taskId: 11, status: b, completedAt: b === "done" ? "t" : null },
+    ];
+    const shared = (a: "todo" | "done", b: "todo" | "done") =>
+      task(12, 1, 0, { parentId: 10, status: a, cardStatuses: entries(a, b) });
+    const linked = (a: "todo" | "done", b: "todo" | "done"): PhaseListDTO => ({
+      ...list(),
+      tasks: [
+        task(10, 1, 0, { linkGroupId: 1, subtaskHolderId: 10, linkedTaskIds: [11] }),
+        task(11, 2, 0, { linkGroupId: 1, subtaskHolderId: 10, linkedTaskIds: [10] }),
+        shared(a, b),
+      ],
+    });
+
+    it("reads the card's own status, else the row's", () => {
+      const sub = shared("todo", "done");
+      expect(statusFor(sub, 10)).toBe("todo");
+      expect(statusFor(sub, 11)).toBe("done");
+      expect(statusFor(sub, 99)).toBe("todo");
+      expect(statusFor(task(5, 1, 0, { status: "done" }), 10)).toBe("done");
+      expect(forCard(sub, 11)).toMatchObject({ status: "done", completedAt: "t" });
+      expect(isCardScoped(sub)).toBe(true);
+      expect(isCardScoped(task(5, 1, 0))).toBe(false);
+    });
+
+    it("counts a shared sub-task once per card, each with its own status", () => {
+      expect(countEntries([shared("todo", "done"), task(5, 1, 0, { status: "done" })])).toEqual({ done: 2, total: 3 });
+      const derived = withDerived(linked("todo", "done"));
+      expect(derived.progress).toMatchObject({ done: 1, total: 4 });
+    });
+
+    it("ticks only the named card's entry; the holder's entry is the row's own status", () => {
+      const other = setCardStatus(linked("todo", "todo"), 12, 11, "done", "now");
+      const sub = other.tasks.find((t) => t.id === 12)!;
+      expect(sub.status).toBe("todo");
+      expect(sub.cardStatuses).toEqual([
+        { taskId: 10, status: "todo", completedAt: null },
+        { taskId: 11, status: "done", completedAt: "now" },
+      ]);
+      const holder = setCardStatus(linked("todo", "todo"), 12, 10, "done", "now").tasks.find((t) => t.id === 12)!;
+      expect(holder).toMatchObject({ status: "done", completedAt: "now" });
+      expect(holder.cardStatuses[1]!.status).toBe("todo");
+    });
+
+    it("counts open sub-tasks per card in the dock", () => {
+      expect(quadrantCounts([shared("todo", "done")])).toEqual({ do: 0, backlog: 1, delegate: 0, eliminate: 0 });
+    });
+
+    describe("a linked card's sub-task entries count in the card's own phase", () => {
+      const sub = (id: number, a: "todo" | "done", b: "todo" | "done") =>
+        task(id, 1, id, { parentId: 10, status: a, cardStatuses: entries(a, b) });
+      const two = (dupPhase: number): PhaseListDTO => ({
+        ...list(),
+        tasks: [
+          task(10, 1, 0, { linkGroupId: 1, subtaskHolderId: 10, linkedTaskIds: [11] }),
+          task(11, dupPhase, 0, { linkGroupId: 1, subtaskHolderId: 10, linkedTaskIds: [10] }),
+          sub(12, "done", "todo"),
+          sub(13, "todo", "done"),
+          sub(14, "todo", "todo"),
+        ],
+      });
+      const phaseOf = (l: PhaseListDTO, id: number) => l.phases.find((p) => p.id === id)!.progress;
+
+      it("same phase: the card and its three sub-tasks count twice (1 + 3 each)", () => {
+        const l = withDerived(two(1));
+        expect(phaseOf(l, 1)).toMatchObject({ done: 2, total: 8 });
+        expect(phaseOf(l, 2)).toMatchObject({ done: 0, total: 0 });
+        expect(l.progress).toMatchObject({ done: 2, total: 8 });
+      });
+
+      it("another phase: the duplicate's sub-task entries count there with its own statuses", () => {
+        const l = withDerived(two(2));
+        expect(phaseOf(l, 1)).toMatchObject({ done: 1, total: 4 });
+        expect(phaseOf(l, 2)).toMatchObject({ done: 1, total: 4 });
+        expect(l.progress).toMatchObject({ done: 2, total: 8 });
+        expect(countEntries(l.tasks, 2)).toEqual({ done: 1, total: 4 });
+      });
+
+      it("moving the duplicate shifts its entries between phases both ways", () => {
+        const moved = moveTaskInList(two(1), 11, 2, 0);
+        expect(phaseOf(moved, 1)).toMatchObject({ done: 1, total: 4 });
+        expect(phaseOf(moved, 2)).toMatchObject({ done: 1, total: 4 });
+        const back = moveTaskInList(moved, 11, 1, 0);
+        expect(phaseOf(back, 1)).toMatchObject({ done: 2, total: 8 });
+        expect(phaseOf(back, 2).total).toBe(0);
+      });
+
+      it("attributes entries to the card's phase and quadrant", () => {
+        const l = two(2);
+        l.tasks[1] = { ...l.tasks[1]!, quadrant: "delegate" };
+        const es = progressEntries(l.tasks).filter((e) => e.phaseId === 2);
+        expect(es).toHaveLength(4);
+        expect(es.filter((e) => e.quadrant === "delegate")).toHaveLength(4);
+        expect(quadrantCounts(l.tasks).delegate).toBe(3);
+      });
+    });
+
+    it("hands the sub-tasks to the survivor with its own status when the holder is deleted", () => {
+      const next = removeTask(linked("todo", "done"), 10);
+      const sub = next.tasks.find((t) => t.id === 12)!;
+      expect(sub).toMatchObject({ parentId: 11, status: "done", cardStatuses: [] });
+    });
   });
 });

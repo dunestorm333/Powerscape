@@ -19,6 +19,10 @@ export interface ChainDragState {
 /** Shared state and actions of one phase canvas, so lanes and rows don't need prop chains. */
 export interface CanvasApi {
   canEdit: boolean;
+  /** The canvas shows the user's personal board: no phase dependencies, dates ruler or project inspector. */
+  personal: boolean;
+  /** How many of a phase's tasks the filters hide. */
+  hiddenCount: (phaseId: number) => number;
   /** Phases in order. */
   phases: PhaseDTO[];
   /** Every task of the project. */
@@ -33,14 +37,30 @@ export interface CanvasApi {
   drop: DropTarget;
   setDrop: (drop: DropTarget) => void;
   findTask: (id: number) => TaskDTO | undefined;
-  tick: (task: TaskDTO) => void;
-  /** Sets a task's status (the card's stepped slider). */
-  setStatus: (task: TaskDTO, status: TaskStatus) => void;
+  /**
+   * Ticks a task. `cardId` is the card a shared sub-task is shown under: its status is per card
+   * (linked cards), so only that card's entry changes.
+   */
+  tick: (task: TaskDTO, cardId?: number) => void;
+  /** Sets a task's status (the card's stepped slider); `cardId` as for `tick`. */
+  setStatus: (task: TaskDTO, status: TaskStatus, cardId?: number) => void;
   /** Moves a task to `index` among the other tasks of `phaseId`. */
   moveTask: (task: TaskDTO, phaseId: number, index: number) => void;
   reclassify: (task: TaskDTO, quadrant: Quadrant) => void;
-  /** Opens the task detail sheet. */
-  openTask: (task: TaskDTO) => void;
+  /** Opens the "Move to your board?" confirmation for a task. */
+  moveToBoard: (task: TaskDTO) => void;
+  /** Opens the "Move to roadmap" dialog for a task of the personal board. */
+  moveToRoadmap: (task: TaskDTO) => void;
+  /** Duplicates a task with its sub-tasks, placed after it; shows an Undo toast. */
+  duplicateTask: (task: TaskDTO) => void;
+  /** Opens the "Linked duplicate" dialog (pick a phase) for a top-level task. */
+  linkedDuplicateTask: (task: TaskDTO) => void;
+  /** Unlinks a card after a confirmation: it gets its own copies of the shared sub-tasks. */
+  unlinkTask: (task: TaskDTO) => void;
+  /** Opens the task detail sheet; `cardId` is the card a shared sub-task was opened from. */
+  openTask: (task: TaskDTO, cardId?: number) => void;
+  /** The card the open sheet's sub-task is shown under (its status there is that card's). */
+  sheetCardId: number | null;
   /** Deletes after a confirmation, unless `confirmed`; `onFailed` runs if it could not be deleted. */
   deleteTask: (task: TaskDTO, opts?: { confirmed?: boolean; onFailed?: () => void }) => void;
   /** Resolves "cancelled" when the user backs out of the shift confirmation. */
