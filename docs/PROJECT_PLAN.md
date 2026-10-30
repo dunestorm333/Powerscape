@@ -1555,6 +1555,51 @@ holds two tasks.
 owner, on the roadmap and the personal board alike, and linked duplicates give way to a stacked
 card holding two tasks with mirrored sub-tasks.
 
+### Phase 4.6: Unified schedule dialog (short, between Phases 4.5 and 5)
+
+Phase dates are edited in one place per project instead of one phase dialog at a time: a single
+Schedule dialog lists every phase of the project with its dates.
+
+- [ ] Schedule dialog: a "Schedule" button in the project focus header opens one dialog that lists
+      every phase in order as a table row (name, start, end, working days) with a date picker for
+      each start and end. All changes are held in the dialog and saved together with Save, as one
+      undoable step; Cancel discards them. Roadmap-only: hidden on the personal board, whose phases
+      have no dates
+- [ ] Per-phase date fields removed: the phase dialog (create and edit) keeps name and description
+      only, with no start or end fields. Dragging a phase block on the roadmap still works and is
+      unchanged. A new phase is still created with the default dates (the working day after the
+      previous phase ends, 10 working days) and can be adjusted in the Schedule dialog
+- [ ] Apply as entered: the dates typed in are applied as given. An end before its start, or
+      dates outside the project's range (unless the project dates are changed in the same dialog),
+      are shown as inline errors and block Save. A phase that would violate a dependency is not
+      rejected: dependent phases are pushed later only when a constraint is violated, as the
+      engine already does, and the dialog shows the "this will move N phases" summary (with the
+      phases and their new dates) before saving. If the shift would pass the project's end, it
+      offers to extend the project, as elsewhere. A phase the user edited in the same save is
+      never moved by the shift
+- [ ] Shift all: a "Shift all by N working days" control (negative moves earlier) moves every
+      phase's start and end together, keeping durations, and fills the table for review before Save.
+      Default: earlier shifts are refused if any phase would start before the project's start
+- [ ] Chain back-to-back: a "Chain phases" action lays the phases out one after another from a
+      chosen start date, in their order, keeping each phase's working-day duration, with each
+      starting the working day after the previous one ends. It fills the table for review before
+      Save and does not change phase dependencies
+- [ ] Project dates: the project's start and end date are editable in the same dialog, and phases
+      are validated against the dates as edited. Saving changed project dates goes through the
+      normal project move (its own auto-shift of dependent projects and confirmation); phases are
+      not moved by it, only checked against the new range
+- [ ] Reminders: a saved change of a phase's dates moves its tasks' reminders by the same number
+      of working days as the phase's start moved, keeping their time, as for any phase move
+- [ ] Tests: the dialog lists all phases and saves several changes as one step (and its undo);
+      Cancel discards; inline errors for end before start and out-of-range dates; dependency
+      shift summary and confirmation, edited phases not shifted, extend-project offer; Shift all
+      (forward, backward, refused before project start); Chain from a chosen start across
+      weekends; project dates edited with phases; reminders moving with the phases; phase dialog
+      without date fields; not offered on the personal board
+
+**Deliverable**: A project's phase dates are set together in one Schedule dialog, with bulk shift,
+chaining and project dates, instead of per-phase date fields.
+
 ### Phase 5: Microsoft Entra SSO
 
 - [ ] Register app in Entra (client ID, tenant ID, redirect URI)
@@ -1661,6 +1706,13 @@ card holding two tasks with mirrored sub-tasks.
   - how the switcher looks, and whether the roadmap URL carries the roadmap.
 
 ## 14. Decisions
+
+- **2026-10-30 — One Schedule dialog replaces per-phase date fields (Phase 4.6).** A project's
+  phase dates are edited together in a table dialog opened from the project header, saved as one
+  undoable step; the phase dialog no longer has date fields, while dragging blocks on the
+  roadmap stays. Dates are applied as entered, with the existing shift-on-violation summary for
+  dependents. Bulk Shift all, Chain phases and project dates live in the same dialog. Defaults
+  chosen: earlier shifts can't pass the project start, and Chain does not alter dependencies.
 
 - **2026-10-30 — Reminders replace task dates, and stacked cards replace linked duplicates
   (Phase 4.5).** Tasks no longer have start or due dates; a top-level task has an optional
