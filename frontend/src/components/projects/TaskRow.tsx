@@ -221,6 +221,7 @@ function TaskSection({
               status={task.status}
               disabled={!c.canEdit}
               lockedReason={blocked ? "This phase is waiting on another phase" : undefined}
+              doneBlockedReason={subtasks.some((s) => s.status !== "done") ? "Complete all sub-tasks first" : undefined}
               label={`Status of ${task.title}`}
               onChange={(s) => c.setStatus(task, s)}
             />

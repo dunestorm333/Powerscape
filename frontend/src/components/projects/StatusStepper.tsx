@@ -25,6 +25,7 @@ export function StatusStepper({
   onChange,
   disabled = false,
   lockedReason,
+  doneBlockedReason,
   label = "Status",
   showLabel = true,
   size = "md",
@@ -34,6 +35,8 @@ export function StatusStepper({
   onChange: (status: TaskStatus) => void;
   disabled?: boolean;
   lockedReason?: string;
+  /** Why Done can't be picked yet (open sub-tasks); the tick shows red and is disabled. */
+  doneBlockedReason?: string;
   label?: string;
   showLabel?: boolean;
   /** "lg" is the big one in the task sheet's footer. */
@@ -46,7 +49,8 @@ export function StatusStepper({
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const index = Math.max(0, steps.indexOf(status));
   const n = steps.length;
-  const locked = (s: TaskStatus) => lockedReason !== undefined && status === "todo" && s !== "todo";
+  const doneBlocked = (s: TaskStatus) => doneBlockedReason !== undefined && s === "done" && status !== "done";
+  const locked = (s: TaskStatus) => (lockedReason !== undefined && status === "todo" && s !== "todo") || doneBlocked(s);
 
   function onKeyDown(e: KeyboardEvent) {
     const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
@@ -93,14 +97,14 @@ export function StatusStepper({
               role="radio"
               aria-checked={s === status}
               aria-label={TASK_STATUS_LABEL[s]}
-              title={isLocked ? lockedReason : TASK_STATUS_LABEL[s]}
+              title={doneBlocked(s) ? doneBlockedReason : isLocked ? lockedReason : TASK_STATUS_LABEL[s]}
               tabIndex={s === status ? 0 : -1}
               disabled={disabled || isLocked}
               onClick={() => s !== status && onChange(s)}
               className={`relative z-10 flex items-center justify-center rounded-full transition-colors disabled:cursor-default ${
                 lg ? "h-11 w-16" : "h-6 w-7"
               } ${
-                s === status ? "" : isLocked ? "text-zinc-700" : "text-zinc-500 hover:text-zinc-200"
+                s === status ? "" : doneBlocked(s) ? "text-rose-500" : isLocked ? "text-zinc-700" : "text-zinc-500 hover:text-zinc-200"
               }`}
             >
               <Icon size={lg ? 22 : 14} strokeWidth={s === "done" ? 2.5 : 2} aria-hidden />

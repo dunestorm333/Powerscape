@@ -329,6 +329,7 @@ function TaskSheetBody({
             disabled={!c.canEdit}
             onChange={(status) => set("status", status)}
             lockedReason={phase?.isBlocked && task.status === "todo" ? "This phase is waiting on another phase" : undefined}
+            doneBlockedReason={c.tasks.some((t) => t.parentId === task.id && t.status !== "done") ? "Complete all sub-tasks first" : undefined}
             showLabel={false}
           />
           <div className="ml-auto flex items-center gap-2">
