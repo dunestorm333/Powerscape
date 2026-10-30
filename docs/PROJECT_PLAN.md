@@ -1241,7 +1241,7 @@ them (plus a Docker build) on every push from Phase 1.
 The scope grew to include subscribers, notifications, undo, all six views, project phases
 with dependencies and project pausing, so the timeline is **20 weeks** (up from 16).
 
-### Phase 1: Foundation (Weeks 1–3)
+### Phase 1: Foundation
 
 - [x] Scaffold npm workspaces monorepo (`packages/shared`, `frontend`, `backend`), commit lockfile
 - [ ] CI pipeline: typecheck, lint, test, Docker build *(workflow written without lint; not yet run on GitHub)*
@@ -1256,7 +1256,7 @@ with dependencies and project pausing, so the timeline is **20 weeks** (up from 
 
 **Deliverable**: An admin can invite users; users can sign in and create/read/update/delete projects, running from the Docker image.
 
-### Phase 2: Timeline & Dependencies (Weeks 4–7)
+### Phase 2: Timeline & Dependencies
 
 - [x] Working calendar (`packages/shared/calendar.ts`)
 - [x] Auto-shift engine (topological, §6.2) with the full unit-test list
@@ -1268,7 +1268,7 @@ with dependencies and project pausing, so the timeline is **20 weeks** (up from 
 
 **Deliverable**: Drag a project, see dependents shift (correctly for multi-predecessor graphs), confirm, and undo.
 
-### Phase 3: Tasks, Project Phases & Subscribers (Weeks 8–12)
+### Phase 3: Tasks, Project Phases & Subscribers
 
 - [x] Migration: drop `checklist_items`, rebuild `tasks` without priority (keeping start/due dates); add dated project phases and phase dependencies; create a General phase per project; seed `quadrant_slas`
 - [x] Task CRUD within phases, owner selection, start and due dates per task
@@ -1532,22 +1532,24 @@ a clearer card, roadmap blocks get borders, and a seed script builds a sample da
 back to a task), projects have a single owner, status is a stepped slider on a clearer card, and a
 sample database is one command away.
 
-### Phase 4: Views & Pausing (Weeks 13–15)
+### Phase 4: Views & Pausing
 
-- [ ] Task Board (Kanban) — per project and across projects
-- [ ] Eisenhower Overview — all tasks by quadrant, sorted by SLA due date, at-risk/breached highlighted
-- [ ] Team Overview — per-user workload (open tasks, tasks per quadrant, SLA compliance)
-- [ ] SLA presets editor in Settings (admins)
+- [ ] Personal (Per-User) Kanban Board — A new section on the left hand side-bar which re-uses the
+      existing code on the Roadmap view. Tasks added here should be separate from the Roadmap.
+      It should support moving tasks to and from the main Roadmap to your Personal Keban Board.
+- [ ] Team Overview — per-user workload (open tasks, tasks per project, SLA compliance)
+- [ ] Tagging support - ability to tag individual tasks with coloured tags.
+- [ ] Filters support in Kanban view by:
+      - Members
+      - Tags
+      - Completion status
 - [x] Settings — account, team management, invitations
-- [ ] Project pausing (§2.7): pause/resume API and dialog with slack preview, daily slip job with
-      catch-up, schedule-conflict flagging, paused task SLA clocks, hatched timeline bars. The
-      migration treats any project already "On hold" as paused from the day it runs.
-- [ ] Tests: slip before vs after start, catch-up after downtime, idempotent reruns, pinned
-      conflicts, SLA extension, resume doesn't pull back, undo of pause/resume
+- [ ] Search HUD - Search for tasks, tags, projects and phases.
 
-**Deliverable**: All six views from §5.1 are usable, and projects can be paused and resumed.
+**Deliverable**: A richer user experience for filtering individual tasks and Personal Kanban
+support.
 
-### Phase 5: Microsoft Entra SSO (Weeks 16–17)
+### Phase 5: Microsoft Entra SSO
 
 - [ ] Register app in Entra (client ID, tenant ID, redirect URI)
 - [ ] OIDC authorize + callback with PKCE, `state` and `nonce`
@@ -1558,7 +1560,7 @@ sample database is one command away.
 
 **Deliverable**: Users can sign in via Microsoft Entra SSO.
 
-### Phase 6: Polish & Animations (Weeks 18–19)
+### Phase 6: Polish & Animations
 
 - [x] Motion.dev spring animations on timeline
 - [x] Staggered dependent project shifts
@@ -1571,7 +1573,7 @@ sample database is one command away.
 
 **Deliverable**: A polished, delightful user experience.
 
-### Phase 7: Launch Prep (Week 20)
+### Phase 7: Launch Prep
 
 - [ ] E2E tests (Playwright) against the Docker image
 - [ ] Performance audit (Lighthouse; auto-shift benchmark with 100+ projects)
