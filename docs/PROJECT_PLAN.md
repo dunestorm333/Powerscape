@@ -19,7 +19,7 @@ forward automatically.
 | **Roadmap-first** | The primary view is a visual timeline, not a backlog. |
 | **Dependency-aware scheduling** | Moving a project auto-shifts all downstream projects. |
 | **Tasks inside projects** | Every project contains its own tasks with owners. |
-| **Eisenhower integration** | Every task is classified by urgency × importance, and each quadrant carries an SLA. |
+| **Eisenhower integration** | Every task is classified by urgency × importance, and each quadrant has an action. |
 | **Fluid & delightful** | Animations, micro-interactions, and sound-free joy. |
 | **Local-first data** | SQLite on disk; sync-ready architecture. |
 | **Secure access** | Local accounts + Microsoft Entra SSO. |
@@ -44,7 +44,7 @@ Q1 2026           Q2 2026           Q3 2026           Q4 2026
 - **Drag-to-move**: grab a project bar and slide it — dependent projects follow.
 - **Pinned projects**: a project can be pinned (`is_pinned`) so auto-shift never moves it; a shift that would violate a pinned project's constraints is reported as a conflict instead.
 - **Zoom levels**: quarter, month, week.
-- **Dates**: all dates are calendar dates (no time component) stored as ISO `YYYY-MM-DD`. Durations, shifts and SLAs are counted in working days using a working calendar (Mon–Fri by default, configurable per workspace). Projects, project phases and tasks all have dates; a phase's end date is the due date of its last task (§2.4).
+- **Dates**: all dates are calendar dates (no time component) stored as ISO `YYYY-MM-DD`. Durations and shifts are counted in working days using a working calendar (Mon–Fri by default, configurable per workspace). Projects, project phases and tasks all have dates; a phase's end date is the due date of its last task (§2.4).
 
 ### 2.2 Dependencies
 
@@ -71,7 +71,7 @@ The engine is a pure function in `packages/shared`, used by the frontend for liv
 Each project contains tasks:
 
 - Task fields: title, description, **singular owner**, status, **start date**, **due date**, **Eisenhower quadrant** (this replaces a separate priority field — see §2.6).
-- **Tasks have dates.** Each task has a start date and a due date, and must sit within its phase's date range. The phase's tasks are also the checklist that measures how far through it is. A task's SLA deadline is separate and derived from the SLA rules, not entered (§2.6); the due date is the plan, the SLA is the target.
+- **Tasks have dates.** Each task has a start date and a due date, and must sit within its phase's date range. The phase's tasks are also the checklist that measures how far through it is. A task's due date drives its **Due today** and **Overdue** status (§2.6).
 - Every task belongs to exactly one **project phase** (below). Phases are the project's checklists; tasks are the items on them. There are no separate per-task checklists.
 - Owners are users (local or Entra-identity-linked).
 - **Subscribers** assigned to the parent project are also assignable to each task (e.g. "review", "notify", "approve" roles).
@@ -115,7 +115,7 @@ of tasks that are ticked off as they're done (e.g. "Research", "Design", "Build"
   share of its date range already elapsed) is marked *behind*.
 - A phase can't be deleted while it still has tasks: move or delete them first (the delete
   dialog offers to move them to another phase).
-- Each task still has its own Eisenhower quadrant and SLA. Phases also have an escalating
+- Each task still has its own Eisenhower quadrant. Phases also have an escalating
   priority of their own (below).
 
 #### Phase escalation (approach to be decided)
@@ -146,15 +146,11 @@ handled by project dependencies, §2.2):
   the same "this will move N phases" confirmation and undo. Dragging a phase or editing its start date
   works like dragging a project bar. If a phase would be pushed past the project's end date,
   the dialog says so and offers to extend the project.
-- **SLA clocks of tasks in a blocked or not-yet-started phase don't run.** A task's SLA clock
-  starts at the latest of: when it's classified, when its phase becomes unblocked, and the
-  phase's start date. Nobody is penalised for waiting on another phase or for work that isn't
-  scheduled to begin yet.
 - Circular phase dependencies are rejected, using the same cycle check as projects.
 - When a phase becomes unblocked, the owners of its tasks are notified that they can start.
 - **Re-blocking.** If a predecessor becomes incomplete again (a task is added to it or a done
   task is reopened), the dependent phase shows as waiting again, but tasks already started or
-  finished there keep their status and SLA clocks; only tasks still in To do are held back.
+  finished there keep their status; only tasks still in To do are held back.
 
 ### 2.5 Subscribers
 
@@ -169,7 +165,7 @@ Every project has **subscribers** — users who are accountable or need visibili
 - Subscriber badges appear on the timeline and in project detail views.
 - **Notifications** go to subscribers at milestone events (project started, completed, delayed by auto-shift). MVP delivery is in-app (a `notifications` table + bell icon in the header); email is a post-MVP extension.
 
-### 2.6 Eisenhower Matrix + SLAs
+### 2.6 Eisenhower Matrix
 
 Every task is classified on the **Eisenhower Matrix** (Urgent × Important). The quadrant
 is the task's only priority: there is no separate low/medium/high/critical field.
@@ -177,95 +173,40 @@ is the task's only priority: there is no separate low/medium/high/critical field
 ```
                        Urgent          Not urgent
                   ┌───────────────┬───────────────┐
-    Important     │   Do First    │   Schedule    │
+    Important     │   Do          │   Backlog     │
                   ├───────────────┼───────────────┤
     Not important │   Delegate    │   Eliminate   │
                   └───────────────┴───────────────┘
 ```
 
-- Each task gets a quadrant label: **Do**, **Schedule**, **Delegate**, **Eliminate**. New tasks default to **Schedule**.
+- Each task gets a quadrant label: **Do**, **Backlog**, **Delegate**, **Eliminate**. New tasks default to **Backlog**.
 - Visual quadrant badges with color coding:
-  - 🔴 Do First (urgent + important)
-  - 🟡 Schedule (not urgent + important)
+  - 🔴 Do (urgent + important)
+  - 🟡 Backlog (not urgent + important)
   - 🔵 Delegate (urgent + not important)
   - ⚪ Eliminate (neither)
-- Users can drag tasks between quadrants to reclassify. Moving a task into **Delegate** prompts (optionally) to reassign its owner.
-- Dropping a task on **Eliminate** in the project view's quadrant dock deletes it: its card catches fire, with flames ringing it and an orange glow, chars and crumbles to ash, and is then deleted with the usual Undo toast and no confirmation. With reduced motion it is just deleted. (Reclassify in the task menu still sets Eliminate without deleting.)
+- Users can drag tasks between quadrants to reclassify. Each quadrant has an action:
+  - **Do** pins the task for its owner in a **Pinned** list at the top of the sidebar, across all
+    projects, ordered by due date (undated last). A task leaves the list when it is done, moved
+    out of Do, deleted or reassigned.
+  - **Backlog** is the default and is reserved for the backlog of personal tasks.
+  - **Delegate** always opens the reassignment dialog; the task only moves once another project
+    member is chosen, and the new owner is notified.
+  - **Eliminate**: dropping a task on it in the project view's quadrant dock deletes it. Its card
+    catches fire, with flames ringing it and an orange glow, chars and crumbles to ash, and is
+    then deleted with the usual Undo toast and no confirmation. With reduced motion it is just
+    deleted. (Reclassify in the task menu still sets Eliminate without deleting.)
+- The quadrant dock floats at the bottom centre of the project focus view.
 
-#### SLA presets
+#### Due status
 
-Each quadrant has an SLA: a target number of **working days** (per the working calendar)
-from the moment a task enters the quadrant until it is done.
+There are no SLAs. A task shows **Due today** on its due date and **Overdue** once that date has
+passed (in the workspace's time zone) until it is done, with an icon and text as well as colour
+(amber and red). Done tasks and tasks with no due date show nothing. The status appears on task
+cards and in task detail.
 
-| Quadrant | Preset SLA | Target |
-|----------|-----------|--------|
-| **Do** | 1 working day | Done |
-| **Delegate** | 3 working days | Done (by whoever it was handed to) |
-| **Schedule** | 10 working days | Done |
-| **Eliminate** | 20 working days | Done, deleted, or reclassified — a review deadline so these don't linger |
-
-- The presets ship as defaults. System admins can change them in Settings; a change applies to tasks classified afterwards (existing SLA due dates are kept).
-- **SLA clock**: starts when the task is created or moved into a quadrant (or, if its phase is blocked or hasn't reached its start date, when that changes — §2.4). Reclassifying restarts it with the new quadrant's SLA, so promoting Schedule → Do gives 1 working day from that moment.
-- **SLA due date** = `addWorkingDays(sla_started_at, sla_days)`. The UI shows the earlier of the SLA due date and the task's own due date as its effective deadline.
-- **SLA status** (shown on task cards, the matrix and the board):
-  - *On track* — more than 25% of the SLA left.
-  - *At risk* — on the SLA due date itself, or once 25% or less of the SLA's working days remain (whichever comes first).
-  - *Breached* — past the SLA due date and not done.
-  - *Met* / *Missed* — recorded when the task is marked done.
-- **Notifications**: the task owner is notified when a task becomes at risk; the owner and the project owner are notified when it breaches. A background job checks SLAs every 15 minutes.
-- Completed tasks keep their met/missed result for reporting (Team Overview shows SLA compliance per person).
-- Tasks in a **paused project** have their SLA clocks paused too (§2.7), and tasks in a
-  **blocked phase** don't start their SLA clock until the phase is unblocked (§2.4).
-
-### 2.7 Pausing Projects
-
-A project can be **paused** when work stops for a while (blocked, deprioritised, waiting on
-someone). A paused project doesn't freeze on the timeline; it **slips one working day for
-every working day it stays paused**, so the roadmap always shows when it can realistically
-finish, and its dependents slip with it.
-
-- **Pause = the "On hold" status.** Pausing sets the status to `on_hold` and remembers the
-  previous status; resuming restores it. Choosing "On hold" in the status menu runs the same
-  pause flow, so there is one concept, not two. Editors can pause and resume; completed and
-  archived projects can't be paused.
-- **Daily slip.** At the start of each working day (workspace timezone, `WORKSPACE_TIMEZONE`,
-  default UTC) a background job pushes every paused project back by one working day:
-  - *Not started yet* (today is before its start date): start and end both move one working day later.
-  - *In progress*: the start stays (work already happened) and the end moves one working day
-    later, so the remaining work keeps its length.
-  - The project's unfinished phases slip the same way (not started: start and end move;
-    in progress: only the end moves). Completed phases keep their dates.
-  - Dependents are then shifted with the normal auto-shift engine (§2.3), so FS/SS/FF links
-    and lags are respected exactly as for a manual move.
-  - The job records how far it has shifted each project (`pause_shifted_through`), so if the
-    server was down it catches up by the number of working days missed, and running it twice
-    on the same day does nothing.
-- **Pinned and completed projects never move.** A manual move that would push them is
-  refused, but a pause can't be refused by the passage of time. Instead the paused project and
-  any other movable dependents keep slipping, the pinned project stays put, and the violated
-  link is flagged as a **schedule conflict**: the arrow turns red on the timeline, both
-  projects show a conflict badge, and both owners are notified. Conflicts aren't stored: any
-  link whose constraint isn't met by the current dates is a conflict, so it clears as soon as
-  it's resolved (dates moved, link removed, or the project unpinned).
-- **Pause preview.** Before pausing, the dialog shows what will slip each day (this project
-  plus N dependents) and the **slack**: how many working days of pause are left before it
-  reaches a pinned or completed project ("Launch event is reached after 5 working days").
-- **Resuming** stops the slip. It does **not** pull anything back: the time really passed.
-  The project keeps its slipped dates; users can then drag it earlier if they catch up.
-- **While paused**, the project can still be edited and dragged manually; the daily slip
-  continues from wherever it is.
-- **Tasks**: SLA clocks of the project's open tasks pause too. Each slipped working day
-  also extends their `sla_due_date` by one working day, and no at-risk or breach
-  notifications are sent for them until the project resumes.
-- **Notifications**: members and subscribers are told when a project is paused and resumed
-  (with the total slip). Owners of dependent projects are told once, when the pause starts,
-  that their project will now slip a day per day, rather than every day.
-- **Timeline**: paused bars are drawn hatched with a pause icon, and the slipped portion
-  since pausing is shaded so the accumulated delay is visible. A "Paused N days" badge
-  shows in the label column.
-- **History**: pausing, resuming and each daily slip are written to the audit log
-  (`project_paused`, `project_resumed`, `project_pause_slipped`). Pause and resume can be
-  undone like other actions; the daily slips can't, because they reflect elapsed time.
+- **Notification**: the task owner gets one in-app notification on the morning a task becomes
+  overdue (`task_overdue`). A daily job sends it once per task and skips done and unowned tasks.
 
 ---
 
@@ -472,15 +413,11 @@ projects
 ├── name
 ├── description (TEXT)
 ├── color_tag (string)
-├── status (enum: planning, active, on_hold, completed, archived) — on_hold = paused (§2.7)
+├── status (enum: planning, active, on_hold, completed, archived)
 ├── start_date (date, NOT NULL)
 ├── predicted_end_date (date, NOT NULL) — CHECK(predicted_end_date >= start_date)
 ├── actual_end_date (date, nullable) — set when status = completed
 ├── is_pinned (boolean, default false) — auto-shift never moves pinned projects
-├── paused_at (timestamp, nullable)    — set while paused (status = on_hold); §2.7
-├── paused_by (FK → users, nullable)
-├── status_before_pause (enum, nullable) — restored on resume
-├── pause_shifted_through (date, nullable) — last working day the daily slip was applied
 ├── created_at
 └── updated_at
 
@@ -505,14 +442,8 @@ tasks
 ├── start_date (date, NOT NULL)           — on or after the phase's start_date
 ├── due_date (date, NOT NULL)             — CHECK(due_date >= start_date); the latest due_date in
 │                                          a phase is that phase's end_date (kept in sync by the service layer)
-├── eisenhower_quadrant (enum: do, schedule, delegate, eliminate; default schedule)
+├── eisenhower_quadrant (enum: do, backlog, delegate, eliminate; default backlog)
 ├── quadrant_set_at (timestamp, NOT NULL) — when the task entered its quadrant
-├── sla_started_at (timestamp, nullable)  — SLA clock start: latest of quadrant_set_at, the phase
-│                                          unblocking and the phase's start date; NULL until then
-├── sla_due_date (date, nullable)        — sla_started_at + that quadrant's SLA (working days);
-│                                          NULL until the clock starts
-├── sla_breached_at (timestamp, nullable) — set by the SLA job; drives breach notifications
-├── sla_met (boolean, nullable)          — set when status becomes done
 ├── completed_at (timestamp, nullable)   — set when status becomes done (no task dates otherwise)
 ├── created_at
 └── updated_at
@@ -533,7 +464,7 @@ project_phases (each phase is a checklist of tasks)
 │                                          (escalation fields, if any, are added once the
 │                                          approach in §13 is decided)
 ├── unblocked_at (timestamp, nullable)   — when its last predecessor completed; drives
-│                                          SLA starts and "you can start" notifications
+│                                          "you can start" notifications
 ├── created_at
 └── updated_at
 
@@ -544,12 +475,6 @@ phase_dependencies (finish → start, within one project)
 ├── CHECK(source_phase_id <> target_phase_id)
 └── UNIQUE(source_phase_id, target_phase_id)
      (same-project and no-cycles rules are enforced by the service layer)
-
-quadrant_slas (SLA presets; one row per quadrant, editable by system admins)
-├── quadrant (PK, enum: do, schedule, delegate, eliminate)
-├── target_working_days (integer, > 0) — presets: do 1, delegate 3, schedule 10, eliminate 20
-├── updated_by (FK → users, nullable)
-└── updated_at
 
 project_members (join table — access control)
 ├── project_id (FK → projects, ON DELETE CASCADE)
@@ -575,7 +500,7 @@ task_subscribers (per-task overrides of project subscribers)
 notifications
 ├── id (PK)
 ├── user_id (FK → users, ON DELETE CASCADE)  — recipient
-├── type (enum: project_started, project_completed, project_delayed, phase_unblocked, project_paused, project_resumed, project_schedule_conflict, task_sla_at_risk, task_sla_breached, ...)
+├── type (enum: project_started, project_completed, project_delayed, phase_unblocked, project_schedule_conflict, task_overdue, ...)
 ├── entity_type
 ├── entity_id
 ├── payload (JSON)
@@ -597,7 +522,7 @@ audit_log (also backs undo)
 
 #### Access rules
 
-- **System admins** can see and manage everything, including the SLA presets.
+- **System admins** can see and manage everything.
 - A project's **owner** is always treated as a project `admin` (stored as a `project_members` row, kept in sync on ownership change).
 - **Project members** get access by role: `viewer` reads, `editor` edits projects, project phases (including phase dependencies) and tasks, `admin` also manages members, subscribers and project dependencies.
 - **Subscribers** get read access to the project and receive notifications, but no edit rights unless they are also members.
@@ -615,10 +540,10 @@ Effective subscribers = project subscribers − task rows with `is_excluded = tr
 > columns, and it has a `checklist_items` table. Phase 3 adds a migration that drops
 > `checklist_items` and **rebuilds** `tasks` with the columns above, keeping `start_date` and
 > `due_date` (SQLite can't drop columns used in a table CHECK). It also creates `project_phases`
-> (with dates) and `phase_dependencies`, adds an index on `sla_due_date` for the SLA job, creates
+> (with dates) and `phase_dependencies`, creates
 > a **General** phase for each existing project starting on the earlier of the project's start
 > date and its earliest existing task start (so no converted task starts before its phase), moves
-> existing tasks into it (migration `003` converts them), and creates and seeds `quadrant_slas`.
+> existing tasks into it (migration `003` converts them); the SLA columns and table it added were dropped again in Phase 3.7.
 
 The full DDL, with indexes on every foreign key, is the first migration:
 `backend/src/db/migrations/001_init.sql`. Later schema changes are new numbered
@@ -633,11 +558,10 @@ migrations in the same folder, applied automatically at startup.
 | View | Description |
 |------|-------------|
 | **Roadmap (Timeline)** | Primary view — horizontal scrollable Gantt chart with project bars, dependency arrows, and drag handles. Each project row is a label block to the left of its bar: colour dot, title, and up to three lines of description when one is set (§2.1). |
-| **Project Focus** | Opening a project zooms its bar out into a large panel over the roadmap, in the project's colour, with the roadmap dimmed and desaturated behind it (§5.5). Shows the project's phases laid out across its dates, each with its tasks as a checklist (progress bar and percentage, "Waiting on" badges, phase dependencies, quadrant badges, SLA status), overall project progress, the project's Eisenhower grid, and an inspector for details, members, **subscribers (project + task level)** and project dependencies. Replaces a separate project page. |
+| **Project Focus** | Opening a project zooms its bar out into a large panel over the roadmap, in the project's colour, with the roadmap dimmed and desaturated behind it (§5.5). Shows the project's phases laid out across its dates, each with its tasks as a checklist (progress bar and percentage, "Waiting on" badges, phase dependencies, quadrant badges, due status), overall project progress, the project's Eisenhower grid, and an inspector for details, members, **subscribers (project + task level)** and project dependencies. Replaces a separate project page. |
 | **Task Board** | Kanban-style board filtered by project or across all projects. |
-| **Eisenhower Matrix** | Dedicated quadrant view of all your tasks (filterable by project/owner), sorted within each quadrant by SLA due date, with at-risk and breached tasks highlighted. |
-| **Team Overview** | Per-user workload view (open tasks assigned, tasks per quadrant, SLA compliance). |
-| **Settings** | Account, appearance, SSO configuration, team management, SLA presets (admins). |
+| **Team Overview** | Per-user workload view (open tasks assigned, tasks per project). |
+| **Settings** | Account, appearance, SSO configuration, team management. |
 
 ### 5.2 Interaction Design
 
@@ -675,23 +599,6 @@ Dependent projects (B, C) animate forward with staggered delays
 An "Undo" toast reverts the whole move in one click
 ```
 
-#### Pausing a Project
-
-```
-User clicks Pause (project page or the bar's menu), or sets status to On hold
-  ↓
-Pause dialog: "Each working day paused pushes this project and N dependents back
-one day. Launch event (pinned) is reached after 5 working days."
-  ↓
-On confirm, the bar turns hatched with a pause icon
-  ↓
-Each working day, the bar (and dependents) slide one day later; the slipped
-portion is shaded and the label shows "Paused N days"
-  ↓
-Resume: hatching clears, dates stay where they slipped to; toast summarises
-the total slip with Undo (reverts the resume, not the slip)
-```
-
 #### Project Phases
 
 ```
@@ -717,9 +624,9 @@ User drags a task card between quadrants
   ↓
 Spring animation follows the cursor
   ↓
-On drop, reclassify, restart the SLA clock, and re-sort by SLA due date
+On drop, reclassify and re-sort by due date
   ↓
-Dropping into Delegate offers to reassign the owner
+Dropping into Delegate opens the reassignment dialog; dropping into Do pins the task
   ↓
 Subtle haptic-style visual feedback (color pulse)
 ```
@@ -767,10 +674,10 @@ App
 │       │   ├── ProjectPhases
 │       │   │   └── ProjectPhase (a checklist: dates, ProgressBar, blocked state, drag to reorder)
 │       │   │       ├── PhaseDependencies ("Waiting on" chips, add/remove links)
-│       │   │       └── TaskRow (checkbox; QuadrantBadge, SlaStatus, owner; expands to TaskDetail)
+│       │   │       └── TaskRow (checkbox; QuadrantBadge, DueStatus, owner; expands to TaskDetail)
 │       │   ├── EisenhowerMatrix (this project's tasks)
 │       │   │   ├── DoQuadrant
-│       │   │   ├── ScheduleQuadrant
+│       │   │   ├── BacklogQuadrant
 │       │   │   ├── DelegateQuadrant
 │       │   │   └── EliminateQuadrant
 │       │   └── MembersPanel
@@ -779,10 +686,8 @@ App
 │       │       ├── TaskSubscribers (inherited + per-task overrides)
 │       │       └── SubscriberBadge (with role indicator)
 │       ├── TaskBoard (Kanban)
-│       ├── EisenhowerOverview (all tasks, reuses EisenhowerMatrix)
 │       └── Settings
-│           └── SlaPresetsPanel (admins)
-└── Modals (Add Project, Add Task, Confirm Shift, Pause Project, Assign Subscriber, etc.)
+└── Modals (Add Project, Add Task, Confirm Shift, Assign Subscriber, etc.)
 ```
 
 ### 5.5 Project Focus View
@@ -822,7 +727,7 @@ wide), leaving a sliver of dimmed roadmap visible around it as context and as th
 target to close. Inside:
 
 - **Header** (project colour): name, status, dates, owner, overall progress (bar + "64%"),
-  paused/pinned/conflict badges, phase-escalation summary, and actions (Pause, Edit,
+  pinned/conflict badges, phase-escalation summary, and actions (Edit,
   Archive, Close).
 - **Phase canvas** (the main area, most of the space): the project's **tasks are overlaid on
   the project, grouped within their phase**:
@@ -834,7 +739,7 @@ target to close. Inside:
   - Phase column header: name, dates, progress bar and percentage, escalation indicator,
     and a lock with "Waiting on …" when blocked. Phase dependency arrows connect columns.
   - The column body is the phase's checklist: task cards with a checkbox, title, quadrant
-    badge, owner avatar and SLA chip, an inline "Add task" at the bottom, and drag to reorder
+    badge, owner avatar and due status, an inline "Add task" at the bottom, and drag to reorder
     or move tasks between phases.
 - **Inspector** (right side, collapsible): Details, Members, Subscribers, Project
   dependencies and Activity as tabs, so secondary information is a click away without
@@ -857,7 +762,7 @@ detail sheet inside the panel, and the phase canvas behind it defocuses. Closing
   Back/Forward and links work. The roadmap is rendered underneath these routes rather than
   being a separate page.
 - Data in the panel and in the roadmap is the same cache, so changes made inside the panel
-  (dates, progress, pausing) are already reflected on the bar it closes back into.
+  (dates, progress) are already reflected on the bar it closes back into.
 - **Tablet:** the panel goes full-screen with a smaller inset. **Mobile:** a full-screen sheet
   that slides up (no zoom), read-only per §9 Phase 6.
 
@@ -898,10 +803,6 @@ PROJECTS
   POST   /api/projects/:id/move/preview   → dry run: returns changes + conflicts, writes nothing
   POST   /api/projects/:id/move           → apply move + auto-shift in one transaction
                                             (rejected with 409 if the preview's conflicts remain)
-  POST   /api/projects/:id/pause/preview  → daily slip impact: dependents affected, slack before a
-                                            pinned/completed project is reached
-  POST   /api/projects/:id/pause          → editor; status → on_hold, starts the daily slip
-  POST   /api/projects/:id/resume         → editor; restores previous status, stops the slip
 
 DEPENDENCIES
   POST   /api/projects/:id/dependencies   → add
@@ -929,19 +830,16 @@ TASKS
   GET    /api/projects/:projectId/tasks
   POST   /api/projects/:projectId/tasks       → phaseId and startDate/dueDate required (within the
                                                 phase's start); quadrant optional (default
-                                                schedule); SLA computed (or deferred if blocked)
+                                                backlog)
   POST   /api/tasks/:id/dates/preview         → a due-date change that moves the phase end: returns
                                                 dependent phases that would shift / project extension
-  PATCH  /api/tasks/:id                       → changing quadrant restarts the SLA clock; phaseId /
+  PATCH  /api/tasks/:id                       → changing quadrant (Do pins it, Delegate needs a new owner); phaseId /
                                                 orderIndex move it; startDate/dueDate move the phase
                                                 end if it was the last task; can't leave To do while blocked
   DELETE /api/tasks/:id
-  GET    /api/tasks?quadrant=&projectId=&ownerId=&sla=at_risk|breached
-                                              → cross-project list for the Eisenhower overview
-
-SLA PRESETS
-  GET    /api/sla-presets                     → current target per quadrant
-  PUT    /api/sla-presets                     → system admin; applies to future classifications
+  GET    /api/tasks/pinned                   → the signed-in user's pinned (Do) tasks
+  GET    /api/tasks?quadrant=&projectId=&ownerId=
+                                              → cross-project task list
 
 TEAM
   GET    /api/users
@@ -1148,7 +1046,7 @@ powerscape/
 │       │   ├── calendar.ts      # Working-day arithmetic
 │       │   ├── subscribers.ts  # Inheritance resolution (project → task)
 │       │   ├── phases.ts        # Phase progress, blocked state, phase-level scheduling
-│       │   └── eisenhower.ts    # Quadrants, SLA presets, SLA due date + status
+│       │   └── eisenhower.ts    # Quadrants, due status
 │       └── package.json
 │
 ├── frontend/                    # React + TypeScript app
@@ -1158,7 +1056,7 @@ powerscape/
 │   │   │   ├── projects/        # ProjectFocusOverlay, FocusPanel, FocusBackdrop, Inspector
 │   │   │   ├── tasks/           # TaskCard, TaskList
 │   │   │   ├── phases/          # ProjectPhases, ProjectPhase, PhaseDependencies, TaskRow
-│   │   │   ├── eisenhower/      # EisenhowerMatrix, QuadrantBadge, SlaStatus
+│   │   │   ├── eisenhower/      # EisenhowerMatrix, QuadrantBadge, DueStatus
 │   │   │   ├── subscribers/    # SubscribersPanel, ProjectSubscribers,
 │   │   │   │   │               #   TaskSubscribers, SubscriberBadge
 │   │   │   ├── auth/            # LoginForm, SSOButton
@@ -1200,10 +1098,9 @@ powerscape/
 │   │   │   └── errorHandler.ts
 │   │   ├── services/            # Business logic
 │   │   │   ├── moveService.ts   # Calls shared scheduler, writes in one transaction
-│   │   │   ├── pauseService.ts  # Pause/resume + daily slip job (catch-up aware, idempotent)
 │   │   │   ├── authService.ts
 │   │   │   ├── notificationService.ts
-│   │   │   ├── slaService.ts    # Every 15 min: flag at-risk/breached tasks, notify
+│   │   │   ├── overdueJob.ts    # Daily: notify owners of newly overdue tasks
 │   │   │   ├── backupService.ts # Scheduled db.backup()
 │   │   │   └── projectService.ts
 │   │   ├── db/                  # Database layer
@@ -1238,8 +1135,9 @@ Tests are written alongside each feature, not saved for the end: every phase's
 deliverable includes passing unit/integration tests for what it adds, and CI runs
 them (plus a Docker build) on every push from Phase 1.
 
-The scope grew to include subscribers, notifications, undo, all six views, project phases
-with dependencies and project pausing, so the timeline is **20 weeks** (up from 16).
+The scope grew to include subscribers, notifications, undo, project phases with dependencies,
+a personal Kanban board and task tags. Phases no longer carry week ranges, so there is no
+fixed schedule.
 
 ### Phase 1: Foundation
 
@@ -1276,6 +1174,7 @@ with dependencies and project pausing, so the timeline is **20 weeks** (up from 
       extend-project and dependent-phase shift prompts when it changes, shift a whole phase
 - [x] Eisenhower quadrant per task with drag-to-reclassify (Delegate offers reassignment)
 - [x] SLA presets, SLA due date/status, background SLA job with at-risk and breach notifications
+      *(all removed again in Phase 3.7)*
 - [x] Project phases as checklists: create/rename/reorder/delete, start date (end date derived from tasks), progress bar
       (done ÷ total), project roll-up, drag tasks within and between phases
 - [ ] Phase escalation (approach to be decided first — §13)
@@ -1430,7 +1329,7 @@ Delegate hands the task to someone else, and Eliminate (unchanged) burns and del
 quadrant dock also moves to float at the bottom of the focus view, where it reads as a drop target.
 
 - [x] Remove SLAs: quadrants no longer carry an SLA. The SLA due date and status, the SLA clock
-      (including its deferred start for blocked phases and its pause for paused projects), the
+      (including its deferred start for blocked phases), the
       SLA presets (`quadrant_slas`), the presets endpoint, the background SLA job and its at-risk
       and breach notifications all go. A new migration drops the SLA columns and table, keeping
       every task and its quadrant (earlier migrations are never edited). Existing SLA
@@ -1438,7 +1337,7 @@ quadrant dock also moves to float at the bottom of the focus view, where it read
 - [x] Due status: a task shows **Due today** on its due date and **Overdue** once that date has
       passed, in the workspace's time zone, until it is done. Otherwise it shows nothing extra,
       and a task with no due date never shows either. The status sits where the SLA status was
-      (task cards, task detail, and later the matrix and board), with Overdue in red and Due today
+      (task cards and task detail), with Overdue in red and Due today
       in amber, each with an icon and text, never colour alone. Done tasks show no status
 - [x] Overdue notification: the task owner gets one in-app notification on the morning a task
       becomes overdue, replacing the SLA breach notification; there is no "at risk" warning.
@@ -1532,19 +1431,28 @@ a clearer card, roadmap blocks get borders, and a seed script builds a sample da
 back to a task), projects have a single owner, status is a stepped slider on a clearer card, and a
 sample database is one command away.
 
-### Phase 4: Views & Pausing
+### Phase 4: Personal Board, Tags & Search
 
 - [ ] Personal (Per-User) Kanban Board — A new section on the left hand side-bar which re-uses the
       existing code on the Roadmap view. Tasks added here should be separate from the Roadmap.
-      It should support moving tasks to and from the main Roadmap to your Personal Keban Board.
-- [ ] Team Overview — per-user workload (open tasks, tasks per project, SLA compliance)
+      It should support moving tasks to and from the main Roadmap to your Personal Kanban Board.
+- [ ] Team Overview — per-user workload (open tasks, tasks per project)
 - [ ] Tagging support - ability to tag individual tasks with coloured tags.
 - [ ] Filters support in Kanban view by:
       - Members
       - Tags
       - Completion status
 - [x] Settings — account, team management, invitations
-- [ ] Search HUD - Search for tasks, tags, projects and phases.
+- [ ] Search HUD - Search for tasks, tags, projects and phases. It lives in the header as a
+      search box and expands out into a results panel beneath it, like VS Code's search bar:
+      results are grouped by type (tasks, tags, projects, phases) and update as you type, the
+      arrow keys move through them, Enter opens the highlighted one and Esc closes the panel.
+      Opening a result goes to it: a task or phase opens in its project's focus view, a project
+      opens its focus view, and a tag applies it as a filter. The panel only shows what the user
+      can access
+- [ ] Tests: personal tasks stay off the Roadmap, moving a task to and from the board (and its
+      undo), tags create/assign/remove, each Kanban filter alone and combined, Team Overview
+      counts (open tasks, tasks per project), search across tasks, tags, projects and phases
 
 **Deliverable**: A richer user experience for filtering individual tasks and Personal Kanban
 support.
@@ -1597,7 +1505,6 @@ support.
 | Focus-view backdrop effect is janky on large roadmaps or low-end devices | Medium | Low | Blur dropped, so the backdrop only dims and desaturates (a cheap per-pixel filter on a single fixed element; done). Still to do: pause roadmap animations while defocused; fall back to dim only when the OS asks to reduce transparency or the first transition drops frames; test with a few hundred seeded projects and DevTools CPU throttling before closing. Reduced-motion users get cross-fades (done) |
 | Entra SSO configuration complexity | Medium | High | Provide clear setup wizard; fallback to local auth |
 | Entra account takeover via email matching | High | Medium | Match identities on (`tid`, `oid`) only; explicit linking (§7.3) |
-| Forgotten paused projects silently push the roadmap back | Medium | Medium | Pause preview shows slack; dependent owners are notified at pause; "Paused N days" badge; pinned projects are never moved and clashes are flagged as conflicts |
 | Auto-shift cascading too far | High | Low | Show "this will move N projects" preview and require confirmation; one-click undo. (No depth cap: a cap would leave constraints violated.) |
 
 ---
@@ -1627,6 +1534,8 @@ support.
 - [ ] **Mobile app** — React Native wrapper
 - [ ] **Custom views** — User-defined dashboard widgets
 - [ ] **File attachments** — Attach documents/images to tasks
+- [ ] **Shared task board** — Kanban per project and across projects (dropped from Phase 4 in
+      favour of the personal board)
 - [ ] **Time tracking** — Log actual hours per task (tasks have no estimates; progress is task-count based)
 
 ---
@@ -1637,11 +1546,11 @@ support.
   approaches and tasks remain open? To decide before Phase 3:
   - the inputs and how they combine (time left vs. progress, open task count vs. share open);
   - the escalation levels and how they appear (badge, colour, sorting, timeline);
-  - what escalation triggers, if anything (notifications, effects on task quadrants or SLAs);
-  - how it behaves for blocked phases, paused projects, and phases already past their end date.
+  - what escalation triggers, if anything (notifications, effects on task quadrants or due status);
+  - how it behaves for blocked phases and phases already past their end date.
 
 - **Working calendar**: is a single workspace-wide calendar enough, or do holidays
-  and per-user availability matter for phase dates and SLA deadlines?
+  and per-user availability matter for phase dates and due dates?
 
 - **Multiple teams / roadmaps**: should one workspace hold several roadmaps (e.g. one per
   team), and how do they relate? The sidebar's lower area is reserved for a switcher. To decide:
@@ -1649,12 +1558,21 @@ support.
     join it, versus the current project membership and roles;
   - whether projects live in exactly one roadmap, and whether dependencies, phase dependencies
     and subscribers can cross roadmaps (the scheduler assumes one project graph today);
-  - whether the working calendar, SLA presets and invitations are per roadmap or workspace-wide;
-  - how the Eisenhower, board and Team Overview views scope: current roadmap or all of mine;
+  - whether the working calendar and invitations are per roadmap or workspace-wide;
+  - how the personal board and Team Overview views scope: current roadmap or all of mine;
   - how the switcher looks, and whether the roadmap URL carries the roadmap.
 
 ## 14. Decisions
 
+- **2026-10-30 — Phase 4 is re-scoped to a personal Kanban board, tags, filters and search.**
+  Phase 4 now holds a per-user Kanban board in the sidebar (separate from the Roadmap, tasks can
+  move between them), the Team Overview, coloured task tags, Kanban filters (members, tags,
+  completion) and a Search HUD. The shared task board moved to §12. Week ranges were removed
+  from every phase heading.
+- **2026-10-30 — Project pausing, the Eisenhower overview and SLA compliance are cancelled.**
+  Pausing (§2.7), the cross-project Eisenhower matrix view, the SLA presets editor and SLA
+  compliance in the Team Overview will not be built. "On hold" stays as an ordinary status that
+  moves nothing. The Eisenhower grid inside the project focus view is unaffected.
 - **2026-10-30 — A sub-task can be promoted to a task.** It stays in its phase, sits right after
   its former parent, keeps its fields and takes the parent's dates so no phase date moves. Added
   to Phase 3.8, which was otherwise built, so it now has an open item.
@@ -1693,16 +1611,15 @@ support.
 - **2026-10-27 — Timeline rows are taller and show the project description.** The label column now shows the description below the title, wrapping over several lines — longer text fades with an ellipsis, with the full description in the focus panel (§2.1).
 - **2026-10-26 — Eisenhower quadrants replace task priority.** Quadrants live on tasks
   (not checklist items), and the separate `priority` field is dropped, so there is one
-  prioritisation system. Each quadrant has a preset SLA (§2.6): Do 1, Delegate 3,
-  Schedule 10, Eliminate 20 working days, editable by admins.
-- **2026-10-26 — Projects can be paused.** Pausing reuses the On hold status and slips the
-  project one working day per working day paused (the start too if it hasn't started),
-  shifting dependents through auto-shift. Resuming stops the slip without pulling dates
-  back. Pinned projects are never moved; clashes become flagged schedule conflicts (§2.7).
+  prioritisation system. ~~Each quadrant has a preset SLA: Do 1, Delegate 3,
+  Schedule 10, Eliminate 20 working days, editable by admins.~~ Superseded 2026-10-29 (SLAs removed).
+- **2026-10-26 — ~~Projects can be paused.~~** ~~Pausing reuses the On hold status and slips the
+  project one working day per working day paused, shifting dependents through auto-shift.~~
+  Cancelled 2026-10-30 (above).
 - **2026-10-26 — Tasks live in project phases (first called groups), and phases can depend on each other.** Each project's
   tasks are organised into phases that act as separate checklists; per-task checklists are
   dropped. Phases can depend on other phases in the same project (finish → start): blocked
-  phases can't start their tasks, their SLA clocks wait, and their dates shift with the
+  phases can't start their tasks, and their dates shift with the
   shared scheduler (§2.4). Phase 3 grows by a week; the timeline is now 20 weeks.
 - **2026-10-26 — Dates live on phases; tasks measure progress.** ~~Only projects and project
   phases have start/end dates; tasks have none.~~ Superseded 2026-10-28 (below). A phase's

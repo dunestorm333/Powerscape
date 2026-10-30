@@ -31,8 +31,8 @@ Phases 1–3 of the plan (except phase escalation):
 - Light, dark and device themes saved per user
 - Admin settings: invitations, roles, deactivation
 
-Phase escalation, the board / Eisenhower / team views, 
-project pausing and Microsoft Entra SSO are still to come.
+Phase escalation, the personal Kanban board, the team view, tags, search
+and Microsoft Entra SSO are still to come.
 
 ## Repository layout
 
