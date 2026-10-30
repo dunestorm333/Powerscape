@@ -1,7 +1,7 @@
 import type { z } from "zod";
-import type { ISODate } from "./calendar.js";
+import type { ISODate, LocalDateTime } from "./calendar.js";
 import type { DueStatus, Quadrant } from "./eisenhower.js";
-import type { PhaseDateChange, Progress, TaskDateChange, TaskStatus } from "./phases.js";
+import type { PhaseDateChange, Progress, ReminderChange, TaskStatus } from "./phases.js";
 import type { Conflict, DateChange, DependencyType, ProjectId } from "./scheduler.js";
 import type {
   notificationType,
@@ -21,8 +21,8 @@ export interface PhaseDTO {
   name: string;
   description: string;
   orderIndex: number;
-  startDate: ISODate;
-  /** Derived: the latest task due date, or null while the phase has no tasks. */
+  /** The phase's own dates; both null on the personal board, whose phases have none. */
+  startDate: ISODate | null;
   endDate: ISODate | null;
   unblockedAt: string | null;
   progress: Progress;
@@ -52,30 +52,25 @@ export interface TaskDTO {
   title: string;
   description: string;
   status: TaskStatus;
-  startDate: ISODate;
-  dueDate: ISODate;
   quadrant: Quadrant;
   quadrantSetAt: string;
-  /** Due today / overdue in the workspace's time zone; null when neither (or done). */
+  /**
+   * The reminder, "YYYY-MM-DDTHH:mm" in the workspace's time zone. Null when none; always null
+   * for sub-tasks.
+   */
+  reminderAt: LocalDateTime | null;
+  /** Due today / overdue from the reminder in the workspace's time zone; null when neither (or done). */
   dueStatus: DueStatus;
   completedAt: string | null;
   /** Ids of the task's tags (§Phase 4); resolve names and colours from GET /api/tags. */
   tagIds: number[];
-  /** Linked-duplicate group (§Phase 4 revision 3); null when the card isn't linked. */
-  linkGroupId: number | null;
   /**
-   * The task whose id the card's sub-tasks use as `parentId`: the card's own id when not linked,
-   * otherwise the group's holder. A card's sub-tasks are the tasks with `parentId === subtaskHolderId`.
+   * Stacked card: the id shared by the two tasks drawn in one card (and moved together); null for
+   * an ordinary task. At most two tasks share one.
    */
-  subtaskHolderId: number;
-  /** The other members of the link group (ascending ids); [] when not linked. */
-  linkedTaskIds: number[];
-  /**
-   * For a sub-task shared by a linked group: each member card's own status of it (one entry per
-   * member including the holder, ascending taskId). `status`/`completedAt` above are the holder's.
-   * [] for everything else.
-   */
-  cardStatuses: { taskId: number; status: TaskStatus; completedAt: string | null }[];
+  stackId: number | null;
+  /** The other task of the stacked card; null when not stacked. The lower orderIndex is drawn on top. */
+  stackedWithId: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -146,7 +141,8 @@ export interface PhaseListDTO {
 export interface PhaseMoveResultDTO {
   /** The moved phase first, then shifted dependents in schedule order. */
   phaseChanges: PhaseDateChange[];
-  taskChanges: TaskDateChange[];
+  /** Reminders carried along by the phases that moved (open tasks only). */
+  reminderChanges: ReminderChange[];
   /** True when the move pushes a phase past the project's end, so the UI offers to extend it. */
   exceedsProjectEnd: boolean;
   /** Set when the move was applied; pass to the undo endpoint. */
@@ -226,9 +222,9 @@ export interface MoveResultDTO {
   /** The moved project first, then shifted dependents in schedule order. */
   changes: ProjectChangeDTO[];
   conflicts: Conflict[];
-  /** Phases whose start dates move with the shifted projects (all projects in `changes`). */
+  /** Phases whose dates move with the shifted projects (all projects in `changes`). */
   shiftedPhases: number;
-  /** Open (not done) tasks whose dates move with them; done tasks keep their dates. */
+  /** Open (not done) tasks whose reminder moves with them; done tasks keep theirs. */
   shiftedTasks: number;
   /** Set when the move was applied; pass to the undo endpoint. */
   batchId?: string;

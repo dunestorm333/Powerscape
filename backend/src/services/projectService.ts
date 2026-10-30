@@ -31,6 +31,7 @@ export interface ProjectRow {
   start_date: string;
   predicted_end_date: string;
   actual_end_date: string | null;
+  personal_owner_id: number | null;
   is_pinned: number;
   created_at: string;
   updated_at: string;
@@ -108,16 +109,6 @@ export function listProjects(db: DB, user: UserRow, includeArchived: boolean): P
         .all() as { project_id: number; total: number; done: number }[]
     ).map((c) => [c.project_id, { ...c }]),
   );
-  // A sub-task shared by linked cards counts once per card, each with that card's own status.
-  for (const e of db
-    .prepare("SELECT s.project_id, COUNT(*) AS total, SUM(c.status = 'done') AS done FROM subtask_card_status c JOIN tasks s ON s.id = c.subtask_id GROUP BY s.project_id")
-    .all() as { project_id: number; total: number; done: number }[]) {
-    const c = counts.get(e.project_id);
-    if (c) {
-      c.total += e.total;
-      c.done += e.done;
-    }
-  }
   const projects: ProjectListItemDTO[] = rows.map((r) => {
     const c = counts.get(r.id);
     return { ...toProjectDTO(r, r.my_role), progress: progressOf(c?.done ?? 0, c?.total ?? 0) };
@@ -183,7 +174,7 @@ export function createProject(db: DB, user: UserRow, input: ProjectCreateInput):
     // The owner is always a project admin; so is the creator, so they can keep managing it.
     upsertMember(db, id, ownerId, "admin");
     if (user.id !== ownerId) upsertMember(db, id, user.id, "admin");
-    createGeneralPhase(db, id, data.startDate);
+    createGeneralPhase(db, id, data.startDate, data.predictedEndDate);
     const row = getProjectRow(db, id);
     writeAudit(db, user.id, randomUUID(), "project_created", "project", id, null, toProjectDTO(row, "admin"));
     return toProjectDTO(row, requireProjectRole(db, user, id, "viewer"));

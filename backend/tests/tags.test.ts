@@ -32,7 +32,7 @@ async function mkTask(extra: Record<string, unknown> = {}): Promise<TaskDTO> {
   const res = await as(ctx, ctx.admin, {
     method: "POST",
     url: `/api/projects/${pid}/tasks`,
-    payload: { phaseId, title: "T", startDate: "2030-01-07", dueDate: "2030-01-10", ...extra },
+    payload: { phaseId, title: "T", ...extra },
   });
   return (res.json() as { task: TaskDTO }).task;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BAR_H, BAR_Y, BLOCK_PAD, blockHeight, layoutRows, PHASE_ROW_H, PHASES_PAD, phaseGeometry, phaseLineTop, phasesWithTasks, ROW_H, SUMMARY_LINES } from "./timelineRows";
+import { BAR_H, BAR_Y, BLOCK_PAD, blockHeight, layoutRows, PHASE_ROW_H, PHASES_PAD, phaseGeometry, phaseLineTop, phasesWithDates, ROW_H, SUMMARY_LINES } from "./timelineRows";
 import { Scale } from "./timelineScale";
 
 describe("layoutRows", () => {
@@ -33,16 +33,12 @@ describe("layoutRows", () => {
 describe("phaseGeometry", () => {
   const scale = new Scale({ start: "2026-01-01", end: "2026-03-01" }, "week"); // 32 px/day
 
-  it("spans the phase's start to its derived end, inclusive", () => {
-    expect(phaseGeometry(scale, { startDate: "2026-01-05", endDate: "2026-01-09" })).toEqual({ kind: "bar", x: 4 * 32, width: 5 * 32 });
-  });
-
-  it("shows an empty phase as a marker in the middle of its start day", () => {
-    expect(phaseGeometry(scale, { startDate: "2026-01-05", endDate: null })).toEqual({ kind: "marker", x: 4 * 32 + 16 });
+  it("spans the phase's start to its end, inclusive", () => {
+    expect(phaseGeometry(scale, { startDate: "2026-01-05", endDate: "2026-01-09" })).toEqual({ x: 4 * 32, width: 5 * 32 });
   });
 
   it("never draws a negative width", () => {
-    expect(phaseGeometry(scale, { startDate: "2026-01-05", endDate: "2026-01-02" })).toEqual({ kind: "bar", x: 128, width: 32 });
+    expect(phaseGeometry(scale, { startDate: "2026-01-05", endDate: "2026-01-02" })).toEqual({ x: 128, width: 32 });
   });
 });
 
@@ -57,13 +53,13 @@ describe("blockHeight", () => {
   });
 });
 
-describe("phasesWithTasks", () => {
-  it("drops phases that have no tasks (no end date)", () => {
+describe("phasesWithDates", () => {
+  it("drops phases without dates (the personal board's)", () => {
     const phases = [
-      { id: 1, endDate: "2030-01-11" },
-      { id: 2, endDate: null },
-      { id: 3, endDate: "2030-01-18" },
+      { id: 1, startDate: "2030-01-04", endDate: "2030-01-11" },
+      { id: 2, startDate: null, endDate: null },
+      { id: 3, startDate: "2030-01-14", endDate: "2030-01-18" },
     ];
-    expect(phasesWithTasks(phases).map((p) => p.id)).toEqual([1, 3]);
+    expect(phasesWithDates(phases).map((p) => p.id)).toEqual([1, 3]);
   });
 });

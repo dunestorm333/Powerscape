@@ -5,7 +5,6 @@ import { badRequest, conflict, forbidden, notFound } from "../errors.js";
 import { requireProjectRole } from "./accessService.js";
 import { writeAudit, type AuditRow } from "./auditService.js";
 import type { UserRow } from "./authService.js";
-import { linkedMemberRows } from "./linkService.js";
 import { getTaskRow, loadTaskTagIds, toTaskDTOs } from "./phaseService.js";
 
 interface TagRow {
@@ -97,14 +96,13 @@ export function setTaskTags(db: DB, user: UserRow, taskId: number, input: unknow
     const next = [...new Set(tagIds)].sort((a, b) => a - b);
     requireTagsExist(db, next);
     let batchId: string | null = null;
-    // Linked cards share their tags: the whole group changes in one batch.
-    for (const member of linkedMemberRows(db, task)) {
-      const before = currentTagIds(db, member.id);
-      if (sameSet(before, next)) continue;
-      batchId ??= randomUUID();
-      replaceTaskTags(db, member.id, next);
-      const snap = (ids: number[]): TaskTagsSnapshot => ({ project_id: task.project_id, task_id: member.id, tag_ids: ids });
-      writeAudit(db, user.id, batchId, "task_tags_updated", "task_tags", member.id, snap(before), snap(next));
+    // A stacked card's sections each have their own tags.
+    const before = currentTagIds(db, task.id);
+    if (!sameSet(before, next)) {
+      batchId = randomUUID();
+      replaceTaskTags(db, task.id, next);
+      const snap = (ids: number[]): TaskTagsSnapshot => ({ project_id: task.project_id, task_id: task.id, tag_ids: ids });
+      writeAudit(db, user.id, batchId, "task_tags_updated", "task_tags", task.id, snap(before), snap(next));
     }
     return { ...toTaskDTOs(db, [getTaskRow(db, taskId)])[0]!, batchId };
   })();

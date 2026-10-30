@@ -54,8 +54,6 @@ async function mkTask(u: User, projectId: number, phaseId: number, extra: Record
   const res = await json<{ task: TaskDTO }>(u.cookie, "POST", `/api/projects/${projectId}/tasks`, {
     phaseId,
     title: "T",
-    startDate: "2030-01-08",
-    dueDate: "2030-01-12",
     ...extra,
   });
   if (res.status !== 201) throw new Error(JSON.stringify(res.body));
@@ -67,7 +65,7 @@ const getTask = async (id: number, cookie = ann.cookie) => (await json<TaskDTO>(
 const toBoard = (id: number, payload: unknown = {}, u = ann) => json<Moved>(u.cookie, "POST", `/api/tasks/${id}/move-to-board`, payload);
 const toRoadmap = (id: number, payload: unknown, u = ann) => json<Moved>(u.cookie, "POST", `/api/tasks/${id}/move-to-roadmap`, payload);
 const undo = (batchId: string, u: { cookie: string } = ann) => json<unknown>(u.cookie, "POST", `/api/audit/batches/${batchId}/undo`);
-const dest = (extra: Record<string, unknown> = {}) => ({ projectId: alpha, phaseId: general, startDate: "2030-02-01", dueDate: "2030-02-10", ...extra });
+const dest = (extra: Record<string, unknown> = {}) => ({ projectId: alpha, phaseId: general, ...extra });
 async function mkTag(name: string): Promise<number> {
   return (await json<{ id: number }>(ann.cookie, "POST", "/api/tags", { name, color: "#112233" })).body.id;
 }
@@ -111,7 +109,7 @@ describe("privacy", () => {
         ["GET", `/api/projects/${pid}/members`],
         ["GET", `/api/audit?entityType=project&entityId=${pid}`],
         ["POST", `/api/projects/${pid}/phases`, { name: "x" }],
-        ["POST", `/api/projects/${pid}/tasks`, { phaseId: annPhase, title: "x", startDate: "2030-01-01", dueDate: "2030-01-02" }],
+        ["POST", `/api/projects/${pid}/tasks`, { phaseId: annPhase, title: "x" }],
         ["GET", `/api/tasks/${t.id}`],
         ["PATCH", `/api/tasks/${t.id}`, { title: "hax" }],
         ["DELETE", `/api/tasks/${t.id}`],
@@ -164,17 +162,22 @@ describe("core flows inside the personal project", () => {
     const pid = annBoard.project.id;
     const later = (await json<PhaseDTO>(ann.cookie, "POST", `/api/projects/${pid}/phases`, { name: "Later" })).body;
     expect(later.name).toBe("Later");
+    // Board phases have no dates, and none can be given or moved.
+    expect(later).toMatchObject({ startDate: null, endDate: null, isBehind: false });
+    expect((await json(ann.cookie, "POST", `/api/projects/${pid}/phases`, { name: "X", startDate: "2030-01-07" })).status).toBe(400);
+    expect((await json(ann.cookie, "POST", `/api/phases/${later.id}/move`, { endDate: "2030-01-07" })).status).toBe(400);
+    expect((await json(ann.cookie, "POST", `/api/phases/${later.id}/move/preview`, { endDate: "2030-01-07" })).status).toBe(400);
     const renamed = await json<PhaseDTO>(ann.cookie, "PATCH", `/api/phases/${later.id}`, { name: "Someday" });
     expect(renamed.body.name).toBe("Someday");
 
-    const a = await mine("A", { dueDate: "2030-01-20" });
+    const a = await mine("A", { reminderAt: "2030-01-20T09:00" });
     const b = await mine("B");
     expect(a).toMatchObject({ projectId: pid, ownerId: ann.id, quadrant: "backlog", orderIndex: 0 });
     expect(b.orderIndex).toBe(1);
 
     const sub = await json<{ task: TaskDTO }>(ann.cookie, "POST", `/api/projects/${pid}/tasks`, { phaseId: annPhase, parentId: a.id, title: "sub" });
     expect(sub.status).toBe(201);
-    expect(sub.body.task).toMatchObject({ parentId: a.id, startDate: a.startDate, dueDate: a.dueDate });
+    expect(sub.body.task).toMatchObject({ parentId: a.id, reminderAt: null });
 
     // Reclassify: Do pins it, with the personal flag.
     expect((await json(ann.cookie, "PATCH", `/api/tasks/${a.id}`, { quadrant: "do" })).status).toBe(200);
@@ -191,9 +194,8 @@ describe("core flows inside the personal project", () => {
     expect(tagged.body.tagIds).toEqual([tag]);
     expect((await json(ann.cookie, "PATCH", `/api/tasks/${b.id}`, { orderIndex: 0 })).status).toBe(200);
     expect(await order(pid, annPhase)).toEqual(["B", "A"]);
-    const dated = await json<{ task: TaskDTO }>(ann.cookie, "PATCH", `/api/tasks/${b.id}`, { dueDate: "2031-06-01" });
-    expect(dated.body.task.dueDate).toBe("2031-06-01");
-    expect((await phaseOf(pid, annPhase, ann)).endDate).toBe("2031-06-01");
+    const dated = await json<{ task: TaskDTO }>(ann.cookie, "PATCH", `/api/tasks/${b.id}`, { reminderAt: "2031-06-01T09:00" });
+    expect(dated.body.task.reminderAt).toBe("2031-06-01T09:00");
     expect((await json(ann.cookie, "PATCH", `/api/tasks/${a.id}`, { phaseId: later.id })).status).toBe(200);
     expect(await order(pid, later.id)).toEqual(["A"]);
 
@@ -218,20 +220,28 @@ describe("core flows inside the personal project", () => {
   });
 
   it("keeps the Pinned list to the owner's own board, with roadmap tasks flagged false", async () => {
-    const mineT = await mine("mine", { dueDate: "2030-01-30" });
-    const roadT = await road("road", { dueDate: "2030-01-20" });
+    const mineT = await mine("mine", { reminderAt: "2030-01-30T09:00" });
+    const roadT = await road("road", { reminderAt: "2030-01-20T09:00" });
     for (const t of [mineT, roadT]) await json(ann.cookie, "PATCH", `/api/tasks/${t.id}`, { quadrant: "do" });
     const pinned = (await json<PinnedTaskDTO[]>(ann.cookie, "GET", "/api/tasks/pinned")).body;
     expect(pinned.map((p) => [p.title, p.isPersonal])).toEqual([["road", false], ["mine", true]]);
     expect((await json<PinnedTaskDTO[]>(ctx.admin, "GET", "/api/tasks/pinned")).body).toEqual([]);
   });
 
-  it("notifies the owner of an overdue personal task like any other", async () => {
-    await mine("Late", { startDate: "2020-01-01", dueDate: "2020-01-02" });
-    const { runOverdueCheck } = await import("../src/services/overdueJob.js");
-    const result = runOverdueCheck(ctx.db);
-    expect(result.notified).toHaveLength(1);
-    expect(ctx.db.prepare("SELECT user_id FROM notifications WHERE type = 'task_overdue'").pluck().get()).toBe(ann.id);
+  it("shows due status and notifies the owner of a personal task's reminder like any other", async () => {
+    const t = await mine("Late", { reminderAt: "2020-01-02T09:00" });
+    expect((await getTask(t.id)).dueStatus).toBe("overdue");
+    const { runReminderCheck } = await import("../src/services/reminderJob.js");
+    const result = runReminderCheck(ctx.db);
+    expect(result.notified).toEqual([t.id]);
+    expect(ctx.db.prepare("SELECT user_id FROM notifications WHERE type = 'task_reminder'").pluck().get()).toBe(ann.id);
+    expect(ctx.db.prepare("SELECT payload FROM notifications WHERE type = 'task_reminder'").pluck().get()).toContain('"isPersonal":true');
+  });
+
+  it("keeps board phases undated in storage terms and behind-free even with old open tasks", async () => {
+    await mine("old", { reminderAt: "2020-01-02T09:00" });
+    const p = await phaseOf(annBoard.project.id, annPhase, ann);
+    expect(p).toMatchObject({ startDate: null, endDate: null, isBehind: false });
   });
 });
 
@@ -287,14 +297,14 @@ describe("exclusions", () => {
 describe("move to board", () => {
   it("moves a roadmap task to the end of the first phase and makes the caller its owner", async () => {
     await mine("existing");
-    const t = await road("from roadmap", { ownerId: bob.id, status: "in_progress", quadrant: "do" });
+    const t = await road("from roadmap", { ownerId: bob.id, status: "in_progress", quadrant: "do", reminderAt: "2030-01-12T09:00" });
     const tag = await mkTag("x");
     await json(ann.cookie, "PUT", `/api/tasks/${t.id}/tags`, { tagIds: [tag] });
     const res = await toBoard(t.id);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       id: t.id, projectId: annBoard.project.id, phaseId: annPhase, parentId: null, ownerId: ann.id, orderIndex: 1,
-      status: "in_progress", quadrant: "do", tagIds: [tag], startDate: t.startDate, dueDate: t.dueDate,
+      status: "in_progress", quadrant: "do", tagIds: [tag], reminderAt: "2030-01-12T09:00",
     });
     expect(res.body.batchId).toEqual(expect.any(String));
     expect(await order(annBoard.project.id, annPhase)).toEqual(["existing", "from roadmap"]);
@@ -321,12 +331,12 @@ describe("move to board", () => {
     expect(res.body.projectId).toBe((await board(bob)).project.id);
   });
 
-  it("takes sub-tasks along (owner too) and recalculates the source phase end", async () => {
-    const long = await road("long", { startDate: "2030-01-08", dueDate: "2030-03-01" });
-    const keep = await road("keep", { startDate: "2030-01-08", dueDate: "2030-01-20" });
+  it("takes sub-tasks along (owner too) and leaves the source phase's dates alone", async () => {
+    const long = await road("long");
+    const keep = await road("keep");
     const k1 = (await json<{ task: TaskDTO }>(ann.cookie, "POST", `/api/projects/${alpha}/tasks`, { phaseId: general, parentId: long.id, title: "k1", ownerId: bob.id })).body.task;
     const k2 = (await json<{ task: TaskDTO }>(ann.cookie, "POST", `/api/projects/${alpha}/tasks`, { phaseId: general, parentId: long.id, title: "k2", status: "done" })).body.task;
-    expect((await phaseOf(alpha, general)).endDate).toBe("2030-03-01");
+    const generalDates = (await phaseOf(alpha, general)).endDate;
     const res = await toBoard(long.id);
     expect(res.status).toBe(200);
     const moved = (await phases(annBoard.project.id, ann)).tasks;
@@ -334,7 +344,7 @@ describe("move to board", () => {
       expect(moved.find((t) => t.id === id)).toMatchObject({ projectId: annBoard.project.id, phaseId: annPhase, parentId: long.id, ownerId: ann.id });
     }
     expect(moved.find((t) => t.id === k2.id)!.status).toBe("done");
-    expect((await phaseOf(alpha, general)).endDate).toBe("2030-01-20");
+    expect((await phaseOf(alpha, general)).endDate).toBe(generalDates);
     expect((await phases(alpha)).tasks.map((t) => t.id)).toEqual([keep.id]);
   });
 
@@ -342,7 +352,7 @@ describe("move to board", () => {
     const parent = await road("parent");
     const sub = (await json<{ task: TaskDTO }>(ann.cookie, "POST", `/api/projects/${alpha}/tasks`, { phaseId: general, parentId: parent.id, title: "sub" })).body.task;
     const res = await toBoard(sub.id);
-    expect(res.body).toMatchObject({ parentId: null, projectId: annBoard.project.id, ownerId: ann.id, startDate: parent.startDate, dueDate: parent.dueDate });
+    expect(res.body).toMatchObject({ parentId: null, projectId: annBoard.project.id, ownerId: ann.id, reminderAt: null });
     expect((await phases(alpha)).tasks.map((t) => [t.id, t.parentId])).toEqual([[parent.id, null]]);
   });
 
@@ -370,9 +380,9 @@ describe("move to board", () => {
     expect((await json(ann.cookie, "POST", "/api/tasks/abc/move-to-board", {})).status).toBe(400);
   });
 
-  it("is one audit batch and undo puts everything back (owner, sub-tasks, overrides, phase end)", async () => {
-    const other = await road("other", { dueDate: "2030-01-15" });
-    const t = await road("t", { ownerId: bob.id, dueDate: "2030-03-01" });
+  it("is one audit batch and undo puts everything back (owner, sub-tasks, overrides, reminder)", async () => {
+    const other = await road("other");
+    const t = await road("t", { ownerId: bob.id, reminderAt: "2030-03-01T09:00" });
     const kid = (await json<{ task: TaskDTO }>(ann.cookie, "POST", `/api/projects/${alpha}/tasks`, { phaseId: general, parentId: t.id, title: "kid", ownerId: bob.id })).body.task;
     ctx.db.prepare("INSERT INTO task_subscribers (task_id, user_id, subscriber_role, is_excluded) VALUES (?, ?, 'cc', 0)").run(t.id, viewer.id);
     const res = await toBoard(t.id);
@@ -384,16 +394,15 @@ describe("move to board", () => {
     expect(after).toMatchObject({ projectId: alpha, phaseId: general, ownerId: bob.id, parentId: null });
     expect(await getTask(kid.id)).toMatchObject({ projectId: alpha, parentId: t.id, ownerId: bob.id });
     expect(ctx.db.prepare("SELECT user_id FROM task_subscribers WHERE task_id = ?").pluck().all(t.id)).toEqual([viewer.id]);
-    expect((await phaseOf(alpha, general)).endDate).toBe("2030-03-01");
+    expect(after.reminderAt).toBe("2030-03-01T09:00");
     expect((await phases(alpha)).tasks.filter((x) => x.parentId === null).map((x) => x.id).sort()).toEqual([other.id, t.id].sort());
     expect((await phases(annBoard.project.id, ann)).tasks).toEqual([]);
-    expect((await phaseOf(annBoard.project.id, annPhase, ann)).endDate).toBeNull();
   });
 
   it("recalculates a blocked successor when the last open task leaves", async () => {
     const second = (await json<PhaseDTO>(ann.cookie, "POST", `/api/projects/${alpha}/phases`, { name: "Next" })).body;
     await json(ann.cookie, "POST", `/api/phases/${second.id}/dependencies`, { predecessorId: general });
-    const open = await road("open", { dueDate: "2030-01-12" });
+    const open = await road("open");
     expect((await phaseOf(alpha, second.id)).isBlocked).toBe(true);
     const res = await toBoard(open.id);
     expect(res.status).toBe(200);
@@ -404,48 +413,39 @@ describe("move to board", () => {
 });
 
 describe("move to roadmap", () => {
-  it("moves a board task into a roadmap phase with the given dates and keeps owner, status, tags and quadrant", async () => {
+  it("moves a board task into a roadmap phase keeping its reminder, owner, status, tags and quadrant", async () => {
     const tag = await mkTag("x");
-    const t = await mine("t", { status: "review", quadrant: "do", description: "d" });
+    const t = await mine("t", { status: "review", quadrant: "do", description: "d", reminderAt: "2030-02-10T08:00" });
     await json(ann.cookie, "PUT", `/api/tasks/${t.id}/tags`, { tagIds: [tag] });
     const res = await toRoadmap(t.id, dest());
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       id: t.id, projectId: alpha, phaseId: general, parentId: null, ownerId: ann.id, status: "review", quadrant: "do",
-      description: "d", tagIds: [tag], startDate: "2030-02-01", dueDate: "2030-02-10", orderIndex: 0,
+      description: "d", tagIds: [tag], reminderAt: "2030-02-10T08:00", orderIndex: 0,
     });
     expect(res.body.batchId).toEqual(expect.any(String));
-    expect((await phaseOf(alpha, general)).endDate).toBe("2030-02-10");
+    expect((await phaseOf(alpha, general)).endDate).toBe("2030-03-29"); // the phase keeps its own dates
     expect((await phases(annBoard.project.id, ann)).tasks).toEqual([]);
-    expect((await phaseOf(annBoard.project.id, annPhase, ann)).endDate).toBeNull();
     // Other members now see it like any roadmap task.
     expect((await json<TaskDTO>(bob.cookie, "GET", `/api/tasks/${t.id}`)).body.title).toBe("t");
   });
 
-  it("appends after existing tasks, takes sub-tasks (with the new dates) and closes the board gap", async () => {
+  it("appends after existing tasks, takes sub-tasks and closes the board gap", async () => {
     await road("first");
     const a = await mine("a");
     const b = await mine("b");
     const kid = (await json<{ task: TaskDTO }>(ann.cookie, "POST", `/api/projects/${annBoard.project.id}/tasks`, { phaseId: annPhase, parentId: a.id, title: "kid" })).body.task;
     const res = await toRoadmap(a.id, dest());
     expect(res.body.orderIndex).toBe(1);
-    expect(await getTask(kid.id)).toMatchObject({ projectId: alpha, phaseId: general, parentId: a.id, startDate: "2030-02-01", dueDate: "2030-02-10" });
+    expect(await getTask(kid.id)).toMatchObject({ projectId: alpha, phaseId: general, parentId: a.id });
     expect((await getTask(b.id)).orderIndex).toBe(0);
   });
 
-  it("applies the roadmap's date rules: order, extends the phase end and project start, pushes dependents", async () => {
+  it("takes only a project and a phase: dates are rejected", async () => {
     const t = await mine("t");
-    expect((await toRoadmap(t.id, dest({ startDate: "2030-02-10", dueDate: "2030-02-01" }))).status).toBe(400);
+    expect((await toRoadmap(t.id, dest({ startDate: "2030-02-01", dueDate: "2030-02-10" }))).status).toBe(400);
     expect((await getTask(t.id)).projectId).toBe(annBoard.project.id);
-
-    const next = (await json<PhaseDTO>(ann.cookie, "POST", `/api/projects/${alpha}/phases`, { name: "Next" })).body;
-    await json(ann.cookie, "POST", `/api/phases/${next.id}/dependencies`, { predecessorId: general });
-    const follower = await mkTask(ann, alpha, next.id, { title: "follower", startDate: "2030-01-15", dueDate: "2030-01-20" });
-    const res = await toRoadmap(t.id, dest({ startDate: "2029-12-20", dueDate: "2030-02-14" }));
-    expect(res.status).toBe(200);
-    expect((await phaseOf(alpha, general)).endDate).toBe("2030-02-14");
-    expect((await getTask(follower.id)).startDate > "2030-02-14").toBe(true);
-    expect((await json<ProjectDetailDTO>(ann.cookie, "GET", `/api/projects/${alpha}`)).body.project.startDate).toBe("2029-12-20");
+    expect((await toRoadmap(t.id, dest())).status).toBe(200);
   });
 
   it("is refused for another project's phase, a personal target, missing access and tasks not on the board", async () => {
@@ -476,24 +476,18 @@ describe("move to roadmap", () => {
   });
 
   it("is one audit batch and undo returns the task and its sub-tasks to the board", async () => {
-    const a = await mine("a", { startDate: "2030-01-08", dueDate: "2030-01-12" });
+    const a = await mine("a", { reminderAt: "2030-01-12T09:00" });
     const b = await mine("b");
     const kid = (await json<{ task: TaskDTO }>(ann.cookie, "POST", `/api/projects/${annBoard.project.id}/tasks`, { phaseId: annPhase, parentId: a.id, title: "kid" })).body.task;
-    const res = await toRoadmap(a.id, dest({ startDate: "2029-12-01" }));
+    const res = await toRoadmap(a.id, dest());
     const batch = res.body.batchId!;
     expect(ctx.db.prepare("SELECT COUNT(DISTINCT batch_id) FROM audit_log WHERE batch_id = ?").pluck().get(batch)).toBe(1);
-    expect((await json<ProjectDetailDTO>(ann.cookie, "GET", `/api/projects/${alpha}`)).body.project.startDate).toBe("2029-12-01");
 
     expect((await undo(batch)).status).toBe(200);
-    expect(await getTask(a.id)).toMatchObject({ projectId: annBoard.project.id, phaseId: annPhase, orderIndex: 0, startDate: "2030-01-08", dueDate: "2030-01-12" });
+    expect(await getTask(a.id)).toMatchObject({ projectId: annBoard.project.id, phaseId: annPhase, orderIndex: 0, reminderAt: "2030-01-12T09:00" });
     expect(await getTask(kid.id)).toMatchObject({ projectId: annBoard.project.id, parentId: a.id });
     expect((await getTask(b.id)).orderIndex).toBe(1);
     expect((await phases(alpha)).tasks).toEqual([]);
-    expect((await phaseOf(alpha, general)).endDate).toBeNull();
-    expect((await json<ProjectDetailDTO>(ann.cookie, "GET", `/api/projects/${alpha}`)).body.project.startDate).toBe("2030-01-07");
-    // Redo
-    const redo = await json<{ batchId: string }>(ann.cookie, "POST", `/api/audit/batches/${batch}/undo`);
-    expect(redo.status).toBe(409);
   });
 
   it("can't be undone by an admin, who can't see the board", async () => {

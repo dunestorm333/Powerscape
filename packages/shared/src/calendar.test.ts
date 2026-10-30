@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, createWorkingCalendar, daysBetween, isValidDate, predictEndDate } from "./calendar.js";
+import { addDays, createWorkingCalendar, daysBetween, isValidDate, isValidDateTime, predictEndDate, shiftDateTime } from "./calendar.js";
 
 // 2026-01-05 is a Monday.
 const cal = createWorkingCalendar();
@@ -50,5 +50,21 @@ describe("working calendar", () => {
     expect(predictEndDate("2026-01-05", 8, cal)).toBe("2026-01-05");
     expect(predictEndDate("2026-01-05", 9, cal)).toBe("2026-01-06");
     expect(predictEndDate("2026-01-08", 24, cal)).toBe("2026-01-12");
+  });
+});
+
+describe("local date and time", () => {
+  it("validates YYYY-MM-DDTHH:mm", () => {
+    expect(isValidDateTime("2026-01-05T09:00")).toBe(true);
+    expect(isValidDateTime("2026-01-05T24:00")).toBe(false);
+    expect(isValidDateTime("2026-01-05T09:60")).toBe(false);
+    expect(isValidDateTime("2026-01-05 09:00")).toBe(false);
+    expect(isValidDateTime("2026-02-30T09:00")).toBe(false);
+  });
+
+  it("shifts by working days keeping the time of day", () => {
+    expect(shiftDateTime("2026-01-09T16:45", 1, cal)).toBe("2026-01-12T16:45");
+    expect(shiftDateTime("2026-01-12T08:00", -1, cal)).toBe("2026-01-09T08:00");
+    expect(shiftDateTime("2026-01-12T08:00", 0, cal)).toBe("2026-01-12T08:00");
   });
 });

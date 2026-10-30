@@ -1,8 +1,8 @@
-import type { PhaseDTO, TaskDTO } from "@powerscape/shared";
-import { ArrowLeft, ArrowRight, Ban, CircleCheck, Ellipsis, GripVertical, Link2, Pencil, Trash2, TriangleAlert } from "lucide-react";
+import type { PhaseDTO } from "@powerscape/shared";
+import { ArrowLeft, ArrowRight, Ban, CalendarRange, CircleCheck, Ellipsis, GripVertical, Link2, Pencil, Trash2, TriangleAlert } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { insertionIndex, progressLabel, subtasksByParent } from "../../lib/phaseCanvas";
+import { insertionIndex, progressLabel, subtasksByParent, type Card } from "../../lib/phaseCanvas";
 import { shortDate } from "../../lib/timelineScale";
 import { ESC_LOCAL, Menu } from "../shared/Menu";
 import { PHASE_DRAG_TYPE, useCanvas } from "./canvasContext";
@@ -26,13 +26,14 @@ function DropLine({ vertical = false }: { vertical?: boolean }) {
  */
 export function PhaseLane({
   phase,
-  tasks,
+  cards,
   position,
   phaseDropEdge,
   index,
 }: {
   phase: PhaseDTO;
-  tasks: TaskDTO[];
+  /** The phase's cards the filters show (a stacked card holds two tasks). */
+  cards: Card[];
   /** Position in the phase order, for Move left/right. */
   position: { index: number; count: number };
   /** Where a dragged phase would land relative to this column. */
@@ -80,7 +81,7 @@ export function PhaseLane({
   const draggingTask = c.drag?.kind === "task" ? c.drag : null;
   // Drop slots count the other tasks only: the dragged row stays (faded) where it was, so the
   // drag keeps its source element, but it isn't a slot of its own.
-  const others = draggingTask ? tasks.filter((t) => t.id !== draggingTask.taskId) : tasks;
+  const others = draggingTask ? cards.filter((card) => card.id !== draggingTask.taskId) : cards;
   const dropIndex = c.drop?.kind === "task" && c.drop.phaseId === phase.id ? c.drop.index : null;
 
   function onDragOver(e: DragEvent) {
@@ -89,7 +90,7 @@ export function PhaseLane({
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
     if (drag.kind === "task") {
-      const rows = [...(listRef.current?.querySelectorAll<HTMLElement>("[data-task-row]") ?? [])].filter(
+      const rows = [...(listRef.current?.querySelectorAll<HTMLElement>(":scope > [data-task-row]") ?? [])].filter(
         (el) => Number(el.dataset.taskRow) !== drag.taskId,
       );
       const mids = rows.map((el) => {
@@ -131,9 +132,7 @@ export function PhaseLane({
     else setName(phase.name);
   }
 
-  const dates = phase.endDate
-    ? `${shortDate(phase.startDate)} – ${shortDate(phase.endDate)}`
-    : `Starts ${shortDate(phase.startDate)}`;
+  const dates = phase.startDate && phase.endDate ? `${shortDate(phase.startDate)} – ${shortDate(phase.endDate)}` : null;
 
   return (
     <motion.section
@@ -235,11 +234,19 @@ export function PhaseLane({
                 {phase.name}
               </h3>
             )}
-            {!c.personal && (
-              <div className="mt-0.5 text-xs text-zinc-400 tabular-nums" title={phase.endDate ? "The end is set by the phase's last task" : "An empty phase has no end yet"}>
-                {dates}
-                {phase.endDate && <span className="ml-1 text-zinc-500">· end from last task</span>}
-              </div>
+            {!c.personal && dates && (
+              c.canEdit ? (
+                <button
+                  type="button"
+                  onClick={() => c.editPhaseDates(phase)}
+                  className="mt-0.5 flex items-center gap-1 rounded text-xs text-zinc-400 tabular-nums hover:text-indigo-300"
+                  title="Set the phase's start and end date"
+                >
+                  <CalendarRange size={11} aria-hidden /> {dates}
+                </button>
+              ) : (
+                <div className="mt-0.5 text-xs text-zinc-400 tabular-nums">{dates}</div>
+              )
             )}
           </div>
           {!c.personal && <ChainHandle phaseId={phase.id} />}
@@ -257,6 +264,7 @@ export function PhaseLane({
                     setRenaming(true);
                   },
                 },
+                ...(c.personal ? [] : [{ label: "Edit dates…", icon: <CalendarRange size={14} />, onSelect: () => c.editPhaseDates(phase) }]),
                 {
                   label: "Move left",
                   icon: <ArrowLeft size={14} />,
@@ -322,17 +330,17 @@ export function PhaseLane({
           className={`flex min-h-10 flex-col gap-1.5 rounded-lg ${draggingTask && dropIndex !== null ? "bg-indigo-500/5" : ""}`}
           aria-label={`${phase.name} tasks`}
         >
-          {tasks.map((task, i) => {
-            const slot = others.indexOf(task);
+          {cards.map((card, i) => {
+            const slot = others.indexOf(card);
             return (
-              <Fragment key={task.id}>
+              <Fragment key={card.id}>
                 {slot !== -1 && dropIndex === slot && <DropLine />}
-                <TaskRow task={task} index={i} count={tasks.length} blocked={phase.isBlocked} subtasks={subtasks.get(task.subtaskHolderId)} />
+                <TaskRow card={card} index={i} count={cards.length} blocked={phase.isBlocked} subtasks={subtasks} />
               </Fragment>
             );
           })}
           {dropIndex !== null && dropIndex >= others.length && <DropLine />}
-          {tasks.length === 0 && dropIndex === null && (
+          {cards.length === 0 && dropIndex === null && (
             <li className="rounded-lg border border-dashed border-zinc-800 px-3 py-4 text-center text-xs text-zinc-500">
               {hidden > 0 ? "All tasks hidden by filters" : "No tasks yet"}
             </li>

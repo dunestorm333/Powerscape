@@ -33,7 +33,7 @@ export function matchesMembers(task: KanbanFilterable, memberIds: readonly numbe
 }
 
 export function filterTasks<T extends KanbanFilterable>(tasks: readonly T[], f: KanbanFilterState): T[] {
-  return tasks.filter((t) => matchesTags(t, f.tagIds) && matchesCompletion(t, f.completion) && matchesMembers(t, f.memberIds));
+  return tasks.filter((t) => matchesFilters(t, f));
 }
 
 export function hasActiveFilters(f: KanbanFilterState): boolean {
@@ -49,10 +49,28 @@ export function toggleId(ids: readonly number[], id: number): number[] {
   return ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id];
 }
 
-/** A phase's tasks split by the filters: what to show and how many are hidden. */
-export function splitHidden<T extends KanbanFilterable>(tasks: readonly T[], f: KanbanFilterState): { visible: T[]; hidden: number } {
-  const visible = filterTasks(tasks, f);
-  return { visible, hidden: tasks.length - visible.length };
+export function matchesFilters(task: KanbanFilterable, f: KanbanFilterState): boolean {
+  return matchesTags(task, f.tagIds) && matchesCompletion(task, f.completion) && matchesMembers(task, f.memberIds);
+}
+
+/** A card: one task, or the two sections of a stacked card. */
+export interface FilterableCard<T extends KanbanFilterable> {
+  tasks: readonly T[];
+}
+
+/**
+ * A phase's cards split by the filters: a card shows when any of its sections matches (the
+ * other section is dimmed, see `dimmedSections`); `hidden` counts the cards left out.
+ */
+export function splitHidden<C extends FilterableCard<KanbanFilterable>>(cards: readonly C[], f: KanbanFilterState): { visible: C[]; hidden: number } {
+  const visible = cards.filter((c) => c.tasks.some((t) => matchesFilters(t, f)));
+  return { visible, hidden: cards.length - visible.length };
+}
+
+/** For a visible stacked card: which sections do not match the filters (shown dimmed). Nothing is dimmed without filters or on a single card. */
+export function dimmedSections<T extends KanbanFilterable>(card: FilterableCard<T>, f: KanbanFilterState): boolean[] {
+  if (card.tasks.length < 2 || !hasActiveFilters(f)) return card.tasks.map(() => false);
+  return card.tasks.map((t) => !matchesFilters(t, f));
 }
 
 /**

@@ -25,7 +25,7 @@ function dbAt002(): DB {
 describe("migration 003", () => {
   it("creates a General phase per existing project", () => {
     const db = dbAt002();
-    migrate(db);
+    migrate(db, { upTo: "003" });
     const phases = db
       .prepare("SELECT project_id, name, start_date, end_date, order_index FROM project_phases ORDER BY project_id")
       .all();
@@ -64,7 +64,7 @@ describe("migration 003", () => {
       (3, 2, 1, 'c', 'todo', 'medium', '2026-02-03', '2026-02-04', '2026-02-04', NULL);
       INSERT INTO checklist_items (task_id, title) VALUES (1, 'x');
       INSERT INTO task_${OLD}s (task_id, user_id, ${OLD}_role) VALUES (1, 2, 'notify');`);
-    migrate(db);
+    migrate(db, { upTo: "007" });
     const tasks = db
       .prepare(
         "SELECT id, phase_id, order_index, start_date, due_date, eisenhower_quadrant, completed_at FROM tasks ORDER BY id",
@@ -90,7 +90,7 @@ describe("migration 003", () => {
 
   it("enforces constraints", () => {
     const db = dbAt002();
-    migrate(db);
+    migrate(db, { upTo: "003" });
     const phase = db.prepare("SELECT id FROM project_phases WHERE project_id = 1").pluck().get() as number;
     const ins = (start: string, due: string, q = "do") =>
       db

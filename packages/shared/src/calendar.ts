@@ -31,6 +31,44 @@ export function todayInZone(timeZone: string, now: Date = new Date()): ISODate {
   }
 }
 
+/** A date and time of day with no zone, "YYYY-MM-DDTHH:mm", read in the workspace's time zone. Compares correctly as a string. */
+export type LocalDateTime = string;
+
+export function isValidDateTime(value: string): boolean {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/.exec(value);
+  return !!m && isValidDate(m[1]!) && Number(m[2]) <= 23 && Number(m[3]) <= 59;
+}
+
+/** The date and minute at `now` in an IANA time zone (falls back to UTC for an unknown zone). */
+export function nowInZone(timeZone: string, now: Date = new Date()): LocalDateTime {
+  const pad = (n: number | string) => String(n).padStart(2, "0");
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).formatToParts(now);
+    const get = (type: string) => parts.find((p) => p.type === type)!.value;
+    return `${get("year")}-${get("month")}-${get("day")}T${pad(get("hour") === "24" ? "00" : get("hour"))}:${get("minute")}`;
+  } catch {
+    return now.toISOString().slice(0, 16);
+  }
+}
+
+/** The calendar date of a local date and time. */
+export function datePart(value: LocalDateTime): ISODate {
+  return value.slice(0, 10);
+}
+
+/** A local date and time moved by `days` working days, keeping its time of day. */
+export function shiftDateTime(value: LocalDateTime, days: number, cal: WorkingCalendar): LocalDateTime {
+  return `${cal.addWorkingDays(datePart(value), days)}${value.slice(10)}`;
+}
+
 export function addDays(date: ISODate, days: number): ISODate {
   return formatDate(parseDate(date) + days * DAY_MS);
 }

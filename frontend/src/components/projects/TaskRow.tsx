@@ -1,8 +1,8 @@
 import { QUADRANT_LABELS, QUADRANTS, type TaskDTO } from "@powerscape/shared";
-import { ArrowDown, ArrowRight, ArrowUp, Copy, Ellipsis, GripVertical, KanbanSquare, Link2, Link2Off, Milestone, Pencil, Trash2 } from "lucide-react";
-import { forCard } from "../../lib/phaseCanvas";
-import { linkedLabel } from "../../lib/cardChains";
-import { shortDate } from "../../lib/timelineScale";
+import { ArrowDown, ArrowRight, ArrowUp, Bell, Copy, Ellipsis, GripVertical, KanbanSquare, Layers, Layers2, Milestone, Pencil, Trash2 } from "lucide-react";
+import { dimmedSections } from "../../lib/kanbanFilters";
+import { formatReminder } from "../../lib/reminder";
+import type { Card } from "../../lib/phaseCanvas";
 import { resolveTags } from "../../lib/tags";
 import { useTags } from "../../queries/useTags";
 import { Menu, type MenuEntry } from "../shared/Menu";
@@ -36,33 +36,111 @@ function moveEntry(personal: boolean, task: TaskDTO, c: CanvasApi): MenuEntry {
     : { label: "Move to my board…", icon: <KanbanSquare size={14} />, onSelect: () => c.moveToBoard(task) };
 }
 
-/** The chain badge of a linked card; the tooltip and accessible name list the cards it is linked with. */
-export function LinkBadge({ task, c }: { task: TaskDTO; c: CanvasApi }) {
-  if (task.linkGroupId === null) return null;
-  const titles = task.linkedTaskIds.map((id) => c.findTask(id)?.title ?? "another card");
-  const label = linkedLabel(titles);
+/** The badge of a stacked card's sections; the tooltip names the task it is stacked with. */
+export function StackBadge({ task, c }: { task: TaskDTO; c: CanvasApi }) {
+  if (task.stackId === null) return null;
+  const other = task.stackedWithId === null ? undefined : c.findTask(task.stackedWithId);
+  const label = other ? `Stacked with “${other.title}”` : "Stacked card";
   return (
     <span
       role="img"
       aria-label={label}
       title={label}
-      data-link-badge
+      data-stack-badge
       className="inline-flex items-center gap-1 rounded-md bg-indigo-500/15 px-1.5 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-indigo-400/40"
     >
-      <Link2 size={11} aria-hidden /> Linked
+      <Layers size={11} aria-hidden /> Stacked
     </span>
   );
 }
 
-/** One checklist item in a phase: tick, title, badges, owner, dates and an actions menu. */
+/** The reminder on a card or sheet: bell and "12 Jan, 09:00", coloured when it is due or has passed. */
+export function ReminderChip({ task }: { task: Pick<TaskDTO, "reminderAt" | "dueStatus" | "status"> }) {
+  if (!task.reminderAt) return null;
+  const tone = task.status === "done" ? "text-zinc-500" : task.dueStatus === "overdue" ? "text-rose-300" : task.dueStatus === "due_today" ? "text-amber-300" : "text-zinc-400";
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1 tabular-nums ${tone}`} title={`Reminder: ${formatReminder(task.reminderAt)}`}>
+      <Bell size={11} aria-hidden />
+      <span className="sr-only">Reminder </span>
+      {formatReminder(task.reminderAt)}
+    </span>
+  );
+}
+
+/**
+ * One card in a phase: a single task, or two stacked tasks drawn as sections of the same card
+ * (one above the other, with the edge of a second card behind it). It drags as one card; each
+ * section keeps its own title, owner, status, tags and sub-tasks, and a section the filters
+ * don't match is dimmed.
+ */
 export function TaskRow({
+  card,
+  index,
+  count,
+  blocked,
+  subtasks,
+}: {
+  card: Card;
+  /** Position among the phase's cards on screen, for Move up/down. */
+  index: number;
+  count: number;
+  blocked: boolean;
+  subtasks: ReadonlyMap<number, TaskDTO[]>;
+}) {
+  const c = useCanvas();
+  const top = card.tasks[0]!;
+  const stacked = card.tasks.length > 1;
+  const dimmed = dimmedSections(card, c.filters);
+  const dragging = c.drag?.kind === "task" && c.drag.taskId === top.id;
+
+  return (
+    <li
+      data-task-row={top.id}
+      data-card-id={top.id}
+      data-stacked={stacked ? "" : undefined}
+      draggable={c.canEdit}
+      onDragStart={(e) => {
+        e.stopPropagation();
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData(TASK_DRAG_TYPE, String(top.id));
+        e.dataTransfer.setData("text/plain", card.tasks.map((t) => t.title).join(" + "));
+        c.setDrag({ kind: "task", taskId: top.id, phaseId: top.phaseId });
+      }}
+      onDragEnd={c.endDrag}
+      className={`group overflow-hidden rounded-lg border-2 border-zinc-600 bg-zinc-900 transition-[opacity,box-shadow] hover:border-zinc-500 ${
+        stacked ? "stack-edge" : ""
+      } ${dragging ? "opacity-40" : ""} ${c.canEdit ? "cursor-grab active:cursor-grabbing" : ""}`}
+    >
+      {card.tasks.map((task, i) => (
+        <TaskSection
+          key={task.id}
+          task={task}
+          section={stacked ? i : null}
+          dimmed={dimmed[i] ?? false}
+          index={index}
+          count={count}
+          blocked={blocked}
+          subtasks={subtasks.get(task.id)}
+        />
+      ))}
+    </li>
+  );
+}
+
+/** One task of a card: header band (title, status, menu), details, and its sub-tasks. */
+function TaskSection({
   task,
+  section,
+  dimmed,
   index,
   count,
   blocked,
   subtasks = [],
 }: {
   task: TaskDTO;
+  /** 0 or 1 within a stacked card, null for an ordinary card. */
+  section: number | null;
+  dimmed: boolean;
   index: number;
   count: number;
   blocked: boolean;
@@ -73,7 +151,6 @@ export function TaskRow({
   const tags = resolveTags(task.tagIds, allTags);
   const done = task.status === "done";
   const owner = c.ownerName(task.ownerId);
-  const dragging = c.drag?.kind === "task" && c.drag.taskId === task.id;
   const otherPhases = c.phases.filter((p) => p.id !== task.phaseId);
 
   const items: MenuEntry[] = [
@@ -105,8 +182,9 @@ export function TaskRow({
     ...(c.canEdit
       ? [
           { label: "Duplicate", icon: <Copy size={14} />, onSelect: () => c.duplicateTask(task) },
-          { label: "Linked duplicate…", icon: <Link2 size={14} />, onSelect: () => c.linkedDuplicateTask(task) },
-          ...(task.linkGroupId !== null ? [{ label: "Unlink", icon: <Link2Off size={14} />, onSelect: () => c.unlinkTask(task) }] : []),
+          task.stackId === null
+            ? { label: "Stack duplicate", icon: <Layers size={14} />, onSelect: () => c.stackTask(task) }
+            : { label: "Unstack", icon: <Layers2 size={14} />, onSelect: () => c.unstackTask(task) },
           moveEntry(c.personal, task, c),
         ]
       : []),
@@ -114,67 +192,55 @@ export function TaskRow({
   ];
 
   return (
-    <li
-      data-task-row={task.id}
-      data-card-id={task.id}
-      data-card-group={task.linkGroupId ?? undefined}
-      draggable={c.canEdit}
-      onDragStart={(e) => {
-        e.stopPropagation();
-        e.dataTransfer.effectAllowed = "move";
-        e.dataTransfer.setData(TASK_DRAG_TYPE, String(task.id));
-        e.dataTransfer.setData("text/plain", task.title);
-        c.setDrag({ kind: "task", taskId: task.id, phaseId: task.phaseId });
-      }}
-      onDragEnd={c.endDrag}
-      className={`group overflow-hidden rounded-lg border-2 border-zinc-600 bg-zinc-900 transition-[opacity,box-shadow] hover:border-zinc-500 data-[chain-peer]:border-indigo-400 data-[chain-peer]:shadow-[0_0_0_2px_rgba(129,140,248,0.35)] ${
-        dragging ? "opacity-40" : ""
-      } ${c.canEdit ? "cursor-grab active:cursor-grabbing" : ""}`}
+    <div
+      data-task-section={task.id}
+      data-dimmed={dimmed ? "" : undefined}
+      className={`${section === 1 ? "border-t-[3px] border-zinc-600" : ""} ${dimmed ? "opacity-45" : ""}`}
     >
       {/* The header: title and status on a tinted band, set off from the details below. */}
       <div className="flex items-start gap-2 border-b-2 border-zinc-600 bg-zinc-800 px-2 py-2">
-      {c.canEdit && <GripVertical size={14} className="mt-0.5 -ml-1 shrink-0 text-zinc-600 group-hover:text-zinc-400" aria-hidden />}
-      <div className="min-w-0 flex-1">
-        <button
-          type="button"
-          data-task-open
-          aria-haspopup="dialog"
-          onClick={() => c.openTask(task)}
-          className={`block w-full text-left leading-snug break-words hover:text-indigo-300 ${done ? "text-zinc-500 line-through" : "text-zinc-100"}`}
-        >
-          {task.title}
-        </button>
-        {task.description.trim() && (
-          // A few lines of the description; the full text is in the task sheet.
-          <p className="mt-1 line-clamp-3 text-xs leading-snug break-words whitespace-pre-line text-zinc-400" title={task.description}>
-            {task.description}
-          </p>
-        )}
-        <div className="mt-2">
-          <StatusStepper
-            status={task.status}
-            disabled={!c.canEdit}
-            lockedReason={blocked ? "This phase is waiting on another phase" : undefined}
-            label={`Status of ${task.title}`}
-            onChange={(s) => c.setStatus(task, s)}
-          />
+        {c.canEdit && <GripVertical size={14} className="mt-0.5 -ml-1 shrink-0 text-zinc-600 group-hover:text-zinc-400" aria-hidden />}
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            data-task-open
+            aria-haspopup="dialog"
+            onClick={() => c.openTask(task)}
+            className={`block w-full text-left leading-snug break-words hover:text-indigo-300 ${done ? "text-zinc-500 line-through" : "text-zinc-100"}`}
+          >
+            {task.title}
+          </button>
+          {task.description.trim() && (
+            // A few lines of the description; the full text is in the task sheet.
+            <p className="mt-1 line-clamp-3 text-xs leading-snug break-words whitespace-pre-line text-zinc-400" title={task.description}>
+              {task.description}
+            </p>
+          )}
+          <div className="mt-2">
+            <StatusStepper
+              status={task.status}
+              disabled={!c.canEdit}
+              lockedReason={blocked ? "This phase is waiting on another phase" : undefined}
+              label={`Status of ${task.title}`}
+              onChange={(s) => c.setStatus(task, s)}
+            />
+          </div>
         </div>
-      </div>
 
-      {c.canEdit && (
-        <Menu
-          label={`Actions for ${task.title}`}
-          trigger={<Ellipsis size={16} />}
-          items={items}
-          className="-mr-1 shrink-0 rounded p-0.5 text-zinc-500 opacity-70 hover:bg-zinc-800 hover:text-zinc-200 group-hover:opacity-100 focus-visible:opacity-100"
-        />
-      )}
+        {c.canEdit && (
+          <Menu
+            label={`Actions for ${task.title}`}
+            trigger={<Ellipsis size={16} />}
+            items={items}
+            className="-mr-1 shrink-0 rounded p-0.5 text-zinc-500 opacity-70 hover:bg-zinc-800 hover:text-zinc-200 group-hover:opacity-100 focus-visible:opacity-100"
+          />
+        )}
       </div>
       <div className={`py-2 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"}`}>
         <div className="flex flex-wrap items-center gap-1.5">
           <QuadrantBadge quadrant={task.quadrant} />
           <DueBadge task={task} />
-          <LinkBadge task={task} c={c} />
+          {section === null ? null : <StackBadge task={task} c={c} />}
         </div>
         {tags.length > 0 && (
           <ul aria-label="Tags" className="mt-1.5 flex flex-wrap gap-1">
@@ -190,9 +256,7 @@ export function TaskRow({
             <Avatar name={owner} />
             <span className="truncate text-zinc-400">{owner}</span>
           </span>
-          <span className="shrink-0 tabular-nums" title="Start – due">
-            {task.startDate === task.dueDate ? shortDate(task.dueDate) : `${shortDate(task.startDate)} – ${shortDate(task.dueDate)}`}
-          </span>
+          <ReminderChip task={task} />
         </div>
       </div>
       {(subtasks.length > 0 || c.canEdit) && (
@@ -200,26 +264,24 @@ export function TaskRow({
           {subtasks.length > 0 && (
             <ul aria-label={`Sub-tasks of ${task.title}`} className="space-y-0.5">
               {subtasks.map((sub) => (
-                <SubtaskRow key={sub.id} task={sub} cardId={task.id} blocked={blocked} />
+                <SubtaskRow key={sub.id} task={sub} blocked={blocked} />
               ))}
             </ul>
           )}
           <AddSubtaskRow parent={task} />
         </div>
       )}
-    </li>
+    </div>
   );
 }
 
 /** A sub-task under its parent: the To do / Done stepper, title, owner and a short menu. Not draggable. */
-function SubtaskRow({ task: shared, cardId, blocked }: { task: TaskDTO; cardId: number; blocked: boolean }) {
+function SubtaskRow({ task, blocked }: { task: TaskDTO; blocked: boolean }) {
   const c = useCanvas();
-  // Its status is this card's own when the sub-task is shared by linked cards.
-  const task = forCard(shared, cardId);
   const done = task.status === "done";
   const owner = c.ownerName(task.ownerId);
   const items: MenuEntry[] = [
-    { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(shared, cardId) },
+    { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
     "separator",
     ...(c.canEdit ? [{ label: "Duplicate", icon: <Copy size={14} />, onSelect: () => c.duplicateTask(task) }] : []),
     // A sub-task goes to the roadmap with its parent, never alone.
@@ -236,13 +298,13 @@ function SubtaskRow({ task: shared, cardId, blocked }: { task: TaskDTO; cardId: 
         lockedReason={blocked ? "This phase is waiting on another phase" : undefined}
         label={`Status of ${task.title}`}
         showLabel={false}
-        onChange={(s) => c.setStatus(shared, s, cardId)}
+        onChange={(s) => c.setStatus(task, s)}
       />
       <button
         type="button"
         data-task-open
         aria-haspopup="dialog"
-        onClick={() => c.openTask(shared, cardId)}
+        onClick={() => c.openTask(task)}
         className={`min-w-0 flex-1 truncate text-left text-[13px] hover:text-indigo-300 ${done ? "text-zinc-500 line-through" : "text-zinc-200"}`}
         title={task.title}
       >

@@ -10,13 +10,12 @@ import { badRequest } from "../errors.js";
 import { isPersonalProject, requireProjectRole } from "./accessService.js";
 import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite, requireUnblocked } from "./phaseSchedule.js";
-import { getPhaseRow, getTaskRow, recomputePhaseEnd, toTaskDTOs, type TaskRow } from "./phaseService.js";
-import { detachFromGroup } from "./linkService.js";
+import { PERSONAL_PHASE_START, getPhaseRow, getTaskRow, toTaskDTOs, type TaskRow } from "./phaseService.js";
 import { getProjectRow, toProjectDTO } from "./projectService.js";
 import { auditTaskSubscribersRemoved } from "./subscriberService.js";
-import { applySiblingOrder, checkTaskDates, ownerOk, planOrder, saveTask } from "./taskService.js";
+import { applySiblingOrder, leaveStack, ownerOk, planOrder, saveTask } from "./taskCore.js";
 
-/** Dates of a personal project: so wide they never constrain or show anything. */
+/** Dates of a personal project: so wide they never constrain or show anything. Its phases have no dates. */
 export const PERSONAL_START = "2000-01-01";
 export const PERSONAL_END = "2099-12-31";
 
@@ -37,7 +36,7 @@ export function ensurePersonalProject(db: DB, user: UserRow): number {
       );
       db.prepare("INSERT INTO project_phases (project_id, name, order_index, start_date) VALUES (?, 'General', 0, ?)").run(
         id,
-        PERSONAL_START,
+        PERSONAL_PHASE_START,
       );
       return id;
     })()
@@ -75,8 +74,8 @@ export function moveToBoard(db: DB, user: UserRow, taskId: number, input: unknow
     }
     const batchId = randomUUID();
     const w = beginPhaseWrite(db, user.id, batchId, before.project_id);
-    // A linked card leaves its group first (taking copies of the shared sub-tasks).
-    const unlinked = detachFromGroup(db, user.id, batchId, before, { copyChildren: true });
+    // A stacked card's other section stays behind as an ordinary card (a sub-task just loses its mirror).
+    const unlinked = leaveStack(db, user.id, batchId, before);
     before = getTaskRow(db, taskId);
     const children = db.prepare("SELECT * FROM tasks WHERE parent_id = ? ORDER BY order_index, id").all(taskId) as TaskRow[];
     for (const row of [before, ...children]) {
@@ -94,9 +93,8 @@ export function moveToBoard(db: DB, user: UserRow, taskId: number, input: unknow
     for (const child of children) {
       saveTask(db, user.id, batchId, child, { project_id: boardId, phase_id: phaseId, owner_id: user.id });
     }
-    // Close the gap it left behind, then let the source phase recompute its end (and unblock).
+    // Close the gap it left behind, then let the source phase unblock its successors.
     applySiblingOrder(db, user.id, batchId, planOrder(db, before.phase_id, null, undefined, before.parent_id).moves);
-    recomputePhaseEnd(db, phaseId);
     completePhaseWrite(w, { touched: [before.phase_id, ...unlinked] });
     return { ...toTaskDTOs(db, [getTaskRow(db, taskId)])[0]!, batchId };
   })();
@@ -118,27 +116,24 @@ export function moveToRoadmap(db: DB, user: UserRow, taskId: number, input: unkn
   return db.transaction(() => {
     const phase = getPhaseRow(db, data.phaseId);
     if (phase.project_id !== data.projectId) throw badRequest("That phase belongs to a different project");
-    checkTaskDates(data.startDate, data.dueDate);
     ownerOk(db, data.projectId, user.id);
     const batchId = randomUUID();
     const w = beginPhaseWrite(db, user.id, batchId, data.projectId);
-    // A linked card leaves its group first (taking copies of the shared sub-tasks). A later
-    // rejection rolls the whole transaction back.
-    const unlinked = detachFromGroup(db, user.id, batchId, before0, { copyChildren: true });
-    for (const id of unlinked) recomputePhaseEnd(db, id);
+    // A stacked card's other section stays behind as an ordinary card. A later rejection rolls
+    // the whole transaction back.
+    leaveStack(db, user.id, batchId, before0);
     const before = getTaskRow(db, taskId);
     const children = db.prepare("SELECT * FROM tasks WHERE parent_id = ? ORDER BY order_index, id").all(taskId) as TaskRow[];
     // To-do gate, as when creating a task in a blocked phase.
     if (before.status !== "todo" || children.some((c) => c.status !== "todo")) requireUnblocked(db, phase);
     const { at } = planOrder(db, phase.id, null, undefined);
-    const dates = { start_date: data.startDate, due_date: data.dueDate };
-    saveTask(db, user.id, batchId, before, { project_id: data.projectId, phase_id: phase.id, order_index: at, ...dates });
+    // The reminder (if any) comes along unchanged.
+    saveTask(db, user.id, batchId, before, { project_id: data.projectId, phase_id: phase.id, order_index: at });
     for (const child of children) {
-      saveTask(db, user.id, batchId, child, { project_id: data.projectId, phase_id: phase.id, ...dates });
+      saveTask(db, user.id, batchId, child, { project_id: data.projectId, phase_id: phase.id });
     }
     applySiblingOrder(db, user.id, batchId, planOrder(db, before.phase_id, null, undefined).moves);
-    recomputePhaseEnd(db, before.phase_id);
-    completePhaseWrite(w, { touched: [phase.id], shiftFrom: [phase.id] });
+    completePhaseWrite(w, { touched: [phase.id] });
     return { ...toTaskDTOs(db, [getTaskRow(db, taskId)])[0]!, batchId };
   })();
 }

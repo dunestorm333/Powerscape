@@ -1,5 +1,5 @@
 import type { TaskStatus } from "./phases.js";
-import type { ISODate } from "./calendar.js";
+import type { LocalDateTime } from "./calendar.js";
 
 /** One user's workload across the projects the viewer can see (§5.1 Team Overview). */
 export interface TeamOverviewUserDTO {
@@ -20,7 +20,8 @@ export interface SearchTaskHit {
   id: number;
   title: string;
   status: TaskStatus;
-  dueDate: ISODate;
+  /** The task's reminder in the workspace time zone, or null. */
+  reminderAt: LocalDateTime | null;
   projectId: number;
   projectName: string;
   phaseId: number;

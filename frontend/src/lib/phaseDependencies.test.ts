@@ -68,26 +68,27 @@ describe("phase links", () => {
 });
 
 describe("dependency add preview", () => {
-  it("pushes the successor to start after the predecessor ends, carrying its tasks", () => {
+  it("pushes the successor to start after the predecessor ends, carrying its reminders", () => {
     const phases = [
       { id: 1, startDate: "2026-11-02", endDate: "2026-11-13" },
       { id: 2, startDate: "2026-11-09", endDate: "2026-11-11" },
     ];
     const tasks = [
-      { id: 100, phaseId: 1, startDate: "2026-11-02", dueDate: "2026-11-13" },
-      { id: 200, phaseId: 2, startDate: "2026-11-09", dueDate: "2026-11-11" },
+      { id: 100, phaseId: 1, reminderAt: "2026-11-13T09:00" },
+      { id: 200, phaseId: 2, reminderAt: "2026-11-11T14:30" },
+      { id: 201, phaseId: 2, reminderAt: null },
     ];
     const result = previewDependencyAdd(2, 1, phases, tasks, [], defaultCalendar);
     expect(result.phaseChanges).toEqual([
       { phaseId: 2, oldStart: "2026-11-09", oldEnd: "2026-11-11", newStart: "2026-11-16", newEnd: "2026-11-18", shiftDays: 5 },
     ]);
-    expect(result.taskChanges.map((t) => [t.taskId, t.newStart, t.newDue])).toEqual([[200, "2026-11-16", "2026-11-18"]]);
+    expect(result.reminderChanges).toEqual([{ taskId: 200, oldReminder: "2026-11-11T14:30", newReminder: "2026-11-18T14:30" }]);
   });
 
   it("moves nothing when the link is already satisfied", () => {
     const phases = [
       { id: 1, startDate: "2026-11-02", endDate: "2026-11-06" },
-      { id: 2, startDate: "2026-11-16", endDate: null },
+      { id: 2, startDate: "2026-11-16", endDate: "2026-11-18" },
     ];
     expect(previewDependencyAdd(2, 1, phases, [], [], defaultCalendar).phaseChanges).toEqual([]);
   });

@@ -1,9 +1,11 @@
 import { z } from "zod";
-import { isValidDate } from "./calendar.js";
+import { isValidDate, isValidDateTime } from "./calendar.js";
 import { DEFAULT_QUADRANT, QUADRANTS } from "./eisenhower.js";
 import { TASK_STATUSES } from "./phases.js";
 
 export const isoDate = z.string().refine(isValidDate, "Must be a date in YYYY-MM-DD format");
+/** A date and time in the workspace's time zone, "YYYY-MM-DDTHH:mm". */
+export const localDateTime = z.string().refine(isValidDateTime, "Must be a date and time like 2026-01-12T09:00");
 
 export const email = z
   .string()
@@ -130,24 +132,31 @@ export const notificationType = z.enum([
   "project_schedule_conflict",
   "task_sla_at_risk",
   "task_sla_breached",
-  "task_overdue",
   "task_delegated",
+  "task_reminder",
 ]);
 
 const positiveId = z.number().int().positive();
 
 /**
- * A phase's end date is derived from its tasks and never accepted from clients, so these
- * schemas are strict: an `endDate` is rejected rather than silently dropped.
+ * A phase has its own start and end date. They default (see `defaultPhaseDates`) when omitted;
+ * a new phase must not end before it starts. Later changes go through the phase move endpoint
+ * so dependent phases and reminders shift.
  */
 export const phaseCreateSchema = z
   .object({
     name: z.string().trim().min(1).max(200),
     description: z.string().max(10_000).default(""),
+    startDate: isoDate.optional(),
+    endDate: isoDate.optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => v.startDate === undefined || v.endDate === undefined || v.endDate >= v.startDate, {
+    message: "End date must be on or after the start date",
+    path: ["endDate"],
+  });
 
-/** Start date changes go through the phase move endpoint so auto-shift always runs. */
+/** Name and description only: date changes go through the phase move endpoint. */
 export const phaseUpdateSchema = z
   .object({
     name: z.string().trim().min(1).max(200),
@@ -156,16 +165,22 @@ export const phaseUpdateSchema = z
   .partial()
   .strict();
 
-export const phaseMoveSchema = z.object({ startDate: isoDate }).strict();
+/** Sets a phase's start and/or end date (at least one); dependent phases are pushed later. */
+export const phaseMoveSchema = z
+  .object({ startDate: isoDate, endDate: isoDate })
+  .partial()
+  .strict()
+  .refine((v) => v.startDate !== undefined || v.endDate !== undefined, "Give a start date or an end date")
+  .refine((v) => v.startDate === undefined || v.endDate === undefined || v.endDate >= v.startDate, {
+    message: "End date must be on or after the start date",
+    path: ["endDate"],
+  });
 
 export const phaseReorderSchema = z.object({ phaseIds: z.array(positiveId).min(1) }).strict();
 
 export const phaseDependencyCreateSchema = z.object({ predecessorId: positiveId }).strict();
 
-const taskDateRange = (v: { startDate?: string; dueDate?: string }) =>
-  v.startDate === undefined || v.dueDate === undefined || v.dueDate >= v.startDate;
-const taskDateRangeMessage = { message: "Due date must be on or after the start date", path: ["dueDate"] };
-
+/** Tasks have no start or due date; a top-level task may carry a reminder (sub-tasks may not). */
 export const taskCreateSchema = z
   .object({
     phaseId: positiveId,
@@ -175,16 +190,10 @@ export const taskCreateSchema = z
     description: z.string().max(10_000).default(""),
     ownerId: positiveId.optional(),
     status: taskStatus.default("todo"),
-    /** Sub-tasks have no dates of their own: they take their parent's. Required otherwise. */
-    startDate: isoDate.optional(),
-    dueDate: isoDate.optional(),
     quadrant: quadrant.default(DEFAULT_QUADRANT),
+    reminderAt: localDateTime.nullable().optional(),
   })
-  .refine((v) => v.parentId !== undefined || (v.startDate !== undefined && v.dueDate !== undefined), {
-    message: "Give a start date and a due date",
-    path: ["dueDate"],
-  })
-  .refine(taskDateRange, taskDateRangeMessage);
+  .strict();
 
 export const taskUpdateSchema = z
   .object({
@@ -192,28 +201,21 @@ export const taskUpdateSchema = z
     description: z.string().max(10_000),
     ownerId: positiveId,
     status: taskStatus,
-    startDate: isoDate,
-    dueDate: isoDate,
     quadrant,
-    /** Moves the task to another phase of the same project. */
+    /** Date and time in the workspace's time zone; null clears it. Top-level tasks only. */
+    reminderAt: localDateTime.nullable(),
+    /** Moves the task (its whole stacked card) to another phase of the same project. */
     phaseId: positiveId,
+    /** Position among the phase's top-level tasks once the task (and its stack partner) are lifted out. */
     orderIndex: z.number().int().min(0),
     /**
-     * Sub-task of linked cards only: applies `status` to this member card's own status for the
-     * shared sub-task instead of the holder's.
+     * On a stacked task: also apply `quadrant` and `ownerId` to the other section, in the same
+     * undoable batch (dropping a card on a dock target).
      */
-    forCardId: positiveId,
+    applyToStack: z.boolean(),
   })
   .partial()
-  .refine(taskDateRange, taskDateRangeMessage);
-
-/** Body of the task date-change preview: only the dates, at least one of them. */
-export const taskDatesSchema = z
-  .object({ startDate: isoDate, dueDate: isoDate })
-  .partial()
-  .strict()
-  .refine((v) => v.startDate !== undefined || v.dueDate !== undefined, "Give a start date or a due date")
-  .refine(taskDateRange, taskDateRangeMessage);
+  .strict();
 
 export const subscriberSetSchema = z.object({
   userId: positiveId,
@@ -233,6 +235,5 @@ export type PhaseReorderInput = z.input<typeof phaseReorderSchema>;
 export type PhaseDependencyCreateInput = z.input<typeof phaseDependencyCreateSchema>;
 export type TaskCreateInput = z.input<typeof taskCreateSchema>;
 export type TaskUpdateInput = z.input<typeof taskUpdateSchema>;
-export type TaskDatesInput = z.input<typeof taskDatesSchema>;
 export type SubscriberSetInput = z.input<typeof subscriberSetSchema>;
 export type TaskSubscriberSetInput = z.input<typeof taskSubscriberSetSchema>;

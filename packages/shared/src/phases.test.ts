@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createWorkingCalendar } from "./calendar.js";
 import {
-  derivePhaseEnd,
-  effectivePhaseEnd,
+  defaultPhaseDates,
   isPhaseBehind,
   earliestPhaseStart,
   isPhaseComplete,
@@ -20,7 +19,6 @@ import {
   phaseMoveSchema,
   phaseUpdateSchema,
   taskCreateSchema,
-  taskDatesSchema,
   taskUpdateSchema,
 } from "./schemas.js";
 
@@ -64,37 +62,28 @@ describe("progress", () => {
   });
 });
 
-describe("phase end", () => {
-  it("is the latest task due date", () => {
-    expect(derivePhaseEnd(["2026-01-09", "2026-01-20", "2026-01-12"])).toBe("2026-01-20");
-  });
-
-  it("follows adds, moves and deletes of the last task", () => {
-    const due = ["2026-01-09", "2026-01-12"];
-    expect(derivePhaseEnd([...due, "2026-01-30"])).toBe("2026-01-30"); // add past the end
-    expect(derivePhaseEnd(["2026-01-09", "2026-01-14"])).toBe("2026-01-14"); // move the last task
-    expect(derivePhaseEnd(due.slice(0, 1))).toBe("2026-01-09"); // delete the last task
-  });
-
-  it("is null for an empty phase and counts as the start date for scheduling", () => {
-    expect(derivePhaseEnd([])).toBeNull();
-    expect(effectivePhaseEnd("2026-01-05", null)).toBe("2026-01-05");
-    expect(effectivePhaseEnd("2026-01-05", "2026-01-16")).toBe("2026-01-16");
+describe("default phase dates", () => {
+  it("start the working day after the previous phase ends and last 10 working days", () => {
+    // Friday 2026-01-16 -> Monday 19th to Friday 30th.
+    expect(defaultPhaseDates("2026-01-16", cal)).toEqual({ startDate: "2026-01-19", endDate: "2026-01-30" });
+    // Wednesday -> Thursday to the Wednesday after next.
+    expect(defaultPhaseDates("2026-01-14", cal)).toEqual({ startDate: "2026-01-15", endDate: "2026-01-28" });
   });
 });
 
 describe("isPhaseBehind", () => {
   const phase = { startDate: "2026-01-05", endDate: "2026-01-16" }; // 9 working days
 
-  it("is behind when less is done than the elapsed share", () => {
+  it("is behind when less is done than the elapsed share of the phase's own dates", () => {
     expect(isPhaseBehind(phase, progressOf(1, 10), "2026-01-14", cal)).toBe(true);
     expect(isPhaseBehind(phase, progressOf(8, 10), "2026-01-14", cal)).toBe(false);
   });
 
-  it("is behind once past the end with open tasks, and never when empty or not started", () => {
+  it("is behind once past the end with open tasks, and never when empty, undated or not started", () => {
     expect(isPhaseBehind(phase, progressOf(9, 10), "2026-01-20", cal)).toBe(true);
     expect(isPhaseBehind(phase, progressOf(10, 10), "2026-01-20", cal)).toBe(false);
-    expect(isPhaseBehind({ ...phase, endDate: null }, progressOf(0, 0), "2026-01-20", cal)).toBe(false);
+    expect(isPhaseBehind(phase, progressOf(0, 0), "2026-01-20", cal)).toBe(false);
+    expect(isPhaseBehind({ startDate: null, endDate: null }, progressOf(0, 3), "2026-01-20", cal)).toBe(false);
     expect(isPhaseBehind(phase, progressOf(0, 10), "2026-01-05", cal)).toBe(false);
   });
 });
@@ -103,41 +92,51 @@ describe("previewPhaseMove", () => {
   const phases: SchedulablePhase[] = [
     { id: 1, startDate: "2026-01-05", endDate: "2026-01-09" },
     { id: 2, startDate: "2026-01-12", endDate: "2026-01-16" },
-    { id: 3, startDate: "2026-01-19", endDate: null },
+    { id: 3, startDate: "2026-01-19", endDate: "2026-01-23" },
   ];
   const allTasks: SchedulableTask[] = [
-    { id: 10, phaseId: 1, startDate: "2026-01-05", dueDate: "2026-01-09" },
-    { id: 20, phaseId: 2, startDate: "2026-01-12", dueDate: "2026-01-14" },
-    { id: 21, phaseId: 2, startDate: "2026-01-13", dueDate: "2026-01-16" },
+    { id: 10, phaseId: 1, reminderAt: "2026-01-09T09:00" },
+    { id: 20, phaseId: 2, reminderAt: "2026-01-14T15:30" },
+    { id: 21, phaseId: 2, reminderAt: null },
   ];
   const deps = [
     { sourcePhaseId: 1, targetPhaseId: 2 },
     { sourcePhaseId: 2, targetPhaseId: 3 },
   ];
 
-  it("moves a phase and its tasks by the same working days", () => {
-    const r = previewPhaseMove(1, "2026-01-07", phases, allTasks, [], cal);
+  it("moves a phase and carries its reminders by the same working days, keeping their time", () => {
+    const r = previewPhaseMove(1, "2026-01-07", "2026-01-13", phases, allTasks, [], cal);
     expect(r.phaseChanges).toEqual([
       { phaseId: 1, oldStart: "2026-01-05", oldEnd: "2026-01-09", newStart: "2026-01-07", newEnd: "2026-01-13", shiftDays: 2 },
     ]);
-    expect(r.taskChanges).toEqual([
-      { taskId: 10, oldStart: "2026-01-05", oldDue: "2026-01-09", newStart: "2026-01-07", newDue: "2026-01-13" },
-    ]);
+    expect(r.reminderChanges).toEqual([{ taskId: 10, oldReminder: "2026-01-09T09:00", newReminder: "2026-01-13T09:00" }]);
   });
 
-  it("pushes dependents through finish -> start, carrying their tasks", () => {
-    const r = previewPhaseMove(1, "2026-01-12", phases, allTasks, deps, cal);
+  it("changing only the end shifts dependents from the new end but leaves reminders alone", () => {
+    const r = previewPhaseMove(1, "2026-01-05", "2026-01-14", phases, allTasks, deps, cal);
+    expect(r.phaseChanges[0]).toMatchObject({ phaseId: 1, newStart: "2026-01-05", newEnd: "2026-01-14", shiftDays: 0 });
+    expect(r.phaseChanges.slice(1).map((c) => [c.phaseId, c.newStart, c.newEnd])).toEqual([
+      [2, "2026-01-15", "2026-01-21"],
+      [3, "2026-01-22", "2026-01-28"],
+    ]);
+    // Phase 2 moved 3 working days, so its reminder follows.
+    expect(r.reminderChanges).toEqual([{ taskId: 20, oldReminder: "2026-01-14T15:30", newReminder: "2026-01-19T15:30" }]);
+  });
+
+  it("pushes dependents through finish -> start, each keeping its length", () => {
+    const r = previewPhaseMove(1, "2026-01-12", "2026-01-16", phases, allTasks, deps, cal);
     expect(r.phaseChanges.map((c) => c.phaseId)).toEqual([1, 2, 3]);
-    const p2 = r.phaseChanges[1]!;
-    expect(p2).toMatchObject({ newStart: "2026-01-19", newEnd: "2026-01-23", shiftDays: 5 });
-    expect(r.taskChanges.filter((t) => t.taskId >= 20).map((t) => t.newDue)).toEqual(["2026-01-21", "2026-01-23"]);
-    // The empty successor is pushed by treating its end as its start.
-    expect(r.phaseChanges[2]).toMatchObject({ phaseId: 3, oldEnd: null, newStart: "2026-01-26", newEnd: null });
+    expect(r.phaseChanges[1]).toMatchObject({ newStart: "2026-01-19", newEnd: "2026-01-23", shiftDays: 5 });
+    expect(r.phaseChanges[2]).toMatchObject({ newStart: "2026-01-26", newEnd: "2026-01-30", shiftDays: 5 });
+    expect(r.reminderChanges.map((c) => [c.taskId, c.newReminder])).toEqual([
+      [10, "2026-01-16T09:00"],
+      [20, "2026-01-21T15:30"],
+    ]);
   });
 
   it("does not move a dependent that already has room", () => {
     const gap: SchedulablePhase[] = [phases[0]!, { id: 2, startDate: "2026-01-19", endDate: "2026-01-23" }];
-    const r = previewPhaseMove(1, "2026-01-06", gap, [], deps.slice(0, 1), cal);
+    const r = previewPhaseMove(1, "2026-01-06", "2026-01-12", gap, [], deps.slice(0, 1), cal);
     expect(r.phaseChanges.map((c) => c.phaseId)).toEqual([1]);
   });
 
@@ -151,24 +150,20 @@ describe("previewPhaseMove", () => {
       { sourcePhaseId: 1, targetPhaseId: 3 },
       { sourcePhaseId: 2, targetPhaseId: 3 },
     ];
-    const r = previewPhaseMove(2, "2026-01-12", ps, [], d, cal);
+    const r = previewPhaseMove(2, "2026-01-12", "2026-01-16", ps, [], d, cal);
     expect(r.phaseChanges.find((c) => c.phaseId === 3)).toMatchObject({ newStart: "2026-01-19" });
   });
 
   it("rejects unknown phases", () => {
-    expect(() => previewPhaseMove(99, "2026-01-12", phases, allTasks, deps, cal)).toThrow(/Unknown phase/);
+    expect(() => previewPhaseMove(99, "2026-01-12", "2026-01-16", phases, allTasks, deps, cal)).toThrow(/Unknown phase/);
   });
 
   it("moves a phase earlier without pulling its dependents back", () => {
-    // Phase 3 waits on phase 2; phase 2 has no predecessor here, so it may move earlier.
-    const r = previewPhaseMove(2, "2026-01-08", phases, allTasks, deps.slice(1), cal);
+    const r = previewPhaseMove(2, "2026-01-08", "2026-01-14", phases, allTasks, deps.slice(1), cal);
     expect(r.phaseChanges).toEqual([
       { phaseId: 2, oldStart: "2026-01-12", oldEnd: "2026-01-16", newStart: "2026-01-08", newEnd: "2026-01-14", shiftDays: -2 },
     ]);
-    expect(r.taskChanges.map((t) => [t.taskId, t.newStart, t.newDue])).toEqual([
-      [20, "2026-01-08", "2026-01-12"],
-      [21, "2026-01-09", "2026-01-14"],
-    ]);
+    expect(r.reminderChanges).toEqual([{ taskId: 20, oldReminder: "2026-01-14T15:30", newReminder: "2026-01-12T15:30" }]);
   });
 });
 
@@ -176,8 +171,8 @@ describe("earliestPhaseStart", () => {
   const phases: SchedulablePhase[] = [
     { id: 1, startDate: "2026-01-05", endDate: "2026-01-09" },
     { id: 2, startDate: "2026-01-05", endDate: "2026-01-14" },
-    { id: 3, startDate: "2026-01-19", endDate: null },
-    { id: 4, startDate: "2026-01-21", endDate: null },
+    { id: 3, startDate: "2026-01-19", endDate: "2026-01-20" },
+    { id: 4, startDate: "2026-01-21", endDate: "2026-01-22" },
   ];
 
   it("is the next working day after the latest predecessor end", () => {
@@ -188,8 +183,7 @@ describe("earliestPhaseStart", () => {
     expect(earliestPhaseStart(3, phases, deps, cal)).toBe("2026-01-15");
   });
 
-  it("counts an empty predecessor as ending on its start, and is null without predecessors", () => {
-    expect(earliestPhaseStart(4, phases, [{ sourcePhaseId: 3, targetPhaseId: 4 }], cal)).toBe("2026-01-20");
+  it("is null without predecessors", () => {
     expect(earliestPhaseStart(1, phases, [{ sourcePhaseId: 3, targetPhaseId: 4 }], cal)).toBeNull();
   });
 });
@@ -202,8 +196,8 @@ describe("shiftDependentPhases", () => {
     { id: 4, startDate: "2026-01-15", endDate: "2026-01-15" },
   ];
   const tasks: SchedulableTask[] = [
-    { id: 30, phaseId: 3, startDate: "2026-01-12", dueDate: "2026-01-14" },
-    { id: 40, phaseId: 4, startDate: "2026-01-15", dueDate: "2026-01-15" },
+    { id: 30, phaseId: 3, reminderAt: "2026-01-14T09:00" },
+    { id: 40, phaseId: 4, reminderAt: "2026-01-15T10:15" },
   ];
   const deps = [
     { sourcePhaseId: 1, targetPhaseId: 3 },
@@ -211,39 +205,49 @@ describe("shiftDependentPhases", () => {
     { sourcePhaseId: 3, targetPhaseId: 4 },
   ];
 
-  it("pushes everything downstream of the changed phases, once per phase, carrying tasks", () => {
+  it("pushes everything downstream of the changed phases, once per phase, carrying reminders", () => {
     const r = shiftDependentPhases([2, 1], phases, tasks, deps, cal);
     expect(r.phaseChanges).toEqual([
       { phaseId: 3, oldStart: "2026-01-12", oldEnd: "2026-01-14", newStart: "2026-01-19", newEnd: "2026-01-21", shiftDays: 5 },
       { phaseId: 4, oldStart: "2026-01-15", oldEnd: "2026-01-15", newStart: "2026-01-22", newEnd: "2026-01-22", shiftDays: 5 },
     ]);
-    expect(r.taskChanges.map((t) => [t.taskId, t.newStart, t.newDue])).toEqual([
-      [30, "2026-01-19", "2026-01-21"],
-      [40, "2026-01-22", "2026-01-22"],
+    expect(r.reminderChanges.map((t) => [t.taskId, t.newReminder])).toEqual([
+      [30, "2026-01-21T09:00"],
+      [40, "2026-01-22T10:15"],
     ]);
   });
 
   it("changes nothing when the schedule already holds", () => {
     const settled = phases.map((p) => (p.id === 1 ? { ...p, endDate: "2026-01-09" } : p));
-    expect(shiftDependentPhases([1, 2], settled, tasks, deps, cal)).toEqual({ phaseChanges: [], taskChanges: [] });
+    expect(shiftDependentPhases([1, 2], settled, tasks, deps, cal)).toEqual({ phaseChanges: [], reminderChanges: [] });
   });
 });
 
 describe("phase schemas", () => {
-  it("never accept an end date", () => {
-    expect(phaseCreateSchema.safeParse({ name: "Design", endDate: "2026-02-01" }).success).toBe(false);
-    expect(phaseUpdateSchema.safeParse({ name: "Design", endDate: "2026-02-01" }).success).toBe(false);
-    expect(phaseMoveSchema.safeParse({ startDate: "2026-02-01", endDate: "2026-03-01" }).success).toBe(false);
+  it("create accepts optional dates, and rejects an end before the start", () => {
+    expect(phaseCreateSchema.parse({ name: " Design " })).toEqual({ name: "Design", description: "" });
+    expect(phaseCreateSchema.parse({ name: "D", startDate: "2026-02-01", endDate: "2026-02-10" })).toMatchObject({
+      startDate: "2026-02-01",
+      endDate: "2026-02-10",
+    });
+    expect(phaseCreateSchema.safeParse({ name: "D", startDate: "2026-02-10", endDate: "2026-02-01" }).success).toBe(false);
   });
 
-  it("accept a name and reject a start date (it follows the previous phase)", () => {
-    expect(phaseCreateSchema.parse({ name: " Design " })).toEqual({ name: "Design", description: "" });
-    expect(phaseCreateSchema.safeParse({ name: "Design", startDate: "2026-02-01" }).success).toBe(false);
+  it("update takes a name and description only", () => {
+    expect(phaseUpdateSchema.safeParse({ name: "Design" }).success).toBe(true);
+    expect(phaseUpdateSchema.safeParse({ endDate: "2026-02-01" }).success).toBe(false);
+  });
+
+  it("move takes a start and/or end date, at least one, not inverted", () => {
+    expect(phaseMoveSchema.parse({ endDate: "2026-03-01" })).toEqual({ endDate: "2026-03-01" });
+    expect(phaseMoveSchema.safeParse({}).success).toBe(false);
+    expect(phaseMoveSchema.safeParse({ startDate: "2026-03-02", endDate: "2026-03-01" }).success).toBe(false);
+    expect(phaseMoveSchema.safeParse({ startDate: "2026-03-01", name: "x" }).success).toBe(false);
   });
 });
 
 describe("task schemas", () => {
-  const base = { phaseId: 1, title: "Write spec", startDate: "2026-01-05", dueDate: "2026-01-09" };
+  const base = { phaseId: 1, title: "Write spec" };
 
   it("default to the Backlog quadrant and todo, with no priority", () => {
     const t = taskCreateSchema.parse(base);
@@ -251,22 +255,22 @@ describe("task schemas", () => {
     expect(t).not.toHaveProperty("priority");
   });
 
-  it("reject a due date before the start date", () => {
-    expect(taskCreateSchema.safeParse({ ...base, dueDate: "2026-01-02" }).success).toBe(false);
-    expect(taskUpdateSchema.safeParse({ startDate: "2026-01-09", dueDate: "2026-01-05" }).success).toBe(false);
-    expect(taskUpdateSchema.safeParse({ dueDate: "2026-01-05" }).success).toBe(true);
+  it("reject start and due dates", () => {
+    expect(taskCreateSchema.safeParse({ ...base, startDate: "2026-01-05" }).success).toBe(false);
+    expect(taskCreateSchema.safeParse({ ...base, dueDate: "2026-01-09" }).success).toBe(false);
+    expect(taskUpdateSchema.safeParse({ dueDate: "2026-01-05" }).success).toBe(false);
+    expect(taskUpdateSchema.safeParse({ startDate: "2026-01-05" }).success).toBe(false);
+  });
+
+  it("accept a reminder as a local date and time, or null to clear it", () => {
+    expect(taskCreateSchema.parse({ ...base, reminderAt: "2026-01-09T09:00" }).reminderAt).toBe("2026-01-09T09:00");
+    expect(taskUpdateSchema.parse({ reminderAt: null })).toEqual({ reminderAt: null });
+    expect(taskUpdateSchema.safeParse({ reminderAt: "2026-01-09" }).success).toBe(false);
+    expect(taskUpdateSchema.safeParse({ reminderAt: "2026-01-09T25:00" }).success).toBe(false);
+    expect(taskUpdateSchema.safeParse({ reminderAt: "2026-02-30T09:00" }).success).toBe(false);
   });
 
   it("reject unknown quadrants", () => {
     expect(taskCreateSchema.safeParse({ ...base, quadrant: "urgent" }).success).toBe(false);
-  });
-});
-
-describe("taskDatesSchema", () => {
-  it("accepts start and/or due dates only", () => {
-    expect(taskDatesSchema.parse({ dueDate: "2026-01-09" })).toEqual({ dueDate: "2026-01-09" });
-    expect(() => taskDatesSchema.parse({ dueDate: "2026-01-09", status: "done" })).toThrow();
-    expect(() => taskDatesSchema.parse({})).toThrow();
-    expect(() => taskDatesSchema.parse({ startDate: "2026-01-09", dueDate: "2026-01-08" })).toThrow();
   });
 });

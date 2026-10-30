@@ -28,7 +28,7 @@ describe("migration 005", () => {
       INSERT INTO tasks (id, project_id, phase_id, owner_id, title, order_index, start_date, due_date) VALUES (1, 1, 1, 1, 'T', 0, '2026-01-05', '2026-01-09');
       INSERT INTO ${OLD}s (id, project_id, user_id, ${OLD}_role) VALUES (7, 1, 2, 'approver');
       INSERT INTO task_${OLD}s (id, task_id, user_id, ${OLD}_role, is_excluded) VALUES (9, 1, 2, 'cc', 0), (10, 1, 1, NULL, 1);`);
-    migrate(db);
+    migrate(db, { upTo: "005" });
 
     expect(db.prepare("SELECT id, project_id, user_id, subscriber_role FROM subscribers").all()).toEqual([
       { id: 7, project_id: 1, user_id: 2, subscriber_role: "approver" },

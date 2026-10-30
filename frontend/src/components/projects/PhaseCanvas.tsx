@@ -1,5 +1,5 @@
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { defaultCalendar, QUADRANT_LABELS, type PhaseDTO, type ProjectDetailDTO, type Quadrant, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
+import { defaultCalendar, QUADRANT_LABELS, type PhaseDTO, type PhaseMoveInput, type ProjectDetailDTO, type Quadrant, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
 import { Plus } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -7,10 +7,11 @@ import { errorMessage } from "../../api/client";
 import { endpoints } from "../../api/endpoints";
 import { usePhaseShift, type ShiftOutcome } from "../../hooks/usePhaseShift";
 import { splitHidden, toFullIndex, type KanbanFilterState } from "../../lib/kanbanFilters";
-import { defaultOwnerId, moveIdTo, isCardScoped, ownerOptions, statusFor, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
+import { cardsOf, datedPhases, type Card, defaultOwnerId, moveIdTo, ownerOptions, taskIndexOfCard, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
 import { chainTargets, previewDependencyAdd } from "../../lib/phaseDependencies";
-import { previewTaskPlacement, type TaskPlacement } from "../../lib/taskShift";
+import { earliestStartOf, lastPhaseEnd, newPhaseDates } from "../../lib/phaseDates";
 import { shortDate } from "../../lib/timelineScale";
+import { formatDate } from "../shared/ui";
 import { useMe } from "../../queries/useAuth";
 import { MoveToBoardDialog } from "../board/MoveToBoardButton";
 import { KanbanFilters } from "../board/KanbanFilters";
@@ -22,11 +23,12 @@ import {
   useDeletePhase,
   useDeleteTask,
   useDuplicateTask,
-  useLinkedDuplicateTask,
-  useUnlinkTask,
+  useStackTask,
+  useUnstackTask,
   usePhaseList,
   useProjectSubscribers,
   useRemovePhaseDependency,
+  useMovePhase,
   useReorderPhases,
   useUpdatePhase,
   useUpdateTask,
@@ -35,20 +37,19 @@ import {
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText } from "../shared/ui";
-import { LinkedDuplicateDialog } from "./LinkedDuplicateDialog";
 import { CanvasContext, type CanvasApi, type ChainDragState, type DragItem, type DropTarget } from "./canvasContext";
-import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog } from "./PhaseDialogs";
+import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog, PhaseDatesDialog } from "./PhaseDialogs";
 import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
 import { QuadrantDock } from "./QuadrantDock";
 import { TaskSheet } from "./TaskSheet";
-import { centreOf, CardChains, ChainDrag, ChainLinks, idUnder, type ChainTargeting } from "./chain";
+import { centreOf, ChainDrag, ChainLinks, idUnder, type ChainTargeting } from "./chain";
 
 /**
  * The focus view's main area (§5.5): a date ruler, then the project's phases in order as columns,
  * each a checklist of its tasks. Tasks can be ticked, added, edited, reordered, moved between
  * phases and reclassified (drag, or the row's menu), and opened in a detail sheet; phases can be
- * added, renamed, reordered, moved (start date), linked by dependencies and deleted. Changes that
+ * added, renamed, reordered, given dates (dialog), linked by dependencies and deleted. Changes that
  * shift other phases or outgrow the project are confirmed first (usePhaseShift). Every write
  * updates the shared cache, so the roadmap behind stays in sync.
  */
@@ -81,12 +82,13 @@ export function PhaseCanvas({
   const createTask = useCreateTask(projectId);
   const deleteTask = useDeleteTask(projectId);
   const duplicateTask = useDuplicateTask(projectId);
-  const linkedDuplicate = useLinkedDuplicateTask(projectId);
-  const unlink = useUnlinkTask(projectId);
+  const stack = useStackTask(projectId);
+  const unstack = useUnstackTask(projectId);
   const createPhase = useCreatePhase(projectId);
   const updatePhase = useUpdatePhase(projectId);
   const reorderPhases = useReorderPhases(projectId);
   const deletePhase = useDeletePhase(projectId);
+  const movePhase = useMovePhase(projectId);
   const addDependency = useAddPhaseDependency(projectId);
   const removeDependency = useRemovePhaseDependency(projectId);
   const navigate = useNavigate();
@@ -95,9 +97,10 @@ export function PhaseCanvas({
 
   const [drag, setDrag] = useState<DragItem | null>(null);
   const [drop, setDrop] = useState<DropTarget>(null);
-  const [delegating, setDelegating] = useState<TaskDTO | null>(null);
+  // The task being delegated; `stack` when it was dropped on the dock, which delegates both sections of a stacked card.
+  const [delegating, setDelegating] = useState<{ task: TaskDTO; stack: boolean } | null>(null);
   const [boarding, setBoarding] = useState<TaskDTO | null>(null);
-  const [linking, setLinking] = useState<TaskDTO | null>(null);
+  const [datesFor, setDatesFor] = useState<PhaseDTO | null>(null);
   const [roadmapping, setRoadmapping] = useState<TaskDTO | null>(null);
   const [deleting, setDeleting] = useState<PhaseDTO | null>(null);
   const [addingPhase, setAddingPhase] = useState(false);
@@ -112,17 +115,16 @@ export function PhaseCanvas({
   const { taskId: taskParam } = useParams({ strict: false }) as { taskId?: string };
   const { task: taskSearch } = useSearch({ strict: false }) as { task?: number };
   const sheetTaskId = personal ? (taskSearch ?? null) : taskParam ? Number(taskParam) : null;
-  // The card a shared sub-task was opened from, for its per-card status.
-  const [sheetCard, setSheetCard] = useState<{ taskId: number; cardId: number } | null>(null);
   const opener = useRef<HTMLElement | null>(null);
 
   const canEdit = project.myRole !== "viewer" && project.status !== "archived";
   const phases = useMemo(() => list?.phases ?? [], [list]);
   const tasks = useMemo(() => list?.tasks ?? [], [list]);
-  const groups = useMemo(() => tasksByPhase(phases, tasks), [phases, tasks]);
-  // The filters hide top-level tasks (with their sub-tasks); phases stay and count what is hidden.
+  // Each phase's top-level tasks as cards: a stacked card holds two tasks and moves as one.
+  const groups = useMemo(() => new Map([...tasksByPhase(phases, tasks)].map(([phaseId, list]) => [phaseId, cardsOf(list)])), [phases, tasks]);
+  // The filters hide cards (with their sub-tasks) when no section matches; phases stay and count what is hidden.
   const shown = useMemo(() => {
-    const visible = new Map<number, TaskDTO[]>();
+    const visible = new Map<number, Card[]>();
     const hidden = new Map<number, number>();
     for (const [phaseId, list] of groups) {
       const split = splitHidden(list, filters);
@@ -160,8 +162,7 @@ export function PhaseCanvas({
     requestAnimationFrame(() => focusPhase(phaseToFocus));
   }, [phaseToFocus, phases, setPhaseToFocus]);
 
-  function openTask(task: TaskDTO, cardId?: number) {
-    setSheetCard(cardId === undefined ? null : { taskId: task.id, cardId });
+  function openTask(task: TaskDTO) {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (personal) void navigate({ to: "/board", search: (prev) => ({ ...prev, task: task.id }) });
     else void navigate({ to: "/projects/$projectId/tasks/$taskId", params: { projectId: String(projectId), taskId: String(task.id) } });
@@ -184,45 +185,10 @@ export function PhaseCanvas({
     );
   }
 
-  /**
-   * What placing a task (new, moved to another phase, or re-dated) does to the phase schedule,
-   * for actions without a server preview: computed with the shared scheduler, like the server.
-   */
-  const placementPreview = (placement: TaskPlacement) => async () =>
-    previewTaskPlacement({ phases, tasks, dependencies }, placement, defaultCalendar);
-
-  /**
-   * Saves a task. A change of dates or phase previews first: if it would move other phases or
-   * outgrow the project, the shift confirmation comes up (§2.4). Same-phase date edits use the
-   * server's preview; a phase change (two phase ends move) is previewed here.
-   */
-  function saveTask(task: TaskDTO, changes: TaskUpdateInput): Promise<ShiftOutcome> {
-    const apply = () => updateTask.mutateAsync({ id: task.id, input: changes });
-    const onApplied = (result: Awaited<ReturnType<typeof apply>>) => writeToast(`Saved “${result.task.title}”`, result);
-    const datesChanged = changes.startDate !== undefined || changes.dueDate !== undefined;
-    const phaseChanged = changes.phaseId !== undefined && changes.phaseId !== task.phaseId;
-    if (!datesChanged && !phaseChanged) {
-      return apply().then((result) => {
-        onApplied(result);
-        return "applied" as const;
-      });
-    }
-    const startDate = changes.startDate ?? task.startDate;
-    const dueDate = changes.dueDate ?? task.dueDate;
-    return shift.request({
-      kind: "taskDates",
-      title: `Save “${task.title}”?`,
-      preview: phaseChanged
-        ? placementPreview({ taskId: task.id, phaseId: changes.phaseId!, startDate, dueDate })
-        : () => endpoints.previewTaskDates(task.id, { startDate, dueDate }),
-      apply,
-      onApplied,
-    });
+  /** Saves a task from its sheet (one undoable batch); a failure is shown in the sheet. */
+  function saveTask(task: TaskDTO, changes: TaskUpdateInput) {
+    return updateTask.mutateAsync({ id: task.id, input: changes }).then((result) => writeToast(`Saved “${result.task.title}”`, result));
   }
-
-  /** A shared sub-task's status belongs to the card it is shown under. */
-  const scope = (task: TaskDTO, cardId: number | undefined): { forCardId?: number } =>
-    cardId !== undefined && isCardScoped(task) ? { forCardId: cardId } : {};
 
   function patch(task: TaskDTO, input: TaskUpdateInput, message: string | null) {
     updateTask.mutate(
@@ -234,6 +200,29 @@ export function PhaseCanvas({
         onError: fail,
       },
     );
+  }
+
+  /**
+   * Sets a phase's dates (the dates dialog). A move that pushes other phases or outgrows the
+   * project is confirmed first (usePhaseShift); a refusal because of a predecessor is reported
+   * with the earliest allowed start.
+   */
+  function movePhaseDates(phase: PhaseDTO, body: PhaseMoveInput): Promise<ShiftOutcome> {
+    const start = body.startDate ?? phase.startDate;
+    const end = body.endDate ?? phase.endDate;
+    return shift
+      .request({
+        kind: "phaseMove",
+        subjectPhaseId: phase.id,
+        title: `Set “${phase.name}” to ${start ? shortDate(start) : "?"} – ${end ? shortDate(end) : "?"}?`,
+        preview: () => endpoints.previewPhaseMove(phase.id, body),
+        apply: () => movePhase.mutateAsync({ id: phase.id, ...body }),
+        onApplied: (result) => writeToast(`Updated the dates of ${phase.name}`, result),
+      })
+      .catch((err: unknown) => {
+        const earliest = earliestStartOf(err);
+        throw earliest ? new Error(`${phase.name} can't start before ${formatDate(earliest)}, when the phases it waits on finish.`) : err;
+      });
   }
 
   const api: CanvasApi = {
@@ -255,6 +244,7 @@ export function PhaseCanvas({
       setDrop(null);
     },
     findTask: (id) => tasks.find((t) => t.id === id),
+    filters,
     chain,
     chainTargets: linkTargets,
     startChain: (phaseId, pointer) => {
@@ -263,46 +253,34 @@ export function PhaseCanvas({
     },
     scroller: () => scrollRef.current,
     // The To-do gate is the server's: a blocked phase's task comes back as a 409, shown as a toast.
-    tick: (task, cardId) => {
-      const current = statusFor(task, cardId);
-      patch(task, { status: toggledStatus(current), ...scope(task, cardId) }, null);
+    tick: (task) => patch(task, { status: toggledStatus(task.status) }, null),
+    setStatus: (task, status) => {
+      if (status !== task.status) patch(task, { status }, null);
     },
-    setStatus: (task, status, cardId) => {
-      if (status !== statusFor(task, cardId)) patch(task, { status, ...scope(task, cardId) }, null);
-    },
-    sheetCardId: sheetCard && sheetCard.taskId === sheetTaskId ? sheetCard.cardId : null,
     moveTask: (task, phaseId, index) => {
-      // `index` counts the tasks on screen; with filters on, translate it to the full order.
-      const siblings = (groups.get(phaseId) ?? []).filter((t) => t.id !== task.id);
-      const visibleSiblings = (shown.visible.get(phaseId) ?? []).filter((t) => t.id !== task.id);
-      const at = toFullIndex(siblings, visibleSiblings, index);
+      // `index` counts the cards on screen; with filters on, translate it to the full card order,
+      // then to the API's index among the phase's tasks (a stacked card holds two).
+      const mine = (card: Card) => card.tasks.some((t) => t.id === task.id);
+      const all = groups.get(phaseId) ?? [];
+      const siblings = all.filter((card) => !mine(card));
+      const visibleSiblings = (shown.visible.get(phaseId) ?? []).filter((card) => !mine(card));
+      const atCard = toFullIndex(siblings, visibleSiblings, index);
+      const at = taskIndexOfCard(siblings, atCard);
       if (phaseId === task.phaseId) {
-        if ((groups.get(phaseId) ?? []).findIndex((t) => t.id === task.id) === at) return;
+        if (all.findIndex(mine) === atCard) return;
         patch(task, { orderIndex: at }, null);
       } else {
-        const message = `Moved “${task.title}” to ${phaseName(phaseId)}`;
-        // Both phases' ends can change (§2.4): confirm first if that shifts others or outgrows the project.
-        shift
-          .request({
-            kind: "taskMove",
-            title: `Move “${task.title}” to ${phaseName(phaseId)}?`,
-            preview: placementPreview({
-              taskId: task.id,
-              phaseId,
-              startDate: task.startDate,
-              dueDate: task.dueDate,
-            }),
-            apply: () => updateTask.mutateAsync({ id: task.id, input: { phaseId, orderIndex: at } }),
-            onApplied: (result) => writeToast(message, result),
-          })
-          .catch(fail);
+        patch(task, { phaseId, orderIndex: at }, `Moved “${task.title}” to ${phaseName(phaseId)}`);
       }
     },
-    reclassify: (task, quadrant: Quadrant) => {
-      if (quadrant === task.quadrant) return;
-      if (quadrant === "delegate") setDelegating(task);
-      else if (quadrant === "do") patch(task, { quadrant }, `Pinned “${task.title}”`);
-      else patch(task, { quadrant }, `“${task.title}” is now ${QUADRANT_LABELS[quadrant]}`);
+    reclassify: (task, quadrant: Quadrant, opts) => {
+      if (quadrant === task.quadrant && !(opts?.stack && task.stackId !== null)) return;
+      const both = opts?.stack === true && task.stackId !== null;
+      const stackInput = both ? { applyToStack: true } : {};
+      const also = both ? " and its stacked task" : "";
+      if (quadrant === "delegate") setDelegating({ task, stack: both });
+      else if (quadrant === "do") patch(task, { quadrant, ...stackInput }, `Pinned “${task.title}”${also}`);
+      else patch(task, { quadrant, ...stackInput }, `“${task.title}”${also} ${both ? "are" : "is"} now ${QUADRANT_LABELS[quadrant]}`);
     },
     openTask,
     // Confirmed first: the row (and focus with it) goes away, so the Undo toast may be a long
@@ -312,14 +290,16 @@ export function PhaseCanvas({
         onSuccess: (result) => writeToast(`Duplicated “${task.title}”`, result),
         onError: fail,
       }),
-    linkedDuplicateTask: setLinking,
-    unlinkTask: (task) => {
-      if (!window.confirm(`Unlink “${task.title}”? This card gets its own copies of the sub-tasks; the other cards keep theirs.`)) return;
-      unlink.mutate(task.id, {
-        onSuccess: (result) => writeToast(`Unlinked “${task.title}”`, result),
+    stackTask: (task) =>
+      stack.mutate(task.id, {
+        onSuccess: (result) => writeToast(`Stacked a duplicate of “${task.title}”`, result),
         onError: fail,
-      });
-    },
+      }),
+    unstackTask: (task) =>
+      unstack.mutate(task.id, {
+        onSuccess: (result) => writeToast(`Unstacked “${task.title}”`, result),
+        onError: fail,
+      }),
     moveToBoard: setBoarding,
     moveToRoadmap: setRoadmapping,
     deleteTask: (task, opts) => {
@@ -341,22 +321,14 @@ export function PhaseCanvas({
         },
       });
     },
-    // A task past its phase's end moves that end (§2.4): confirm first if that shifts others.
-    createTask: (input) =>
-      shift.request({
-        kind: "taskCreate",
-        title: `Add “${input.title}” to ${phaseName(input.phaseId)}?`,
-        // A sub-task shares its parent's dates, so it never shifts anything.
-        preview:
-          input.startDate === undefined || input.dueDate === undefined
-            ? async () => ({ phaseChanges: [], taskChanges: [], exceedsProjectEnd: false })
-            : placementPreview({ taskId: null, phaseId: input.phaseId, startDate: input.startDate, dueDate: input.dueDate }),
-        apply: () => createTask.mutateAsync(input),
-        onApplied: (result) => {
-          if (result.phaseChanges.length > 0 || result.exceedsProjectEnd || result.projectStartChange) writeToast(`Added “${result.task.title}”`, result);
-        },
-      }),
+    // Tasks have no dates of their own, so adding one never moves a phase.
+    createTask: async (input) => {
+      const result = await createTask.mutateAsync(input);
+      if (input.parentId === undefined) writeToast(`Added “${result.task.title}”`, result);
+      return "applied" as const;
+    },
     renamePhase: (phase, name) => updatePhase.mutate({ id: phase.id, name }, { onError: fail }),
+    editPhaseDates: setDatesFor,
     placePhase: (phaseId, index) => {
       const ids = phases.map((p) => p.id);
       const next = moveIdTo(ids, phaseId, index);
@@ -373,7 +345,7 @@ export function PhaseCanvas({
         .request({
           kind: "dependency",
           title: `Make “${phase.name}” depend on “${predecessor.name}”?`,
-          preview: async () => previewDependencyAdd(phase.id, predecessor.id, phases, tasks, dependencies, defaultCalendar),
+          preview: async () => previewDependencyAdd(phase.id, predecessor.id, datedPhases(phases), tasks, dependencies, defaultCalendar),
           apply: () => addDependency.mutateAsync({ phaseId: phase.id, predecessorId: predecessor.id }),
           onApplied: (result) => writeToast(`${phase.name} now waits for ${predecessor.name}`, result),
         })
@@ -472,7 +444,7 @@ export function PhaseCanvas({
               <PhaseLane
                 key={phase.id}
                 phase={phase}
-                tasks={shown.visible.get(phase.id) ?? []}
+                cards={shown.visible.get(phase.id) ?? []}
                 position={{ index: i, count: phases.length }}
                 phaseDropEdge={edge}
                 index={i}
@@ -482,10 +454,13 @@ export function PhaseCanvas({
           <AddPhaseColumn
             open={addingPhase}
             onOpenChange={setAddingPhase}
-            onCreate={(name) => createPhase.mutateAsync({ name })}
+            defaults={personal ? null : newPhaseDates(lastPhaseEnd(phases), project.startDate, defaultCalendar)}
+            projectEnd={project.predictedEndDate}
+            onCreate={(name, dates) =>
+              createPhase.mutateAsync({ name, ...dates }).then((result) => writeToast(`Added phase ${name}`, result))
+            }
           />
           <ChainLinks container={scroller} />
-          <CardChains container={scroller} />
         </div>
         <QuadrantDock tasks={tasks} />
       </div>
@@ -524,11 +499,16 @@ export function PhaseCanvas({
       )}
       {shift.dialog}
       <DelegateDialog
-        task={delegating}
+        task={delegating?.task ?? null}
         onClose={() => setDelegating(null)}
         onConfirm={(task, ownerId) => {
+          const both = delegating?.stack === true;
           setDelegating(null);
-          patch(task, { quadrant: "delegate", ownerId }, `Delegated “${task.title}” to ${names.get(ownerId) ?? "them"}`);
+          patch(
+            task,
+            { quadrant: "delegate", ownerId, ...(both ? { applyToStack: true } : {}) },
+            `Delegated “${task.title}”${both ? " and its stacked task" : ""} to ${names.get(ownerId) ?? "them"}`,
+          );
         }}
       />
       <DeletePhaseDialog
@@ -541,25 +521,14 @@ export function PhaseCanvas({
             .then((result) => writeToast(`Deleted phase ${phase.name}`, result))
         }
       />
-      <LinkedDuplicateDialog
-        task={linking}
-        phases={phases}
-        onClose={() => setLinking(null)}
-        onConfirm={(task, phaseId) => {
-          setLinking(null);
-          linkedDuplicate.mutate(
-            { id: task.id, phaseId },
-            { onSuccess: (result) => writeToast(`Linked duplicate of “${task.title}” created`, result), onError: fail },
-          );
-        }}
-      />
+      <PhaseDatesDialog phase={datesFor} onClose={() => setDatesFor(null)} onSave={movePhaseDates} />
       <MoveToRoadmapDialog task={roadmapping} onClose={() => setRoadmapping(null)} onMoved={() => sheetTaskId === roadmapping?.id && closeTask()} />
       {boarding && (
         <MoveToBoardDialog
           task={boarding}
           ownerName={api.ownerName(boarding.ownerId)}
           isOwner={boarding.ownerId === me.id}
-          subtaskCount={tasks.filter((t) => t.parentId === boarding.subtaskHolderId).length}
+          subtaskCount={tasks.filter((t) => t.parentId === boarding.id).length}
           open
           onOpenChange={(o) => !o && setBoarding(null)}
           onMoved={() => sheetTaskId === boarding.id && closeTask()}

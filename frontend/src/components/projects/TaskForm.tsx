@@ -1,10 +1,9 @@
-import { defaultCalendar, todayISO, type PhaseDTO, type TaskDTO, type TaskStatus } from "@powerscape/shared";
+import type { PhaseDTO, TaskDTO, TaskStatus } from "@powerscape/shared";
 import { Plus } from "lucide-react";
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { errorMessage } from "../../api/client";
-import { defaultTaskDates, previousTaskDue } from "../../lib/phaseCanvas";
+import { fromInputValue } from "../../lib/reminder";
 import { Button, ErrorText } from "../shared/ui";
-import { DateRangePicker } from "../shared/DateRangePicker";
 import { ESC_LOCAL } from "../shared/Menu";
 import { useCanvas } from "./canvasContext";
 import { SubtaskArrow } from "./SubtaskArrow";
@@ -16,11 +15,11 @@ export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   done: "Done",
 };
 
-/** Inline "Add task" at the bottom of a phase: title, owner (defaults to me) and dates within the phase. */
+/** Inline "Add task" at the bottom of a phase: title, owner (defaults to me) and an optional reminder. */
 export function AddTaskRow({ phase }: { phase: PhaseDTO }) {
   const c = useCanvas();
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ title: "", ownerId: c.defaultOwnerId, startDate: "", dueDate: "" });
+  const [form, setForm] = useState({ title: "", ownerId: c.defaultOwnerId, reminderAt: "" });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -29,11 +28,7 @@ export function AddTaskRow({ phase }: { phase: PhaseDTO }) {
   if (!c.canEdit) return null;
 
   function start() {
-    // The personal project's phases start in 2000 and its tasks needn't chain: start from today.
-    const dates = c.personal
-      ? defaultTaskDates({ startDate: todayISO(), endDate: null }, null, todayISO(), defaultCalendar)
-      : defaultTaskDates(phase, previousTaskDue(c.phases, c.tasks, phase.id), todayISO(), defaultCalendar);
-    setForm({ title: "", ownerId: c.defaultOwnerId, ...dates });
+    setForm({ title: "", ownerId: c.defaultOwnerId, reminderAt: "" });
     setError(null);
     setOpen(true);
   }
@@ -49,10 +44,15 @@ export function AddTaskRow({ phase }: { phase: PhaseDTO }) {
     setBusy(true);
     setError(null);
     try {
-      // Cancelled at the shift confirmation: keep the form as it is.
-      if ((await c.createTask({ ...form, phaseId: phase.id, title: form.title.trim() })) !== "applied") return;
-      // Stay open for the next one, keeping owner and dates.
-      setForm((f) => ({ ...f, title: "" }));
+      const reminderAt = fromInputValue(form.reminderAt);
+      await c.createTask({
+        phaseId: phase.id,
+        title: form.title.trim(),
+        ownerId: form.ownerId,
+        ...(reminderAt ? { reminderAt } : {}),
+      });
+      // Stay open for the next one, keeping the owner.
+      setForm((f) => ({ ...f, title: "", reminderAt: "" }));
       titleRef.current?.focus();
     } catch (err) {
       setError(errorMessage(err));
@@ -106,18 +106,21 @@ export function AddTaskRow({ phase }: { phase: PhaseDTO }) {
           </option>
         ))}
       </select>
-      <DateRangePicker
-        label="Dates"
-        endLabel="due date"
-        value={{ start: form.startDate, end: form.dueDate }}
-        onChange={(r) => setForm((f) => ({ ...f, startDate: r.start, dueDate: r.end }))}
-      />
+      <label className="block text-xs text-zinc-400">
+        Reminder (optional)
+        <input
+          type="datetime-local"
+          className="input mt-1 py-1.5"
+          value={form.reminderAt}
+          onChange={(e) => setForm((f) => ({ ...f, reminderAt: e.target.value }))}
+        />
+      </label>
       {error && <ErrorText error={new Error(error)} />}
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={cancel}>
           Cancel
         </Button>
-        <Button type="submit" variant="primary" disabled={!form.title.trim() || !form.startDate || !form.dueDate || busy}>
+        <Button type="submit" variant="primary" disabled={!form.title.trim() || busy}>
           {busy ? "Adding…" : "Add"}
         </Button>
       </div>
@@ -127,8 +130,9 @@ export function AddTaskRow({ phase }: { phase: PhaseDTO }) {
 
 /**
  * Inline "Add sub-task" under a task: just a title. The sub-task starts with its parent's owner and
- * phase, and shares its dates (sub-tasks have none of their own); everything else is edited in its own sheet. One level deep, so sub-tasks
- * don't get this row.
+ * phase (sub-tasks have no dates or reminder); everything else is edited in its own sheet. On a
+ * stacked card the other section gets the same sub-task. One level deep, so sub-tasks don't get
+ * this row.
  */
 export function AddSubtaskRow({ parent }: { parent: TaskDTO }) {
   const c = useCanvas();
@@ -155,9 +159,8 @@ export function AddSubtaskRow({ parent }: { parent: TaskDTO }) {
     setError(null);
     try {
       const outcome = await c.createTask({
-        // Shared sub-tasks live under the holder, in its phase.
-        phaseId: c.findTask(parent.subtaskHolderId)?.phaseId ?? parent.phaseId,
-        parentId: parent.subtaskHolderId,
+        phaseId: parent.phaseId,
+        parentId: parent.id,
         title: title.trim(),
         ownerId: parent.ownerId,
       });

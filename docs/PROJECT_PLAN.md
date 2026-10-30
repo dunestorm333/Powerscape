@@ -1494,38 +1494,38 @@ phases, which are set directly rather than derived from their tasks. Linked dupl
 their shared sub-task rows and per-card statuses, are replaced by a simpler stacked card that
 holds two tasks.
 
-- [ ] Phase dates: a phase has its own start and end date, edited in the phase's dialog and by
+- [x] Phase dates: a phase has its own start and end date, edited in the phase's dialog and by
       dragging its block on the roadmap, and no longer follows its tasks. Defaults: General
       spans the project's dates; a new phase starts the working day after the previous phase ends
       and lasts 10 working days. A phase must still sit within its project's dates (with the
       existing offer to extend the project), moving its end still shifts dependent phases with the
       "this will move N phases" confirmation and undo, and the *behind* marker uses the phase's
       own dates. Empty phases keep their dates
-- [ ] No task dates: tasks have no start or due date anywhere (card, sheet, forms, API, data
+- [x] No task dates: tasks have no start or due date anywhere (card, sheet, forms, API, data
       model), and nothing about a task moves a phase's dates. The task-date preview endpoint and
       the phase-end-follows-last-task logic are removed. Sub-tasks still have no dates
-- [ ] Reminder: every top-level task can have a reminder, a date and time in the workspace's time
+- [x] Reminder: every top-level task can have a reminder, a date and time in the workspace's time
       zone, set in the task sheet and shown on the card. It is optional; a task without one
       never notifies. When it is reached, the task's owner gets one in-app notification
       (`task_reminder`) linking to the task. It isn't sent for done or unowned tasks, and changing
       the reminder after it fired arms it again. Sub-tasks have no reminder
-- [ ] Due status from the reminder: a task shows **Due today** on its reminder's day and
+- [x] Due status from the reminder: a task shows **Due today** on its reminder's day and
       **Overdue** once the reminder time has passed until it is done. The daily overdue job and
       the `task_overdue` notification are removed, since the reminder notifies the owner. The
       Pinned list orders by reminder (none last)
-- [ ] Moves and shifts: when a phase moves (a project move, a dependency shift or dragging it),
+- [x] Moves and shifts: when a phase moves (a project move, a dependency shift or dragging it),
       its tasks' reminders move with it by the same number of working days, keeping their time.
       Moving a task to another phase, to the board or to the roadmap keeps its reminder; "Move to
       roadmap…" picks only a project and phase
-- [ ] Personal board: board phases have no dates at all (no date fields, no *behind* marker,
+- [x] Personal board: board phases have no dates at all (no date fields, no *behind* marker,
       no shifting), while board tasks have reminders, due status and notifications exactly as on
       the roadmap
-- [ ] Remove linked duplicates: the Linked duplicate action, link badge, card-to-card chains,
+- [x] Remove linked duplicates: the Linked duplicate action, link badge, card-to-card chains,
       Unlink, the holder role and `subtask_card_status` are removed, and progress goes back to
       counting each task and sub-task once. Existing linked groups are all unlinked by the
       migration into independent duplicates, each card with its own copies of the sub-tasks and
       their status for that card
-- [ ] Stacked card: "Stack duplicate" in the card's menu or the task sheet copies a top-level task
+- [x] Stacked card: "Stack duplicate" in the card's menu or the task sheet copies a top-level task
       into a second task drawn in the same card, one section above the other with a stacked edge.
       Each section is a full task with its own title, description, owner, status, quadrant, tags
       and reminder, and counts toward progress like any task. The two stay together in one phase
@@ -1537,10 +1537,10 @@ holds two tasks.
       moving it to the board or the roadmap, leaves the other as an ordinary card; "Unstack"
       splits them into two adjacent cards with their own sub-tasks. A card holds at most two
       tasks. Each step is one undoable batch
-- [ ] Migration: phases take their current derived start and end dates (empty phases get the
+- [x] Migration: phases take their current derived start and end dates (empty phases get the
       defaults above); open tasks with a due date get a reminder at 09:00 on that date, others
       none; task start and due dates, the overdue job state and the linking tables are dropped
-- [ ] Tests: phase dates set directly, defaults for General and new phases, project bounds and
+- [x] Tests: phase dates set directly, defaults for General and new phases, project bounds and
       dependency shifting from a phase's own end, empty phases keeping their dates; tasks
       rejected with dates; reminder sent once at its time to the owner, skipped for done and
       unowned tasks, re-armed when changed; Due today and Overdue from the reminder across the

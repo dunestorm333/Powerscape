@@ -12,6 +12,7 @@ import {
   type PhaseDependencyDTO,
   type PhaseDTO,
   type PhaseShiftResult,
+  type SchedulablePhase,
   type TaskDTO,
   type WorkingCalendar,
 } from "@powerscape/shared";
@@ -83,14 +84,14 @@ export function phaseLinks<P extends PhaseLike>(phaseId: number, phases: readonl
 
 /**
  * What adding `predecessorId -> successorId` would shift: the successor (and everything after
- * it) is pushed to start after the predecessor ends, carrying its tasks by working days. Mirrors
+ * it) is pushed to start after the predecessor ends, carrying its tasks' reminders by working days. Mirrors
  * the server, which shifts downstream of the predecessor once the link exists.
  */
 export function previewDependencyAdd(
   successorId: number,
   predecessorId: number,
-  phases: readonly Pick<PhaseDTO, "id" | "startDate" | "endDate">[],
-  tasks: readonly Pick<TaskDTO, "id" | "phaseId" | "startDate" | "dueDate">[],
+  phases: readonly SchedulablePhase[],
+  tasks: readonly Pick<TaskDTO, "id" | "phaseId" | "reminderAt">[],
   dependencies: readonly Pick<PhaseDependencyDTO, "sourcePhaseId" | "targetPhaseId">[],
   cal: WorkingCalendar,
 ): PhaseShiftResult {

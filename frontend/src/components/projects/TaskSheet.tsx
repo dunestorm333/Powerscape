@@ -1,35 +1,30 @@
 import {
-  defaultCalendar,
-  earliestPhaseStart,
   QUADRANT_LABELS,
   QUADRANTS,
   type Quadrant,
   type TaskDTO,
-  type TaskStatus,
   type TaskUpdateInput,
 } from "@powerscape/shared";
-import { Copy, Link2, Link2Off, Lock, X } from "lucide-react";
+import { Copy, Layers, Layers2, Lock, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import type { ShiftOutcome } from "../../hooks/usePhaseShift";
-import { DateRangePicker } from "../shared/DateRangePicker";
 import { useWriteToast } from "../../queries/usePhases";
 import { useSetTaskTags } from "../../queries/useTags";
 import { ESC_LOCAL } from "../shared/Menu";
-import { Button, ErrorText, Field, formatDate } from "../shared/ui";
+import { Button, ErrorText, Field } from "../shared/ui";
 import { MoveToBoardButton } from "../board/MoveToBoardButton";
 import { MoveToRoadmapButton } from "../board/MoveToRoadmapDialog";
 import { useMe } from "../../queries/useAuth";
 import { TagPicker } from "../tags/TagPicker";
-import { forCard, isCardScoped } from "../../lib/phaseCanvas";
+import { formatReminder, fromInputValue, toInputValue } from "../../lib/reminder";
 import { useCanvas } from "./canvasContext";
 import { TaskSubscribers } from "./Subscribers";
 import { DueBadge, QuadrantBadge } from "./TaskBadges";
-import { LinkBadge } from "./TaskRow";
+import { ReminderChip, StackBadge } from "./TaskRow";
 import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
 import { TASK_STATUS_LABEL } from "./TaskForm";
 
-const KEYS = ["title", "description", "ownerId", "status", "quadrant", "phaseId", "startDate", "dueDate"] as const;
+const KEYS = ["title", "description", "ownerId", "status", "quadrant", "phaseId", "reminderAt"] as const;
 type Values = Pick<TaskDTO, (typeof KEYS)[number]>;
 
 const valuesOf = (t: TaskDTO): Values => Object.fromEntries(KEYS.map((k) => [k, t[k]])) as Values;
@@ -67,14 +62,11 @@ export function TaskSheet({
   task: TaskDTO | undefined;
   projectOwnerId: number;
   onClose: () => void;
-  onSave: (task: TaskDTO, changes: TaskUpdateInput) => Promise<ShiftOutcome>;
+  onSave: (task: TaskDTO, changes: TaskUpdateInput) => Promise<unknown>;
 }) {
   const reduced = useReducedMotion() ?? false;
   const ref = useRef<HTMLDivElement>(null);
   const c = useCanvas();
-  // A shared sub-task's status is per linked card: show the card it was opened from (else the holder's).
-  const cardId = task && task.parentId !== null ? (c.sheetCardId ?? task.parentId) : null;
-  const shown = task && cardId !== null ? forCard(task, cardId) : task;
 
   useEffect(() => {
     ref.current?.focus({ preventScroll: true });
@@ -112,16 +104,8 @@ export function TaskSheet({
         exit={reduced ? { opacity: 0 } : { opacity: 0, x: 32, scale: 0.98 }}
         transition={reduced ? { duration: 0.15 } : { type: "spring", stiffness: 380, damping: 34 }}
       >
-        {shown ? (
-          <TaskSheetBody
-            key={shown.id}
-            task={shown}
-            projectOwnerId={projectOwnerId}
-            onClose={onClose}
-            onSave={(t, changes) =>
-              onSave(t, cardId !== null && changes.status !== undefined && isCardScoped(t) ? { ...changes, forCardId: cardId } : changes)
-            }
-          />
+        {task ? (
+          <TaskSheetBody key={task.id} task={task} projectOwnerId={projectOwnerId} onClose={onClose} onSave={onSave} />
         ) : (
           <div className="space-y-4 p-6">
             <div className="flex items-start justify-between gap-3">
@@ -161,7 +145,7 @@ function TaskSheetBody({
   task: TaskDTO;
   projectOwnerId: number;
   onClose: () => void;
-  onSave: (task: TaskDTO, changes: TaskUpdateInput) => Promise<ShiftOutcome>;
+  onSave: (task: TaskDTO, changes: TaskUpdateInput) => Promise<unknown>;
 }) {
   const c = useCanvas();
   const me = useMe();
@@ -185,10 +169,6 @@ function TaskSheetBody({
   const dirty = Object.keys(changes).length > 0;
   const phase = c.phases.find((p) => p.id === task.phaseId);
   const parent = task.parentId === null ? undefined : c.findTask(task.parentId);
-  const formPhase = c.phases.find((p) => p.id === form.phaseId);
-  // A phase starts with its earliest task, so a task may start as early as it likes; only the
-  // phases it waits on limit it (it can't start before they finish).
-  const earliestStart = formPhase ? earliestPhaseStart(formPhase.id, c.phases, c.dependencies, defaultCalendar) : null;
   const owner = c.ownerName(task.ownerId);
 
   async function submit(e: FormEvent) {
@@ -232,7 +212,8 @@ function TaskSheetBody({
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
             <QuadrantBadge quadrant={task.quadrant} />
             <DueBadge task={task} />
-            <LinkBadge task={task} c={c} />
+            <StackBadge task={task} c={c} />
+            <ReminderChip task={task} />
             <span>
               {TASK_STATUS_LABEL[task.status]} · {owner}
             </span>
@@ -254,8 +235,8 @@ function TaskSheetBody({
         {(task.parentId === null || task.completedAt) && (
         <section aria-label="Due" className="rounded-lg border border-zinc-800 bg-zinc-950/40 p-3">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
-            {/* Sub-tasks have no dates of their own. */}
-            {task.parentId === null && <Fact label="Due date">{formatDate(task.dueDate)}</Fact>}
+            {/* Sub-tasks have no reminder. */}
+            {task.parentId === null && <Fact label="Reminder">{task.reminderAt ? formatReminder(task.reminderAt) : "None"}</Fact>}
             {task.parentId === null && <Fact label="Status">{task.dueStatus ? <DueBadge task={task} /> : "—"}</Fact>}
             {task.completedAt && <Fact label="Completed">{formatDateTime(task.completedAt)}</Fact>}
           </dl>
@@ -306,19 +287,21 @@ function TaskSheetBody({
               </select>
             </Field>
             {task.parentId === null && (
-            <div className="col-span-2">
-              <DateRangePicker
-                label="Dates"
-                startLabel="start"
-                endLabel="due date"
-                value={{ start: form.startDate, end: form.dueDate }}
-                onChange={(r) => setForm((f) => ({ ...f, startDate: r.start, dueDate: r.end }))}
-                min={earliestStart ?? undefined}
-                hint={[earliestStart && `Can't start before ${formatDate(earliestStart)}, when the phases it waits on finish.`, "The phase start and end follow its tasks."]
-                  .filter(Boolean)
-                  .join(" ")}
-              />
-            </div>
+              <div className="col-span-2">
+                <Field label="Reminder" hint="Date and time in the workspace's time zone. The owner is notified once when it is reached.">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="datetime-local"
+                      className="input"
+                      value={toInputValue(form.reminderAt)}
+                      onChange={(e) => set("reminderAt", fromInputValue(e.target.value))}
+                    />
+                    {form.reminderAt !== null && (
+                      <Button onClick={() => set("reminderAt", null)}>Clear</Button>
+                    )}
+                  </div>
+                </Field>
+              </div>
             )}
           </div>
           <div>
@@ -354,14 +337,14 @@ function TaskSheetBody({
               <Copy size={14} aria-hidden /> Duplicate
             </Button>
           )}
-          {c.canEdit && task.parentId === null && (
-            <Button onClick={() => c.linkedDuplicateTask(task)} disabled={busy}>
-              <Link2 size={14} aria-hidden /> Linked duplicate…
+          {c.canEdit && task.parentId === null && task.stackId === null && (
+            <Button onClick={() => c.stackTask(task)} disabled={busy}>
+              <Layers size={14} aria-hidden /> Stack duplicate
             </Button>
           )}
-          {c.canEdit && task.linkGroupId !== null && (
-            <Button onClick={() => c.unlinkTask(task)} disabled={busy}>
-              <Link2Off size={14} aria-hidden /> Unlink
+          {c.canEdit && task.stackId !== null && (
+            <Button onClick={() => c.unstackTask(task)} disabled={busy}>
+              <Layers2 size={14} aria-hidden /> Unstack
             </Button>
           )}
           {c.canEdit && c.personal && task.parentId === null && <MoveToRoadmapButton task={task} onMoved={onClose} />}
@@ -370,7 +353,7 @@ function TaskSheetBody({
               task={task}
               ownerName={owner}
               isOwner={task.ownerId === me.id}
-              subtaskCount={c.tasks.filter((t) => t.parentId === task.subtaskHolderId).length}
+              subtaskCount={c.tasks.filter((t) => t.parentId === task.id).length}
               onMoved={onClose}
             />
           )}

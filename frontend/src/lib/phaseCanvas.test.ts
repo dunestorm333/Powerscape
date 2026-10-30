@@ -1,20 +1,15 @@
-import { defaultCalendar, type PhaseDTO, type PhaseListDTO, type TaskDTO } from "@powerscape/shared";
+import type { PhaseDTO, PhaseListDTO, TaskDTO } from "@powerscape/shared";
 import { describe, expect, it } from "vitest";
 import {
-  countEntries,
-  progressEntries,
+  cardsOf,
+  datedPhases,
   defaultOwnerId,
-  forCard,
-  isCardScoped,
-  setCardStatus,
-  statusFor,
-  defaultTaskDates,
-  previousTaskDue,
   insertionIndex,
   moveIdBy,
   moveIdTo,
   moveTaskInList,
   ownerOptions,
+  patchStack,
   patchTask,
   progressLabel,
   quadrantCounts,
@@ -24,6 +19,7 @@ import {
   rulerMonths,
   rulerOffset,
   subtasksByParent,
+  taskIndexOfCard,
   tasksByPhase,
   withDerived,
   toggledStatus,
@@ -37,7 +33,7 @@ function phase(id: number, overrides: Partial<PhaseDTO> = {}): PhaseDTO {
     description: "",
     orderIndex: id - 1,
     startDate: "2026-11-02",
-    endDate: null,
+    endDate: "2026-11-13",
     unblockedAt: null,
     progress: { done: 0, total: 0, percent: null },
     isBlocked: false,
@@ -55,18 +51,15 @@ function task(id: number, phaseId: number, orderIndex: number, overrides: Partia
     projectId: 1,
     phaseId,
     parentId: null,
-    linkGroupId: null,
-    subtaskHolderId: id,
-    linkedTaskIds: [],
-    cardStatuses: [],
+    stackId: null,
+    stackedWithId: null,
     orderIndex,
     ownerId: 1,
     tagIds: [],
     title: `Task ${id}`,
     description: "",
     status: "todo",
-    startDate: "2026-11-02",
-    dueDate: "2026-11-06",
+    reminderAt: null,
     quadrant: "backlog",
     quadrantSetAt: "",
     dueStatus: null,
@@ -82,10 +75,10 @@ function list(): PhaseListDTO {
     phases: [phase(1), phase(2)],
     dependencies: [],
     tasks: [
-      task(11, 1, 1, { dueDate: "2026-11-10" }),
+      task(11, 1, 1),
       task(10, 1, 0),
       task(12, 1, 2, { status: "done" }),
-      task(20, 2, 0, { dueDate: "2026-11-20" }),
+      task(20, 2, 0),
     ],
     progress: { done: 1, total: 4, percent: 25 },
   };
@@ -105,15 +98,15 @@ describe("phase canvas logic", () => {
     const next = patchTask(list(), 10, { status: "done" });
     expect(next.phases[0]!.progress).toEqual({ done: 2, total: 3, percent: 67 });
     expect(next.progress).toEqual({ done: 2, total: 4, percent: 50 });
-    expect(next.phases[0]!.endDate).toBe("2026-11-10");
+    expect(next.phases[0]!.endDate).toBe("2026-11-13");
   });
 
-  it("moves a task between phases, renumbering both and recomputing derived ends", () => {
+  it("moves a task between phases, renumbering both and recomputing progress", () => {
     const next = moveTaskInList(list(), 11, 2, 0);
     expect(order(next, 1)).toEqual([10, 12]);
     expect(order(next, 2)).toEqual([11, 20]);
     expect(next.tasks.find((t) => t.id === 12)!.orderIndex).toBe(1);
-    expect(next.phases[0]!.endDate).toBe("2026-11-06");
+    expect(next.phases[0]!.endDate).toBe("2026-11-13");
     expect(next.phases[1]!.progress.total).toBe(2);
   });
 
@@ -123,9 +116,9 @@ describe("phase canvas logic", () => {
     expect(order(moveTaskInList(list(), 10, 1, 99), 1)).toEqual([11, 12, 10]);
   });
 
-  it("removing the only task empties a phase: no end, no percentage", () => {
+  it("removing the only task empties a phase: no percentage, but it keeps its dates", () => {
     const next = removeTask(list(), 20);
-    expect(next.phases[1]!.endDate).toBeNull();
+    expect(next.phases[1]!.endDate).toBe("2026-11-13");
     expect(next.phases[1]!.progress.percent).toBeNull();
   });
 
@@ -160,50 +153,6 @@ describe("phase canvas logic", () => {
   it("labels progress, with 'No tasks' for an empty phase", () => {
     expect(progressLabel({ done: 5, total: 7, percent: 71 })).toBe("5 / 7 · 71%");
     expect(progressLabel({ done: 0, total: 0, percent: null })).toBe("No tasks");
-  });
-
-  it("defaults new task dates within the phase", () => {
-    const cal = defaultCalendar;
-    // Phase not started yet: start on the phase start, due at its end.
-    expect(defaultTaskDates({ startDate: "2026-11-02", endDate: "2026-11-13" }, null, "2026-10-28", cal)).toEqual({
-      startDate: "2026-11-02",
-      dueDate: "2026-11-13",
-    });
-    // Running phase: start today.
-    expect(defaultTaskDates({ startDate: "2026-10-01", endDate: "2026-11-13" }, null, "2026-10-28", cal)).toEqual({
-      startDate: "2026-10-28",
-      dueDate: "2026-11-13",
-    });
-    // Empty phase starting on a Saturday: next working day, due a working week later.
-    expect(defaultTaskDates({ startDate: "2026-10-31", endDate: null }, null, "2026-10-28", cal)).toEqual({
-      startDate: "2026-11-02",
-      dueDate: "2026-11-06",
-    });
-    // Phase already over: start today, a working week.
-    expect(defaultTaskDates({ startDate: "2026-09-01", endDate: "2026-09-30" }, null, "2026-10-28", cal)).toEqual({
-      startDate: "2026-10-28",
-      dueDate: "2026-11-03",
-    });
-  });
-
-  it("starts a new task a working day after the previous one is due, across phases", () => {
-    const cal = defaultCalendar;
-    const phases = [
-      { id: 1, orderIndex: 0 },
-      { id: 2, orderIndex: 1 },
-    ];
-    const tasks = [
-      { phaseId: 1, dueDate: "2026-10-30" },
-      { phaseId: 1, dueDate: "2026-10-29" },
-    ];
-    // Phase 2 is empty, so it follows the last task of phase 1 (Fri 30 Oct -> Mon 2 Nov).
-    expect(previousTaskDue(phases, tasks, 2)).toBe("2026-10-30");
-    expect(defaultTaskDates({ startDate: "2026-10-30", endDate: null }, "2026-10-30", "2026-10-28", cal)).toEqual({
-      startDate: "2026-11-02",
-      dueDate: "2026-11-06",
-    });
-    expect(previousTaskDue(phases, [], 2)).toBeNull();
-    expect(previousTaskDue(phases, [{ phaseId: 2, dueDate: "2026-11-09" }, ...tasks], 2)).toBe("2026-11-09");
   });
 
   it("offers members and subscribers as owners, defaulting to me", () => {
@@ -250,28 +199,12 @@ describe("phase canvas logic", () => {
     ).toEqual({ do: 1, backlog: 0, delegate: 1, eliminate: 0 });
   });
 
-  it("hands a deleted holder's shared sub-tasks to the surviving card and dissolves the group", () => {
-    const l: PhaseListDTO = {
-      ...list(),
-      tasks: [
-        task(10, 1, 0, { linkGroupId: 1, subtaskHolderId: 10, linkedTaskIds: [11] }),
-        task(11, 2, 0, { linkGroupId: 1, subtaskHolderId: 10, linkedTaskIds: [10] }),
-        task(12, 1, 0, { parentId: 10 }),
-      ],
-    };
-    const next = removeTask(l, 10);
-    expect(next.tasks.map((t) => [t.id, t.parentId])).toEqual([[11, null], [12, 11]]);
-    expect(next.tasks[0]).toMatchObject({ linkGroupId: null, linkedTaskIds: [], subtaskHolderId: 11 });
-    // A non-holder going away leaves the sub-tasks under the holder.
-    expect(removeTask(l, 11).tasks.map((t) => t.id)).toEqual([10, 12]);
-  });
-
-  it("lays phases out on the ruler, stacking overlaps into lanes and skipping phases without tasks", () => {
+  it("lays phases out on the ruler, stacking overlaps into lanes and skipping phases without dates", () => {
     const layout = rulerLayout(
       [
         { id: 1, startDate: "2026-11-01", endDate: "2026-11-10" },
         { id: 2, startDate: "2026-11-05", endDate: "2026-11-20" },
-        { id: 3, startDate: "2026-11-11", endDate: null },
+        { id: 3, startDate: null, endDate: null },
       ],
       "2026-11-01",
       "2026-11-20",
@@ -299,109 +232,83 @@ describe("phase canvas logic", () => {
     expect(rulerOffset({ start: "2026-11-01", end: "2026-11-10" }, "2026-12-01")).toBeNull();
   });
 
-  describe("per-card sub-task status on linked cards", () => {
-    const entries = (a: "todo" | "done", b: "todo" | "done") => [
-      { taskId: 10, status: a, completedAt: a === "done" ? "t" : null },
-      { taskId: 11, status: b, completedAt: b === "done" ? "t" : null },
-    ];
-    const shared = (a: "todo" | "done", b: "todo" | "done") =>
-      task(12, 1, 0, { parentId: 10, status: a, cardStatuses: entries(a, b) });
-    const linked = (a: "todo" | "done", b: "todo" | "done"): PhaseListDTO => ({
+  describe("stacked cards", () => {
+    // Task 10 (top) and 11 (bottom) are one card in phase 1, between tasks 9 and 12.
+    const stackedList = (): PhaseListDTO => ({
       ...list(),
       tasks: [
-        task(10, 1, 0, { linkGroupId: 1, subtaskHolderId: 10, linkedTaskIds: [11] }),
-        task(11, 2, 0, { linkGroupId: 1, subtaskHolderId: 10, linkedTaskIds: [10] }),
-        shared(a, b),
+        task(9, 1, 0),
+        task(10, 1, 1, { stackId: 10, stackedWithId: 11, quadrant: "backlog" }),
+        task(11, 1, 2, { stackId: 10, stackedWithId: 10, status: "done" }),
+        task(12, 1, 3),
+        task(30, 1, 0, { parentId: 10 }),
+        task(31, 1, 0, { parentId: 11, status: "done" }),
+        task(20, 2, 0),
       ],
     });
+    const ids = (l: PhaseListDTO, phaseId: number) => tasksByPhase(l.phases, l.tasks).get(phaseId)!.map((t) => t.id);
 
-    it("reads the card's own status, else the row's", () => {
-      const sub = shared("todo", "done");
-      expect(statusFor(sub, 10)).toBe("todo");
-      expect(statusFor(sub, 11)).toBe("done");
-      expect(statusFor(sub, 99)).toBe("todo");
-      expect(statusFor(task(5, 1, 0, { status: "done" }), 10)).toBe("done");
-      expect(forCard(sub, 11)).toMatchObject({ status: "done", completedAt: "t" });
-      expect(isCardScoped(sub)).toBe(true);
-      expect(isCardScoped(task(5, 1, 0))).toBe(false);
+    it("groups a stack's two tasks into one card at the first one's position", () => {
+      const cards = cardsOf(tasksByPhase(stackedList().phases, stackedList().tasks).get(1)!);
+      expect(cards.map((c) => c.tasks.map((t) => t.id))).toEqual([[9], [10, 11], [12]]);
+      expect(cards.map((c) => c.id)).toEqual([9, 10, 12]);
     });
 
-    it("counts a shared sub-task once per card, each with its own status", () => {
-      expect(countEntries([shared("todo", "done"), task(5, 1, 0, { status: "done" })])).toEqual({ done: 2, total: 3 });
-      const derived = withDerived(linked("todo", "done"));
-      expect(derived.progress).toMatchObject({ done: 1, total: 4 });
+    it("draws a stack whose partner is missing as an ordinary card", () => {
+      const only = tasksByPhase(stackedList().phases, stackedList().tasks).get(1)!.filter((t) => t.id !== 11);
+      expect(cardsOf(only).map((c) => c.tasks.length)).toEqual([1, 1, 1]);
     });
 
-    it("ticks only the named card's entry; the holder's entry is the row's own status", () => {
-      const other = setCardStatus(linked("todo", "todo"), 12, 11, "done", "now");
-      const sub = other.tasks.find((t) => t.id === 12)!;
-      expect(sub.status).toBe("todo");
-      expect(sub.cardStatuses).toEqual([
-        { taskId: 10, status: "todo", completedAt: null },
-        { taskId: 11, status: "done", completedAt: "now" },
-      ]);
-      const holder = setCardStatus(linked("todo", "todo"), 12, 10, "done", "now").tasks.find((t) => t.id === 12)!;
-      expect(holder).toMatchObject({ status: "done", completedAt: "now" });
-      expect(holder.cardStatuses[1]!.status).toBe("todo");
+    it("counts the tasks before a card for the API's order index", () => {
+      const cards = cardsOf(tasksByPhase(stackedList().phases, stackedList().tasks).get(1)!);
+      expect(taskIndexOfCard(cards, 0)).toBe(0);
+      expect(taskIndexOfCard(cards, 1)).toBe(1);
+      expect(taskIndexOfCard(cards, 2)).toBe(3);
+      expect(taskIndexOfCard(cards, 99)).toBe(4);
     });
 
-    it("counts open sub-tasks per card in the dock", () => {
-      expect(quadrantCounts([shared("todo", "done")])).toEqual({ do: 0, backlog: 1, delegate: 0, eliminate: 0 });
+    it("moves both sections together, within a phase and to another", () => {
+      expect(ids(moveTaskInList(stackedList(), 10, 1, 2), 1)).toEqual([9, 12, 10, 11]);
+      expect(ids(moveTaskInList(stackedList(), 11, 1, 0), 1)).toEqual([10, 11, 9, 12]);
+      const across = moveTaskInList(stackedList(), 11, 2, 0);
+      expect(ids(across, 1)).toEqual([9, 12]);
+      expect(ids(across, 2)).toEqual([10, 11, 20]);
+      // Each section's sub-tasks follow its card.
+      expect(across.tasks.filter((t) => t.parentId === 10 || t.parentId === 11).map((t) => t.phaseId)).toEqual([2, 2]);
     });
 
-    describe("a linked card's sub-task entries count in the card's own phase", () => {
-      const sub = (id: number, a: "todo" | "done", b: "todo" | "done") =>
-        task(id, 1, id, { parentId: 10, status: a, cardStatuses: entries(a, b) });
-      const two = (dupPhase: number): PhaseListDTO => ({
-        ...list(),
-        tasks: [
-          task(10, 1, 0, { linkGroupId: 1, subtaskHolderId: 10, linkedTaskIds: [11] }),
-          task(11, dupPhase, 0, { linkGroupId: 1, subtaskHolderId: 10, linkedTaskIds: [10] }),
-          sub(12, "done", "todo"),
-          sub(13, "todo", "done"),
-          sub(14, "todo", "todo"),
-        ],
-      });
-      const phaseOf = (l: PhaseListDTO, id: number) => l.phases.find((p) => p.id === id)!.progress;
-
-      it("same phase: the card and its three sub-tasks count twice (1 + 3 each)", () => {
-        const l = withDerived(two(1));
-        expect(phaseOf(l, 1)).toMatchObject({ done: 2, total: 8 });
-        expect(phaseOf(l, 2)).toMatchObject({ done: 0, total: 0 });
-        expect(l.progress).toMatchObject({ done: 2, total: 8 });
-      });
-
-      it("another phase: the duplicate's sub-task entries count there with its own statuses", () => {
-        const l = withDerived(two(2));
-        expect(phaseOf(l, 1)).toMatchObject({ done: 1, total: 4 });
-        expect(phaseOf(l, 2)).toMatchObject({ done: 1, total: 4 });
-        expect(l.progress).toMatchObject({ done: 2, total: 8 });
-        expect(countEntries(l.tasks, 2)).toEqual({ done: 1, total: 4 });
-      });
-
-      it("moving the duplicate shifts its entries between phases both ways", () => {
-        const moved = moveTaskInList(two(1), 11, 2, 0);
-        expect(phaseOf(moved, 1)).toMatchObject({ done: 1, total: 4 });
-        expect(phaseOf(moved, 2)).toMatchObject({ done: 1, total: 4 });
-        const back = moveTaskInList(moved, 11, 1, 0);
-        expect(phaseOf(back, 1)).toMatchObject({ done: 2, total: 8 });
-        expect(phaseOf(back, 2).total).toBe(0);
-      });
-
-      it("attributes entries to the card's phase and quadrant", () => {
-        const l = two(2);
-        l.tasks[1] = { ...l.tasks[1]!, quadrant: "delegate" };
-        const es = progressEntries(l.tasks).filter((e) => e.phaseId === 2);
-        expect(es).toHaveLength(4);
-        expect(es.filter((e) => e.quadrant === "delegate")).toHaveLength(4);
-        expect(quadrantCounts(l.tasks).delegate).toBe(3);
-      });
+    it("removing one section leaves the other as an ordinary card", () => {
+      const next = removeTask(stackedList(), 10);
+      const other = next.tasks.find((t) => t.id === 11)!;
+      expect(other).toMatchObject({ stackId: null, stackedWithId: null });
+      // Its own sub-task goes with the removed section, the other section's stays.
+      expect(next.tasks.map((t) => t.id)).toEqual([9, 11, 12, 31, 20]);
     });
 
-    it("hands the sub-tasks to the survivor with its own status when the holder is deleted", () => {
-      const next = removeTask(linked("todo", "done"), 10);
-      const sub = next.tasks.find((t) => t.id === 12)!;
-      expect(sub).toMatchObject({ parentId: 11, status: "done", cardStatuses: [] });
+    it("counts each section and each sub-task once in progress", () => {
+      const derived = withDerived(stackedList());
+      // Phase 1: 9, 10, 11 (done), 12, 30, 31 (done).
+      expect(derived.phases[0]!.progress).toMatchObject({ done: 2, total: 6 });
+      expect(derived.progress).toMatchObject({ done: 2, total: 7 });
     });
+
+    it("counts both sections' open tasks per quadrant in the dock", () => {
+      const l = stackedList();
+      l.tasks = l.tasks.map((t) => (t.id === 11 ? { ...t, status: "todo" as const, quadrant: "do" as const } : t));
+      expect(quadrantCounts(l.tasks)).toMatchObject({ do: 1 });
+    });
+
+    it("applies a dock drop to both sections, but an ordinary edit to one", () => {
+      const both = patchStack(stackedList(), 10, { quadrant: "do", ownerId: 5 });
+      expect(both.tasks.filter((t) => t.quadrant === "do").map((t) => [t.id, t.ownerId])).toEqual([[10, 5], [11, 5]]);
+      const one = patchTask(stackedList(), 10, { quadrant: "do" });
+      expect(one.tasks.filter((t) => t.quadrant === "do").map((t) => t.id)).toEqual([10]);
+      // An unstacked task has no partner to reach.
+      expect(patchStack(stackedList(), 9, { quadrant: "do" }).tasks.filter((t) => t.quadrant === "do").map((t) => t.id)).toEqual([9]);
+    });
+  });
+
+  it("keeps only phases that have both dates", () => {
+    expect(datedPhases([phase(1), phase(2, { startDate: null, endDate: null })]).map((p) => p.id)).toEqual([1]);
   });
 });

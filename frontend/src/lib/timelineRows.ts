@@ -67,22 +67,23 @@ interface ScaleLike {
   bar(start: ISODate, end: ISODate): { x: number; width: number };
 }
 
-/** The phases the timeline shows: a phase without tasks (no end date) has nothing to draw. */
-export function phasesWithTasks<T extends { endDate: ISODate | null }>(phases: readonly T[]): T[] {
-  return phases.filter((p) => p.endDate !== null);
+/** The phases the timeline shows: every phase of a roadmap project has dates (board phases have none and aren't listed). */
+export function phasesWithDates<T extends { startDate: ISODate | null; endDate: ISODate | null }>(
+  phases: readonly T[],
+): (T & { startDate: ISODate; endDate: ISODate })[] {
+  return phases.filter((p): p is T & { startDate: ISODate; endDate: ISODate } => p.startDate !== null && p.endDate !== null);
 }
 
-export type PhaseGeometry =
-  | { kind: "bar"; x: number; width: number }
-  /** An empty phase: a single marker centred on its start date. */
-  | { kind: "marker"; x: number };
+export interface PhaseGeometry {
+  x: number;
+  width: number;
+}
 
-/** Sub-bar from the phase start to its derived end; an empty phase (no end) is a marker. */
-export function phaseGeometry(scale: ScaleLike, phase: { startDate: ISODate; endDate: ISODate | null }): PhaseGeometry {
-  if (phase.endDate === null) return { kind: "marker", x: scale.x(phase.startDate) + scale.pxPerDay / 2 };
-  // A phase can't end before it starts (tasks sit inside it), but guard against bad data.
+/** Sub-bar from the phase start to its end, inclusive. */
+export function phaseGeometry(scale: ScaleLike, phase: { startDate: ISODate; endDate: ISODate }): PhaseGeometry {
+  // A phase can't end before it starts, but guard against bad data.
   const end = phase.endDate < phase.startDate ? phase.startDate : phase.endDate;
-  return { kind: "bar", ...scale.bar(phase.startDate, end) };
+  return scale.bar(phase.startDate, end);
 }
 
 /** Space between the last phase line and the bottom edge of an expanded project block. */

@@ -21,10 +21,8 @@ import { badRequest, conflict, forbidden, notFound } from "../errors.js";
 import { rejectPersonalProject, requireProjectRole } from "./accessService.js";
 import { writeAudit, type AuditRow } from "./auditService.js";
 import type { UserRow } from "./authService.js";
-import { recomputePhaseEnd } from "./phaseService.js";
 import { carryProjectContents, countCarried } from "./projectCarry.js";
 import { beginPhaseWrite, completePhaseWrite, type PhaseWrite } from "./phaseSchedule.js";
-import { undoCardStatusRow, undoLinkGroupRow } from "./linkService.js";
 import { undoTaskTagsRow } from "./tagService.js";
 import { undoPhaseDependencyRow, undoPhaseTaskRow } from "./phaseUndo.js";
 import { notifyProjectsDelayed } from "./notificationService.js";
@@ -194,12 +192,6 @@ const UNDOABLE = new Set([
   "phase_dependency_added",
   "phase_dependency_removed",
   "task_tags_updated",
-  "task_link_group_created",
-  "task_link_group_updated",
-  "task_link_group_deleted",
-  "task_card_status_created",
-  "task_card_status_updated",
-  "task_card_status_deleted",
   ...SUBSCRIBER_ACTIONS,
   ...LEGACY_SUBSCRIBER_ACTIONS,
 ]);
@@ -241,10 +233,6 @@ export function undoBatch(db: DB, user: UserRow, batchId: string): UndoResultDTO
     for (const row of rows) {
       if (SUBSCRIBER_ENTITIES.has(row.entity_type)) {
         undoSubscriberRow(db, user, undoBatchId, row);
-      } else if (row.entity_type === "task_link_group") {
-        undoLinkGroupRow(db, user, undoBatchId, row);
-      } else if (row.entity_type === "task_card_status") {
-        undoCardStatusRow(db, user, undoBatchId, row);
       } else if (row.entity_type === "task_tags") {
         undoTaskTagsRow(db, user, undoBatchId, row);
       } else if (row.entity_type === "phase" || row.entity_type === "task") {
@@ -306,7 +294,6 @@ export function undoBatch(db: DB, user: UserRow, batchId: string): UndoResultDTO
       }
     }
     applyDateChanges(db, user.id, undoBatchId, changes);
-    for (const id of touchedPhases) recomputePhaseEnd(db, id);
     for (const [projectId, w] of phaseWrites) completePhaseWrite(w, { shiftFrom: restoredLinks.get(projectId) ?? [] });
     return { batchId: undoBatchId, changes };
   })();

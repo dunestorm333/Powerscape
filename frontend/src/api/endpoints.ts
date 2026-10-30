@@ -14,8 +14,9 @@ import type {
   NotificationListDTO,
   PhaseCreateInput,
   PhaseDependencyDTO,
-  PhaseMoveResultDTO,
   PhaseDateChange,
+  PhaseMoveInput,
+  ReminderChange,
   PhaseDTO,
   PhaseListDTO,
   PhaseUpdateInput,
@@ -28,10 +29,8 @@ import type {
   SubscriberDTO,
   SubscriberRole,
   TaskCreateInput,
-  TaskDatesInput,
   TaskSubscriberListDTO,
   TaskSubscriberSetInput,
-  TaskDateChange,
   TaskDTO,
   TaskMoveToBoardInput,
   TaskMoveToRoadmapInput,
@@ -56,10 +55,10 @@ import { api } from "./client";
  */
 export interface PhaseWriteResultDTO {
   phaseChanges: PhaseDateChange[];
-  taskChanges: TaskDateChange[];
+  reminderChanges: ReminderChange[];
   phases: PhaseDTO[];
   exceedsProjectEnd: boolean;
-  /** Set when a task now starts before the project, which moved its start earlier to match. */
+  /** Set when a phase now starts before the project, which moved its start earlier to match. */
   projectStartChange?: { oldStart: string; newStart: string } | null;
   batchId: string;
 }
@@ -69,7 +68,14 @@ export interface TaskWriteResultDTO extends PhaseWriteResultDTO {
 }
 
 /** POST /api/phases/:id/move(/preview): the shift, the touched phases as they are (or would be). */
-export type PhaseMoveWriteDTO = PhaseMoveResultDTO & { phases: PhaseDTO[] };
+export type PhaseMoveWriteDTO = Omit<PhaseWriteResultDTO, "batchId"> & { batchId?: string };
+
+/** POST /api/projects/:id/phases: the new phase plus whether it ends after the project. */
+export type PhaseCreateWriteDTO = PhaseDTO & {
+  batchId: string;
+  exceedsProjectEnd: boolean;
+  projectStartChange: { oldStart: string; newStart: string } | null;
+};
 
 /** POST /api/phases/:id/dependencies: the link plus what it shifted. */
 export interface PhaseDependencyWriteDTO extends PhaseWriteResultDTO {
@@ -120,7 +126,7 @@ export const endpoints = {
   // Phases and tasks (§6.1 TASK PHASES, TASKS)
   phases: (projectId: number) => api<PhaseListDTO>(`/api/projects/${projectId}/phases`),
   createPhase: (projectId: number, body: PhaseCreateInput) =>
-    api<PhaseDTO & { batchId: string }>(`/api/projects/${projectId}/phases`, { method: "POST", body }),
+    api<PhaseCreateWriteDTO>(`/api/projects/${projectId}/phases`, { method: "POST", body }),
   updatePhase: (id: number, body: PhaseUpdateInput) =>
     api<PhaseDTO & { batchId: string }>(`/api/phases/${id}`, { method: "PATCH", body }),
   reorderPhases: (projectId: number, phaseIds: number[]) =>
@@ -135,9 +141,10 @@ export const endpoints = {
   createTask: (projectId: number, body: TaskCreateInput) =>
     api<TaskWriteResultDTO>(`/api/projects/${projectId}/tasks`, { method: "POST", body }),
   duplicateTask: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/duplicate`, { method: "POST" }),
-  linkedDuplicateTask: (id: number, body: { phaseId?: number }) =>
-    api<TaskWriteResultDTO>(`/api/tasks/${id}/linked-duplicate`, { method: "POST", body }),
-  unlinkTask: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/unlink`, { method: "POST" }),
+  /** Copies the task into a second section of the same card (one undoable batch). */
+  stackTask: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/stack`, { method: "POST" }),
+  /** Splits a stacked card into two adjacent cards with their own sub-tasks. */
+  unstackTask: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/unstack`, { method: "POST" }),
   updateTask: (id: number, body: TaskUpdateInput) => api<TaskWriteResultDTO>(`/api/tasks/${id}`, { method: "PATCH", body }),
   pinnedTasks: () => api<PinnedTaskDTO[]>("/api/tasks/pinned"),
 
@@ -155,14 +162,12 @@ export const endpoints = {
   teamOverview: () => api<TeamOverviewDTO>("/api/overview/team"),
   search: (q: string) => api<SearchResultsDTO>(`/api/search?q=${encodeURIComponent(q)}`),
   deleteTask: (id: number) => api<PhaseWriteResultDTO>(`/api/tasks/${id}`, { method: "DELETE" }),
-  previewTaskDates: (id: number, body: TaskDatesInput) =>
-    api<PhaseMoveWriteDTO>(`/api/tasks/${id}/dates/preview`, { method: "POST", body }),
 
   // Shifting phases and phase dependencies
-  previewPhaseMove: (id: number, startDate: string) =>
-    api<PhaseMoveWriteDTO>(`/api/phases/${id}/move/preview`, { method: "POST", body: { startDate } }),
-  movePhase: (id: number, startDate: string) =>
-    api<PhaseMoveWriteDTO & { batchId: string }>(`/api/phases/${id}/move`, { method: "POST", body: { startDate } }),
+  previewPhaseMove: (id: number, body: PhaseMoveInput) =>
+    api<PhaseMoveWriteDTO>(`/api/phases/${id}/move/preview`, { method: "POST", body }),
+  movePhase: (id: number, body: PhaseMoveInput) =>
+    api<PhaseMoveWriteDTO & { batchId: string }>(`/api/phases/${id}/move`, { method: "POST", body }),
   addPhaseDependency: (phaseId: number, predecessorId: number) =>
     api<PhaseDependencyWriteDTO>(`/api/phases/${phaseId}/dependencies`, { method: "POST", body: { predecessorId } }),
   removePhaseDependency: (phaseId: number, depId: number) =>

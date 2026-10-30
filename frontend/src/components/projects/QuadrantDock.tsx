@@ -14,7 +14,7 @@ const DOCK_ORDER = [...QUADRANTS.filter((q) => q !== "eliminate"), "board", "div
  * the focus view (it stays put while the canvas scrolls). While a task is dragged the bar lifts
  * and each quadrant becomes a larger drop target showing its action: Do pins the task, Backlog
  * files it, Delegate asks who takes it over, Eliminate burns it. The keyboard route is the
- * task's menu (Reclassify). A fifth target, My board, takes the task off the roadmap onto the
+ * task's menu (Reclassify, which applies to that task only; a drop applies to both sections of a stacked card). A fifth target, My board, takes the task off the roadmap onto the
  * user's personal board after a confirmation (the menu's "Move to my board…" is the keyboard route). It sits above the canvas but below the task sheet, menus and dialogs.
  */
 export function QuadrantDock({ tasks }: { tasks: TaskDTO[] }) {
@@ -92,9 +92,10 @@ export function QuadrantDock({ tasks }: { tasks: TaskDTO[] }) {
                 if (c.drag?.kind !== "task") return;
                 e.preventDefault();
                 const task = c.findTask(c.drag.taskId);
-                // Eliminating a task sets it alight, from where its card sits.
+                // Eliminating a task sets it alight, from where its card sits. A stacked card is
+                // reclassified as a whole instead: burning deletes one task only.
                 const row = document.querySelector<HTMLElement>(`[data-task-row="${c.drag.taskId}"]`);
-                if (q === "eliminate" && task && row) {
+                if (q === "eliminate" && task && row && task.stackId === null) {
                   // The row stands in the fire's place, hidden until the task is deleted.
                   setBurn({ task, row, card: row.getBoundingClientRect(), chipEl: e.currentTarget });
                   row.style.visibility = "hidden";
@@ -104,7 +105,8 @@ export function QuadrantDock({ tasks }: { tasks: TaskDTO[] }) {
                 }
                 setOver(null);
                 c.endDrag();
-                if (task) c.reclassify(task, q);
+                // A card dropped on a target applies it to both sections of a stacked card.
+                if (task) c.reclassify(task, q, { stack: true });
               }}
               title={`${QUADRANT_LABELS[q]}: ${counts[q]} open`}
               className={`flex flex-col items-center justify-center rounded-xl border text-xs font-medium transition-all duration-200 motion-reduce:transition-none ${style.target} ${

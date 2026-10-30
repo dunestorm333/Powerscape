@@ -1,4 +1,3 @@
-import { recomputeAllPhaseDates } from "../src/services/phaseSchedule.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type PhaseDTO, type PhaseListDTO, type ProjectListDTO, type TaskDTO } from "@powerscape/shared";
 import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
@@ -25,16 +24,16 @@ async function phase(id: number): Promise<PhaseDTO> {
   return (await phases(pid)).phases.find((p) => p.id === id)!;
 }
 
-async function addTask(phaseId: number, startDate: string, dueDate: string, extra: Record<string, unknown> = {}, cookie = ctx.admin, projectId = pid) {
+async function addTask(phaseId: number, extra: Record<string, unknown> = {}, cookie = ctx.admin, projectId = pid) {
   return as(ctx, cookie, {
     method: "POST",
     url: `/api/projects/${projectId}/tasks`,
-    payload: { phaseId, title: "T", startDate, dueDate, ...extra },
+    payload: { phaseId, title: "T", ...extra },
   });
 }
 
-async function mkTask(phaseId: number, startDate: string, dueDate: string, extra: Record<string, unknown> = {}): Promise<TaskResultDTO> {
-  const res = await addTask(phaseId, startDate, dueDate, extra);
+async function mkTask(phaseId: number, extra: Record<string, unknown> = {}): Promise<TaskResultDTO> {
+  const res = await addTask(phaseId, extra);
   if (res.statusCode !== 201) throw new Error(res.body);
   return res.json() as TaskResultDTO;
 }
@@ -46,7 +45,7 @@ describe("phases", () => {
   it("creates a General phase with every new project", async () => {
     const list = await phases(pid);
     expect(list.phases).toHaveLength(1);
-    expect(list.phases[0]).toMatchObject({ name: "General", startDate: "2030-01-07", endDate: null, orderIndex: 0 });
+    expect(list.phases[0]).toMatchObject({ name: "General", startDate: "2030-01-07", endDate: "2030-03-29", orderIndex: 0 });
     expect(list.phases[0]!.progress).toEqual({ done: 0, total: 0, percent: null });
     expect(list.progress.percent).toBeNull();
   });
@@ -55,8 +54,8 @@ describe("phases", () => {
     const created = await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "Design" } });
     expect(created.statusCode).toBe(201);
     const design = created.json() as PhaseDTO;
-    // General is empty, so it ends on its start and Design starts the same day.
-    expect(design).toMatchObject({ startDate: "2030-01-07", orderIndex: 1, endDate: null });
+    // General spans the project (ends Fri 29 Mar), so Design starts the next working day and lasts 10 working days.
+    expect(design).toMatchObject({ startDate: "2030-04-01", endDate: "2030-04-12", orderIndex: 1 });
 
     const renamed = await as(ctx, ctx.admin, { method: "PATCH", url: `/api/phases/${design.id}`, payload: { name: "Design 2", description: "d" } });
     expect(renamed.json()).toMatchObject({ name: "Design 2", description: "d" });
@@ -68,34 +67,37 @@ describe("phases", () => {
     });
     const reordered = (order.json() as PhaseListDTO).phases;
     expect(reordered.map((p) => p.id)).toEqual([design.id, general]);
-    // The new first phase takes the project start; General follows it.
-    expect(reordered.map((p) => p.startDate)).toEqual(["2030-01-07", "2030-01-07"]);
+    // Each phase keeps its own dates when the order changes.
+    expect(reordered.map((p) => p.startDate)).toEqual(["2030-04-01", "2030-01-07"]);
 
     const bad = await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases/reorder`, payload: { phaseIds: [design.id] } });
     expect(bad.statusCode).toBe(400);
   });
 
-  it("rejects an endDate or a start date change", async () => {
-    const create = await as(ctx, ctx.admin, {
-      method: "POST",
-      url: `/api/projects/${pid}/phases`,
-      payload: { name: "X", endDate: "2030-02-01" },
-    });
-    expect(create.statusCode).toBe(400);
+  it("takes optional dates on create, and rejects an end before the start or dates on the plain update", async () => {
+    const create = (payload: object) => as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload });
+    const dated = await create({ name: "X", startDate: "2030-02-04", endDate: "2030-02-15" });
+    expect(dated.statusCode).toBe(201);
+    expect(dated.json()).toMatchObject({ startDate: "2030-02-04", endDate: "2030-02-15" });
+    // Start only: it lasts 10 working days.
+    expect((await create({ name: "Y", startDate: "2030-02-04" })).json()).toMatchObject({ endDate: "2030-02-15" });
+    expect((await create({ name: "Z", startDate: "2030-02-15", endDate: "2030-02-04" })).statusCode).toBe(400);
+    expect((await create({ name: "Z", endDate: "2030-01-02" })).statusCode).toBe(400);
     expect((await patch2(general, { endDate: "2030-02-01" })).statusCode).toBe(400);
     expect((await patch2(general, { startDate: "2030-02-01" })).statusCode).toBe(400);
   });
 
   it("refuses to delete a phase with tasks unless they move; refuses the last phase", async () => {
     const other = ((await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "B" } })).json() as PhaseDTO).id;
-    await mkTask(general, "2030-01-07", "2030-01-18");
+    await mkTask(general);
     expect((await as(ctx, ctx.admin, { method: "DELETE", url: `/api/phases/${general}` })).statusCode).toBe(409);
 
     const moved = await as(ctx, ctx.admin, { method: "DELETE", url: `/api/phases/${general}?moveTasksTo=${other}` });
     expect(moved.statusCode).toBe(200);
     const list = await phases(pid);
     expect(list.phases.map((p) => p.id)).toEqual([other]);
-    expect(list.phases[0]).toMatchObject({ endDate: "2030-01-18", orderIndex: 0 });
+    // The remaining phase keeps its own dates.
+    expect(list.phases[0]).toMatchObject({ startDate: "2030-04-01", endDate: "2030-04-12", orderIndex: 0 });
     expect(list.tasks[0]!.phaseId).toBe(other);
 
     expect((await as(ctx, ctx.admin, { method: "DELETE", url: `/api/phases/${other}` })).statusCode).toBe(409);
@@ -114,7 +116,7 @@ describe("phases", () => {
     const p2 = await createProject(ctx, ctx.admin, "Other", "2030-01-07", "2030-03-29");
     const post = (url: string, payload: object) => as(ctx, ctx.admin, { method: "POST", url, payload });
     const x = ((await post(`/api/projects/${pid}/phases`, { name: "X" })).json() as PhaseDTO).id;
-    const t = await mkTask(x, "2030-01-08", "2030-01-18");
+    const t = await mkTask(x);
     const delTask = (await as(ctx, ctx.admin, { method: "DELETE", url: `/api/tasks/${t.task.id}` })).json() as { batchId: string };
     expect((await as(ctx, ctx.admin, { method: "DELETE", url: `/api/phases/${x}` })).statusCode).toBe(200);
     // SQLite reuses the highest id once it is deleted: the new phase in the other project gets x.
@@ -129,14 +131,14 @@ describe("phases", () => {
 
   it("undoes a delete that moved tasks, restoring the phase, its tasks and ends", async () => {
     const other = ((await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "B" } })).json() as PhaseDTO).id;
-    const t = await mkTask(general, "2030-01-07", "2030-01-18");
+    const t = await mkTask(general);
     const del = await as(ctx, ctx.admin, { method: "DELETE", url: `/api/phases/${general}?moveTasksTo=${other}` });
     const undo = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${(del.json() as { batchId: string }).batchId}/undo` });
     expect(undo.statusCode).toBe(200);
     const list = await phases(pid);
-    expect(list.phases.map((p) => [p.id, p.endDate])).toEqual([
-      [general, "2030-01-18"],
-      [other, null],
+    expect(list.phases.map((p) => [p.id, p.startDate, p.endDate])).toEqual([
+      [general, "2030-01-07", "2030-03-29"],
+      [other, "2030-04-01", "2030-04-12"],
     ]);
     expect(list.tasks[0]).toMatchObject({ id: t.task.id, phaseId: general });
   });
@@ -158,9 +160,9 @@ describe("phases", () => {
     expect((await as(ctx, outsider.cookie, { method: "PATCH", url: `/api/phases/${general}`, payload: { name: "Z" } })).statusCode).toBe(404);
     expect((await as(ctx, viewer.cookie, { method: "DELETE", url: `/api/phases/${general}` })).statusCode).toBe(403);
 
-    const t = await mkTask(general, "2030-01-07", "2030-01-11");
-    expect((await addTask(general, "2030-01-07", "2030-01-11", {}, viewer.cookie)).statusCode).toBe(403);
-    expect((await addTask(general, "2030-01-07", "2030-01-11", {}, outsider.cookie)).statusCode).toBe(404);
+    const t = await mkTask(general);
+    expect((await addTask(general, {}, viewer.cookie)).statusCode).toBe(403);
+    expect((await addTask(general, {}, outsider.cookie)).statusCode).toBe(404);
     expect((await patch(t.task.id, { title: "x" }, viewer.cookie)).statusCode).toBe(403);
     expect((await patch(t.task.id, { title: "x" }, editor.cookie)).statusCode).toBe(200);
     expect((await as(ctx, viewer.cookie, { method: "DELETE", url: `/api/tasks/${t.task.id}` })).statusCode).toBe(403);
@@ -173,97 +175,65 @@ function patch2(phaseId: number, payload: Record<string, unknown>) {
   return as(ctx, ctx.admin, { method: "PATCH", url: `/api/phases/${phaseId}`, payload });
 }
 
-describe("phase end follows the last task", () => {
-  it("is null for an empty phase and tracks the latest due date as tasks are added", async () => {
-    expect((await phase(general)).endDate).toBeNull();
-    const a = await mkTask(general, "2030-01-07", "2030-01-18");
-    expect(a.phases[0]!.endDate).toBe("2030-01-18");
-    await mkTask(general, "2030-01-07", "2030-01-11");
-    expect((await phase(general)).endDate).toBe("2030-01-18");
-    const c = await mkTask(general, "2030-01-14", "2030-02-01");
-    expect(c.phases[0]!.endDate).toBe("2030-02-01");
-    expect(c.exceedsProjectEnd).toBe(false);
+describe("phase dates", () => {
+  const post = (url: string, payload: object = {}) => as(ctx, ctx.admin, { method: "POST", url, payload });
+  const newPhase = async (name = "B") => ((await post(`/api/projects/${pid}/phases`, { name })).json() as PhaseDTO).id;
+
+  it("never move because of a task: adding, editing, moving and deleting tasks leave them alone", async () => {
+    const other = await newPhase();
+    const before = (await phases(pid)).phases.map((p) => [p.id, p.startDate, p.endDate]);
+    const a = await mkTask(general, { reminderAt: "2031-01-01T09:00" });
+    expect(a.phaseChanges).toEqual([]);
+    expect(a.exceedsProjectEnd).toBe(false);
+    await patch(a.task.id, { reminderAt: "2035-06-06T10:00", phaseId: other });
+    await as(ctx, ctx.admin, { method: "DELETE", url: `/api/tasks/${a.task.id}` });
+    expect((await phases(pid)).phases.map((p) => [p.id, p.startDate, p.endDate])).toEqual(before);
   });
 
-  it("moves with a due date edit, up and down", async () => {
-    const a = await mkTask(general, "2030-01-07", "2030-01-18");
-    await patch(a.task.id, { dueDate: "2030-02-08" });
-    expect((await phase(general)).endDate).toBe("2030-02-08");
-    await patch(a.task.id, { dueDate: "2030-01-10" });
-    expect((await phase(general)).endDate).toBe("2030-01-10");
+  it("keeps an empty phase's dates", async () => {
+    const other = await newPhase();
+    const t = await mkTask(other);
+    await as(ctx, ctx.admin, { method: "DELETE", url: `/api/tasks/${t.task.id}` });
+    expect(await phase(other)).toMatchObject({ startDate: "2030-04-01", endDate: "2030-04-12" });
   });
 
-  it("follows the last task when it moves to another phase", async () => {
-    const other = ((await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "B" } })).json() as PhaseDTO).id;
-    await mkTask(general, "2030-01-07", "2030-01-11");
-    const last = await mkTask(general, "2030-01-07", "2030-01-25");
-    const moved = (await (await patch(last.task.id, { phaseId: other })).json()) as TaskResultDTO;
-    expect(moved.phases.map((p) => [p.id, p.endDate]).sort()).toEqual(
-      [[general, "2030-01-11"], [other, "2030-01-25"]].sort(),
-    );
-    expect((await phase(general)).endDate).toBe("2030-01-11");
-    expect((await phase(other)).endDate).toBe("2030-01-25");
+  it("flags a new phase that ends after the project, and a task-free project start extension", async () => {
+    const created = await post(`/api/projects/${pid}/phases`, { name: "Late" });
+    expect(created.json()).toMatchObject({ exceedsProjectEnd: true, projectStartChange: null });
+    const early = await post(`/api/projects/${pid}/phases`, { name: "Early", startDate: "2029-12-17", endDate: "2029-12-28" });
+    expect(early.json()).toMatchObject({ projectStartChange: { oldStart: "2030-01-07", newStart: "2029-12-17" } });
   });
 
-  it("falls back when the last task is deleted, and to null when the phase empties", async () => {
-    const a = await mkTask(general, "2030-01-07", "2030-01-11");
-    const b = await mkTask(general, "2030-01-07", "2030-01-25");
-    await as(ctx, ctx.admin, { method: "DELETE", url: `/api/tasks/${b.task.id}` });
-    expect((await phase(general)).endDate).toBe("2030-01-11");
-    const del = await as(ctx, ctx.admin, { method: "DELETE", url: `/api/tasks/${a.task.id}` });
-    expect((await phase(general)).endDate).toBeNull();
-    expect((del.json() as { phases: PhaseDTO[] }).phases[0]!.endDate).toBeNull();
-  });
-
-  it("flags a phase that ends after the project", async () => {
-    const r = await mkTask(general, "2030-03-25", "2030-04-05");
-    expect(r.exceedsProjectEnd).toBe(true);
-    expect((await phase(general)).endDate).toBe("2030-04-05");
-  });
-
-  it("is restored by undo", async () => {
-    const a = await mkTask(general, "2030-01-07", "2030-01-11");
-    const edit = await patch(a.task.id, { dueDate: "2030-02-01" });
-    await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${(edit.json() as TaskResultDTO).batchId}/undo` });
-    expect((await phase(general)).endDate).toBe("2030-01-11");
-    const del = await as(ctx, ctx.admin, { method: "DELETE", url: `/api/tasks/${a.task.id}` });
-    expect((await phase(general)).endDate).toBeNull();
-    await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${(del.json() as { batchId: string }).batchId}/undo` });
-    expect((await phase(general)).endDate).toBe("2030-01-11");
-    // Undo of the creation removes the task and empties the phase again.
-    const redo = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${a.batchId}/undo` });
-    expect(redo.statusCode).toBe(409); // the task was updated and re-created since
-  });
-
-  it("undoes a create and a cross-phase move", async () => {
-    const other = ((await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "B" } })).json() as PhaseDTO).id;
-    const a = await mkTask(general, "2030-01-07", "2030-01-11");
-    const mv = (await (await patch(a.task.id, { phaseId: other, startDate: "2030-01-14", dueDate: "2030-01-18" })).json()) as TaskResultDTO;
-    await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${mv.batchId}/undo` });
-    expect((await phase(general)).endDate).toBe("2030-01-11");
-    expect((await phase(other)).endDate).toBeNull();
-    const undone = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${a.batchId}/undo` });
-    expect(undone.statusCode).toBe(409); // the move bumped updated_at
-  });
-
-  it("undoes a plain create", async () => {
-    const a = await mkTask(general, "2030-01-07", "2030-01-11");
-    const undo = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${a.batchId}/undo` });
+  it("are restored by undo of a phase create", async () => {
+    const created = (await post(`/api/projects/${pid}/phases`, { name: "Early", startDate: "2029-12-17", endDate: "2029-12-28" })).json() as PhaseDTO & { batchId: string };
+    const undo = await post(`/api/audit/batches/${created.batchId}/undo`);
     expect(undo.statusCode).toBe(200);
-    expect((await phases(pid)).tasks).toHaveLength(0);
-    expect((await phase(general)).endDate).toBeNull();
+    expect((await phases(pid)).phases.map((p) => p.id)).toEqual([general]);
+    const project = ((await as(ctx, ctx.admin, { method: "GET", url: `/api/projects/${pid}` })).json() as { project: { startDate: string } }).project;
+    expect(project.startDate).toBe("2030-01-07");
+  });
+
+  it("the behind marker uses the phase's own dates", async () => {
+    // A phase that ended long ago with an open task is behind, whatever its tasks say.
+    const past = await createProject(ctx, ctx.admin, "Past", "2026-01-05", "2026-01-30");
+    const g = (await phases(past)).phases[0]!;
+    expect(g.isBehind).toBe(false); // empty
+    await addTask(g.id, {}, ctx.admin, past);
+    expect((await phases(past)).phases[0]!.isBehind).toBe(true);
+    await as(ctx, ctx.admin, { method: "PATCH", url: `/api/tasks/${(await phases(past)).tasks[0]!.id}`, payload: { status: "done" } });
+    expect((await phases(past)).phases[0]!.isBehind).toBe(false);
   });
 });
 
 describe("tasks", () => {
   it("creates a task with defaults: owner is the caller, quadrant backlog", async () => {
-    const r = await mkTask(general, "2030-01-07", "2030-01-18");
+    const r = await mkTask(general);
     expect(r.task).toMatchObject({ ownerId: 1, status: "todo", quadrant: "backlog", orderIndex: 0, dueStatus: null });
     expect(r.task).not.toHaveProperty("slaStatus");
   });
 
   it("restamps quadrantSetAt when the quadrant changes, and only then", async () => {
-    const t = (await mkTask(general, "2030-01-07", "2030-01-18")).task;
+    const t = (await mkTask(general)).task;
     ctx.db.prepare("UPDATE tasks SET quadrant_set_at = '2026-01-06T09:00:00.000Z' WHERE id = ?").run(t.id);
     const same = ((await (await patch(t.id, { quadrant: "backlog", title: "renamed" })).json()) as TaskResultDTO).task;
     expect(same.quadrantSetAt).toBe("2026-01-06T09:00:00.000Z");
@@ -273,7 +243,7 @@ describe("tasks", () => {
   });
 
   it("records completion when a task is done and clears it on reopen", async () => {
-    const t = (await mkTask(general, "2030-01-07", "2030-01-18")).task;
+    const t = (await mkTask(general)).task;
     const done = ((await (await patch(t.id, { status: "done" })).json()) as TaskResultDTO).task;
     expect(done.completedAt).not.toBeNull();
     const reopened = ((await (await patch(t.id, { status: "in_progress" })).json()) as TaskResultDTO).task;
@@ -281,7 +251,7 @@ describe("tasks", () => {
   });
 
   it("reads migrated tasks with a date-only completed_at", async () => {
-    const t = (await mkTask(general, "2030-01-07", "2030-01-18")).task;
+    const t = (await mkTask(general)).task;
     ctx.db.prepare("UPDATE tasks SET status = 'done', completed_at = '2026-02-09' WHERE id = ?").run(t.id);
     const got = (await as(ctx, ctx.admin, { method: "GET", url: `/api/tasks/${t.id}` })).json() as TaskDTO;
     expect(got).toMatchObject({ completedAt: "2026-02-09", dueStatus: null });
@@ -290,18 +260,20 @@ describe("tasks", () => {
     expect((await patch(t.id, { status: "done" })).statusCode).toBe(200);
   });
 
-  it("validates dates, phase membership and owners", async () => {
-    expect((await addTask(general, "2030-01-10", "2030-01-09")).statusCode).toBe(400);
-    expect((await addTask(general, "2030-01-07", "2030-01-09", { ownerId: 999 })).statusCode).toBe(400);
+  it("validates phase membership, owners, reminders and rejects dates", async () => {
+    expect((await addTask(general, { startDate: "2030-01-07", dueDate: "2030-01-11" })).statusCode).toBe(400);
+    expect((await addTask(general, { reminderAt: "2030-01-07" })).statusCode).toBe(400);
+    expect((await addTask(general, { ownerId: 999 })).statusCode).toBe(400);
     const stranger = await createUser(ctx, "s@example.com");
-    expect((await addTask(general, "2030-01-07", "2030-01-09", { ownerId: stranger.id })).statusCode).toBe(400);
+    expect((await addTask(general, { ownerId: stranger.id })).statusCode).toBe(400);
     const p2 = await createProject(ctx, ctx.admin, "Beta", "2030-01-07", "2030-03-29");
-    expect((await addTask(general, "2030-01-07", "2030-01-09", {}, ctx.admin, p2)).statusCode).toBe(400); // phase of another project
-    expect((await addTask(9999, "2030-01-07", "2030-01-09")).statusCode).toBe(404);
-    expect((await addTask(general, "2030-01-07", "2030-01-09", { priority: "high", quadrant: "bogus" })).statusCode).toBe(400);
+    expect((await addTask(general, {}, ctx.admin, p2)).statusCode).toBe(400); // phase of another project
+    expect((await addTask(9999)).statusCode).toBe(404);
+    expect((await addTask(general, { priority: "high", quadrant: "bogus" })).statusCode).toBe(400);
 
-    const t = (await mkTask(general, "2030-01-07", "2030-01-18")).task;
+    const t = (await mkTask(general)).task;
     expect((await patch(t.id, { dueDate: "2030-01-04" })).statusCode).toBe(400);
+    expect((await patch(t.id, { startDate: "2030-01-04" })).statusCode).toBe(400);
     expect((await patch(t.id, { phaseId: p2 })).statusCode).toBe(400);
     expect((await patch(9999, { title: "x" })).statusCode).toBe(404);
     expect((await patch(t.id, { status: "nope" })).statusCode).toBe(400);
@@ -311,7 +283,7 @@ describe("tasks", () => {
   it("selects an owner from project members and reassigns", async () => {
     const bob = await createUser(ctx, "bob@example.com");
     await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/members`, payload: { userId: bob.id, role: "editor" } });
-    const t = (await mkTask(general, "2030-01-07", "2030-01-18", { ownerId: bob.id })).task;
+    const t = (await mkTask(general, { ownerId: bob.id })).task;
     expect(t.ownerId).toBe(bob.id);
     const back = ((await (await patch(t.id, { ownerId: 1 })).json()) as TaskResultDTO).task;
     expect(back.ownerId).toBe(1);
@@ -319,9 +291,9 @@ describe("tasks", () => {
 
   it("orders tasks: append, reorder within a phase, move between phases", async () => {
     const other = ((await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "B" } })).json() as PhaseDTO).id;
-    const a = (await mkTask(general, "2030-01-07", "2030-01-11")).task;
-    const b = (await mkTask(general, "2030-01-07", "2030-01-11")).task;
-    const c = (await mkTask(general, "2030-01-07", "2030-01-11")).task;
+    const a = (await mkTask(general)).task;
+    const b = (await mkTask(general)).task;
+    const c = (await mkTask(general)).task;
     const order = async (phaseId: number) =>
       (await phases(pid)).tasks.filter((t) => t.phaseId === phaseId).sort((x, y) => x.orderIndex - y.orderIndex).map((t) => t.id);
     expect(await order(general)).toEqual([a.id, b.id, c.id]);
@@ -331,7 +303,7 @@ describe("tasks", () => {
     await patch(c.id, { orderIndex: 99 });
     expect(await order(general)).toEqual([a.id, b.id, c.id]);
 
-    await patch(a.id, { phaseId: other, orderIndex: 0, startDate: "2030-01-14", dueDate: "2030-01-18" });
+    await patch(a.id, { phaseId: other, orderIndex: 0 });
     expect(await order(general)).toEqual([b.id, c.id]);
     expect(await order(other)).toEqual([a.id]);
     const all = (await phases(pid)).tasks;
@@ -344,8 +316,8 @@ describe("tasks", () => {
   it("reports progress per phase and rolls it up across the project", async () => {
     const other = ((await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "B" } })).json() as PhaseDTO).id;
     const ids: number[] = [];
-    for (let i = 0; i < 10; i++) ids.push((await mkTask(general, "2030-01-07", "2030-01-11")).task.id);
-    for (let i = 0; i < 10; i++) await mkTask(other, "2030-01-14", "2030-01-18");
+    for (let i = 0; i < 10; i++) ids.push((await mkTask(general)).task.id);
+    for (let i = 0; i < 10; i++) await mkTask(other);
     for (const id of ids.slice(0, 8)) await patch(id, { status: "done" });
     const otherTasks = (await phases(pid)).tasks.filter((t) => t.phaseId === other);
     for (const t of otherTasks.slice(0, 2)) await patch(t.id, { status: "done" });
@@ -355,17 +327,17 @@ describe("tasks", () => {
     expect(list.progress).toEqual({ done: 10, total: 20, percent: 50 });
     // Reopening lowers it again; an extra task lowers it too.
     await patch(ids[0]!, { status: "todo" });
-    await mkTask(general, "2030-01-07", "2030-01-11");
+    await mkTask(general);
     expect((await phase(general)).progress).toEqual({ done: 7, total: 11, percent: 64 });
   });
 
   it("lists tasks per project and across projects with filters", async () => {
-    const t1 = (await mkTask(general, "2030-01-07", "2030-01-11", { quadrant: "do" })).task;
-    await mkTask(general, "2030-01-07", "2030-01-11");
+    const t1 = (await mkTask(general, { quadrant: "do" })).task;
+    await mkTask(general);
     const alice = await createUser(ctx, "alice@example.com");
     const p2 = await createProject(ctx, alice.cookie, "Hers", "2030-01-07", "2030-03-29");
     const g2 = (await phases(p2, alice.cookie)).phases[0]!.id;
-    await addTask(g2, "2030-01-07", "2030-01-11", { quadrant: "do" }, alice.cookie, p2);
+    await addTask(g2, { quadrant: "do" }, alice.cookie, p2);
 
     const mine = (await as(ctx, ctx.admin, { method: "GET", url: `/api/projects/${pid}/tasks` })).json() as TaskDTO[];
     expect(mine).toHaveLength(2);
@@ -381,7 +353,7 @@ describe("tasks", () => {
   });
 
   it("audits task changes and undoes an update", async () => {
-    const t = (await mkTask(general, "2030-01-07", "2030-01-18")).task;
+    const t = (await mkTask(general)).task;
     const edit = (await (await patch(t.id, { title: "New", quadrant: "do" })).json()) as TaskResultDTO;
     const undo = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${edit.batchId}/undo` });
     expect(undo.statusCode).toBe(200);
@@ -403,7 +375,7 @@ describe("tasks", () => {
     const member = (role: string) =>
       as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/members`, payload: { userId: eve.id, role } });
     await member("editor");
-    const made = (await (await addTask(general, "2030-01-07", "2030-01-18", {}, eve.cookie)).json()) as TaskResultDTO;
+    const made = (await (await addTask(general, {}, eve.cookie)).json()) as TaskResultDTO;
     const edit = (await (await patch(made.task.id, { title: "Eve edit" }, eve.cookie)).json()) as TaskResultDTO;
     const undoUrl = (batch: string) => `/api/audit/batches/${batch}/undo`;
 
@@ -433,7 +405,7 @@ describe("sub-tasks", () => {
   const all = async () => (await phases(pid)).tasks;
 
   it("creates sub-tasks under a top-level task, in the parent's phase, one level deep", async () => {
-    const parent = (await mkTask(general, "2030-01-07", "2030-01-18")).task;
+    const parent = (await mkTask(general)).task;
     const res = await sub(parent.id, { title: "Child" });
     expect(res.statusCode).toBe(201);
     const child = ((res.json() as TaskResultDTO).task);
@@ -448,12 +420,12 @@ describe("sub-tasks", () => {
     const other = ((await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "B" } })).json() as PhaseDTO).id;
     expect((await sub(parent.id, {}, other)).statusCode).toBe(400);
     const p2 = await createProject(ctx, ctx.admin, "Other", "2030-01-07", "2030-03-29");
-    expect((await addTask(general, "2030-01-08", "2030-01-10", { parentId: parent.id }, ctx.admin, p2)).statusCode).toBe(400);
+    expect((await addTask(general, { parentId: parent.id }, ctx.admin, p2)).statusCode).toBe(400);
     expect((await sub(999999)).statusCode).toBe(404);
   });
 
   it("keeps a sub-task in its parent's phase; moving the parent moves its sub-tasks", async () => {
-    const parent = (await mkTask(general, "2030-01-07", "2030-01-18")).task;
+    const parent = (await mkTask(general)).task;
     const child = ((await (await sub(parent.id)).json()) as TaskResultDTO).task;
     const other = ((await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "B" } })).json() as PhaseDTO).id;
     expect((await patch(child.id, { phaseId: other })).statusCode).toBe(400);
@@ -463,7 +435,7 @@ describe("sub-tasks", () => {
   });
 
   it("deleting a parent deletes its sub-tasks, and one undo restores them all", async () => {
-    const parent = (await mkTask(general, "2030-01-07", "2030-01-18")).task;
+    const parent = (await mkTask(general)).task;
     const c1 = ((await (await sub(parent.id, { title: "c1" })).json()) as TaskResultDTO).task;
     const c2 = ((await (await sub(parent.id, { title: "c2" })).json()) as TaskResultDTO).task;
     const del = (await (await as(ctx, ctx.admin, { method: "DELETE", url: `/api/tasks/${parent.id}` })).json()) as { batchId: string };
@@ -474,76 +446,59 @@ describe("sub-tasks", () => {
   });
 
   it("deleting a sub-task leaves its siblings in order", async () => {
-    const parent = (await mkTask(general, "2030-01-07", "2030-01-18")).task;
+    const parent = (await mkTask(general)).task;
     const c1 = ((await (await sub(parent.id)).json()) as TaskResultDTO).task;
     const c2 = ((await (await sub(parent.id)).json()) as TaskResultDTO).task;
     await as(ctx, ctx.admin, { method: "DELETE", url: `/api/tasks/${c1.id}` });
     expect((await all()).find((t) => t.id === c2.id)!.orderIndex).toBe(0);
   });
 
-  it("sub-tasks have no dates of their own: they share the parent's, follow it, and stay out of the schedule", async () => {
-    const parent = (await mkTask(general, "2030-01-07", "2030-01-11")).task;
-    // Dates are optional for a sub-task, and any given are ignored in favour of the parent's.
-    const res = await as(ctx, ctx.admin, {
-      method: "POST",
-      url: `/api/projects/${pid}/tasks`,
-      payload: { phaseId: general, parentId: parent.id, title: "Child", status: "done", startDate: "2030-02-01", dueDate: "2030-02-20" },
-    });
+  it("sub-tasks have no reminder or dates, are only To do or Done, and count toward progress", async () => {
+    const parent = (await mkTask(general, { reminderAt: "2030-01-11T09:00" })).task;
+    const res = await sub(parent.id, { title: "Child", status: "done" });
     expect(res.statusCode).toBe(201);
     const child = (res.json() as TaskResultDTO).task;
-    expect(child).toMatchObject({ startDate: "2030-01-07", dueDate: "2030-01-11", dueStatus: null });
-    // The phase's end comes from top-level dates; the sub-task still counts toward progress.
-    expect(await phase(general)).toMatchObject({ endDate: "2030-01-11", progress: { done: 1, total: 2 } });
+    expect(child).toMatchObject({ reminderAt: null, dueStatus: null, parentId: parent.id });
+    expect(child).not.toHaveProperty("startDate");
+    expect(child).not.toHaveProperty("dueDate");
+    expect(await phase(general)).toMatchObject({ progress: { done: 1, total: 2 } });
 
-    // Editing a sub-task's dates is refused; moving the parent's dates moves the sub-task's.
+    expect((await sub(parent.id, { reminderAt: "2030-01-11T09:00" })).statusCode).toBe(400);
+    expect((await sub(parent.id, { startDate: "2030-02-01" })).statusCode).toBe(400);
+    expect((await patch(child.id, { reminderAt: "2030-01-30T09:00" })).statusCode).toBe(400);
     expect((await patch(child.id, { dueDate: "2030-01-30" })).statusCode).toBe(400);
-    await patch(parent.id, { startDate: "2030-01-08", dueDate: "2030-01-18" });
-    expect((await all()).find((t) => t.id === child.id)).toMatchObject({ startDate: "2030-01-08", dueDate: "2030-01-18" });
-    expect((await phase(general)).endDate).toBe("2030-01-18");
-
-    // Sub-tasks are only To do or Done.
     expect((await patch(child.id, { status: "in_progress" })).statusCode).toBe(400);
     expect((await sub(parent.id, { status: "review" })).statusCode).toBe(400);
     expect((await patch(child.id, { status: "todo" })).statusCode).toBe(200);
-
-    // A top-level task still needs dates.
-    expect((await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/tasks`, payload: { phaseId: general, title: "No dates" } })).statusCode).toBe(400);
+    // Changing the parent's reminder leaves the sub-task alone.
+    await patch(parent.id, { reminderAt: "2030-01-18T09:00" });
+    expect((await all()).find((t) => t.id === child.id)).toMatchObject({ reminderAt: null });
   });
 });
 
-describe("project start follows its earliest task", () => {
+describe("project start follows its earliest phase", () => {
   const project = async () =>
     ((await as(ctx, ctx.admin, { method: "GET", url: `/api/projects/${pid}` })).json() as { project: { startDate: string; predictedEndDate: string } }).project;
+  const movePhase = (id: number, payload: object) => as(ctx, ctx.admin, { method: "POST", url: `/api/phases/${id}/move`, payload });
 
-  it("moves earlier when a task starts before it, without carrying other tasks, and undoes", async () => {
-    const a = await mkTask(general, "2030-01-08", "2030-01-11");
-    const edit = (await (await patch(a.task.id, { startDate: "2029-12-20", dueDate: "2029-12-28" })).json()) as TaskResultDTO;
+  it("moves earlier when a phase starts before it", async () => {
+    const edit = (await movePhase(general, { startDate: "2029-12-20" })).json() as { projectStartChange: unknown };
     expect(edit.projectStartChange).toEqual({ oldStart: "2030-01-07", newStart: "2029-12-20" });
     expect(await project()).toMatchObject({ startDate: "2029-12-20", predictedEndDate: "2030-03-29" });
-    expect((await phase(general)).startDate).toBe("2029-12-20");
-
     // Moving it back later does not shrink the project.
-    const later = (await (await patch(a.task.id, { startDate: "2030-01-08", dueDate: "2030-01-11" })).json()) as TaskResultDTO;
+    const later = (await movePhase(general, { startDate: "2030-01-08" })).json() as { projectStartChange: unknown };
     expect(later.projectStartChange).toBeNull();
     expect((await project()).startDate).toBe("2029-12-20");
-
   });
 
   it("is restored by undo and reapplied by redo", async () => {
-    const a = await mkTask(general, "2030-01-08", "2030-01-11");
-    const edit = (await (await patch(a.task.id, { startDate: "2029-12-20", dueDate: "2029-12-28" })).json()) as TaskResultDTO;
+    const edit = (await movePhase(general, { startDate: "2029-12-20" })).json() as { batchId: string };
     const undone = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${edit.batchId}/undo` });
     expect(undone.statusCode).toBe(200);
     expect((await project()).startDate).toBe("2030-01-07");
     const redo = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${(undone.json() as { batchId: string }).batchId}/undo` });
     expect(redo.statusCode).toBe(200);
     expect((await project()).startDate).toBe("2029-12-20");
-  });
-
-  it("also applies to a new task", async () => {
-    const r = await mkTask(general, "2030-01-02", "2030-01-04");
-    expect(r.projectStartChange).toEqual({ oldStart: "2030-01-07", newStart: "2030-01-02" });
-    expect((await project()).startDate).toBe("2030-01-02");
   });
 });
 
@@ -552,10 +507,10 @@ describe("roadmap progress roll-up", () => {
     const design = (
       await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "Design" } })
     ).json() as PhaseDTO;
-    const a = await mkTask(general, "2030-01-07", "2030-01-08");
-    await mkTask(general, "2030-01-07", "2030-01-09");
-    const c = await mkTask(design.id, "2030-01-10", "2030-01-10");
-    await mkTask(design.id, "2030-01-10", "2030-01-11");
+    const a = await mkTask(general);
+    await mkTask(general);
+    const c = await mkTask(design.id);
+    await mkTask(design.id);
     expect((await patch(a.task.id, { status: "done" })).statusCode).toBe(200);
     expect((await patch(c.task.id, { status: "done" })).statusCode).toBe(200);
     const empty = await createProject(ctx, ctx.admin, "Empty", "2030-01-07", "2030-02-01");
@@ -570,16 +525,5 @@ describe("roadmap progress roll-up", () => {
     const viewerList = (await as(ctx, viewer.cookie, { method: "GET", url: "/api/projects" })).json() as ProjectListDTO;
     expect(viewerList.projects.map((p) => p.id)).toEqual([pid]);
     expect(viewerList.projects[0]!.progress).toEqual({ done: 2, total: 4, percent: 50 });
-  });
-});
-
-describe("re-deriving phase dates saved before they followed tasks", () => {
-  it("sets a phase's start and end from its tasks, once", async () => {
-    const t = await mkTask(general, "2030-01-09", "2030-01-15");
-    ctx.db.prepare("UPDATE project_phases SET start_date = '2030-01-07', end_date = '2030-01-20' WHERE id = ?").run(general);
-    expect(recomputeAllPhaseDates(ctx.db)).toBe(1);
-    expect(await phase(general)).toMatchObject({ startDate: "2030-01-09", endDate: "2030-01-15" });
-    expect(recomputeAllPhaseDates(ctx.db)).toBe(0);
-    expect(t.task.id).toBeGreaterThan(0);
   });
 });

@@ -25,8 +25,7 @@ const CHANGED = "Some of these phases or tasks have changed since, so this can't
 /**
  * Reverts one phase/task audit row, recording the reversal under `undoBatchId` so that undoing
  * the undo works as redo. Rows store full snapshots, so a revert restores them exactly; the
- * row must still match what the original change left behind. Phase ends are derived, so
- * touched phases are collected for the caller to recompute afterwards.
+ * row must still match what the original change left behind. Touched phases are collected for the caller.
  */
 export function undoPhaseTaskRow(db: DB, user: UserRow, undoBatchId: string, row: AuditRow, touched: Set<number>): void {
   const userId = user.id;
@@ -82,11 +81,11 @@ export function undoPhaseTaskRow(db: DB, user: UserRow, undoBatchId: string, row
         .get(oldValues.phase_id, oldValues.project_id);
       if (!phase) throw conflict("The phase this task was in no longer exists");
       const restored: TaskRow = { ...oldValues, updated_at: nowISO() };
+      // A reminder that already fired stays fired when the reminder itself isn't what is restored
+      // (the snapshot predates the notification and would arm it again).
+      if ((restored.reminder_at ?? null) === current.reminder_at) restored.reminder_sent_for = current.reminder_sent_for;
       writeTaskRow(db, restored);
     } else {
-      // The phase end is derived from the tasks and recomputed once the batch is reverted; until
-      // then take the snapshot's end, which is consistent with the restored start (a shifted
-      // phase's start and end move together).
       writePhaseRow(db, { ...oldValues, updated_at: nowISO() });
     }
     const restored = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(row.entity_id);

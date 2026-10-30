@@ -31,7 +31,7 @@ describe("migration 007", () => {
       INSERT INTO task_subscribers (id, task_id, user_id, subscriber_role, is_excluded) VALUES (9, 1, 2, 'cc', 0);
       INSERT INTO audit_log (user_id, batch_id, action, entity_type, entity_id, old_values, new_values)
         VALUES (1, 'b', 'task_updated', 'task', 1, '{"id":1,"eisenhower_quadrant":"schedule"}', '{"id":1,"eisenhower_quadrant":"do"}');`);
-    migrate(db);
+    migrate(db, { upTo: "007" });
 
     expect(db.prepare("SELECT id, title, owner_id, eisenhower_quadrant FROM tasks ORDER BY id").all()).toEqual([
       { id: 1, title: "S", owner_id: 1, eisenhower_quadrant: "backlog" },

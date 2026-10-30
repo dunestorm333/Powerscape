@@ -38,7 +38,7 @@ describe("migration 012", () => {
                (3, 1, 'Todo A', '', 'todo', '2030-03-05', 0, NULL, '2030-01-01T00:00:00.000Z', '2030-01-01T00:00:00.000Z'),
                (4, 2, 'Bob review', 'x', 'review', '2030-04-01', 0, NULL, '2030-01-01T00:00:00.000Z', '2030-01-01T00:00:00.000Z');
       INSERT INTO personal_task_tags (personal_task_id, tag_id) VALUES (1, 1), (3, 1), (3, 2), (4, 2);`);
-    migrate(db);
+    migrate(db, { upTo: "012" });
 
     const projects = db.prepare("SELECT owner_id, personal_owner_id, status, start_date, predicted_end_date FROM projects WHERE personal_owner_id IS NOT NULL ORDER BY owner_id").all();
     expect(projects).toEqual([
@@ -83,13 +83,13 @@ describe("migration 012", () => {
 
   it("works on a database without personal tasks", () => {
     const db = dbAt011();
-    migrate(db);
+    migrate(db, { upTo: "012" });
     expect(db.prepare("SELECT COUNT(*) FROM projects").pluck().get()).toBe(0);
   });
 
   it("allows one personal project per user only", () => {
     const db = dbAt011();
-    migrate(db);
+    migrate(db, { upTo: "012" });
     db.exec("INSERT INTO users (id, email, display_name) VALUES (1, 'a@x.com', 'A')");
     const ins = "INSERT INTO projects (owner_id, name, start_date, predicted_end_date, personal_owner_id) VALUES (1, 'p', '2000-01-01', '2099-12-31', 1)";
     db.exec(ins);

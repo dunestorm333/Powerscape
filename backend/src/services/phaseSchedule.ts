@@ -1,14 +1,13 @@
 import {
   defaultCalendar,
-  effectivePhaseEnd,
   shiftDependentPhases,
   type PhaseDTO,
   type PhaseDateChange,
   type PhaseDependency,
   type PhaseShiftResult,
+  type ReminderChange,
   type SchedulablePhase,
   type SchedulableTask,
-  type TaskDateChange,
 } from "@powerscape/shared";
 import { nowISO, type DB } from "../db/sqlite.js";
 import { conflict } from "../errors.js";
@@ -19,7 +18,6 @@ import {
   getPhaseRow,
   getTaskRow,
   loadPhaseList,
-  recomputePhaseEnd,
   writePhaseRow,
   writeTaskRow,
   type PhaseRow,
@@ -43,13 +41,13 @@ export function loadProjectSchedule(db: DB, projectId: number): ProjectSchedule 
       PhaseRow,
       "id" | "start_date" | "end_date"
     >[]
-  ).map((p) => ({ id: p.id, startDate: p.start_date, endDate: p.end_date }));
+  ).map((p) => ({ id: p.id, startDate: p.start_date, endDate: p.end_date ?? p.start_date }));
+  // Open tasks with a reminder: the ones that move with their phase.
   const tasks = (
-    db.prepare("SELECT id, phase_id, start_date, due_date FROM tasks WHERE project_id = ?").all(projectId) as Pick<
-      TaskRow,
-      "id" | "phase_id" | "start_date" | "due_date"
-    >[]
-  ).map((t) => ({ id: t.id, phaseId: t.phase_id, startDate: t.start_date, dueDate: t.due_date }));
+    db
+      .prepare("SELECT id, phase_id, reminder_at FROM tasks WHERE project_id = ? AND reminder_at IS NOT NULL AND status <> 'done'")
+      .all(projectId) as Pick<TaskRow, "id" | "phase_id" | "reminder_at">[]
+  ).map((t) => ({ id: t.id, phaseId: t.phase_id, reminderAt: t.reminder_at }));
   return { phases, tasks, dependencies: loadPhaseDependencies(db, projectId) };
 }
 
@@ -67,16 +65,7 @@ export function loadPhaseDependencies(db: DB, projectId: number): (PhaseDependen
 /** Phase id -> blocked (some finish -> start predecessor still has an open task). */
 export function blockedPhases(db: DB, projectId: number): Map<number, boolean> {
   const incomplete = new Set(
-    db
-      .prepare(
-        `SELECT phase_id FROM tasks WHERE project_id = ? AND status <> 'done'
-         UNION
-         SELECT card.phase_id FROM subtask_card_status c JOIN tasks s ON s.id = c.subtask_id
-         JOIN tasks card ON card.id = c.card_id
-         WHERE s.project_id = ? AND c.status <> 'done'`,
-      )
-      .pluck()
-      .all(projectId, projectId) as number[],
+    db.prepare("SELECT DISTINCT phase_id FROM tasks WHERE project_id = ? AND status <> 'done'").pluck().all(projectId) as number[],
   );
   const ids = db.prepare("SELECT id FROM project_phases WHERE project_id = ?").pluck().all(projectId) as number[];
   const blocked = new Map(ids.map((id) => [id, false]));
@@ -96,49 +85,30 @@ export function requireUnblocked(db: DB, phase: PhaseRow): void {
   }
 }
 
-// ---- Deriving phase dates ----
-
-/**
- * One-off at startup: re-derives every phase's start and end from its tasks, for projects saved
- * before a phase's start followed its first task. Not audited, since nobody made the change.
- * Returns the number of phases whose dates changed.
- */
-export function recomputeAllPhaseDates(db: DB): number {
-  const before = db.prepare("SELECT id, start_date, end_date FROM project_phases").all() as Pick<PhaseRow, "id" | "start_date" | "end_date">[];
-  let changed = 0;
-  db.transaction(() => {
-    for (const p of before) {
-      recomputePhaseEnd(db, p.id);
-      const after = db.prepare("SELECT start_date, end_date FROM project_phases WHERE id = ?").get(p.id) as Pick<PhaseRow, "start_date" | "end_date">;
-      if (after.start_date !== p.start_date || after.end_date !== p.end_date) changed++;
-    }
-  })();
-  return changed;
-}
-
 // ---- Writing shifts ----
 
-/** Writes a phase/task shift (as computed by previewPhaseMove or shiftDependentPhases), audited. */
-export function applyPhaseShift(db: DB, userId: number, batchId: string, projectId: number, shift: PhaseShiftResult): void {
+/**
+ * Writes a phase shift (as computed by previewPhaseMove or shiftDependentPhases): the phases'
+ * new dates and their tasks' moved reminders, audited. A moved reminder is a new value, so a
+ * reminder that already fired is armed again.
+ */
+export function applyPhaseShift(db: DB, userId: number, batchId: string, shift: PhaseShiftResult): void {
   const now = nowISO();
-  const phaseRows = new Map<number, PhaseRow>();
   for (const c of shift.phaseChanges) {
     const before = getPhaseRow(db, c.phaseId);
-    // The end moves with the tasks (it is derived from them); set it now so start <= end holds.
+    if (before.start_date === c.newStart && before.end_date === c.newEnd) continue;
     const after: PhaseRow = { ...before, start_date: c.newStart, end_date: c.newEnd, updated_at: now };
-    phaseRows.set(c.phaseId, after);
-    if (before.start_date === c.newStart) continue;
     writePhaseRow(db, after);
     writeAudit(db, userId, batchId, "phase_updated", "phase", c.phaseId, before, after);
   }
-  const blocked = blockedPhases(db, projectId);
-  for (const c of shift.taskChanges) {
-    const before = getTaskRow(db, c.taskId);
-    const after: TaskRow = { ...before, start_date: c.newStart, due_date: c.newDue, updated_at: now };
-    writeTaskRow(db, after);
-    writeAudit(db, userId, batchId, "task_updated", "task", c.taskId, before, after);
-  }
-  for (const c of shift.phaseChanges) recomputePhaseEnd(db, c.phaseId);
+  for (const c of shift.reminderChanges) applyReminderChange(db, userId, batchId, c, now);
+}
+
+function applyReminderChange(db: DB, userId: number, batchId: string, c: ReminderChange, now: string): void {
+  const before = getTaskRow(db, c.taskId);
+  const after: TaskRow = { ...before, reminder_at: c.newReminder, updated_at: now };
+  writeTaskRow(db, after);
+  writeAudit(db, userId, batchId, "task_updated", "task", c.taskId, before, after);
 }
 
 // ---- A phase/task write: blocked-state transitions, dependent shifting, results ----
@@ -171,36 +141,36 @@ export function beginPhaseWrite(
 export interface PhaseScheduleResult {
   /** Phases moved, in schedule order (the moved phase first for a phase move). */
   phaseChanges: PhaseDateChange[];
-  taskChanges: TaskDateChange[];
+  /** Reminders moved with them. */
+  reminderChanges: ReminderChange[];
   /** Every phase this change touched, shifted, blocked or unblocked, as it is now. */
   phases: PhaseDTO[];
   /** True when one of those phases now ends after the project, so the UI offers to extend it. */
   exceedsProjectEnd: boolean;
-  /** Set when a task now starts before the project, so the project start moved earlier to match. */
+  /** Set when a phase now starts before the project, so the project start moved earlier to match. */
   projectStartChange: { oldStart: string; newStart: string } | null;
 }
 
 export interface CompleteOptions {
-  /** Phases whose tasks changed: their derived ends are recomputed. */
+  /** Phases this change touched; they are reported in the result. */
   touched?: Iterable<number>;
-  /** Phases whose end may have moved later: dependents are pushed to keep finish -> start. */
+  /** Phases whose end may have moved later (a new link): dependents are pushed to keep finish -> start. */
   shiftFrom?: Iterable<number>;
   /** A shift the caller already applied (phase move), merged into the result. */
   applied?: PhaseShiftResult;
 }
 
 /**
- * Finishes a write inside its transaction: recomputes derived phase ends, shifts dependent
- * phases (and their tasks) through finish -> start, applies blocked/unblocked transitions
- * (unblocked_at), calls the unblock hook, and builds the result.
+ * Finishes a write inside its transaction: shifts dependent phases (and their reminders) through
+ * finish -> start, applies blocked/unblocked transitions (unblocked_at), calls the unblock hook,
+ * and builds the result.
  */
 export function completePhaseWrite(w: PhaseWrite, options: CompleteOptions = {}): PhaseScheduleResult {
   const { db, projectId } = w;
   const touched = new Set(options.touched ?? []);
-  for (const id of touched) recomputePhaseEnd(db, id);
 
   const phaseChanges = [...(options.applied?.phaseChanges ?? [])];
-  const taskChanges = [...(options.applied?.taskChanges ?? [])];
+  const reminderChanges = [...(options.applied?.reminderChanges ?? [])];
   const sources = [...new Set(options.shiftFrom ?? [])];
   if (sources.length > 0) {
     const schedule = loadProjectSchedule(db, projectId);
@@ -212,35 +182,36 @@ export function completePhaseWrite(w: PhaseWrite, options: CompleteOptions = {})
       schedule.dependencies,
       cal,
     );
-    applyPhaseShift(db, w.userId, w.batchId, projectId, shift);
+    applyPhaseShift(db, w.userId, w.batchId, shift);
     phaseChanges.push(...shift.phaseChanges);
-    taskChanges.push(...shift.taskChanges);
+    reminderChanges.push(...shift.reminderChanges);
   }
 
   const transitioned = reconcileBlocking(w);
-  const projectStartChange = extendProjectStart(w);
+  const projectStartChange = extendProjectStart(db, w.userId, w.batchId, projectId);
 
   const ids = new Set([...touched, ...phaseChanges.map((c) => c.phaseId), ...transitioned]);
   const projectEnd = getProjectRow(db, projectId).predicted_end_date;
   const phases = loadPhaseList(db, projectId).phases.filter((p) => ids.has(p.id));
   return {
     phaseChanges,
-    taskChanges,
+    reminderChanges,
     phases,
-    exceedsProjectEnd: phases.some((p) => effectivePhaseEnd(p.startDate, p.endDate) > projectEnd),
+    exceedsProjectEnd: phases.some((p) => p.endDate !== null && p.endDate > projectEnd),
     projectStartChange,
   };
 }
 
 /**
- * A task that starts before its project pulls the project start earlier to match (the project
+ * A phase that starts before its project pulls the project start earlier to match (the project
  * contents stay where they are, unlike a project move). The project never shrinks from here:
- * moving tasks later leaves its start alone. Audited under the write's batch, so undo restores it.
+ * moving phases later leaves its start alone. Audited under the write's batch, so undo restores
+ * it. Personal projects are undated and never extended.
  */
-function extendProjectStart(w: PhaseWrite): { oldStart: string; newStart: string } | null {
-  const { db, userId, batchId, projectId } = w;
-  const earliest = db.prepare("SELECT MIN(start_date) FROM tasks WHERE project_id = ?").pluck().get(projectId) as string | null;
+export function extendProjectStart(db: DB, userId: number, batchId: string, projectId: number): { oldStart: string; newStart: string } | null {
   const project = getProjectRow(db, projectId);
+  if (project.personal_owner_id !== null) return null;
+  const earliest = db.prepare("SELECT MIN(start_date) FROM project_phases WHERE project_id = ?").pluck().get(projectId) as string | null;
   if (earliest === null || earliest >= project.start_date) return null;
   db.prepare("UPDATE projects SET start_date = ?, updated_at = ? WHERE id = ?").run(earliest, nowISO(), projectId);
   writeAudit(

@@ -118,3 +118,13 @@
     @apply rounded-xl border border-zinc-800 bg-zinc-900/60 p-5;
   }
 }
+
+/* A stacked card (two tasks in one card): the edges of the card behind peek out below it. */
+.stack-edge {
+  margin-bottom: 8px;
+  box-shadow:
+    0 4px 0 -1px var(--color-zinc-900),
+    0 5px 0 -1px var(--color-zinc-600),
+    0 9px 0 -3px var(--color-zinc-900),
+    0 10px 0 -3px var(--color-zinc-700);
+}

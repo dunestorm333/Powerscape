@@ -55,11 +55,8 @@ export function useSetTaskTags(projectId: number) {
       const key = phaseKeys.list(projectId);
       await qc.cancelQueries({ queryKey: key });
       const previous = qc.getQueryData<PhaseListDTO>(key);
-      if (previous) {
-        // Linked cards share their tags: the other members change too.
-        const members = previous.tasks.find((t) => t.id === taskId)?.linkedTaskIds ?? [];
-        qc.setQueryData(key, [taskId, ...members].reduce((list, id) => patchTask(list, id, { tagIds }), previous));
-      }
+      // Each section of a stacked card has its own tags.
+      if (previous) qc.setQueryData(key, patchTask(previous, taskId, { tagIds }));
       return { previous };
     },
     onError: (_err, _vars, context) => {

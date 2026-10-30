@@ -123,7 +123,7 @@ describe("phase unblocked ('you can start') notifications", () => {
   let A: number;
   let B: number;
   const mkTask = async (phaseId: number, extra: Record<string, unknown> = {}) => {
-    const res = await req("POST", `/api/projects/${pid}/tasks`, ctx.admin, { phaseId, title: "T", startDate: "2030-01-21", dueDate: "2030-01-25", ...extra });
+    const res = await req("POST", `/api/projects/${pid}/tasks`, ctx.admin, { phaseId, title: "T", ...extra });
     if (res.statusCode !== 201) throw new Error(res.body);
     return (res.json() as TaskResultDTO).task;
   };
@@ -134,7 +134,7 @@ describe("phase unblocked ('you can start') notifications", () => {
   });
 
   it("tells the owners of the unblocked phase's open tasks, once, on the forward action only", async () => {
-    const a1 = await mkTask(A, { startDate: "2030-01-07", dueDate: "2030-01-11" });
+    const a1 = await mkTask(A);
     await mkTask(B, { ownerId: editor.id });
     await mkTask(B, { ownerId: editor.id });
     await mkTask(B, { ownerId: sam.id });
@@ -166,7 +166,7 @@ describe("phase unblocked ('you can start') notifications", () => {
   });
 
   it("doesn't notify from a dry-run preview of an unblocking change", async () => {
-    const a1 = await mkTask(A, { startDate: "2030-01-07", dueDate: "2030-01-11" });
+    const a1 = await mkTask(A);
     await mkTask(B, { ownerId: editor.id });
     await req("POST", `/api/phases/${B}/dependencies`, ctx.admin, { predecessorId: A });
     const preview = dryRun(ctx.db, () => updateTask(ctx.db, adminRow(), a1.id, { status: "done" }));
@@ -176,7 +176,7 @@ describe("phase unblocked ('you can start') notifications", () => {
   });
 
   it("doesn't notify when an undo unblocks a phase (undoing the link that blocked it)", async () => {
-    await mkTask(A, { startDate: "2030-01-07", dueDate: "2030-01-11" });
+    await mkTask(A);
     await mkTask(B, { ownerId: editor.id });
     const linked = (await req("POST", `/api/phases/${B}/dependencies`, ctx.admin, { predecessorId: A })).json() as { batchId: string };
     await undo(linked.batchId);
@@ -187,7 +187,7 @@ describe("phase unblocked ('you can start') notifications", () => {
   });
 
   it("removing the blocking link (a forward action) notifies", async () => {
-    await mkTask(A, { startDate: "2030-01-07", dueDate: "2030-01-11" });
+    await mkTask(A);
     await mkTask(B, { ownerId: editor.id });
     const linked = (await req("POST", `/api/phases/${B}/dependencies`, ctx.admin, { predecessorId: A })).json() as {
       dependency: { id: number };

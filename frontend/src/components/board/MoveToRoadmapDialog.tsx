@@ -1,21 +1,19 @@
-import { todayISO, type TaskDTO } from "@powerscape/shared";
+import type { TaskDTO } from "@powerscape/shared";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
-import type { DateRange } from "../../lib/dateRange";
 import { useMoveToRoadmap } from "../../queries/usePersonalBoard";
 import { usePhaseList } from "../../queries/usePhases";
 import { useProjects } from "../../queries/useProjects";
-import { DateRangePicker } from "../shared/DateRangePicker";
 import { Button, ErrorText, Field, Modal } from "../shared/ui";
 
-/** Moves a personal task onto the roadmap: pick an editable project, a phase and start/due dates. */
+/** Moves a personal task onto the roadmap: pick an editable project and a phase. */
 export function MoveToRoadmapDialog({ task, onClose, onMoved }: { task: TaskDTO | null; onClose: () => void; onMoved?: () => void }) {
   return (
     <Modal
       open={task !== null}
       onOpenChange={(open) => !open && onClose()}
       title="Move to roadmap"
-      description="The task leaves your board and moves into the chosen phase, with its sub-tasks. You stay its owner."
+      description="The task leaves your board and moves into the chosen phase, with its sub-tasks and its reminder. You stay its owner."
     >
       {task && <MoveForm key={task.id} task={task} onClose={onClose} onMoved={onMoved} />}
     </Modal>
@@ -27,19 +25,18 @@ function MoveForm({ task, onClose, onMoved }: { task: TaskDTO; onClose: () => vo
   const editable = (projects.data?.projects ?? []).filter((p) => p.myRole !== "viewer" && p.status !== "archived");
   const [projectId, setProjectId] = useState<number | null>(null);
   const [phaseId, setPhaseId] = useState<number | null>(null);
-  const [range, setRange] = useState<DateRange>({ start: todayISO(), end: task.dueDate >= todayISO() ? task.dueDate : todayISO() });
   const phases = usePhaseList(projectId ?? 0);
   const phaseOptions = projectId === null ? [] : (phases.data?.phases ?? []);
   const move = useMoveToRoadmap();
   const project = editable.find((p) => p.id === projectId);
-  const ready = project && phaseId !== null && range.start !== "" && range.end !== "";
+  const ready = project && phaseId !== null;
 
   function submit(e: FormEvent) {
     e.preventDefault();
     // This form is portalled out of the task sheet's <form>, but React still bubbles submit to it.
     e.stopPropagation();
     if (!ready || !project) return;
-    move.mutate({ id: task.id, projectName: project.name, input: { projectId: project.id, phaseId, startDate: range.start, dueDate: range.end } }, {
+    move.mutate({ id: task.id, projectName: project.name, input: { projectId: project.id, phaseId } }, {
         onSuccess: () => {
           onClose();
           onMoved?.();
@@ -77,7 +74,6 @@ function MoveForm({ task, onClose, onMoved }: { task: TaskDTO; onClose: () => vo
           ))}
         </select>
       </Field>
-      <DateRangePicker label="Start and due date" startLabel="start" endLabel="due date" value={range} onChange={setRange} />
       {move.error && <ErrorText error={new Error(errorMessage(move.error))} />}
       <div className="flex justify-end gap-2">
         <Button onClick={onClose}>Cancel</Button>

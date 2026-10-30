@@ -5,6 +5,7 @@
  * doesn't know yet still gets a sensible line instead of breaking the list.
  */
 import type { NotificationDTO } from "@powerscape/shared";
+import { formatReminder } from "./reminder";
 
 export interface NotificationText {
   title: string;
@@ -18,6 +19,8 @@ export interface NotificationTarget {
   projectId: number;
   phaseId?: number;
   taskId?: number;
+  /** The task is on the user's personal board, which opens at /board. */
+  personal?: boolean;
 }
 
 type Payload = Record<string, unknown>;
@@ -92,13 +95,13 @@ export function notificationText(n: Pick<NotificationDTO, "type" | "payload">): 
         tone: "danger",
       };
     }
-    case "task_overdue": {
+    case "task_reminder": {
       const task = str(p, "taskTitle");
-      const due = str(p, "dueDate");
+      const at = str(p, "reminderAt");
       return {
-        title: `${quoted(task, "A task")} is overdue`,
-        detail: [project, due ? `Was due ${shortDay(due)}` : null].filter(Boolean).join(" · ") || null,
-        tone: "danger",
+        title: `Reminder: ${quoted(task, "a task")}`,
+        detail: [project, at ? formatReminder(at) : null].filter(Boolean).join(" · ") || null,
+        tone: "warning",
       };
     }
     case "task_delegated": {
@@ -121,7 +124,7 @@ export function notificationTarget(n: Pick<NotificationDTO, "entityType" | "enti
   const projectId = id(p, "projectId") ?? (n.entityType === "project" ? n.entityId : null);
   if (projectId === null) return null;
   const taskId = id(p, "taskId") ?? (n.entityType === "task" ? n.entityId : null);
-  if (taskId !== null) return { projectId, taskId };
+  if (taskId !== null) return p.isPersonal === true ? { projectId, taskId, personal: true } : { projectId, taskId };
   const phaseId = id(p, "phaseId") ?? (n.entityType === "phase" ? n.entityId : null);
   if (phaseId !== null) return { projectId, phaseId };
   return { projectId };

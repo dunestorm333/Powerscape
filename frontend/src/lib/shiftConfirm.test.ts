@@ -48,22 +48,51 @@ describe("shift confirmation", () => {
     expect(vm.needsConfirmation).toBe(false);
   });
 
-  it("a task due date that moves its phase end past the project offers an extension", () => {
+  it("setting a phase's end past the project's end offers an extension", () => {
     const vm = shiftConfirmation({
-      kind: "taskDates",
+      kind: "phaseMove",
+      subjectPhaseId: 3,
       projectEnd: "2026-11-30",
       phases,
       preview: {
-        phaseChanges: [],
-        // The task's own phase isn't "moved", but its end comes back among the touched phases.
-        phases: [{ id: 3, startDate: "2026-11-16", endDate: "2026-12-04" }],
+        phaseChanges: [
+          { phaseId: 3, oldStart: "2026-11-16", oldEnd: "2026-11-27", newStart: "2026-11-16", newEnd: "2026-12-04", shiftDays: 0 },
+        ],
       },
     });
-    expect(vm.rows).toEqual([]);
+    expect(vm.rows.map((r) => [r.name, r.isSubject, r.pastProjectEnd])).toEqual([["Build", true, true]]);
+    expect(vm.dependentCount).toBe(0);
     expect(vm.extension).toEqual({ from: "2026-11-30", to: "2026-12-04" });
-    expect(vm.summary).toBe("No other phases move. A phase would end after the project.");
+    expect(vm.summary).toBe("This will move 1 phase. A phase would end after the project.");
     expect(vm.needsConfirmation).toBe(true);
-    expect(confirmLabel("taskDates", vm)).toBe("Save");
+    expect(confirmLabel("phaseMove", vm)).toBe("Move 1 phase");
+  });
+
+  it("doesn't ask again about a phase that already ran past the end when it gets no later", () => {
+    const vm = shiftConfirmation({
+      kind: "phaseMove",
+      subjectPhaseId: 3,
+      projectEnd: "2026-11-20",
+      phases,
+      preview: {
+        phaseChanges: [
+          { phaseId: 3, oldStart: "2026-11-16", oldEnd: "2026-11-27", newStart: "2026-11-16", newEnd: "2026-11-26", shiftDays: 0 },
+        ],
+      },
+    });
+    expect(vm.extension).toBeNull();
+    expect(vm.needsConfirmation).toBe(false);
+  });
+
+  it("ignores phases without dates (the personal board)", () => {
+    const vm = shiftConfirmation({
+      kind: "dependency",
+      projectEnd: "2026-11-30",
+      phases: [...phases, { id: 9, name: "Board", startDate: null, endDate: null }],
+      preview: { phaseChanges: [] },
+    });
+    expect(vm.extension).toBeNull();
+    expect(vm.needsConfirmation).toBe(false);
   });
 
   it("marks shifted phases that would pass the project end", () => {
@@ -80,32 +109,6 @@ describe("shift confirmation", () => {
     expect(vm.rows[0]!.pastProjectEnd).toBe(true);
     expect(vm.extension?.to).toBe("2026-12-04");
     expect(confirmLabel("dependency", vm)).toBe("Link and move 1 phase");
-    expect(confirmLabel("taskMove", vm)).toBe("Move task and 1 phase");
-    expect(confirmLabel("taskCreate", { movedCount: 0 })).toBe("Add task");
-  });
-
-  it("doesn't ask again about a phase that already ran past the end when it gets no later", () => {
-    const vm = shiftConfirmation({
-      kind: "taskDates",
-      projectEnd: "2026-11-20",
-      phases,
-      preview: { phaseChanges: [], phases: [{ id: 3, startDate: "2026-11-16", endDate: "2026-11-26" }] },
-    });
-    expect(vm.extension).toBeNull();
-    expect(vm.needsConfirmation).toBe(false);
-  });
-
-  it("an empty phase counts as ending on its start", () => {
-    const vm = shiftConfirmation({
-      kind: "phaseMove",
-      subjectPhaseId: 4,
-      projectEnd: "2026-11-30",
-      phases: [...phases, { id: 4, name: "Launch", startDate: "2026-11-20", endDate: null }],
-      preview: {
-        phaseChanges: [{ phaseId: 4, oldStart: "2026-11-20", oldEnd: null, newStart: "2026-12-07", newEnd: null, shiftDays: 11 }],
-      },
-    });
-    expect(vm.rows[0]!.pastProjectEnd).toBe(true);
-    expect(vm.extension?.to).toBe("2026-12-07");
+    expect(confirmLabel("dependency", { movedCount: 0 })).toBe("Link");
   });
 });

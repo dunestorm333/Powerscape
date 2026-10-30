@@ -1,8 +1,8 @@
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import type { PhaseCreateInput, PhaseListDTO, PhaseUpdateInput, TaskCreateInput, TaskDTO, TaskUpdateInput } from "@powerscape/shared";
+import type { PhaseCreateInput, PhaseListDTO, PhaseMoveInput, PhaseUpdateInput, TaskCreateInput, TaskDTO, TaskUpdateInput } from "@powerscape/shared";
 import { errorMessage } from "../api/client";
 import { endpoints, type PhaseWriteResultDTO } from "../api/endpoints";
-import { moveTaskInList, patchTask, removeTask, reorderPhasesInList, setCardStatus } from "../lib/phaseCanvas";
+import { moveTaskInList, patchStack, patchTask, removeTask, reorderPhasesInList } from "../lib/phaseCanvas";
 import { useUiStore } from "../stores/uiStore";
 import { projectKeys } from "./useProjects";
 
@@ -59,7 +59,7 @@ export function useProjectSubscribers(projectId: number, enabled = true) {
   return useQuery({ queryKey: phaseKeys.subscribers(projectId), queryFn: () => endpoints.subscribers(projectId), enabled });
 }
 
-function invalidateProject(qc: QueryClient, projectId: number) {
+export function invalidateProject(qc: QueryClient, projectId: number) {
   return Promise.all([
     qc.invalidateQueries({ queryKey: phaseKeys.list(projectId) }),
     qc.invalidateQueries({ queryKey: projectKeys.all }),
@@ -180,20 +180,20 @@ export function useDuplicateTask(projectId: number) {
   });
 }
 
-/** Copies a task sharing its sub-tasks and tags (POST /api/tasks/:id/linked-duplicate). */
-export function useLinkedDuplicateTask(projectId: number) {
+/** Stacks a duplicate of a task into the same card (POST /api/tasks/:id/stack); one undoable batch. */
+export function useStackTask(projectId: number) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, phaseId }: { id: number; phaseId?: number }) => endpoints.linkedDuplicateTask(id, { phaseId }),
+    mutationFn: (id: number) => endpoints.stackTask(id),
     onSettled: () => invalidateProject(qc, projectId),
   });
 }
 
-/** Gives a linked card its own copies of the shared sub-tasks (POST /api/tasks/:id/unlink). */
-export function useUnlinkTask(projectId: number) {
+/** Splits a stacked card into two adjacent cards (POST /api/tasks/:id/unstack); one undoable batch. */
+export function useUnstackTask(projectId: number) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => endpoints.unlinkTask(id),
+    mutationFn: (id: number) => endpoints.unstackTask(id),
     onSettled: () => invalidateProject(qc, projectId),
   });
 }
@@ -203,17 +203,10 @@ function optimisticTaskEdit(taskId: number, input: TaskUpdateInput) {
   return (list: PhaseListDTO): PhaseListDTO => {
     const current = list.tasks.find((t) => t.id === taskId);
     if (!current) return list;
-    const { phaseId, orderIndex, forCardId, ...fields } = input;
-    // A status change on behalf of one linked card touches only that card's entry.
-    // Without a card, a shared sub-task's status is the holder's.
-    const card = forCardId ?? current.parentId ?? undefined;
-    if (card !== undefined && fields.status !== undefined && (current.cardStatuses ?? []).length > 0) {
-      const { status, ...rest } = fields;
-      const scoped = setCardStatus(list, taskId, card, status);
-      return Object.keys(rest).length > 0 ? patchTask(scoped, taskId, rest) : scoped;
-    }
+    const { phaseId, orderIndex, applyToStack, ...fields } = input;
+    // Reminder edits and the like only touch the task; a dock drop's quadrant and owner reach both sections.
     const patch: Partial<TaskDTO> = { ...fields };
-    let next = patchTask(list, taskId, patch);
+    let next = applyToStack ? patchStack(list, taskId, patch) : patchTask(list, taskId, patch);
     if (phaseId !== undefined || orderIndex !== undefined) {
       next = moveTaskInList(next, taskId, phaseId ?? current.phaseId, orderIndex ?? Number.MAX_SAFE_INTEGER);
     }
@@ -237,11 +230,11 @@ export function useUpdateTask(projectId: number) {
 
 // ---- Shifting phases and phase dependencies (§2.4) ----
 
-/** Applies a phase move (its start, all its tasks, and dependents pushed later). */
+/** Applies a phase move (its start and/or end, its tasks' reminders, and dependents pushed later). */
 export function useMovePhase(projectId: number) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, startDate }: { id: number; startDate: string }) => endpoints.movePhase(id, startDate),
+    mutationFn: ({ id, ...dates }: PhaseMoveInput & { id: number }) => endpoints.movePhase(id, dates),
     onSettled: () => invalidateProject(qc, projectId),
   });
 }

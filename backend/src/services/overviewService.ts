@@ -1,8 +1,7 @@
 import type { SearchResultsDTO, TeamOverviewDTO, TeamOverviewUserDTO } from "@powerscape/shared";
 import type { DB } from "../db/sqlite.js";
 import type { UserRow } from "./authService.js";
-import { loadCardStatusExtras } from "./phaseService.js";
-import { workspaceToday } from "./workspaceTime.js";
+import { workspaceNow } from "./workspaceTime.js";
 
 const SEARCH_LIMIT = 8;
 
@@ -18,7 +17,8 @@ function accessArgs(user: UserRow): [number, number, number] {
   return [user.system_role === "admin" ? 1 : 0, user.id, user.id];
 }
 
-export function teamOverview(db: DB, user: UserRow, today = workspaceToday()): TeamOverviewDTO {
+/** `now` is the current date and minute in the workspace time zone; a task is overdue once its reminder has been reached. */
+export function teamOverview(db: DB, user: UserRow, now = workspaceNow()): TeamOverviewDTO {
   const users = db
     .prepare("SELECT id, display_name FROM users WHERE is_active = 1")
     .all() as { id: number; display_name: string }[];
@@ -27,13 +27,13 @@ export function teamOverview(db: DB, user: UserRow, today = workspaceToday()): T
       `SELECT t.owner_id, t.project_id, p.name AS project_name, p.color_tag,
               SUM(t.status <> 'done') AS open_tasks,
               SUM(t.status = 'done') AS done_tasks,
-              SUM(t.status <> 'done' AND t.due_date < ?) AS overdue_tasks
+              SUM(t.status <> 'done' AND t.parent_id IS NULL AND t.reminder_at <= ?) AS overdue_tasks
        FROM tasks t
        JOIN projects p ON p.id = t.project_id
        WHERE t.project_id IN (${ACCESSIBLE_PROJECTS})
        GROUP BY t.owner_id, t.project_id`,
     )
-    .all(today, ...accessArgs(user)) as {
+    .all(now, ...accessArgs(user)) as {
     owner_id: number;
     project_id: number;
     project_name: string;
@@ -42,29 +42,6 @@ export function teamOverview(db: DB, user: UserRow, today = workspaceToday()): T
     done_tasks: number;
     overdue_tasks: number;
   }[];
-
-  // A sub-task shared by linked cards counts once per card; the shared row carries the holder's
-  // status, so the other cards add their own entries (their owner, due date and status).
-  const key = (o: number, p: number) => `${o}:${p}`;
-  const grouped = new Map(rows.map((r) => [key(r.owner_id, r.project_id), r]));
-  const accessible = new Set(
-    (db.prepare(`SELECT id FROM (${ACCESSIBLE_PROJECTS})`).pluck().all(...accessArgs(user)) as number[]),
-  );
-  for (const e of loadCardStatusExtras(db, null)) {
-    if (!accessible.has(e.project_id)) continue;
-    let r = grouped.get(key(e.owner_id, e.project_id));
-    if (!r) {
-      const p = db.prepare("SELECT name, color_tag FROM projects WHERE id = ?").get(e.project_id) as { name: string; color_tag: string };
-      r = { owner_id: e.owner_id, project_id: e.project_id, project_name: p.name, color_tag: p.color_tag, open_tasks: 0, done_tasks: 0, overdue_tasks: 0 };
-      grouped.set(key(e.owner_id, e.project_id), r);
-      rows.push(r);
-    }
-    if (e.status === "done") r.done_tasks++;
-    else {
-      r.open_tasks++;
-      if (e.due_date < today) r.overdue_tasks++;
-    }
-  }
 
   const byUser = new Map<number, TeamOverviewUserDTO>(
     users.map((u) => [
@@ -110,7 +87,7 @@ export function search(db: DB, user: UserRow, rawQuery: string): SearchResultsDT
 
   const tasks = db
     .prepare(
-      `SELECT t.id, t.title, t.status, t.due_date, t.project_id, p.name AS project_name,
+      `SELECT t.id, t.title, t.status, t.reminder_at, t.project_id, p.name AS project_name,
               t.phase_id, ph.name AS phase_name, (p.personal_owner_id IS NOT NULL) AS is_personal
        FROM tasks t
        JOIN projects p ON p.id = t.project_id
@@ -145,7 +122,7 @@ export function search(db: DB, user: UserRow, rawQuery: string): SearchResultsDT
       id: r.id,
       title: r.title,
       status: r.status,
-      dueDate: r.due_date,
+      reminderAt: r.reminder_at,
       projectId: r.project_id,
       projectName: r.project_name,
       phaseId: r.phase_id,

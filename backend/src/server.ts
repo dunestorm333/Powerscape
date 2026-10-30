@@ -3,17 +3,13 @@ import { loadConfig } from "./config.js";
 import { openDatabase } from "./db/sqlite.js";
 import { bootstrapAdminInvitation, purgeExpiredSessions } from "./services/authService.js";
 import { scheduleBackups } from "./services/backupService.js";
-import { recomputeAllPhaseDates } from "./services/phaseSchedule.js";
-import { attachOverdueJob } from "./services/overdueJob.js";
+import { attachReminderJob } from "./services/reminderJob.js";
 
 const config = loadConfig();
 const db = openDatabase(config.databasePath);
 const app = await buildApp(config, db, {
   level: process.env.LOG_LEVEL ?? "info",
 });
-
-const rederived = recomputeAllPhaseDates(db);
-if (rederived > 0) app.log.info(`Re-derived the dates of ${rederived} phases from their tasks`);
 
 purgeExpiredSessions(db);
 const purgeTimer = setInterval(() => purgeExpiredSessions(db), 60 * 60_000);
@@ -29,8 +25,8 @@ if (bootstrapToken) {
 }
 
 const stopBackups = config.backupDir ? scheduleBackups(db, config.backupDir, config.backupKeep, app.log) : () => {};
-// Overdue notifications (Phase 3.7); stopped when the server closes.
-attachOverdueJob(app, db);
+// Task reminders (Phase 4.5); stopped when the server closes.
+attachReminderJob(app, db);
 
 async function shutdown(signal: string) {
   app.log.info(`${signal} received, shutting down`);

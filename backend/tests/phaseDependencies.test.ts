@@ -7,7 +7,7 @@ vi.mock("../src/services/phaseEvents.js", () => ({
     unblockCalls.push([projectId, [...phaseIds], batchId]);
   },
 }));
-import { type PhaseDTO, type PhaseListDTO, type TaskDTO } from "@powerscape/shared";
+import { addDays, type PhaseDTO, type PhaseListDTO, type TaskDTO } from "@powerscape/shared";
 import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
 import type { PhaseDependencyResult, PhaseMoveResult } from "../src/services/phaseDependencyService.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
@@ -21,6 +21,8 @@ beforeEach(async () => {
   ctx = await setup();
   pid = await createProject(ctx, ctx.admin, "Alpha", "2030-01-07", "2030-03-29");
   A = (await list(pid)).phases[0]!.id;
+  // General runs one week, so the phases created below can follow it.
+  setDates(A, "2030-01-07", "2030-01-11");
 });
 afterEach(async () => {
   await ctx.app.close();
@@ -41,13 +43,18 @@ async function phase(id: number, projectId = pid): Promise<PhaseDTO> {
 async function task(id: number): Promise<TaskDTO> {
   return (await as(ctx, ctx.admin, { method: "GET", url: `/api/tasks/${id}` })).json() as TaskDTO;
 }
+/** Arranges a phase's dates directly, without any side effects. */
+function setDates(id: number, startDate: string, endDate: string) {
+  ctx.db.prepare("UPDATE project_phases SET start_date = ?, end_date = ? WHERE id = ?").run(startDate, endDate, id);
+}
+/** A phase running Monday to Friday of the week of `startDate`. */
 async function mkPhase(name: string, startDate: string, projectId = pid): Promise<number> {
-  const res = await post(`/api/projects/${projectId}/phases`, { name });
+  const res = await post(`/api/projects/${projectId}/phases`, { name, startDate, endDate: addDays(startDate, 4) });
   if (res.statusCode !== 201) throw new Error(res.body);
   return (res.json() as PhaseDTO).id;
 }
-async function mkTask(phaseId: number, startDate: string, dueDate: string, extra: Record<string, unknown> = {}, projectId = pid) {
-  const res = await post(`/api/projects/${projectId}/tasks`, { phaseId, title: "T", startDate, dueDate, ...extra });
+async function mkTask(phaseId: number, extra: Record<string, unknown> = {}, projectId = pid) {
+  const res = await post(`/api/projects/${projectId}/tasks`, { phaseId, title: "T", ...extra });
   if (res.statusCode !== 201) throw new Error(res.body);
   return res.json() as TaskResultDTO;
 }
@@ -61,7 +68,7 @@ const dates = async () => {
   const l = await list();
   return {
     phases: l.phases.map((p) => [p.id, p.startDate, p.endDate]),
-    tasks: l.tasks.map((t) => [t.id, t.startDate, t.dueDate]),
+    tasks: l.tasks.map((t) => [t.id, t.reminderAt]),
   };
 };
 
@@ -109,7 +116,7 @@ describe("adding and removing phase dependencies", () => {
     const outsider = await createUser(ctx, "o@example.com");
     await post(`/api/projects/${pid}/members`, { userId: viewer.id, role: "viewer" });
     const B = await mkPhase("B", "2030-01-21");
-    const t = await mkTask(A, "2030-01-07", "2030-01-11");
+    const t = await mkTask(A);
     const dep = await link(B, A);
 
     expect(pairs(await list(pid, viewer.cookie))).toEqual([[A, B]]);
@@ -121,14 +128,13 @@ describe("adding and removing phase dependencies", () => {
       expect((await del(`/api/phases/${B}/dependencies/${dep.dependency.id}`, cookie)).statusCode).toBe(code);
       expect((await post(`/api/phases/${B}/move/preview`, { startDate: "2030-01-28" }, cookie)).statusCode).toBe(code);
       expect((await post(`/api/phases/${B}/move`, { startDate: "2030-01-28" }, cookie)).statusCode).toBe(code);
-      expect((await post(`/api/tasks/${t.task.id}/dates/preview`, { dueDate: "2030-01-14" }, cookie)).statusCode).toBe(code);
     }
-    expect((await phase(B)).startDate).toBe("2030-01-14");
+    expect((await phase(B)).startDate).toBe("2030-01-21");
   });
 
   it("removing the last blocking link unblocks the successor; undo blocks it again", async () => {
     const B = await mkPhase("B", "2030-01-14");
-    await mkTask(A, "2030-01-07", "2030-01-11");
+    await mkTask(A);
     const dep = await link(B, A);
     expect(await phase(B)).toMatchObject({ isBlocked: true, unblockedAt: null });
 
@@ -147,9 +153,9 @@ describe("blocked phases and the To-do gate", () => {
   it("waits on every incomplete predecessor and holds tasks in To do until all are done", async () => {
     const B = await mkPhase("B", "2030-01-07");
     const C = await mkPhase("C", "2030-01-14");
-    const a1 = (await mkTask(A, "2030-01-07", "2030-01-11")).task;
-    const b1 = (await mkTask(B, "2030-01-07", "2030-01-11")).task;
-    const c1 = (await mkTask(C, "2030-01-14", "2030-01-18")).task;
+    const a1 = (await mkTask(A)).task;
+    const b1 = (await mkTask(B)).task;
+    const c1 = (await mkTask(C)).task;
     await link(C, A);
     await link(C, B);
     expect(await phase(C)).toMatchObject({ isBlocked: true, waitingOn: ["General", "B"] });
@@ -157,7 +163,7 @@ describe("blocked phases and the To-do gate", () => {
     const gated = await patch(c1.id, { status: "in_progress" });
     expect(gated.statusCode).toBe(409);
     expect(gated.json().error).toMatch(/waiting on General, B/);
-    expect((await post(`/api/projects/${pid}/tasks`, { phaseId: C, title: "x", startDate: "2030-01-14", dueDate: "2030-01-14", status: "done" })).statusCode).toBe(409);
+    expect((await post(`/api/projects/${pid}/tasks`, { phaseId: C, title: "x", status: "done" })).statusCode).toBe(409);
     // Blocked tasks can still be edited and reclassified.
     expect((await patch(c1.id, { title: "Renamed", quadrant: "do" })).statusCode).toBe(200);
 
@@ -172,17 +178,17 @@ describe("blocked phases and the To-do gate", () => {
 
   it("refuses to move started work into a blocked phase, but To-do tasks may move", async () => {
     const B = await mkPhase("B", "2030-01-14");
-    await mkTask(A, "2030-01-07", "2030-01-11");
-    const started = (await mkTask(A, "2030-01-07", "2030-01-11", { status: "in_progress" })).task;
-    const todo = (await mkTask(A, "2030-01-07", "2030-01-11")).task;
+    await mkTask(A);
+    const started = (await mkTask(A, { status: "in_progress" })).task;
+    const todo = (await mkTask(A)).task;
     await link(B, A);
-    expect((await patch(started.id, { phaseId: B, startDate: "2030-01-14", dueDate: "2030-01-14" })).statusCode).toBe(409);
-    expect((await patch(todo.id, { phaseId: B, startDate: "2030-01-14", dueDate: "2030-01-14" })).statusCode).toBe(200);
+    expect((await patch(started.id, { phaseId: B })).statusCode).toBe(409);
+    expect((await patch(todo.id, { phaseId: B })).statusCode).toBe(200);
   });
 
   it("deleting the last open task of a predecessor unblocks its successors", async () => {
     const B = await mkPhase("B", "2030-01-14");
-    const a1 = (await mkTask(A, "2030-01-07", "2030-01-11")).task;
+    const a1 = (await mkTask(A)).task;
     await link(B, A);
     const res = (await del(`/api/tasks/${a1.id}`)).json() as { phases: PhaseDTO[] };
     expect(res.phases.find((p) => p.id === B)).toMatchObject({ isBlocked: false });
@@ -201,9 +207,9 @@ describe("blocking and unblocking", () => {
   });
 
   it("unblocks a phase when its predecessor is done", async () => {
-    const p1 = (await mkTask(P, "2026-01-05", "2026-01-09", {}, past)).task;
+    const p1 = (await mkTask(P, {}, past)).task;
     await link(Q, P);
-    const q1 = (await mkTask(Q, "2026-01-12", "2026-01-16", { quadrant: "do" }, past)).task;
+    const q1 = (await mkTask(Q, { quadrant: "do" }, past)).task;
     expect(q1.status).toBe("todo");
 
     const done = (await (await patch(p1.id, { status: "done" })).json()) as TaskResultDTO;
@@ -212,10 +218,10 @@ describe("blocking and unblocking", () => {
   });
 
   it("re-blocks when a predecessor is reopened or gains a task; started work carries on", async () => {
-    const p1 = (await mkTask(P, "2026-01-05", "2026-01-09", { status: "done" }, past)).task;
+    const p1 = (await mkTask(P, { status: "done" }, past)).task;
     await link(Q, P);
-    const waiting = (await mkTask(Q, "2026-01-12", "2026-01-16", {}, past)).task;
-    const working = (await mkTask(Q, "2026-01-12", "2026-01-16", { status: "in_progress" }, past)).task;
+    const waiting = (await mkTask(Q, {}, past)).task;
+    const working = (await mkTask(Q, { status: "in_progress" }, past)).task;
 
     // Reopen the predecessor's task: Q waits again.
     const reopened = (await (await patch(p1.id, { status: "todo" })).json()) as TaskResultDTO;
@@ -232,14 +238,14 @@ describe("blocking and unblocking", () => {
     expect(q.unblockedAt).toEqual(expect.any(String));
 
     // A new task in the completed predecessor re-blocks Q.
-    const added = await mkTask(P, "2026-01-05", "2026-01-09", {}, past);
+    const added = await mkTask(P, {}, past);
     expect(added.phases.find((p) => p.id === Q)).toMatchObject({ isBlocked: true });
   });
 
   it("undo of an unblocking change re-blocks the phase; redo restores the original unblocking", async () => {
-    const p1 = (await mkTask(P, "2026-01-05", "2026-01-09", {}, past)).task;
+    const p1 = (await mkTask(P, {}, past)).task;
     await link(Q, P);
-    const q1 = (await mkTask(Q, "2026-01-12", "2026-01-16", {}, past)).task;
+    const q1 = (await mkTask(Q, {}, past)).task;
     unblockCalls.length = 0;
     const done = (await (await patch(p1.id, { status: "done" })).json()) as TaskResultDTO;
     const unblockedAt = done.phases.find((p) => p.id === Q)!.unblockedAt;
@@ -256,108 +262,128 @@ describe("blocking and unblocking", () => {
   });
 });
 
-describe("date shifting through phase dependencies", () => {
+describe("moving phases through phase dependencies", () => {
   let B: number;
   let C: number;
   let a1: TaskDTO;
   let b1: TaskDTO;
   let c1: TaskDTO;
   beforeEach(async () => {
-    B = await mkPhase("B", "2030-01-14");
+    B = await mkPhase("B", "2030-01-14"); // Mon 14 .. Fri 18
     C = await mkPhase("C", "2030-01-21");
-    a1 = (await mkTask(A, "2030-01-07", "2030-01-11")).task;
-    b1 = (await mkTask(B, "2030-01-14", "2030-01-18")).task;
-    c1 = (await mkTask(C, "2030-01-21", "2030-01-22")).task;
+    setDates(C, "2030-01-21", "2030-01-22");
+    a1 = (await mkTask(A, { reminderAt: "2030-01-11T09:00" })).task;
+    b1 = (await mkTask(B, { reminderAt: "2030-01-18T15:30" })).task;
+    c1 = (await mkTask(C, { reminderAt: "2030-01-22T09:00" })).task;
     await link(B, A);
     await link(C, B);
   });
 
-  it("previews a due-date change that pushes dependents, writing nothing, and the PATCH applies exactly that", async () => {
+  it("previews an end date change that pushes dependents, writing nothing, and the move applies exactly that", async () => {
     const before = await dates();
-    const preview = await post(`/api/tasks/${a1.id}/dates/preview`, { dueDate: "2030-01-16" });
+    const preview = await post(`/api/phases/${A}/move/preview`, { endDate: "2030-01-16" });
     expect(preview.statusCode).toBe(200);
     const p = preview.json() as PhaseMoveResult;
     expect(p.batchId).toBeUndefined();
     expect(p.exceedsProjectEnd).toBe(false);
     expect(p.phaseChanges).toEqual([
+      { phaseId: A, oldStart: "2030-01-07", oldEnd: "2030-01-11", newStart: "2030-01-07", newEnd: "2030-01-16", shiftDays: 0 },
       { phaseId: B, oldStart: "2030-01-14", oldEnd: "2030-01-18", newStart: "2030-01-17", newEnd: "2030-01-23", shiftDays: 3 },
       { phaseId: C, oldStart: "2030-01-21", oldEnd: "2030-01-22", newStart: "2030-01-24", newEnd: "2030-01-25", shiftDays: 3 },
     ]);
-    expect(p.taskChanges).toEqual([
-      { taskId: b1.id, oldStart: "2030-01-14", oldDue: "2030-01-18", newStart: "2030-01-17", newDue: "2030-01-23" },
-      { taskId: c1.id, oldStart: "2030-01-21", oldDue: "2030-01-22", newStart: "2030-01-24", newDue: "2030-01-25" },
+    // Reminders move with the phases that shifted (keeping their time); A's start didn't move.
+    expect(p.reminderChanges).toEqual([
+      { taskId: b1.id, oldReminder: "2030-01-18T15:30", newReminder: "2030-01-23T15:30" },
+      { taskId: c1.id, oldReminder: "2030-01-22T09:00", newReminder: "2030-01-25T09:00" },
     ]);
     expect(await dates()).toEqual(before);
 
-    const applied = (await (await patch(a1.id, { dueDate: "2030-01-16" })).json()) as TaskResultDTO;
+    const applied = (await (await post(`/api/phases/${A}/move`, { endDate: "2030-01-16" })).json()) as PhaseMoveResult & { batchId: string };
     expect(applied.phaseChanges).toEqual(p.phaseChanges);
-    expect(applied.taskChanges).toEqual(p.taskChanges);
-    expect(applied.exceedsProjectEnd).toBe(false);
-    expect((await phase(A)).endDate).toBe("2030-01-16");
+    expect(applied.reminderChanges).toEqual(p.reminderChanges);
+    expect(await phase(A)).toMatchObject({ startDate: "2030-01-07", endDate: "2030-01-16" });
     expect(await phase(B)).toMatchObject({ startDate: "2030-01-17", endDate: "2030-01-23" });
     expect(await phase(C)).toMatchObject({ startDate: "2030-01-24", endDate: "2030-01-25" });
+    expect(await task(b1.id)).toMatchObject({ reminderAt: "2030-01-23T15:30" });
+    expect(await task(a1.id)).toMatchObject({ reminderAt: "2030-01-11T09:00" });
 
-    // One undo reverts the edit and every shift; redo reapplies it.
+    // One undo reverts the move and every shift; redo reapplies it.
     const undone = await undo(applied.batchId);
     expect(undone.statusCode).toBe(200);
     expect(await dates()).toEqual(before);
     expect((await undo((undone.json() as { batchId: string }).batchId)).statusCode).toBe(200);
     expect(await phase(C)).toMatchObject({ startDate: "2030-01-24", endDate: "2030-01-25" });
+    expect(await task(c1.id)).toMatchObject({ reminderAt: "2030-01-25T09:00" });
   });
 
-  it("moving a due date earlier never pulls dependents back", async () => {
-    const res = (await (await patch(a1.id, { dueDate: "2030-01-08" })).json()) as TaskResultDTO;
-    expect(res.phaseChanges).toEqual([]);
+  it("dragging a phase moves both dates and its reminders by the start's working days", async () => {
+    const res = (await (await post(`/api/phases/${A}/move`, { startDate: "2030-01-09", endDate: "2030-01-15" })).json()) as PhaseMoveResult;
+    expect(res.phaseChanges[0]).toEqual({
+      phaseId: A,
+      oldStart: "2030-01-07",
+      oldEnd: "2030-01-11",
+      newStart: "2030-01-09",
+      newEnd: "2030-01-15",
+      shiftDays: 2,
+    });
+    expect(await task(a1.id)).toMatchObject({ reminderAt: "2030-01-15T09:00" });
+    // A ends Tue 15: B starts Wed 16.
+    expect(await phase(B)).toMatchObject({ startDate: "2030-01-16" });
+  });
+
+  it("only moves open tasks' reminders: done tasks keep theirs", async () => {
+    await patch(a1.id, { status: "done" }); // unblocks B
+    expect((await patch(b1.id, { status: "done" })).statusCode).toBe(200);
+    await post(`/api/phases/${A}/move`, { endDate: "2030-01-16" });
+    expect(await task(b1.id)).toMatchObject({ reminderAt: "2030-01-18T15:30" });
+    expect(await phase(B)).toMatchObject({ startDate: "2030-01-17" });
+  });
+
+  it("moving an end earlier never pulls dependents back", async () => {
+    const res = (await (await post(`/api/phases/${A}/move`, { endDate: "2030-01-09" })).json()) as PhaseMoveResult;
+    expect(res.phaseChanges.map((c) => c.phaseId)).toEqual([A]);
     expect((await phase(B)).startDate).toBe("2030-01-14");
   });
 
   it("flags when a pushed phase would end after the project", async () => {
-    const preview = (await post(`/api/tasks/${a1.id}/dates/preview`, { dueDate: "2030-03-27" })).json() as PhaseMoveResult;
+    const preview = (await post(`/api/phases/${A}/move/preview`, { endDate: "2030-03-27" })).json() as PhaseMoveResult;
     expect(preview.exceedsProjectEnd).toBe(true);
-    expect(preview.phaseChanges.at(-1)!.newEnd! > "2030-03-29").toBe(true);
-    const applied = (await (await patch(a1.id, { dueDate: "2030-03-27" })).json()) as TaskResultDTO;
+    expect(preview.phaseChanges.at(-1)!.newEnd > "2030-03-29").toBe(true);
+    const applied = (await post(`/api/phases/${A}/move`, { endDate: "2030-03-27" })).json() as PhaseMoveResult;
     expect(applied.exceedsProjectEnd).toBe(true);
     expect(applied.phaseChanges).toEqual(preview.phaseChanges);
   });
 
-  it("a new task past a predecessor's end pushes dependents too", async () => {
-    const res = await mkTask(A, "2030-01-07", "2030-01-16");
-    expect(res.phaseChanges.map((c) => [c.phaseId, c.newStart])).toEqual([
-      [B, "2030-01-17"],
-      [C, "2030-01-24"],
-    ]);
-  });
-
-  it("validates the dates preview body", async () => {
-    expect((await post(`/api/tasks/${a1.id}/dates/preview`, { status: "done" })).statusCode).toBe(400);
-    expect((await post(`/api/tasks/${a1.id}/dates/preview`, {})).statusCode).toBe(400);
-    expect((await post(`/api/tasks/${a1.id}/dates/preview`, { startDate: "2030-01-10", dueDate: "2030-01-09" })).statusCode).toBe(400);
-    expect((await post(`/api/tasks/999/dates/preview`, { dueDate: "2030-01-09" })).statusCode).toBe(404);
-  });
-
-  it("refuses to set a phase's start: it follows its first task", async () => {
+  it("a phase can't start before its predecessors end", async () => {
     const before = await dates();
-    const moved = await post(`/api/phases/${B}/move`, { startDate: "2030-01-21" });
-    expect(moved.statusCode).toBe(409);
-    expect(moved.json().error).toMatch(/first task/);
-    expect((await post(`/api/phases/${B}/move/preview`, { startDate: "2030-01-21" })).statusCode).toBe(409);
+    const refused = await post(`/api/phases/${B}/move`, { startDate: "2030-01-11" });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().details).toMatchObject({ earliestStart: "2030-01-14" });
+    expect((await post(`/api/phases/${B}/move/preview`, { startDate: "2030-01-11" })).statusCode).toBe(409);
     expect(await dates()).toEqual(before);
+    // The earliest start itself is fine.
+    expect((await post(`/api/phases/${B}/move`, { startDate: "2030-01-14", endDate: "2030-01-17" })).statusCode).toBe(200);
   });
 
-  it("a phase starts with its first task", async () => {
-    expect((await patch(a1.id, { startDate: "2030-01-09" })).statusCode).toBe(200);
-    expect(await phase(A)).toMatchObject({ startDate: "2030-01-09" });
+  it("validates the move body", async () => {
+    expect((await post(`/api/phases/${A}/move`, {})).statusCode).toBe(400);
+    expect((await post(`/api/phases/${A}/move`, { name: "x" })).statusCode).toBe(400);
+    expect((await post(`/api/phases/${A}/move`, { startDate: "2030-01-10", endDate: "2030-01-09" })).statusCode).toBe(400);
+    // Only the start, after the current end.
+    expect((await post(`/api/phases/${A}/move`, { startDate: "2030-01-14" })).statusCode).toBe(400);
+    expect((await post(`/api/phases/999/move`, { endDate: "2030-01-09" })).statusCode).toBe(404);
   });
 
-  it("a new link that is already violated pushes the successor; undo puts everything back", async () => {
+  it("a new link that is already violated pushes the successor and its reminders; undo puts everything back", async () => {
     const D = await mkPhase("D", "2030-01-07");
-    const d1 = (await mkTask(D, "2030-01-07", "2030-01-09")).task;
+    setDates(D, "2030-01-07", "2030-01-09");
+    const d1 = (await mkTask(D, { reminderAt: "2030-01-09T10:15" })).task;
     const before = await dates();
     const added = await link(D, A);
     expect(added.phaseChanges).toEqual([
       { phaseId: D, oldStart: "2030-01-07", oldEnd: "2030-01-09", newStart: "2030-01-14", newEnd: "2030-01-16", shiftDays: 5 },
     ]);
-    expect(await task(d1.id)).toMatchObject({ startDate: "2030-01-14" });
+    expect(await task(d1.id)).toMatchObject({ reminderAt: "2030-01-16T10:15" });
     expect((await undo(added.batchId)).statusCode).toBe(200);
     expect(pairs(await list())).toEqual([
       [A, B],
@@ -365,13 +391,21 @@ describe("date shifting through phase dependencies", () => {
     ]);
     expect(await dates()).toEqual(before);
   });
+
+  it("task changes never move phases: adding, finishing or re-timing a task leaves every phase alone", async () => {
+    const before = (await dates()).phases;
+    await mkTask(A, { reminderAt: "2031-01-01T09:00" });
+    await patch(a1.id, { reminderAt: "2040-01-01T09:00" });
+    await patch(a1.id, { status: "done" });
+    expect((await dates()).phases).toEqual(before);
+  });
 });
 
 describe("deleting a phase with dependencies", () => {
   it("removes its links with it and undo restores the phase and its links", async () => {
     const B = await mkPhase("B", "2030-01-14");
     const C = await mkPhase("C", "2030-01-21");
-    await mkTask(A, "2030-01-07", "2030-01-11");
+    await mkTask(A);
     await link(B, A);
     await link(C, B);
     const res = await del(`/api/phases/${B}`);
@@ -391,33 +425,34 @@ describe("deleting a phase with dependencies", () => {
   it("moving its tasks into another phase can re-block that phase's successors", async () => {
     const B = await mkPhase("B", "2030-01-14");
     const C = await mkPhase("C", "2030-01-21");
-    await mkTask(B, "2030-01-14", "2030-01-15");
+    await mkTask(B);
     await link(C, A);
     expect((await phase(C)).isBlocked).toBe(false); // A is empty, so complete
     const res = (await del(`/api/phases/${B}?moveTasksTo=${A}`)).json() as { phases: PhaseDTO[]; phaseChanges: unknown[] };
     expect(res.phases.find((p) => p.id === C)).toMatchObject({ isBlocked: true });
-    // A now ends 2030-01-15, so C is pushed to start the next working day.
-    expect(res.phaseChanges).toEqual([expect.objectContaining({ phaseId: C, newStart: "2030-01-16" })]);
+    // Phases keep their own dates: moving tasks shifts nothing.
+    expect(res.phaseChanges).toEqual([]);
+    expect(await phase(C)).toMatchObject({ startDate: "2030-01-21" });
   });
 
   it("refuses to move started tasks into a blocked phase", async () => {
     const B = await mkPhase("B", "2030-01-14");
     const C = await mkPhase("C", "2030-01-21");
-    await mkTask(A, "2030-01-07", "2030-01-11");
-    await mkTask(B, "2030-01-21", "2030-01-22", { status: "in_progress" });
+    await mkTask(A);
+    await mkTask(B, { status: "in_progress" });
     await link(C, A);
     expect((await del(`/api/phases/${B}?moveTasksTo=${C}`)).statusCode).toBe(409);
     expect((await list()).phases.map((p) => p.id)).toEqual([A, B, C]);
   });
 
-  it("merges a partly done predecessor into its successor, moving the successor's start earlier; undo restores all", async () => {
+  it("merges a partly done predecessor into its successor, which keeps its dates; undo restores all", async () => {
     const R = await mkPhase("Research", "2030-01-07");
     const D = await mkPhase("Design", "2030-01-14");
     const E = await mkPhase("Build", "2030-01-21");
-    const done = (await mkTask(R, "2030-01-07", "2030-01-08", { status: "done" })).task;
-    const started = (await mkTask(R, "2030-01-08", "2030-01-09", { status: "in_progress" })).task;
-    const open = (await mkTask(R, "2030-01-09", "2030-01-10")).task;
-    const d1 = (await mkTask(D, "2030-01-14", "2030-01-15")).task;
+    const done = (await mkTask(R, { status: "done" })).task;
+    const started = (await mkTask(R, { status: "in_progress" })).task;
+    const open = (await mkTask(R)).task;
+    const d1 = (await mkTask(D)).task;
     await link(D, R);
     await link(E, D);
     expect(await phase(D)).toMatchObject({ isBlocked: true, waitingOn: ["Research"] });
@@ -427,12 +462,12 @@ describe("deleting a phase with dependencies", () => {
     expect(res.statusCode).toBe(200);
     const l = await list();
     expect(l.phases.find((p) => p.id === D)).toMatchObject({
-      startDate: "2030-01-07",
-      endDate: "2030-01-15",
+      startDate: "2030-01-14",
+      endDate: "2030-01-18",
       isBlocked: false,
       waitingOn: [],
     });
-    expect(l.phases.find((p) => p.id === E)).toMatchObject({ startDate: "2030-01-16" });
+    expect(l.phases.find((p) => p.id === E)).toMatchObject({ startDate: "2030-01-21" });
     expect(pairs(l)).toEqual([[D, E]]);
     expect(l.tasks.filter((t) => t.phaseId === D).map((t) => [t.id, t.status])).toEqual([
       [d1.id, "todo"],
@@ -456,8 +491,8 @@ describe("deleting a phase with dependencies", () => {
   it("a merge target still waiting on a different incomplete phase refuses started work", async () => {
     const R = await mkPhase("Research", "2030-01-07");
     const D = await mkPhase("Design", "2030-01-14");
-    await mkTask(A, "2030-01-07", "2030-01-08");
-    await mkTask(R, "2030-01-09", "2030-01-10", { status: "in_progress" });
+    await mkTask(A);
+    await mkTask(R, { status: "in_progress" });
     await link(D, R);
     await link(D, A);
     const startBefore = (await phase(D)).startDate;
@@ -469,21 +504,6 @@ describe("deleting a phase with dependencies", () => {
       [R, D],
       [A, D],
     ]);
-  });
-
-  it("a successor pushed by a phase-delete move is shifted and the delete undoes in one step", async () => {
-    const B = await mkPhase("B", "2030-01-07");
-    const C = await mkPhase("C", "2030-01-14");
-    await mkTask(A, "2030-01-07", "2030-01-11");
-    await mkTask(B, "2030-01-07", "2030-01-16");
-    await link(C, A);
-    const before = await dates();
-    const res = await del(`/api/phases/${B}?moveTasksTo=${A}`);
-    expect((res.json() as { phaseChanges: { phaseId: number; newStart: string }[] }).phaseChanges).toEqual([
-      expect.objectContaining({ phaseId: C, newStart: "2030-01-17" }),
-    ]);
-    expect((await undo((res.json() as { batchId: string }).batchId)).statusCode).toBe(200);
-    expect(await dates()).toEqual(before);
   });
 });
 
@@ -505,7 +525,7 @@ describe("undo access for phase dependency changes", () => {
 
     await member("editor");
     const added2 = (
-      await post(`/api/projects/${pid}/tasks`, { phaseId: A, title: "x", startDate: "2030-01-07", dueDate: "2030-01-11" }, eve.cookie)
+      await post(`/api/projects/${pid}/tasks`, { phaseId: A, title: "x" }, eve.cookie)
     ).json() as TaskResultDTO;
     await del(`/api/projects/${pid}/members/${eve.id}`);
     expect((await undo(added2.batchId, eve.cookie)).statusCode).toBe(404);

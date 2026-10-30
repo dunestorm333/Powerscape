@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import {
   defaultCalendar,
-  derivePhaseEnd,
-  effectivePhaseEnd,
+  DEFAULT_PHASE_WORKING_DAYS,
+  defaultPhaseDates,
   isPhaseBehind,
   isPhaseComplete,
   phaseCreateSchema,
@@ -21,14 +21,15 @@ import {
 } from "@powerscape/shared";
 import { nowISO, type DB } from "../db/sqlite.js";
 import { badRequest, conflict, notFound } from "../errors.js";
-import { workspaceToday } from "./workspaceTime.js";
-import { requireProjectRole } from "./accessService.js";
+import { workspaceNow } from "./workspaceTime.js";
+import { isPersonalProject, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { deletePhaseDependency, type PhaseDependencyRow } from "./phaseDependencyService.js";
 import {
   beginPhaseWrite,
   completePhaseWrite,
+  extendProjectStart,
   requireUnblocked,
   type PhaseScheduleResult,
 } from "./phaseSchedule.js";
@@ -54,17 +55,21 @@ export interface TaskRow {
   project_id: number;
   phase_id: number;
   parent_id: number | null;
-  /** Linked-duplicate group (task_link_groups.id); null when not linked. */
-  link_group_id: number | null;
   order_index: number;
   owner_id: number;
   title: string;
   description: string;
   status: TaskStatus;
-  start_date: string;
-  due_date: string;
   eisenhower_quadrant: Quadrant;
   quadrant_set_at: string;
+  /** "YYYY-MM-DDTHH:mm" in the workspace's time zone; top-level tasks only. */
+  reminder_at: string | null;
+  /** The reminder_at value that already notified the owner; a different reminder arms it again. */
+  reminder_sent_for: string | null;
+  /** Shared by the two tasks of a stacked card; null for an ordinary task. */
+  stack_id: number | null;
+  /** The mirrored sub-task in the other section of a stack (sub-tasks of stacked tasks only). */
+  twin_id: number | null;
   completed_at: string | null;
   created_at: string;
   updated_at: string;
@@ -75,16 +80,17 @@ export const TASK_COLUMNS = [
   "project_id",
   "phase_id",
   "parent_id",
-  "link_group_id",
   "order_index",
   "owner_id",
   "title",
   "description",
   "status",
-  "start_date",
-  "due_date",
   "eisenhower_quadrant",
   "quadrant_set_at",
+  "reminder_at",
+  "reminder_sent_for",
+  "stack_id",
+  "twin_id",
   "completed_at",
   "created_at",
   "updated_at",
@@ -127,8 +133,16 @@ export function writePhaseRow(db: DB, row: PhaseRow): void {
   db.prepare(`UPDATE project_phases SET ${PHASE_COLUMNS.map((c) => `${c} = @${c}`).join(", ")} WHERE id = @id`).run(row);
 }
 
-// Audit snapshots written before migration 009 have no parent_id; undo restores them as top-level.
-const withParent = (row: TaskRow): TaskRow => ({ ...row, parent_id: row.parent_id ?? null, link_group_id: row.link_group_id ?? null });
+// Audit snapshots written before migrations 009 and 015 lack parent_id, reminder and stack columns;
+// undo restores them as top-level tasks without a reminder or stack.
+const withParent = (row: TaskRow): TaskRow => ({
+  ...row,
+  parent_id: row.parent_id ?? null,
+  reminder_at: row.reminder_at ?? null,
+  reminder_sent_for: row.reminder_sent_for ?? null,
+  stack_id: row.stack_id ?? null,
+  twin_id: row.twin_id ?? null,
+});
 
 export function insertTaskRow(db: DB, row: TaskRow): void {
   db.prepare(`INSERT INTO tasks (${TASK_COLUMNS.join(", ")}) VALUES (${TASK_COLUMNS.map((c) => `@${c}`).join(", ")})`).run(withParent(row));
@@ -136,24 +150,6 @@ export function insertTaskRow(db: DB, row: TaskRow): void {
 
 export function writeTaskRow(db: DB, row: TaskRow): void {
   db.prepare(`UPDATE tasks SET ${TASK_COLUMNS.map((c) => `${c} = @${c}`).join(", ")} WHERE id = @id`).run(withParent(row));
-}
-
-/**
- * A phase starts with its earliest task and ends with its latest due date (spec §2.4). While it
- * has no tasks it keeps its start and has no end.
- */
-export function recomputePhaseEnd(db: DB, phaseId: number): void {
-  const phase = db.prepare("SELECT start_date, end_date FROM project_phases WHERE id = ?").get(phaseId) as
-    | { start_date: string; end_date: string | null }
-    | undefined;
-  if (!phase) return;
-  const tasks = db.prepare("SELECT start_date, due_date FROM tasks WHERE phase_id = ?").all(phaseId) as { start_date: string; due_date: string }[];
-  const end = derivePhaseEnd(tasks.map((t) => t.due_date));
-  const start = tasks.length === 0 ? phase.start_date : tasks.reduce((min, t) => (t.start_date < min ? t.start_date : min), tasks[0]!.start_date);
-  if (end !== phase.end_date || start !== phase.start_date) {
-    // updated_at is left alone: undo uses it to spot edits to the phase itself, not derived changes.
-    db.prepare("UPDATE project_phases SET start_date = ?, end_date = ? WHERE id = ?").run(start, end, phaseId);
-  }
 }
 
 // ---- Dependencies, progress and DTOs ----
@@ -200,122 +196,32 @@ export function loadTaskTagIds(db: DB, taskIds: readonly number[]): Map<number, 
   return byTask;
 }
 
-/** Per link group: its holder and members (ascending ids), batch-loaded for the groups of `rows`. */
-export function loadLinkInfo(db: DB, rows: readonly Pick<TaskRow, "link_group_id">[]): Map<number, LinkInfo> {
-  const ids = [...new Set(rows.map((r) => r.link_group_id).filter((g): g is number => g !== null && g !== undefined))];
-  const info = new Map<number, LinkInfo>();
-  for (let i = 0; i < ids.length; i += 500) {
-    const chunk = ids.slice(i, i + 500);
-    const marks = chunk.map(() => "?").join(",");
-    for (const g of db.prepare(`SELECT id, holder_task_id FROM task_link_groups WHERE id IN (${marks})`).all(...chunk) as {
-      id: number;
-      holder_task_id: number;
-    }[]) {
-      info.set(g.id, { holderId: g.holder_task_id, memberIds: [] });
-    }
-    for (const m of db
-      .prepare(`SELECT id, link_group_id FROM tasks WHERE link_group_id IN (${marks}) ORDER BY id`)
-      .all(...chunk) as { id: number; link_group_id: number }[]) {
-      info.get(m.link_group_id)?.memberIds.push(m.id);
+/** The other task of each stacked card among `rows` (task id -> partner id). */
+export function loadStackPartners(db: DB, rows: readonly Pick<TaskRow, "id" | "stack_id">[]): Map<number, number> {
+  const stackIds = [...new Set(rows.map((r) => r.stack_id).filter((g): g is number => g !== null && g !== undefined))];
+  const partners = new Map<number, number>();
+  for (let i = 0; i < stackIds.length; i += 500) {
+    const chunk = stackIds.slice(i, i + 500);
+    const members = db
+      .prepare(`SELECT id, stack_id FROM tasks WHERE parent_id IS NULL AND stack_id IN (${chunk.map(() => "?").join(",")}) ORDER BY id`)
+      .all(...chunk) as { id: number; stack_id: number }[];
+    for (const a of members) {
+      const other = members.find((b) => b.stack_id === a.stack_id && b.id !== a.id);
+      if (other) partners.set(a.id, other.id);
     }
   }
-  return info;
+  return partners;
 }
 
-type CardStatusDTO = TaskDTO["cardStatuses"][number];
-
-/**
- * Per shared sub-task among `rows`: each member card's own status of it (ascending card id). The
- * holder's is the sub-task row's own status; the other members' come from subtask_card_status.
- */
-export function loadCardStatuses(db: DB, rows: readonly TaskRow[]): Map<number, CardStatusDTO[]> {
-  const out = new Map<number, CardStatusDTO[]>();
-  const subs = rows.filter((r) => r.parent_id !== null);
-  if (subs.length === 0) return out;
-  const parentIds = [...new Set(subs.map((r) => r.parent_id!))];
-  const parents: { id: number; link_group_id: number | null }[] = [];
-  for (let i = 0; i < parentIds.length; i += 500) {
-    const chunk = parentIds.slice(i, i + 500);
-    parents.push(
-      ...(db.prepare(`SELECT id, link_group_id FROM tasks WHERE id IN (${chunk.map(() => "?").join(",")})`).all(...chunk) as {
-        id: number;
-        link_group_id: number | null;
-      }[]),
-    );
-  }
-  const groupOf = new Map(parents.filter((p) => p.link_group_id !== null).map((p) => [p.id, p.link_group_id!]));
-  if (groupOf.size === 0) return out;
-  const info = loadLinkInfo(db, parents);
-  const shared = subs.filter((r) => {
-    const g = groupOf.get(r.parent_id!);
-    return g !== undefined && info.get(g)?.holderId === r.parent_id;
-  });
-  const own = new Map<string, { status: TaskStatus; completed_at: string | null }>();
-  for (let i = 0; i < shared.length; i += 500) {
-    const chunk = shared.slice(i, i + 500).map((r) => r.id);
-    for (const c of db
-      .prepare(`SELECT card_id, subtask_id, status, completed_at FROM subtask_card_status WHERE subtask_id IN (${chunk.map(() => "?").join(",")})`)
-      .all(...chunk) as { card_id: number; subtask_id: number; status: TaskStatus; completed_at: string | null }[]) {
-      own.set(`${c.card_id}:${c.subtask_id}`, c);
-    }
-  }
-  for (const r of shared) {
-    const members = info.get(groupOf.get(r.parent_id!)!)!.memberIds;
-    out.set(
-      r.id,
-      members.map((m) => {
-        const c = m === r.parent_id ? r : own.get(`${m}:${r.id}`) ?? r;
-        return { taskId: m, status: c.status, completedAt: c.completed_at };
-      }),
-    );
-  }
-  return out;
-}
-
-/**
- * The extra progress entries linked cards add: every non-holder member of a shared sub-task
- * counts it once more, with that card's own status (the holder's is the sub-task row itself).
- * Each entry belongs to the phase (and owner, due date) of the CARD it is for, not of the holder
- * whose phase the shared row sits in. Pass a projectId to scope it, or null for every project.
- */
-export function loadCardStatusExtras(
-  db: DB,
-  projectId: number | null,
-): { phase_id: number; status: TaskStatus; project_id: number; card_id: number; owner_id: number; due_date: string }[] {
-  return db
-    .prepare(
-      `SELECT card.phase_id, c.status, card.project_id, c.card_id, card.owner_id, card.due_date
-       FROM subtask_card_status c
-       JOIN tasks s ON s.id = c.subtask_id
-       JOIN tasks card ON card.id = c.card_id
-       WHERE (? IS NULL OR s.project_id = ?)`,
-    )
-    .all(projectId, projectId) as {
-    phase_id: number;
-    status: TaskStatus;
-    project_id: number;
-    card_id: number;
-    owner_id: number;
-    due_date: string;
-  }[];
-}
-
-export interface LinkInfo {
-  holderId: number;
-  memberIds: number[];
-}
-
-/** DTOs for many tasks with their tags and link groups batch-loaded. */
+/** DTOs for many tasks with their tags and stack partners batch-loaded. */
 export function toTaskDTOs(db: DB, rows: readonly TaskRow[]): TaskDTO[] {
   const tags = loadTaskTagIds(db, rows.map((r) => r.id));
-  const links = loadLinkInfo(db, rows);
-  const statuses = loadCardStatuses(db, rows);
-  return rows.map((r) =>
-    toTaskDTO(r, tags.get(r.id) ?? [], undefined, r.link_group_id === null ? undefined : links.get(r.link_group_id), statuses.get(r.id)),
-  );
+  const partners = loadStackPartners(db, rows);
+  const now = workspaceNow();
+  return rows.map((r) => toTaskDTO(r, tags.get(r.id) ?? [], now, partners.get(r.id) ?? null));
 }
 
-export function toTaskDTO(row: TaskRow, tagIds: number[], today: string = workspaceToday(), link?: LinkInfo, cardStatuses: CardStatusDTO[] = []): TaskDTO {
+export function toTaskDTO(row: TaskRow, tagIds: number[], now: string = workspaceNow(), stackPartnerId: number | null = null): TaskDTO {
   return {
     id: row.id,
     projectId: row.project_id,
@@ -326,18 +232,15 @@ export function toTaskDTO(row: TaskRow, tagIds: number[], today: string = worksp
     title: row.title,
     description: row.description,
     status: row.status,
-    startDate: row.start_date,
-    dueDate: row.due_date,
     quadrant: row.eisenhower_quadrant,
     quadrantSetAt: row.quadrant_set_at,
-    // Sub-tasks have no dates of their own, so no due status.
-    dueStatus: row.parent_id === null ? dueStatus({ dueDate: row.due_date, done: row.status === "done", today }) : null,
+    reminderAt: row.reminder_at,
+    // Sub-tasks have no reminder, so no due status.
+    dueStatus: row.parent_id === null ? dueStatus({ reminderAt: row.reminder_at, done: row.status === "done", now }) : null,
     completedAt: row.completed_at,
     tagIds,
-    linkGroupId: link ? row.link_group_id : null,
-    subtaskHolderId: link ? link.holderId : row.id,
-    linkedTaskIds: link ? link.memberIds.filter((id) => id !== row.id) : [],
-    cardStatuses,
+    stackId: stackPartnerId === null ? null : row.stack_id,
+    stackedWithId: stackPartnerId,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -353,12 +256,8 @@ export function loadPhaseList(db: DB, projectId: number): PhaseListDTO {
     .all(projectId) as TaskRow[];
   const dependencies = loadDependencies(db, projectId);
 
-  // Linked cards each count their own status of a shared sub-task, so a sub-task shared by N cards
-  // adds N entries: the row (the holder's) plus one per other member.
-  const extras = loadCardStatusExtras(db, projectId);
-  const progressByPhase = new Map(
-    phaseRows.map((p) => [p.id, phaseProgress([...taskRows.filter((t) => t.phase_id === p.id), ...extras.filter((e) => e.phase_id === p.id)])]),
-  );
+  const personal = isPersonalProject(db, projectId);
+  const progressByPhase = new Map(phaseRows.map((p) => [p.id, phaseProgress(taskRows.filter((t) => t.phase_id === p.id))]));
   const info = new Map(phaseRows.map((p) => [p.id, { name: p.name, complete: isPhaseComplete(progressByPhase.get(p.id)!) }]));
   const today = todayISO();
 
@@ -371,13 +270,14 @@ export function loadPhaseList(db: DB, projectId: number): PhaseListDTO {
       name: p.name,
       description: p.description,
       orderIndex: p.order_index,
-      startDate: p.start_date,
-      endDate: p.end_date,
+      // The personal board's phases have no dates.
+      startDate: personal ? null : p.start_date,
+      endDate: personal ? null : p.end_date,
       unblockedAt: p.unblocked_at,
       progress,
       isBlocked: waiting.length > 0,
       waitingOn: waiting,
-      isBehind: isPhaseBehind({ startDate: p.start_date, endDate: p.end_date }, progress, today, cal),
+      isBehind: personal ? false : isPhaseBehind({ startDate: p.start_date, endDate: p.end_date }, progress, today, cal),
       createdAt: p.created_at,
       updatedAt: p.updated_at,
     };
@@ -412,34 +312,58 @@ function phaseDTO(db: DB, phase: PhaseRow): PhaseDTO {
   return loadPhaseList(db, phase.project_id).phases.find((p) => p.id === phase.id)!;
 }
 
-export function createPhase(db: DB, user: UserRow, projectId: number, input: unknown): PhaseDTO & { batchId: string } {
+/** Start date kept in the (NOT NULL) column for personal-board phases, which have no dates. */
+export const PERSONAL_PHASE_START = "2000-01-01";
+
+export type PhaseCreateResult = PhaseDTO & { batchId: string; exceedsProjectEnd: boolean; projectStartChange: { oldStart: string; newStart: string } | null };
+
+export function createPhase(db: DB, user: UserRow, projectId: number, input: unknown): PhaseCreateResult {
   const data = phaseCreateSchema.parse(input);
   requireProjectRole(db, user, projectId, "editor");
   return db.transaction(() => {
     const project = getProjectRow(db, projectId);
+    const personal = isPersonalProject(db, projectId);
+    if (personal && (data.startDate !== undefined || data.endDate !== undefined)) {
+      throw badRequest("Phases on your board have no dates");
+    }
     const next = db.prepare("SELECT COALESCE(MAX(order_index) + 1, 0) FROM project_phases WHERE project_id = ?").pluck().get(projectId) as number;
-    const last = db
-      .prepare("SELECT start_date, end_date FROM project_phases WHERE project_id = ? ORDER BY order_index DESC, id DESC LIMIT 1")
-      .get(projectId) as Pick<PhaseRow, "start_date" | "end_date"> | undefined;
-    // Empty until it has tasks, then it takes its dates from them; meanwhile it sits where the previous phase ends.
-    const startDate = last ? effectivePhaseEnd(last.start_date, last.end_date) : project.start_date;
+    let startDate = PERSONAL_PHASE_START;
+    let endDate: string | null = null;
+    if (!personal) {
+      // By default a phase starts the working day after the previous phase ends and lasts 10 working days.
+      const last = db
+        .prepare("SELECT end_date FROM project_phases WHERE project_id = ? ORDER BY order_index DESC, id DESC LIMIT 1")
+        .pluck()
+        .get(projectId) as string | null | undefined;
+      const defaults = defaultPhaseDates(last ?? project.start_date, cal);
+      startDate = data.startDate ?? (last ? defaults.startDate : project.start_date);
+      endDate = data.endDate ?? (data.startDate !== undefined || !last ? cal.addWorkingDays(startDate, DEFAULT_PHASE_WORKING_DAYS - 1) : defaults.endDate);
+      if (endDate < startDate) throw badRequest("End date must be on or after the start date");
+    }
     const id = Number(
       db
-        .prepare("INSERT INTO project_phases (project_id, name, description, order_index, start_date) VALUES (?, ?, ?, ?, ?)")
-        .run(projectId, data.name, data.description, next, startDate).lastInsertRowid,
+        .prepare("INSERT INTO project_phases (project_id, name, description, order_index, start_date, end_date) VALUES (?, ?, ?, ?, ?, ?)")
+        .run(projectId, data.name, data.description, next, startDate, endDate).lastInsertRowid,
     );
     const row = getPhaseRow(db, id);
     const batchId = randomUUID();
+    const projectStartChange = personal ? null : extendProjectStart(db, user.id, batchId, projectId);
     writeAudit(db, user.id, batchId, "phase_created", "phase", id, null, row);
-    return { ...phaseDTO(db, row), batchId };
+    return {
+      ...phaseDTO(db, row),
+      batchId,
+      exceedsProjectEnd: !personal && endDate! > project.predicted_end_date,
+      projectStartChange,
+    };
   })();
 }
 
-/** The General phase every project starts with (spec §2.4). Called inside createProject's transaction. */
-export function createGeneralPhase(db: DB, projectId: number, startDate: string): void {
-  db.prepare("INSERT INTO project_phases (project_id, name, order_index, start_date) VALUES (?, 'General', 0, ?)").run(
+/** The General phase every project starts with (spec §2.4): it spans the project's dates. Called inside createProject's transaction. */
+export function createGeneralPhase(db: DB, projectId: number, startDate: string, endDate: string): void {
+  db.prepare("INSERT INTO project_phases (project_id, name, order_index, start_date, end_date) VALUES (?, 'General', 0, ?, ?)").run(
     projectId,
     startDate,
+    endDate,
   );
 }
 
@@ -524,15 +448,6 @@ export function deletePhase(db: DB, user: UserRow, phaseId: number, moveTasksTo:
       if (target.project_id !== phase.project_id || target.id === phaseId) {
         throw badRequest("Tasks can only move to another phase of the same project");
       }
-      // Moved tasks that start before the target does pull its start back to the earliest of them;
-      // the chain below then aligns the target (tasks included) with the phase before it.
-      const earliestTask = tasks.reduce((min, t) => (t.start_date < min ? t.start_date : min), tasks[0]!.start_date);
-      if (earliestTask < target.start_date) {
-        const moved: PhaseRow = { ...target, start_date: earliestTask, updated_at: nowISO() };
-        writePhaseRow(db, moved);
-        writeAudit(db, user.id, batchId, "phase_updated", "phase", target.id, target, moved);
-        target = moved;
-      }
       const base = db.prepare("SELECT COUNT(*) FROM tasks WHERE phase_id = ?").pluck().get(target.id) as number;
       const targetBlocked = isPhaseBlocked(db, target);
       // To-do gate: started or finished work can't move into a blocked phase.
@@ -546,9 +461,9 @@ export function deletePhase(db: DB, user: UserRow, phaseId: number, moveTasksTo:
     db.prepare("DELETE FROM project_phases WHERE id = ?").run(phaseId);
     writeAudit(db, user.id, batchId, "phase_deleted", "phase", phaseId, phase, null);
     compactPhaseOrder(db, user.id, batchId, phase.project_id);
-    // Moved tasks can push the target's end (and its dependents) later, or re-block successors.
+    // Moved tasks can re-block successors (the phases keep their dates).
     const into = target ? [target.id] : [];
-    const result = completePhaseWrite(w, { touched: into, shiftFrom: into });
+    const result = completePhaseWrite(w, { touched: into });
     return { batchId, ...result };
   })();
 }

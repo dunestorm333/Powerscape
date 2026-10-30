@@ -8,6 +8,8 @@ export interface ShiftRequest<R> {
   kind: ShiftKind;
   /** For a phase move: the phase being moved. */
   subjectPhaseId?: number;
+  /** For a change made outside a project's own view (the roadmap): the project and its phases. Defaults to the hook's. */
+  scope?: { project: ProjectDTO; phases: readonly PhaseDTO[] };
   /** Dialog title, e.g. "Move Design to start 16 Nov?". */
   title: string;
   /** What the change would do: the server's preview endpoint, or the shared scheduler. */
@@ -22,19 +24,21 @@ export type ShiftOutcome = "applied" | "cancelled";
 
 interface Pending {
   request: ShiftRequest<unknown>;
+  project: ProjectDTO;
   confirmation: ShiftConfirmation;
   resolve: (outcome: ShiftOutcome) => void;
 }
 
 /**
  * Preview -> (confirm when other phases move or the project would be too short) -> apply ->
- * undo toast, for phase moves, task date edits and new phase dependencies (§2.4). The same
- * pattern as useMoveProject; an accepted project extension then runs as a normal project move.
+ * undo toast, for phase moves (dates set in the dialog or by dragging its block) and new phase
+ * dependencies (§2.4). The same pattern as useMoveProject; an accepted project extension then
+ * runs as a normal project move.
  *
  * `request` resolves once the change applied or was cancelled, and rejects with the preview's
  * or apply's error when there was no dialog to show it in.
  */
-export function usePhaseShift(project: ProjectDTO, phases: readonly PhaseDTO[]) {
+export function usePhaseShift(defaultProject?: ProjectDTO, defaultPhases: readonly PhaseDTO[] = []) {
   const [pending, setPending] = useState<Pending | null>(null);
   const [checking, setChecking] = useState(false);
   const [applying, setApplying] = useState(false);
@@ -47,6 +51,9 @@ export function usePhaseShift(project: ProjectDTO, phases: readonly PhaseDTO[]) 
   async function request<R>(req: ShiftRequest<R>): Promise<ShiftOutcome> {
     // What had focus when the change was asked for, to return to after the dialog.
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const project = req.scope?.project ?? defaultProject;
+    const phases = req.scope?.phases ?? defaultPhases;
+    if (!project) throw new Error("No project to shift phases in");
     setChecking(true);
     let confirmation: ShiftConfirmation;
     try {
@@ -74,7 +81,7 @@ export function usePhaseShift(project: ProjectDTO, phases: readonly PhaseDTO[]) 
       setError(null);
       setExtend(true);
       lastOpener.current = opener;
-      setPending({ request: req as ShiftRequest<unknown>, confirmation, resolve });
+      setPending({ request: req as ShiftRequest<unknown>, project, confirmation, resolve });
     });
   }
 
@@ -88,7 +95,7 @@ export function usePhaseShift(project: ProjectDTO, phases: readonly PhaseDTO[]) 
       setPending(null);
       pending.request.onApplied(result);
       pending.resolve("applied");
-      if (extension && extend) void moveProject.requestMove(project, project.startDate, extension.to);
+      if (extension && extend) void moveProject.requestMove(pending.project, pending.project.startDate, extension.to);
     } catch (err) {
       setError(err);
     } finally {

@@ -4,29 +4,26 @@
  * (offering to extend it), and whether the change needs confirming at all. Pure, so it is
  * unit-tested; the dialog only renders it.
  */
-import { effectivePhaseEnd, type ISODate, type PhaseDateChange, type PhaseDTO } from "@powerscape/shared";
+import type { ISODate, PhaseDateChange, PhaseDTO } from "@powerscape/shared";
 
 /** What a preview (server or client-side) says a change would do. */
 export interface ShiftPreview {
   /** Phases moved by the change: for a phase move, the moved phase first. */
   phaseChanges: readonly PhaseDateChange[];
-  /** Phases the change touches as they would be afterwards (e.g. a task's phase with its new end). */
+  /** Phases the change touches as they would be afterwards. */
   phases?: readonly Pick<PhaseDTO, "id" | "startDate" | "endDate">[];
 }
 
-/**
- * phaseMove: a phase's start; taskDates: a saved task edit; taskMove: a task dragged or sent to
- * another phase; taskCreate: a new task; dependency: a new phase dependency.
- */
-export type ShiftKind = "phaseMove" | "taskDates" | "taskMove" | "taskCreate" | "dependency";
+/** phaseMove: a phase's start and/or end set directly (dialog or dragging its block); dependency: a new phase dependency. */
+export type ShiftKind = "phaseMove" | "dependency";
 
 export interface ShiftRow {
   phaseId: number;
   name: string;
   oldStart: ISODate;
-  oldEnd: ISODate | null;
+  oldEnd: ISODate;
   newStart: ISODate;
-  newEnd: ISODate | null;
+  newEnd: ISODate;
   /** The phase the user moved directly (a phase move), as opposed to a dependent. */
   isSubject: boolean;
   /** Ends after the project's current end once moved. */
@@ -49,12 +46,11 @@ export interface ShiftConfirmation {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** Latest effective end over phases (an empty phase ends on its start). */
+/** Latest end over phases that have dates. */
 function latestEnd(phases: Iterable<Pick<PhaseDTO, "startDate" | "endDate">>): ISODate | null {
   let latest: ISODate | null = null;
   for (const p of phases) {
-    const end = effectivePhaseEnd(p.startDate, p.endDate);
-    if (latest === null || end > latest) latest = end;
+    if (p.endDate !== null && (latest === null || p.endDate > latest)) latest = p.endDate;
   }
   return latest;
 }
@@ -86,7 +82,7 @@ export function shiftConfirmation(input: {
     newStart: c.newStart,
     newEnd: c.newEnd,
     isSubject: kind === "phaseMove" && c.phaseId === subjectPhaseId,
-    pastProjectEnd: effectivePhaseEnd(c.newStart, c.newEnd) > projectEnd,
+    pastProjectEnd: c.newEnd > projectEnd,
   }));
 
   const before = latestEnd(phases) ?? projectEnd;
@@ -110,17 +106,9 @@ export function shiftConfirmation(input: {
   };
 }
 
-const VERB: Record<Exclude<ShiftKind, "phaseMove" | "taskMove">, string> = {
-  taskDates: "Save",
-  taskCreate: "Add task",
-  dependency: "Link",
-};
-
-/** The confirm button's label: "Move 3 phases", "Save and move 2 phases", "Link and move 1 phase". */
+/** The confirm button's label: "Move 3 phases", "Link and move 1 phase". */
 export function confirmLabel(kind: ShiftKind, confirmation: Pick<ShiftConfirmation, "movedCount">): string {
   const n = confirmation.movedCount;
   if (kind === "phaseMove") return n > 0 ? `Move ${plural(n, "phase")}` : "Move phase";
-  if (kind === "taskMove") return n > 0 ? `Move task and ${plural(n, "phase")}` : "Move task";
-  const verb = VERB[kind];
-  return n > 0 ? `${verb} and move ${plural(n, "phase")}` : verb;
+  return n > 0 ? `Link and move ${plural(n, "phase")}` : "Link";
 }

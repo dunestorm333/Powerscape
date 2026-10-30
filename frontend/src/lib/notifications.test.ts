@@ -49,13 +49,17 @@ describe("notification text", () => {
     expect(text).toEqual({ title: "“Build” is ready to start", detail: "Apollo", tone: "success" });
   });
 
-  it("overdue and delegated notices name the task and project", () => {
-    const payload = { projectId: 4, projectName: "Apollo", taskId: 7, taskTitle: "Wireframes", dueDate: "2026-11-03" };
-    const overdue = notificationText(n("task_overdue", payload, "task", 7));
-    expect(overdue).toMatchObject({ title: "“Wireframes” is overdue", tone: "danger" });
-    expect(overdue.detail).toMatch(/^Apollo · Was due /);
+  it("reminder and delegated notices name the task and project", () => {
+    const payload = { projectId: 4, projectName: "Apollo", taskId: 7, taskTitle: "Wireframes", reminderAt: "2026-11-03T09:00" };
+    const reminder = notificationText(n("task_reminder", payload, "task", 7));
+    expect(reminder).toMatchObject({ title: "Reminder: “Wireframes”", detail: "Apollo · 3 Nov, 09:00", tone: "warning" });
     expect(notificationText(n("task_delegated", payload, "task", 7)).title).toBe("“Wireframes” was delegated to you");
-    expect(notificationTarget(n("task_overdue", payload, "task", 7))).toEqual({ projectId: 4, taskId: 7 });
+    expect(notificationTarget(n("task_reminder", payload, "task", 7))).toEqual({ projectId: 4, taskId: 7 });
+  });
+
+  it("a reminder on a personal-board task opens the board", () => {
+    const payload = { projectId: 4, taskId: 7, taskTitle: "Buy milk", isPersonal: true };
+    expect(notificationTarget(n("task_reminder", payload, "task", 7))).toEqual({ projectId: 4, taskId: 7, personal: true });
   });
 
   it("old SLA notices stay readable: they name the task, project and due date", () => {

@@ -1,6 +1,7 @@
 import type { PhaseDependencyDTO, PhaseDTO, Quadrant, TaskCreateInput, TaskDTO, TaskStatus } from "@powerscape/shared";
 import { createContext, useContext } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
+import type { KanbanFilterState } from "../../lib/kanbanFilters";
 import type { OwnerOption } from "../../lib/phaseCanvas";
 
 /** What is being dragged on the phase canvas (HTML5 drag and drop). */
@@ -37,35 +38,35 @@ export interface CanvasApi {
   drop: DropTarget;
   setDrop: (drop: DropTarget) => void;
   findTask: (id: number) => TaskDTO | undefined;
-  /**
-   * Ticks a task. `cardId` is the card a shared sub-task is shown under: its status is per card
-   * (linked cards), so only that card's entry changes.
-   */
-  tick: (task: TaskDTO, cardId?: number) => void;
-  /** Sets a task's status (the card's stepped slider); `cardId` as for `tick`. */
-  setStatus: (task: TaskDTO, status: TaskStatus, cardId?: number) => void;
-  /** Moves a task to `index` among the other tasks of `phaseId`. */
+  /** Ticks a task (done <-> To do). */
+  tick: (task: TaskDTO) => void;
+  /** Sets a task's status (the card's stepped slider). */
+  setStatus: (task: TaskDTO, status: TaskStatus) => void;
+  /** Moves a task (its whole card) to `index` among the other cards on screen in `phaseId`. */
   moveTask: (task: TaskDTO, phaseId: number, index: number) => void;
-  reclassify: (task: TaskDTO, quadrant: Quadrant) => void;
+  /** Reclassifies a task; `stack` (a dock drop) applies the quadrant to both sections of a stacked card. */
+  reclassify: (task: TaskDTO, quadrant: Quadrant, opts?: { stack?: boolean }) => void;
   /** Opens the "Move to your board?" confirmation for a task. */
   moveToBoard: (task: TaskDTO) => void;
   /** Opens the "Move to roadmap" dialog for a task of the personal board. */
   moveToRoadmap: (task: TaskDTO) => void;
   /** Duplicates a task with its sub-tasks, placed after it; shows an Undo toast. */
   duplicateTask: (task: TaskDTO) => void;
-  /** Opens the "Linked duplicate" dialog (pick a phase) for a top-level task. */
-  linkedDuplicateTask: (task: TaskDTO) => void;
-  /** Unlinks a card after a confirmation: it gets its own copies of the shared sub-tasks. */
-  unlinkTask: (task: TaskDTO) => void;
-  /** Opens the task detail sheet; `cardId` is the card a shared sub-task was opened from. */
-  openTask: (task: TaskDTO, cardId?: number) => void;
-  /** The card the open sheet's sub-task is shown under (its status there is that card's). */
-  sheetCardId: number | null;
+  /** Copies a top-level task into a second section of the same card ("Stack duplicate"); shows an Undo toast. */
+  stackTask: (task: TaskDTO) => void;
+  /** Splits a stacked card into two adjacent cards; shows an Undo toast. */
+  unstackTask: (task: TaskDTO) => void;
+  /** Opens the task detail sheet. */
+  openTask: (task: TaskDTO) => void;
   /** Deletes after a confirmation, unless `confirmed`; `onFailed` runs if it could not be deleted. */
   deleteTask: (task: TaskDTO, opts?: { confirmed?: boolean; onFailed?: () => void }) => void;
   /** Resolves "cancelled" when the user backs out of the shift confirmation. */
   createTask: (input: TaskCreateInput) => Promise<ShiftOutcome>;
   renamePhase: (phase: PhaseDTO, name: string) => void;
+  /** Opens the dialog to set a phase's start and end date. */
+  editPhaseDates: (phase: PhaseDTO) => void;
+  /** The Kanban filters, which dim the section of a stacked card that doesn't match. */
+  filters: KanbanFilterState;
   /** Moves a phase to `index` in the order. */
   placePhase: (phaseId: number, index: number) => void;
   deletePhase: (phase: PhaseDTO) => void;

@@ -33,7 +33,7 @@ async function mk(extra: Record<string, unknown> = {}, projectId = pid, phase = 
   const res = await as(ctx, cookie, {
     method: "POST",
     url: `/api/projects/${projectId}/tasks`,
-    payload: { phaseId: phase, title: "T", startDate: "2030-01-08", dueDate: "2030-01-12", ...extra },
+    payload: { phaseId: phase, title: "T", ...extra },
   });
   if (res.statusCode !== 201) throw new Error(res.body);
   return (res.json() as { task: TaskDTO }).task;
@@ -50,7 +50,7 @@ const patch = (id: number, payload: object) => as(ctx, ctx.admin, { method: "PAT
 describe("POST /api/tasks/:id/duplicate", () => {
   it("copies fields, tags and quadrant, resets status, and names it (copy)", async () => {
     const tag = (await as(ctx, ctx.admin, { method: "POST", url: "/api/tags", payload: { name: "bug", color: "#112233" } })).json() as { id: number };
-    const t = await mk({ title: "Write spec", description: "details", ownerId: editor.id, quadrant: "do" });
+    const t = await mk({ title: "Write spec", description: "details", ownerId: editor.id, quadrant: "do", reminderAt: "2030-01-12T09:30" });
     await as(ctx, ctx.admin, { method: "PUT", url: `/api/tasks/${t.id}/tags`, payload: { tagIds: [tag.id] } });
     await patch(t.id, { status: "done" });
     const res = await dup(t.id);
@@ -62,8 +62,7 @@ describe("POST /api/tasks/:id/duplicate", () => {
       title: "Write spec (copy)",
       description: "details",
       ownerId: editor.id,
-      startDate: "2030-01-08",
-      dueDate: "2030-01-12",
+      reminderAt: "2030-01-12T09:30",
       quadrant: "do",
       status: "todo",
       completedAt: null,
@@ -142,17 +141,13 @@ describe("POST /api/tasks/:id/duplicate", () => {
     expect((await phases(bid, editor.cookie)).tasks.filter((x) => x.projectId === bid)).toHaveLength(4);
   });
 
-  it("keeps the phase end following the latest due date, also after undo", async () => {
-    const t = await mk({ dueDate: "2030-01-12" });
-    // A stale end (e.g. from before a later task was removed) is recomputed from the tasks.
-    ctx.db.prepare("UPDATE project_phases SET end_date = '2030-01-09' WHERE id = ?").run(phaseId);
+  it("arms the copy's reminder afresh and leaves the phase dates alone", async () => {
+    const t = await mk({ reminderAt: "2030-01-12T09:00" });
+    ctx.db.prepare("UPDATE tasks SET reminder_sent_for = reminder_at WHERE id = ?").run(t.id);
     const before = (await phases(pid)).phases[0]!;
-    expect(before.endDate).toBe("2030-01-09");
-    const { task, batchId } = (await dup(t.id)).json() as Dup;
-    expect(task.dueDate).toBe("2030-01-12");
-    expect((await phases(pid)).phases[0]!.endDate).toBe("2030-01-12");
-    expect((await undo(batchId)).statusCode).toBe(200);
-    expect((await phases(pid)).phases[0]!.endDate).toBe("2030-01-12");
+    const { task } = (await dup(t.id)).json() as Dup;
+    expect(ctx.db.prepare("SELECT reminder_sent_for FROM tasks WHERE id = ?").pluck().get(task.id)).toBeNull();
+    expect((await phases(pid)).phases[0]).toMatchObject({ startDate: before.startDate, endDate: before.endDate });
   });
 
   it("one undo removes the copy, its sub-tasks and tags, and restores order", async () => {

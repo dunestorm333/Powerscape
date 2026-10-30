@@ -1,7 +1,7 @@
 import { defaultCalendar, type ProjectChangeDTO } from "@powerscape/shared";
 import { nowISO, type DB } from "../db/sqlite.js";
 import { writeAudit } from "./auditService.js";
-import { recomputePhaseEnd, writePhaseRow, writeTaskRow, type PhaseRow, type TaskRow } from "./phaseService.js";
+import { writePhaseRow, writeTaskRow, type PhaseRow, type TaskRow } from "./phaseService.js";
 
 const cal = defaultCalendar;
 
@@ -20,17 +20,6 @@ function shifted(value: string, days: number): string {
   return cal.addWorkingDays(value.slice(0, 10), days) + value.slice(10);
 }
 
-/** The task as it is after its project moved `days` working days. */
-function carriedTask(t: TaskRow, days: number, now: string): TaskRow {
-  const after: TaskRow = {
-    ...t,
-    start_date: shifted(t.start_date, days),
-    due_date: shifted(t.due_date, days),
-    updated_at: now,
-  };
-  return after;
-}
-
 /** What a set of project moves would carry along, without writing anything. */
 export function countCarried(db: DB, changes: readonly ProjectChangeDTO[]): CarryCount {
   let shiftedPhases = 0;
@@ -39,7 +28,7 @@ export function countCarried(db: DB, changes: readonly ProjectChangeDTO[]): Carr
     if (shiftDays(c) === 0) continue;
     shiftedPhases += db.prepare("SELECT COUNT(*) FROM project_phases WHERE project_id = ?").pluck().get(c.projectId) as number;
     shiftedTasks += db
-      .prepare("SELECT COUNT(*) FROM tasks WHERE project_id = ? AND status <> 'done'")
+      .prepare("SELECT COUNT(*) FROM tasks WHERE project_id = ? AND status <> 'done' AND reminder_at IS NOT NULL")
       .pluck()
       .get(c.projectId) as number;
   }
@@ -47,9 +36,9 @@ export function countCarried(db: DB, changes: readonly ProjectChangeDTO[]): Carr
 }
 
 /**
- * Moves each changed project's phases and open tasks by the same working days as the project
- * start, audited under the move's batch so one undo reverses everything. Phase ends are
- * re-derived from the tasks. Done tasks keep their dates.
+ * Moves each changed project's phases (start and end) and its open tasks' reminders by the same
+ * working days as the project start, audited under the move's batch so one undo reverses
+ * everything. Done tasks keep their reminders.
  */
 export function carryProjectContents(db: DB, userId: number, batchId: string, changes: readonly ProjectChangeDTO[]): CarryCount {
   const count: CarryCount = { shiftedPhases: 0, shiftedTasks: 0 };
@@ -58,21 +47,22 @@ export function carryProjectContents(db: DB, userId: number, batchId: string, ch
     if (days === 0) continue;
     const now = nowISO();
     const phases = db.prepare("SELECT * FROM project_phases WHERE project_id = ? ORDER BY id").all(c.projectId) as PhaseRow[];
-    const tasks = db.prepare("SELECT * FROM tasks WHERE project_id = ? AND status <> 'done' ORDER BY id").all(c.projectId) as TaskRow[];
+    const tasks = db
+      .prepare("SELECT * FROM tasks WHERE project_id = ? AND status <> 'done' AND reminder_at IS NOT NULL ORDER BY id")
+      .all(c.projectId) as TaskRow[];
     for (const t of tasks) {
-      const after = carriedTask(t, days, now);
+      const after: TaskRow = { ...t, reminder_at: shifted(t.reminder_at!, days), updated_at: now };
       writeTaskRow(db, after);
       writeAudit(db, userId, batchId, "task_updated", "task", t.id, t, after);
     }
     for (const p of phases) {
-      writePhaseRow(db, {
+      const after: PhaseRow = {
         ...p,
         start_date: shifted(p.start_date, days),
         end_date: p.end_date === null ? null : shifted(p.end_date, days),
         updated_at: now,
-      });
-      recomputePhaseEnd(db, p.id);
-      const after = db.prepare("SELECT * FROM project_phases WHERE id = ?").get(p.id);
+      };
+      writePhaseRow(db, after);
       writeAudit(db, userId, batchId, "phase_updated", "phase", p.id, p, after);
     }
     count.shiftedPhases += phases.length;

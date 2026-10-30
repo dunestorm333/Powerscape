@@ -32,7 +32,7 @@ export interface NewNotification {
 export interface NotifyOptions {
   /** The user whose action caused this; they already know, so they aren't notified. */
   exceptUserId?: number;
-  /** Timestamp to record (the overdue job passes its clock). Defaults to now. */
+  /** Timestamp to record (the reminder job passes its clock). Defaults to now. */
   createdAt?: string;
 }
 

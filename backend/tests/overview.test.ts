@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PhaseListDTO, SearchResultsDTO, TeamOverviewDTO } from "@powerscape/shared";
 import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
-import { workspaceToday } from "../src/services/workspaceTime.js";
+import { addDays } from "@powerscape/shared";
+import { workspaceNow, workspaceToday } from "../src/services/workspaceTime.js";
 
-const PAST = "2000-01-01";
-const FUTURE = "2999-01-01";
+const PAST = "2000-01-01T09:00";
+const FUTURE = "2999-01-01T09:00";
 
 let ctx: TestContext;
 type U = { cookie: string; id: number };
@@ -19,14 +20,14 @@ const find = (cookie: string, q: string) => get<SearchResultsDTO>(cookie, `/api/
 async function phaseOf(projectId: number) {
   return ((await get<PhaseListDTO>(ctx.admin, `/api/projects/${projectId}/phases`)).phases[0]!).id;
 }
-function addTask(projectId: number, phaseId: number, owner: number, title: string, status: string, due: string, parent?: number) {
+function addTask(projectId: number, phaseId: number, owner: number, title: string, status: string, reminder: string | null, parent?: number) {
   return Number(
     ctx.db
       .prepare(
-        `INSERT INTO tasks (project_id, phase_id, owner_id, title, status, start_date, due_date, parent_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO tasks (project_id, phase_id, owner_id, title, status, reminder_at, parent_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(projectId, phaseId, owner, title, status, PAST, due, parent ?? null).lastInsertRowid,
+      .run(projectId, phaseId, owner, title, status, reminder, parent ?? null).lastInsertRowid,
   );
 }
 const member = (projectId: number, userId: number) =>
@@ -58,17 +59,19 @@ describe("team overview", () => {
     expect((await ctx.app.inject({ method: "GET", url: "/api/search?q=a" })).statusCode).toBe(401);
   });
 
-  it("counts open, done and overdue per user, with sub-tasks, and lists idle users", async () => {
+  it("counts open, done and overdue (reminder reached) per user, with sub-tasks, and lists idle users", async () => {
     const parent = addTask(alpha, alphaPhase, ann.id, "p", "todo", FUTURE);
-    addTask(alpha, alphaPhase, ann.id, "sub", "in_progress", PAST, parent); // open + overdue
+    addTask(alpha, alphaPhase, ann.id, "sub", "in_progress", null, parent); // open; sub-tasks have no reminder
+    addTask(alpha, alphaPhase, ann.id, "late", "todo", PAST); // open + overdue
+    addTask(alpha, alphaPhase, ann.id, "none", "todo", null); // no reminder is never overdue
     addTask(alpha, alphaPhase, ann.id, "d", "done", PAST); // done is never overdue
     addTask(beta, betaPhase, ann.id, "b1", "review", FUTURE);
     addTask(alpha, alphaPhase, bob.id, "x", "todo", FUTURE);
     const { users } = await overview();
     const a = users.find((u) => u.userId === ann.id)!;
-    expect(a).toMatchObject({ displayName: "ann", openTasks: 3, doneTasks: 1, overdueTasks: 1 });
+    expect(a).toMatchObject({ displayName: "ann", openTasks: 5, doneTasks: 1, overdueTasks: 1 });
     expect(a.openByProject).toEqual([
-      { projectId: alpha, projectName: "Alpha", colorTag: expect.any(String), openTasks: 2 },
+      { projectId: alpha, projectName: "Alpha", colorTag: expect.any(String), openTasks: 4 },
       { projectId: beta, projectName: "Beta", colorTag: expect.any(String), openTasks: 1 },
     ]);
     expect(users.find((u) => u.userId === cy.id)).toMatchObject({ openTasks: 0, doneTasks: 0, openByProject: [] });
@@ -76,10 +79,14 @@ describe("team overview", () => {
     expect(users.map((u) => u.displayName)).toEqual(["ann", "bob", "Ada Admin", "cy"]);
   });
 
-  it("treats a task due today as not overdue", async () => {
-    addTask(alpha, alphaPhase, ann.id, "today", "todo", workspaceToday());
+  it("treats a reminder later today or tomorrow as not overdue, and one earlier today as overdue", async () => {
+    const now = workspaceNow();
+    // Offsets of a day keep this clear of the minute boundary.
+    addTask(alpha, alphaPhase, ann.id, "tomorrow", "todo", `${addDays(workspaceToday(), 1)}T00:00`);
+    addTask(alpha, alphaPhase, ann.id, "yesterday", "todo", `${addDays(workspaceToday(), -1)}T23:59`);
     const a = (await overview()).users.find((u) => u.userId === ann.id)!;
-    expect(a.overdueTasks).toBe(0);
+    expect(a.overdueTasks).toBe(1);
+    expect(now.length).toBe(16);
   });
 
   it("breaks project ties by name", async () => {
@@ -136,7 +143,7 @@ describe("search", () => {
         id: t,
         title: "Write ALPHA docs",
         status: "review",
-        dueDate: FUTURE,
+        reminderAt: FUTURE,
         projectId: alpha,
         projectName: "Alpha",
         phaseId: alphaPhase,

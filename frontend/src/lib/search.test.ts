@@ -4,8 +4,8 @@ import { debounce, flattenGroups, groupResults, moveIndex, targetFor } from "./s
 
 const results: SearchResultsDTO = {
   tasks: [
-    { id: 1, title: "Write spec", status: "todo", dueDate: "2026-11-01", projectId: 7, projectName: "Alpha", phaseId: 3, phaseName: "Design", isPersonal: false },
-    { id: 2, title: "Buy milk", status: "todo", dueDate: "2026-11-02", projectId: 99, projectName: "Personal", phaseId: 98, phaseName: "General", isPersonal: true },
+    { id: 1, title: "Write spec", status: "todo", reminderAt: "2026-11-01T09:00", projectId: 7, projectName: "Alpha", phaseId: 3, phaseName: "Design", isPersonal: false },
+    { id: 2, title: "Buy milk", status: "todo", reminderAt: null, projectId: 99, projectName: "Personal", phaseId: 98, phaseName: "General", isPersonal: true },
   ],
   tags: [],
   projects: [{ id: 7, name: "Alpha", colorTag: "#fff", status: "active" }],

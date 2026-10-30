@@ -1,6 +1,6 @@
 /**
  * Generates a database with sample data: users, projects with phases and dependencies, and
- * tasks across every quadrant and status (some due today or overdue). Every user's password is
+ * tasks across every quadrant and status (some with reminders today or in the past). Every user's password is
  * "Password123". Dates are relative to today, so the data always looks current.
  *
  *   npm run seed -w @powerscape/backend                   # ./data/sample.db
@@ -19,7 +19,7 @@ import { hashPassword, type UserRow } from "../src/services/authService.js";
 import { addDependency } from "../src/services/moveService.js";
 import { addPhaseDependency } from "../src/services/phaseDependencyService.js";
 import { createPhase } from "../src/services/phaseService.js";
-import { runOverdueCheck } from "../src/services/overdueJob.js";
+import { runReminderCheck } from "../src/services/reminderJob.js";
 import { addMember, createProject } from "../src/services/projectService.js";
 import { setProjectSubscriber, setTaskSubscriber } from "../src/services/subscriberService.js";
 import { createTask } from "../src/services/taskService.js";
@@ -65,14 +65,15 @@ const admin = ada.row;
 
 interface TaskSpec {
   title: string;
-  /** Working days from today. */
+  /** Working days from today: the span the task fills in its phase (the phase's dates are derived from them) ... */
   start: number;
+  /** ... and the working day (at 09:00) of its reminder, unless it is done. */
   due: number;
   owner: { id: number };
   status?: TaskStatus;
   quadrant?: Quadrant;
   description?: string;
-  /** Sub-tasks: a title and whether it is done. They take the parent's dates. */
+  /** Sub-tasks: a title and whether it is done. */
   subtasks?: { title: string; done?: boolean }[];
 }
 interface PhaseSpec {
@@ -124,8 +125,7 @@ function build(spec: ProjectSpec): { projectId: number; phaseIds: number[] } {
         ownerId: t.owner.id,
         status: t.status ?? "todo",
         quadrant: t.quadrant ?? "backlog",
-        startDate: day(t.start),
-        dueDate: day(t.due),
+        reminderAt: t.status === "done" ? null : `${day(t.due)}T09:00`,
       });
       for (const st of t.subtasks ?? []) {
         createTask(db, admin, projectId, {
@@ -136,6 +136,14 @@ function build(spec: ProjectSpec): { projectId: number; phaseIds: number[] } {
           status: st.done ? "done" : "todo",
         });
       }
+    }
+    // A phase has its own dates: here they span its tasks.
+    if (p.tasks.length > 0) {
+      db.prepare("UPDATE project_phases SET start_date = ?, end_date = ? WHERE id = ?").run(
+        day(Math.min(...p.tasks.map((t) => t.start))),
+        day(Math.max(...p.tasks.map((t) => t.due))),
+        id,
+      );
     }
   });
   // Chain consecutive phases (finish -> start), after the tasks so no dates are pushed.
@@ -316,8 +324,8 @@ setTaskSubscriber(db, admin, taskId(apollo.projectId, "Design review with stakeh
 setTaskSubscriber(db, admin, taskId(apollo.projectId, "Write the brief"), { userId: erin.id, isExcluded: true });
 
 // ---- Notifications ----
-// Tasks past their due date (e.g. "Write the brief") notify their owner, as the hourly job would.
-runOverdueCheck(db);
+// Tasks whose reminder has passed (e.g. "Write the brief") notify their owner, as the reminder job would.
+runReminderCheck(db);
 
 // ---- Summary ----
 

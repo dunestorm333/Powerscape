@@ -22,13 +22,7 @@ export type AuditAction =
   | "task_subscriber_added"
   | "task_subscriber_updated"
   | "task_subscriber_removed"
-  | "task_tags_updated"
-  | "task_link_group_created"
-  | "task_link_group_updated"
-  | "task_link_group_deleted"
-  | "task_card_status_created"
-  | "task_card_status_updated"
-  | "task_card_status_deleted";
+  | "task_tags_updated";
 
 export interface AuditRow {
   id: number;
@@ -48,7 +42,6 @@ type Kind = "create" | "update" | "delete";
 const COALESCED: Record<string, Record<Kind, AuditAction>> = {
   phase: { create: "phase_created", update: "phase_updated", delete: "phase_deleted" },
   task: { create: "task_created", update: "task_updated", delete: "task_deleted" },
-  task_link_group: { create: "task_link_group_created", update: "task_link_group_updated", delete: "task_link_group_deleted" },
   phase_dependency: { create: "phase_dependency_added", update: "phase_dependency_added", delete: "phase_dependency_removed" },
 };
 

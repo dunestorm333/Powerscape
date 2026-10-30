@@ -22,8 +22,6 @@ async function mkTask(projectId = pid, phaseId = general) {
   const res = await req("POST", `/api/projects/${projectId}/tasks`, ctx.admin, {
     phaseId,
     title: "T",
-    startDate: "2030-01-07",
-    dueDate: "2030-01-11",
   });
   if (res.statusCode !== 201) throw new Error(res.body);
   return (res.json() as TaskResultDTO).task;
@@ -253,8 +251,6 @@ describe("task subscribers", () => {
     const created = (await req("POST", `/api/projects/${pid}/tasks`, ctx.admin, {
       phaseId: general,
       title: "T",
-      startDate: "2030-01-07",
-      dueDate: "2030-01-11",
     })).json() as TaskResultDTO;
     await req("POST", `/api/tasks/${created.task.id}/subscribers`, ctx.admin, { userId: viewer.id, isExcluded: false, role: "cc" });
     expect((await undo(created.batchId)).statusCode).toBe(409);

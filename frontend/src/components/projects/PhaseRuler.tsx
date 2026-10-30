@@ -48,7 +48,7 @@ export function PhaseRuler({
               key={bar.phaseId}
               type="button"
               tabIndex={-1}
-              title={`${p.name}: ${p.endDate ? `${shortDate(p.startDate)} – ${shortDate(p.endDate)}` : `starts ${shortDate(p.startDate)}`}`}
+              title={`${p.name}: ${p.startDate && p.endDate ? `${shortDate(p.startDate)} – ${shortDate(p.endDate)}` : "no dates"}`}
               onClick={() => onSelect(bar.phaseId)}
               className="absolute overflow-hidden rounded-[4px] bg-indigo-500/25 text-left ring-1 ring-indigo-500/40 ring-inset hover:bg-indigo-500/35"
               style={{

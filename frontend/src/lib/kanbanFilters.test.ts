@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterTasks, hasActiveFilters, initialFilters, matchesCompletion, NO_FILTERS, splitHidden, toFullIndex, toggleId, type KanbanFilterable } from "./kanbanFilters";
+import { dimmedSections, filterTasks, hasActiveFilters, matchesFilters, initialFilters, matchesCompletion, NO_FILTERS, splitHidden, toFullIndex, toggleId, type KanbanFilterable } from "./kanbanFilters";
 
 const t = (status: KanbanFilterable["status"], tagIds: number[], ownerId?: number): KanbanFilterable => ({ status, tagIds, ownerId });
 const a = t("todo", [1], 10);
@@ -42,9 +42,10 @@ describe("kanban filters", () => {
 
 describe("splitHidden and toFullIndex", () => {
   const t = (id: number, status: "todo" | "done", tagIds: number[] = []) => ({ id, status, tagIds, ownerId: 1 });
-  const all = [t(1, "todo"), t(2, "done"), t(3, "todo"), t(4, "done")];
+  const card = (...tasks: ReturnType<typeof t>[]) => ({ id: tasks[0]!.id, tasks });
+  const all = [card(t(1, "todo")), card(t(2, "done")), card(t(3, "todo")), card(t(4, "done"))];
 
-  it("counts the tasks the filters hide", () => {
+  it("counts the cards the filters hide", () => {
     const open = splitHidden(all, { ...NO_FILTERS, completion: "open" });
     expect(open.visible.map((x) => x.id)).toEqual([1, 3]);
     expect(open.hidden).toBe(2);
@@ -55,7 +56,7 @@ describe("splitHidden and toFullIndex", () => {
     const visible = [all[0]!, all[2]!];
     expect(toFullIndex(all, visible, 0)).toBe(0);
     expect(toFullIndex(all, visible, 1)).toBe(2);
-    expect(toFullIndex(all, visible, 2)).toBe(3); // after the last visible task
+    expect(toFullIndex(all, visible, 2)).toBe(3); // after the last visible card
     expect(toFullIndex(all, visible, 99)).toBe(3);
   });
 
@@ -63,5 +64,34 @@ describe("splitHidden and toFullIndex", () => {
     expect(toFullIndex(all, all, 2)).toBe(2);
     expect(toFullIndex(all, all, -3)).toBe(0);
     expect(toFullIndex(all, [], 0)).toBe(4);
+  });
+
+  describe("stacked cards", () => {
+    const stacked = card(t(10, "todo", [1]), t(11, "done", [2]));
+    const cards = [card(t(1, "todo", [3])), stacked, card(t(20, "done", [2]))];
+
+    it("shows a card when either section matches", () => {
+      expect(splitHidden(cards, { ...NO_FILTERS, tagIds: [1] }).visible.map((x) => x.id)).toEqual([10]);
+      expect(splitHidden(cards, { ...NO_FILTERS, tagIds: [2] }).visible.map((x) => x.id)).toEqual([10, 20]);
+      expect(splitHidden(cards, { ...NO_FILTERS, completion: "done" }).visible.map((x) => x.id)).toEqual([10, 20]);
+    });
+
+    it("hides a stacked card only when neither section matches", () => {
+      const split = splitHidden(cards, { ...NO_FILTERS, tagIds: [3] });
+      expect(split.visible.map((x) => x.id)).toEqual([1]);
+      expect(split.hidden).toBe(2);
+    });
+
+    it("dims the section that doesn't match, and nothing without filters or on a single card", () => {
+      expect(dimmedSections(stacked, { ...NO_FILTERS, tagIds: [1] })).toEqual([false, true]);
+      expect(dimmedSections(stacked, { ...NO_FILTERS, completion: "done" })).toEqual([true, false]);
+      expect(dimmedSections(stacked, NO_FILTERS)).toEqual([false, false]);
+      expect(dimmedSections(cards[0]!, { ...NO_FILTERS, tagIds: [9] })).toEqual([false]);
+    });
+
+    it("matches a task against all three filters", () => {
+      expect(matchesFilters(t(1, "todo", [1]), { tagIds: [1], completion: "open", memberIds: [1] })).toBe(true);
+      expect(matchesFilters(t(1, "todo", [1]), { tagIds: [1], completion: "done", memberIds: [1] })).toBe(false);
+    });
   });
 });

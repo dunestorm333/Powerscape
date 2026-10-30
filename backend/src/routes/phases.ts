@@ -16,14 +16,12 @@ import {
   deleteTask,
   duplicateTask,
   getTask,
-  linkedDuplicateTask,
-  unlinkTask,
   listProjectTasks,
   listPinnedTasks,
   listTasks,
-  previewTaskDates,
   updateTask,
 } from "../services/taskService.js";
+import { stackDuplicate, unstackTask } from "../services/stackService.js";
 
 function parseId(value: string): number {
   const id = Number(value);
@@ -90,10 +88,6 @@ export function phaseRoutes(app: FastifyInstance, { db }: { db: DB }): void {
 
   // ---- Tasks ----
 
-  app.post<{ Params: { id: string } }>("/api/tasks/:id/dates/preview", async (req) =>
-    previewTaskDates(db, requireUser(req), parseId(req.params.id), req.body),
-  );
-
   app.get<{ Params: { projectId: string } }>("/api/projects/:projectId/tasks", async (req) =>
     listProjectTasks(db, requireUser(req), parseId(req.params.projectId)),
   );
@@ -122,14 +116,14 @@ export function phaseRoutes(app: FastifyInstance, { db }: { db: DB }): void {
     return result;
   });
 
-  app.post<{ Params: { id: string } }>("/api/tasks/:id/linked-duplicate", async (req, reply) => {
-    const result = linkedDuplicateTask(db, requireUser(req), parseId(req.params.id), req.body ?? {});
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/stack", async (req, reply) => {
+    const result = stackDuplicate(db, requireUser(req), parseId(req.params.id));
     reply.code(201);
     return result;
   });
 
-  app.post<{ Params: { id: string } }>("/api/tasks/:id/unlink", async (req) =>
-    unlinkTask(db, requireUser(req), parseId(req.params.id)),
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/unstack", async (req) =>
+    unstackTask(db, requireUser(req), parseId(req.params.id)),
   );
 
   app.delete<{ Params: { id: string } }>("/api/tasks/:id", async (req) =>
