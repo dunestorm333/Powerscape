@@ -1604,6 +1604,26 @@ dragging phases on the roadmap is turned off.
 **Deliverable**: A project's phase dates are pinned together on one Schedule calendar instead of
 per-phase date fields or dragging on the roadmap.
 
+### Phase 4.7: Reopening a sub-task reopens its Done task (short, between Phases 4.6 and 5)
+
+A task that was marked Done stays Done today when one of its sub-tasks is unticked again. This phase
+makes the task fall back to Review so it can't sit complete with open work under it.
+
+- [x] Auto-revert: when a task's status is Done and one of its sub-tasks is set back to To do (or a
+      new open sub-task is added to it), the task's status changes to Review in the same step.
+      A task that is not Done is left alone. The revert applies wherever the sub-task is
+      toggled (task card, sub-task sheet, focus view) and to every stacked personal-board card
+      whose own status is Done and which carries that sub-task, each reverting independently
+- [x] Undo: the sub-task change and the task's revert are one undoable step, so undo restores both
+      the sub-task and the Done status
+- [x] Feedback: the status slider moves back to Review straight away, with no extra confirmation
+- [x] Tests: unticking a sub-task of a Done task reverts it to Review; adding an open sub-task to a
+      Done task does too; non-Done tasks keep their status; unticking on a task whose other
+      sub-tasks are all Done still reverts; per-card statuses on stacked cards revert only for
+      cards that were Done; undo restores both; the status change is returned to the client
+
+**Deliverable**: A task marked Done drops back to Review as soon as one of its sub-tasks is reopened.
+
 ### Phase 5: Microsoft Entra SSO
 
 - [ ] Register app in Entra (client ID, tenant ID, redirect URI)
@@ -1711,6 +1731,9 @@ per-phase date fields or dragging on the roadmap.
 
 ## 14. Decisions
 
+- **2026-10-30 — Reopening a sub-task sends a Done task back to Review (Phase 4.7).** Assumed:
+  the revert also fires when an open sub-task is added to a Done task, and it is one undoable step
+  with the sub-task change.
 - **2026-10-30 — One Schedule calendar replaces per-phase date fields (Phase 4.6).** A project's
   phase dates are pinned together on one scrolling calendar of the whole project, opened from the
   project header and saved as one undoable step; the per-phase dates dialog and the new-phase

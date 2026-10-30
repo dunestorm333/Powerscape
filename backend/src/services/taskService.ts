@@ -55,6 +55,14 @@ export interface TaskDeleteResult extends PhaseScheduleResult {
 // Re-exported for the callers that used to import them from here.
 export { applySiblingOrder, ownerOk, planOrder, saveTask } from "./taskCore.js";
 
+/** A Done task that gains an open sub-task (or has one reopened) falls back to Review. */
+function reopenDoneParent(db: DB, userId: number, batchId: string, parentId: number | null): void {
+  if (parentId === null) return;
+  const parent = getTaskRow(db, parentId);
+  if (parent.status !== "done") return;
+  saveTask(db, userId, batchId, parent, { status: "review", ...completionPatch(parent, { status: "review" }) });
+}
+
 const fresh = (row: TaskRow): TaskRow => ({ ...row, id: null as unknown as number });
 
 export function createTask(db: DB, user: UserRow, projectId: number, input: unknown): TaskResultDTO {
@@ -108,6 +116,10 @@ export function createTask(db: DB, user: UserRow, projectId: number, input: unkn
       const mirror = planOrder(db, partner.phase_id, null, undefined, partner.id);
       const twin = insertAuditedTask(db, user.id, batchId, { ...base, parent_id: partner.id, order_index: mirror.at, status: "todo", completed_at: null, twin_id: created.id });
       created = saveTask(db, user.id, batchId, created, { twin_id: twin.id });
+    }
+    if (data.status === "todo") {
+      reopenDoneParent(db, user.id, batchId, parent?.id ?? null);
+      reopenDoneParent(db, user.id, batchId, partner?.id ?? null);
     }
     applySiblingOrder(db, user.id, batchId, moves);
     // A new open task in a completed phase re-blocks its successors.
@@ -165,7 +177,9 @@ export function duplicateTask(db: DB, user: UserRow, taskId: number): TaskResult
         applySiblingOrder(db, user.id, batchId, mirror.moves);
         saveTask(db, user.id, batchId, twinCopy, { twin_id: copy.id });
         copy = saveTask(db, user.id, batchId, copy, { twin_id: twinCopy.id });
+        reopenDoneParent(db, user.id, batchId, twin.parent_id);
       }
+      reopenDoneParent(db, user.id, batchId, original.parent_id);
     }
     applySiblingOrder(db, user.id, batchId, moves);
     const result = completePhaseWrite(w, { touched: [original.phase_id] });
@@ -255,6 +269,9 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
     } else if (order && partner) {
       saveTask(db, user.id, batchId, getTaskRow(db, partner.id), { order_index: order.at + 1 });
     }
+
+    // Reopening a sub-task sends its Done task back to Review.
+    if (isSub && before.status === "done" && status === "todo") reopenDoneParent(db, user.id, batchId, before.parent_id);
 
     // Replicated sub-task edits: the other section's twin follows (but keeps its own status).
     if (twin) {

@@ -457,6 +457,52 @@ describe("sub-tasks", () => {
     expect((await all()).map((t) => [t.id, t.parentId]).sort()).toEqual([[parent.id, null], [c1.id, parent.id], [c2.id, parent.id]].sort());
   });
 
+  describe("reopening a sub-task of a Done task", () => {
+    const patch = (id: number, payload: Record<string, unknown>) => as(ctx, ctx.admin, { method: "PATCH", url: `/api/tasks/${id}`, payload });
+    const status = async (id: number) => (await all()).find((t) => t.id === id)!.status;
+    const doneParent = async () => {
+      const parent = (await mkTask(general)).task;
+      const a = ((await (await sub(parent.id, { title: "A", status: "done" })).json()) as TaskResultDTO).task;
+      const b = ((await (await sub(parent.id, { title: "B", status: "done" })).json()) as TaskResultDTO).task;
+      expect((await patch(parent.id, { status: "done" })).statusCode).toBe(200);
+      return { parent, a, b };
+    };
+
+    it("unticking a sub-task sends the Done task back to Review, even if others stay done", async () => {
+      const { parent, a, b } = await doneParent();
+      expect((await patch(a.id, { status: "todo" })).statusCode).toBe(200);
+      expect(await status(parent.id)).toBe("review");
+      expect(await status(b.id)).toBe("done");
+      expect((await all()).find((t) => t.id === parent.id)!.completedAt).toBeNull();
+    });
+
+    it("adding or duplicating an open sub-task does the same", async () => {
+      const first = await doneParent();
+      await sub(first.parent.id, { title: "New" });
+      expect(await status(first.parent.id)).toBe("review");
+      const second = await doneParent();
+      expect((await as(ctx, ctx.admin, { method: "POST", url: `/api/tasks/${second.a.id}/duplicate` })).statusCode).toBe(201);
+      expect(await status(second.parent.id)).toBe("review");
+    });
+
+    it("leaves a task that is not Done alone", async () => {
+      const parent = (await mkTask(general)).task;
+      const a = ((await (await sub(parent.id, { title: "A", status: "done" })).json()) as TaskResultDTO).task;
+      await patch(parent.id, { status: "in_progress" });
+      await patch(a.id, { status: "todo" });
+      expect(await status(parent.id)).toBe("in_progress");
+    });
+
+    it("undoes the sub-task and the revert together", async () => {
+      const { parent, a } = await doneParent();
+      const { batchId } = (await patch(a.id, { status: "todo" })).json() as TaskResultDTO;
+      const undo = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${batchId}/undo` });
+      expect(undo.statusCode).toBe(200);
+      expect(await status(a.id)).toBe("done");
+      expect(await status(parent.id)).toBe("done");
+    });
+  });
+
   it("deleting a sub-task leaves its siblings in order", async () => {
     const parent = (await mkTask(general)).task;
     const c1 = ((await (await sub(parent.id)).json()) as TaskResultDTO).task;

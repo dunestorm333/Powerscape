@@ -207,6 +207,11 @@ function optimisticTaskEdit(taskId: number, input: TaskUpdateInput) {
     // Reminder edits and the like only touch the task; a dock drop's quadrant and owner reach both sections.
     const patch: Partial<TaskDTO> = { ...fields };
     let next = applyToStack ? patchStack(list, taskId, patch) : patchTask(list, taskId, patch);
+    // Reopening a sub-task sends a Done parent back to Review.
+    if (current.parentId !== null && current.status === "done" && input.status === "todo") {
+      const parent = list.tasks.find((t) => t.id === current.parentId);
+      if (parent?.status === "done") next = patchTask(next, parent.id, { status: "review" });
+    }
     if (phaseId !== undefined || orderIndex !== undefined) {
       next = moveTaskInList(next, taskId, phaseId ?? current.phaseId, orderIndex ?? Number.MAX_SAFE_INTEGER);
     }
