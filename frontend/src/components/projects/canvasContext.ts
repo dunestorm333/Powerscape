@@ -56,6 +56,10 @@ export interface CanvasApi {
   stackTask: (task: TaskDTO) => void;
   /** Splits a stacked card into two adjacent cards; shows an Undo toast. */
   unstackTask: (task: TaskDTO) => void;
+  /** Parent tasks whose sub-task list is folded away. */
+  collapsedSubtasks: ReadonlySet<number>;
+  /** Folds or unfolds one task's sub-tasks. */
+  toggleSubtasks: (taskId: number) => void;
   /** Opens the task detail sheet. */
   openTask: (task: TaskDTO) => void;
   /** Deletes after a confirmation, unless `confirmed`; `onFailed` runs if it could not be deleted. */

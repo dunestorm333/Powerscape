@@ -1,5 +1,5 @@
 import { QUADRANT_LABELS, QUADRANTS, type TaskDTO } from "@powerscape/shared";
-import { ArrowDown, ArrowRight, ArrowUp, Bell, Copy, Ellipsis, GripVertical, KanbanSquare, Layers, Layers2, Milestone, Pencil, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, ArrowDown, ArrowRight, ArrowUp, Bell, Copy, Ellipsis, GripVertical, KanbanSquare, Layers, Layers2, Milestone, Pencil, Trash2 } from "lucide-react";
 import { dimmedSections } from "../../lib/kanbanFilters";
 import { formatReminder } from "../../lib/reminder";
 import type { Card } from "../../lib/phaseCanvas";
@@ -147,6 +147,7 @@ function TaskSection({
   subtasks?: TaskDTO[];
 }) {
   const c = useCanvas();
+  const folded = subtasks.length > 0 && c.collapsedSubtasks.has(task.id);
   const { data: allTags = [] } = useTags();
   const tags = resolveTags(task.tagIds, allTags);
   const done = task.status === "done";
@@ -263,13 +264,24 @@ function TaskSection({
       {(subtasks.length > 0 || c.canEdit) && (
         <div className={`border-t border-zinc-700 py-1.5 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"}`}>
           {subtasks.length > 0 && (
+            <button
+              type="button"
+              aria-expanded={!folded}
+              onClick={() => c.toggleSubtasks(task.id)}
+              className="mb-0.5 flex items-center gap-1 rounded text-xs text-zinc-400 hover:text-zinc-200"
+            >
+              {folded ? <ChevronRight size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
+              Sub-tasks ({subtasks.filter((s) => s.status === "done").length}/{subtasks.length})
+            </button>
+          )}
+          {subtasks.length > 0 && !folded && (
             <ul aria-label={`Sub-tasks of ${task.title}`} className="space-y-0.5">
               {subtasks.map((sub) => (
                 <SubtaskRow key={sub.id} task={sub} blocked={blocked} />
               ))}
             </ul>
           )}
-          <AddSubtaskRow parent={task} />
+          {!folded && <AddSubtaskRow parent={task} />}
         </div>
       )}
     </div>

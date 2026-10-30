@@ -1,6 +1,6 @@
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { defaultCalendar, QUADRANT_LABELS, type PhaseDTO, type PhaseMoveInput, type ProjectDetailDTO, type Quadrant, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
-import { Plus } from "lucide-react";
+import { ChevronsDownUp, ChevronsUpDown, Plus } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/client";
@@ -104,6 +104,7 @@ export function PhaseCanvas({
   const [roadmapping, setRoadmapping] = useState<TaskDTO | null>(null);
   const [deleting, setDeleting] = useState<PhaseDTO | null>(null);
   const [addingPhase, setAddingPhase] = useState(false);
+  const [collapsedSubtasks, setCollapsedSubtasks] = useState<ReadonlySet<number>>(new Set());
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
@@ -133,6 +134,8 @@ export function PhaseCanvas({
     }
     return { visible, hidden };
   }, [groups, filters]);
+  const parentIds = useMemo(() => [...new Set(tasks.filter((t) => t.parentId !== null).map((t) => t.parentId!))], [tasks]);
+  const allCollapsed = parentIds.length > 0 && parentIds.every((id) => collapsedSubtasks.has(id));
   const owners = useMemo(() => {
     const options = ownerOptions(detail.members, subscribers);
     // A personal board belongs to its owner alone.
@@ -244,6 +247,13 @@ export function PhaseCanvas({
       setDrop(null);
     },
     findTask: (id) => tasks.find((t) => t.id === id),
+    collapsedSubtasks,
+    toggleSubtasks: (id) =>
+      setCollapsedSubtasks((prev) => {
+        const next = new Set(prev);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      }),
     filters,
     chain,
     chainTargets: linkTargets,
@@ -398,7 +408,19 @@ export function PhaseCanvas({
       >
         <div className="shrink-0 space-y-3 px-6 pt-4 pb-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <KanbanFilters value={filters} onChange={onFiltersChange} members={personal ? undefined : owners} />
+            <div className="flex flex-wrap items-center gap-2">
+              <KanbanFilters value={filters} onChange={onFiltersChange} members={personal ? undefined : owners} />
+              {parentIds.length > 0 && (
+                <Button
+                  variant="ghost"
+                  aria-pressed={allCollapsed}
+                  onClick={() => setCollapsedSubtasks(allCollapsed ? new Set() : new Set(parentIds))}
+                >
+                  {allCollapsed ? <ChevronsUpDown size={14} aria-hidden /> : <ChevronsDownUp size={14} aria-hidden />}
+                  {allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}
+                </Button>
+              )}
+            </div>
             {canEdit && (
               <Button
                 variant="ghost"
