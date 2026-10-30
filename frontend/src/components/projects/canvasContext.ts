@@ -67,8 +67,8 @@ export interface CanvasApi {
   /** Resolves "cancelled" when the user backs out of the shift confirmation. */
   createTask: (input: TaskCreateInput) => Promise<ShiftOutcome>;
   renamePhase: (phase: PhaseDTO, name: string) => void;
-  /** Opens the dialog to set a phase's start and end date. */
-  editPhaseDates: (phase: PhaseDTO) => void;
+  /** Opens the project's Schedule dialog, where every phase's dates are set. */
+  openSchedule: () => void;
   /** The Kanban filters, which dim the section of a stacked card that doesn't match. */
   filters: KanbanFilterState;
   /** Moves a phase to `index` in the order. */

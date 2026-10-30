@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, createWorkingCalendar, daysBetween, isValidDate, isValidDateTime, predictEndDate, shiftDateTime } from "./calendar.js";
+import { addDays, createWorkingCalendar, daysBetween, isValidDate, isValidDateTime, predictEndDate, shiftDateTime, snapToMondayOrFriday } from "./calendar.js";
 
 // 2026-01-05 is a Monday.
 const cal = createWorkingCalendar();
@@ -66,5 +66,28 @@ describe("local date and time", () => {
     expect(shiftDateTime("2026-01-09T16:45", 1, cal)).toBe("2026-01-12T16:45");
     expect(shiftDateTime("2026-01-12T08:00", -1, cal)).toBe("2026-01-09T08:00");
     expect(shiftDateTime("2026-01-12T08:00", 0, cal)).toBe("2026-01-12T08:00");
+  });
+});
+
+describe("reminders landing on a weekend", () => {
+  // 2026-01-09 is a Friday; a seven-day week lets a shift land on Saturday or Sunday.
+  const sevenDays = createWorkingCalendar({ workingWeekdays: [0, 1, 2, 3, 4, 5, 6] });
+
+  it("snaps a Saturday to the Friday before and a Sunday to the Monday after", () => {
+    expect(snapToMondayOrFriday("2026-01-10")).toBe("2026-01-09");
+    expect(snapToMondayOrFriday("2026-01-11")).toBe("2026-01-12");
+    expect(snapToMondayOrFriday("2026-01-12")).toBe("2026-01-12");
+    expect(snapToMondayOrFriday("2026-01-07")).toBe("2026-01-07");
+  });
+
+  it("applies when a moved reminder lands on a weekend, keeping its time", () => {
+    expect(shiftDateTime("2026-01-09T16:45", 1, sevenDays)).toBe("2026-01-09T16:45");
+    expect(shiftDateTime("2026-01-09T16:45", 2, sevenDays)).toBe("2026-01-12T16:45");
+    expect(shiftDateTime("2026-01-12T08:00", -1, sevenDays)).toBe("2026-01-12T08:00"); // Sunday -> Monday
+    expect(shiftDateTime("2026-01-12T08:00", -2, sevenDays)).toBe("2026-01-09T08:00"); // Saturday -> Friday
+  });
+
+  it("leaves weekday landings alone", () => {
+    expect(shiftDateTime("2026-01-07T09:00", 2, cal)).toBe("2026-01-09T09:00");
   });
 });

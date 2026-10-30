@@ -228,3 +228,62 @@ export function shiftDependentPhases(
   const reminderChanges = phaseChanges.flatMap((c) => reminderChangesFor(tasks, c.phaseId, c.shiftDays, cal));
   return { phaseChanges, reminderChanges };
 }
+
+/** A phase's dates as set in one go (the project's Schedule dialog). */
+export interface PhaseDateEdit {
+  id: PhaseId;
+  startDate: ISODate;
+  endDate: ISODate;
+}
+
+/**
+ * Sets every edited phase to its dates exactly as given (a no-op edit is dropped) and pushes the
+ * phases that wait on them later where a finish -> start dependency is now violated. Edited
+ * phases carry their tasks' reminders by the working days their start moved; pushed phases carry
+ * theirs. The result lists the edited phases first, then the pushed ones. A pushed phase that was
+ * itself edited means the edits break a dependency among themselves: it is listed in `blocked`
+ * with the earliest start its predecessors allow, and callers refuse the save.
+ */
+export function previewPhaseSchedule(
+  edits: readonly PhaseDateEdit[],
+  phases: readonly SchedulablePhase[],
+  tasks: readonly SchedulableTask[],
+  dependencies: readonly PhaseDependency[],
+  cal: WorkingCalendar,
+): PhaseShiftResult & { blocked: { phaseId: PhaseId; earliestStart: ISODate }[] } {
+  const byId = new Map(phases.map((p) => [p.id, p]));
+  const changed = new Map<PhaseId, PhaseDateEdit>();
+  for (const e of edits) {
+    const p = byId.get(e.id);
+    if (!p) throw new Error(`Unknown phase ${e.id}`);
+    if (p.startDate !== e.startDate || p.endDate !== e.endDate) changed.set(e.id, e);
+  }
+
+  const edited: PhaseDateChange[] = [...changed.values()].map((e) => {
+    const p = byId.get(e.id)!;
+    return {
+      phaseId: e.id,
+      oldStart: p.startDate,
+      oldEnd: p.endDate,
+      newStart: e.startDate,
+      newEnd: e.endDate,
+      shiftDays: cal.workingDaysBetween(p.startDate, e.startDate),
+    };
+  });
+  const withEdits = phases.map((p) => {
+    const e = changed.get(p.id);
+    return e ? { id: p.id, startDate: e.startDate, endDate: e.endDate } : p;
+  });
+  const pushed = shiftDependentPhases([...changed.keys()], withEdits, tasks, dependencies, cal);
+
+  const blocked = pushed.phaseChanges.filter((c) => changed.has(c.phaseId)).map((c) => ({ phaseId: c.phaseId, earliestStart: c.newStart }));
+  const dependents = pushed.phaseChanges.filter((c) => !changed.has(c.phaseId));
+  return {
+    phaseChanges: [...edited, ...dependents],
+    reminderChanges: [
+      ...edited.flatMap((c) => reminderChangesFor(tasks, c.phaseId, c.shiftDays, cal)),
+      ...pushed.reminderChanges.filter((r) => !changed.has(tasks.find((t) => t.id === r.taskId)!.phaseId)),
+    ],
+    blocked,
+  };
+}

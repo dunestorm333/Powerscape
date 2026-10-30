@@ -47,7 +47,7 @@ export function ShiftConfirmDialog({
                 <li key={r.phaseId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2">
                   <span className="min-w-0 truncate font-medium">
                     {r.name}
-                    {r.isSubject && <span className="ml-1.5 text-xs font-normal text-zinc-500">(the phase you moved)</span>}
+                    {r.isSubject && <span className="ml-1.5 text-xs font-normal text-zinc-500">({kind === "schedule" ? "set by you" : "the phase you moved"})</span>}
                   </span>
                   <span className="flex shrink-0 items-center gap-2 text-xs text-zinc-400 tabular-nums">
                     <span>

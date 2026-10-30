@@ -64,9 +64,20 @@ export function datePart(value: LocalDateTime): ISODate {
   return value.slice(0, 10);
 }
 
-/** A local date and time moved by `days` working days, keeping its time of day. */
+/** A Saturday becomes the Friday before it and a Sunday the Monday after it; other days stay. */
+export function snapToMondayOrFriday(date: ISODate): ISODate {
+  const day = weekday(date);
+  if (day === 6) return addDays(date, -1);
+  if (day === 0) return addDays(date, 1);
+  return date;
+}
+
+/**
+ * A reminder moved by `days` working days, keeping its time of day. A reminder never lands on a
+ * weekend: if the result does, it goes to the nearest Monday or Friday.
+ */
 export function shiftDateTime(value: LocalDateTime, days: number, cal: WorkingCalendar): LocalDateTime {
-  return `${cal.addWorkingDays(datePart(value), days)}${value.slice(10)}`;
+  return `${snapToMondayOrFriday(cal.addWorkingDays(datePart(value), days))}${value.slice(10)}`;
 }
 
 export function addDays(date: ISODate, days: number): ISODate {

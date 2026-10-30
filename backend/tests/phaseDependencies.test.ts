@@ -401,6 +401,131 @@ describe("moving phases through phase dependencies", () => {
   });
 });
 
+describe("scheduling several phases at once", () => {
+  let B: number;
+  let C: number;
+  let a1: TaskDTO;
+  let b1: TaskDTO;
+  let c1: TaskDTO;
+  const schedule = (phases: { id: number; startDate: string; endDate: string }[], cookie = ctx.admin, projectId = pid) =>
+    post(`/api/projects/${projectId}/phases/schedule`, { phases }, cookie);
+  const preview = (phases: { id: number; startDate: string; endDate: string }[], cookie = ctx.admin, projectId = pid) =>
+    post(`/api/projects/${projectId}/phases/schedule/preview`, { phases }, cookie);
+
+  beforeEach(async () => {
+    B = await mkPhase("B", "2030-01-14"); // Mon 14 .. Fri 18
+    C = await mkPhase("C", "2030-01-21"); // Mon 21 .. Fri 25
+    a1 = (await mkTask(A, { reminderAt: "2030-01-11T09:00" })).task;
+    b1 = (await mkTask(B, { reminderAt: "2030-01-18T15:30" })).task;
+    c1 = (await mkTask(C, { reminderAt: "2030-01-22T09:00" })).task;
+  });
+
+  it("applies every date as entered, moves reminders with their phases, and undoes in one step", async () => {
+    const before = await dates();
+    const edits = [
+      { id: A, startDate: "2030-01-08", endDate: "2030-01-10" },
+      { id: C, startDate: "2030-01-23", endDate: "2030-01-30" },
+    ];
+    const planned = (await preview(edits)).json() as PhaseMoveResult;
+    expect(await dates()).toEqual(before);
+
+    const res = await schedule(edits);
+    expect(res.statusCode).toBe(200);
+    const applied = res.json() as PhaseMoveResult & { batchId: string };
+    expect(applied.phaseChanges).toEqual(planned.phaseChanges);
+    expect(applied.phaseChanges.map((c) => c.phaseId)).toEqual([A, C]);
+    expect(await phase(A)).toMatchObject({ startDate: "2030-01-08", endDate: "2030-01-10" });
+    expect(await phase(B)).toMatchObject({ startDate: "2030-01-14", endDate: "2030-01-18" });
+    expect(await phase(C)).toMatchObject({ startDate: "2030-01-23", endDate: "2030-01-30" });
+    expect(await task(a1.id)).toMatchObject({ reminderAt: "2030-01-14T09:00" });
+    expect(await task(c1.id)).toMatchObject({ reminderAt: "2030-01-24T09:00" });
+    expect(await task(b1.id)).toMatchObject({ reminderAt: "2030-01-18T15:30" });
+
+    const undone = await undo(applied.batchId);
+    expect(undone.statusCode).toBe(200);
+    expect(await dates()).toEqual(before);
+    expect(await task(c1.id)).toMatchObject({ reminderAt: "2030-01-22T09:00" });
+    expect((await undo((undone.json() as { batchId: string }).batchId)).statusCode).toBe(200);
+    expect(await phase(C)).toMatchObject({ startDate: "2030-01-23", endDate: "2030-01-30" });
+  });
+
+  it("pushes only the phases that wait on an edited one, and never an edited phase", async () => {
+    await link(B, A);
+    await link(C, B);
+    const res = (await (await schedule([{ id: A, startDate: "2030-01-07", endDate: "2030-01-16" }])).json()) as PhaseMoveResult;
+    expect(res.phaseChanges.map((c) => c.phaseId)).toEqual([A, B, C]);
+    expect(await phase(B)).toMatchObject({ startDate: "2030-01-17", endDate: "2030-01-23" });
+    expect(await phase(C)).toMatchObject({ startDate: "2030-01-24", endDate: "2030-01-30" });
+    // A phase edited in the same save keeps its dates when they already satisfy the dependency.
+    const again = await schedule([
+      { id: A, startDate: "2030-01-07", endDate: "2030-01-18" },
+      { id: B, startDate: "2030-01-22", endDate: "2030-01-25" },
+    ]);
+    expect(again.statusCode).toBe(200);
+    expect(await phase(B)).toMatchObject({ startDate: "2030-01-22", endDate: "2030-01-25" });
+  });
+
+  it("refuses edits that break a dependency between the edited phases, naming the earliest start", async () => {
+    await link(B, A);
+    const before = await dates();
+    const refused = await schedule([
+      { id: A, startDate: "2030-01-07", endDate: "2030-01-16" },
+      { id: B, startDate: "2030-01-14", endDate: "2030-01-17" },
+    ]);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().details).toMatchObject({ earliestStart: "2030-01-17" });
+    expect((await preview([
+      { id: A, startDate: "2030-01-07", endDate: "2030-01-16" },
+      { id: B, startDate: "2030-01-14", endDate: "2030-01-17" },
+    ])).statusCode).toBe(409);
+    expect(await dates()).toEqual(before);
+  });
+
+  it("flags a phase now ending after the project, and extends the project start for an earlier phase", async () => {
+    const late = (await (await schedule([{ id: C, startDate: "2030-03-25", endDate: "2030-04-05" }])).json()) as PhaseMoveResult;
+    expect(late.exceedsProjectEnd).toBe(true);
+    const early = (await (await schedule([{ id: A, startDate: "2030-01-02", endDate: "2030-01-11" }])).json()) as PhaseMoveResult & {
+      projectStartChange: unknown;
+    };
+    expect(early.projectStartChange).toEqual({ oldStart: "2030-01-07", newStart: "2030-01-02" });
+  });
+
+  it("does nothing for dates that already match", async () => {
+    const res = (await (await schedule([{ id: A, startDate: "2030-01-07", endDate: "2030-01-11" }])).json()) as PhaseMoveResult;
+    expect(res.phaseChanges).toEqual([]);
+  });
+
+  it("validates the body and treats other projects' phases as not found", async () => {
+    const other = await createProject(ctx, ctx.admin, "Beta", "2030-01-07", "2030-03-29");
+    const X = (await list(other)).phases[0]!.id;
+    expect((await post(`/api/projects/${pid}/phases/schedule`, {})).statusCode).toBe(400);
+    expect((await schedule([])).statusCode).toBe(400);
+    expect((await schedule([{ id: A, startDate: "2030-01-10", endDate: "2030-01-09" }])).statusCode).toBe(400);
+    expect((await schedule([
+      { id: A, startDate: "2030-01-07", endDate: "2030-01-09" },
+      { id: A, startDate: "2030-01-07", endDate: "2030-01-10" },
+    ])).statusCode).toBe(400);
+    expect((await post(`/api/projects/${pid}/phases/schedule`, { phases: [{ id: A, startDate: "2030-01-07", endDate: "2030-01-09", name: "x" }] })).statusCode).toBe(400);
+    expect((await schedule([{ id: X, startDate: "2030-01-07", endDate: "2030-01-09" }])).statusCode).toBe(404);
+    expect((await schedule([{ id: 999, startDate: "2030-01-07", endDate: "2030-01-09" }])).statusCode).toBe(404);
+  });
+
+  it("enforces roles: viewers and outsiders can neither preview nor save", async () => {
+    const viewer = await createUser(ctx, "v@example.com");
+    const outsider = await createUser(ctx, "o@example.com");
+    await post(`/api/projects/${pid}/members`, { userId: viewer.id, role: "viewer" });
+    const edits = [{ id: A, startDate: "2030-01-08", endDate: "2030-01-10" }];
+    for (const [cookie, code] of [
+      [viewer.cookie, 403],
+      [outsider.cookie, 404],
+    ] as const) {
+      expect((await preview(edits, cookie)).statusCode).toBe(code);
+      expect((await schedule(edits, cookie)).statusCode).toBe(code);
+    }
+    expect((await phase(A)).startDate).toBe("2030-01-07");
+  });
+});
+
 describe("deleting a phase with dependencies", () => {
   it("removes its links with it and undo restores the phase and its links", async () => {
     const B = await mkPhase("B", "2030-01-14");

@@ -9,6 +9,8 @@ import {
   addPhaseDependency,
   movePhase,
   previewPhaseShift,
+  previewPhaseSchedulePlan,
+  schedulePhases,
   removePhaseDependency,
 } from "../services/phaseDependencyService.js";
 import {
@@ -51,6 +53,14 @@ export function phaseRoutes(app: FastifyInstance, { db }: { db: DB }): void {
 
   app.post<{ Params: { projectId: string } }>("/api/projects/:projectId/phases/reorder", async (req) =>
     reorderPhases(db, requireUser(req), parseId(req.params.projectId), req.body),
+  );
+
+  app.post<{ Params: { projectId: string } }>("/api/projects/:projectId/phases/schedule/preview", async (req) =>
+    previewPhaseSchedulePlan(db, requireUser(req), parseId(req.params.projectId), req.body),
+  );
+
+  app.post<{ Params: { projectId: string } }>("/api/projects/:projectId/phases/schedule", async (req) =>
+    schedulePhases(db, requireUser(req), parseId(req.params.projectId), req.body),
   );
 
   app.patch<{ Params: { id: string } }>("/api/phases/:id", async (req) =>

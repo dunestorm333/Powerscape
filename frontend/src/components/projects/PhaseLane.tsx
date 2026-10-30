@@ -238,9 +238,9 @@ export function PhaseLane({
               c.canEdit ? (
                 <button
                   type="button"
-                  onClick={() => c.editPhaseDates(phase)}
+                  onClick={c.openSchedule}
                   className="mt-0.5 flex items-center gap-1 rounded text-xs text-zinc-400 tabular-nums hover:text-indigo-300"
-                  title="Set the phase's start and end date"
+                  title="Open the project's schedule to set phase dates"
                 >
                   <CalendarRange size={11} aria-hidden /> {dates}
                 </button>
@@ -264,7 +264,7 @@ export function PhaseLane({
                     setRenaming(true);
                   },
                 },
-                ...(c.personal ? [] : [{ label: "Edit dates…", icon: <CalendarRange size={14} />, onSelect: () => c.editPhaseDates(phase) }]),
+                ...(c.personal ? [] : [{ label: "Schedule…", icon: <CalendarRange size={14} />, onSelect: c.openSchedule }]),
                 {
                   label: "Move left",
                   icon: <ArrowLeft size={14} />,

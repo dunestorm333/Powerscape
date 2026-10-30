@@ -4,7 +4,9 @@ import {
   earliestPhaseStart,
   phaseDependencyCreateSchema,
   phaseMoveSchema,
+  phaseScheduleSchema,
   previewPhaseMove,
+  previewPhaseSchedule,
   wouldCreateCycle,
   type PhaseDTO,
   type PhaseDependencyDTO,
@@ -97,6 +99,46 @@ export function movePhase(db: DB, user: UserRow, phaseId: number, input: unknown
 /** Dry run of movePhase: the same changes, nothing written (the UI's "this will move N phases"). */
 export function previewPhaseShift(db: DB, user: UserRow, phaseId: number, input: unknown): PhaseMoveResult {
   const { batchId: _batchId, ...result } = dryRun(db, () => movePhase(db, user, phaseId, input));
+  return result;
+}
+
+/**
+ * Sets the dates of several phases of a project at once (the Schedule dialog). The dates are
+ * applied exactly as given; phases that wait on them are pushed later only where a dependency is
+ * violated, never an edited one: edits that break a dependency among themselves are refused with
+ * the earliest start allowed. Reminders move with their phases. One audit batch.
+ */
+export function schedulePhases(db: DB, user: UserRow, projectId: number, input: unknown): PhaseMoveResult {
+  const data = phaseScheduleSchema.parse(input);
+  requireProjectRole(db, user, projectId, "editor");
+  rejectPersonalProject(db, projectId);
+  return db.transaction(() => {
+    const schedule = loadProjectSchedule(db, projectId);
+    const known = new Set(schedule.phases.map((p) => p.id));
+    // Another project's phase is reported exactly like a missing one.
+    if (data.phases.some((p) => !known.has(p.id))) throw notFound("Phase not found");
+    const batchId = randomUUID();
+    const w = beginPhaseWrite(db, user.id, batchId, projectId);
+    const { blocked, ...shift } = previewPhaseSchedule(data.phases, schedule.phases, schedule.tasks, schedule.dependencies, cal);
+    if (blocked.length > 0) {
+      const names = db
+        .prepare(`SELECT id, name FROM project_phases WHERE id IN (${blocked.map(() => "?").join(",")})`)
+        .all(...blocked.map((b) => b.phaseId)) as { id: number; name: string }[];
+      const label = (id: number) => names.find((n) => n.id === id)?.name ?? "A phase";
+      throw conflict(
+        `${blocked.map((b) => `${label(b.phaseId)} can't start before ${b.earliestStart}`).join("; ")}, when the phases it waits on finish`,
+        { earliestStart: blocked[0]!.earliestStart, blocked },
+      );
+    }
+    applyPhaseShift(db, user.id, batchId, shift);
+    const result = completePhaseWrite(w, { touched: shift.phaseChanges.map((c) => c.phaseId), applied: shift });
+    return { ...result, batchId };
+  })();
+}
+
+/** Dry run of schedulePhases: the same changes, nothing written. */
+export function previewPhaseSchedulePlan(db: DB, user: UserRow, projectId: number, input: unknown): PhaseMoveResult {
+  const { batchId: _batchId, ...result } = dryRun(db, () => schedulePhases(db, user, projectId, input));
   return result;
 }
 

@@ -1,0 +1,90 @@
+/*
+ * Helpers for the project's Schedule dialog (PROJECT_PLAN.md Phase 4.6): one table of every
+ * phase's dates edited together. Pure, so unit-tested; the dialog only renders them.
+ */
+import type { ISODate, PhaseDateEdit, WorkingCalendar } from "@powerscape/shared";
+
+export interface ScheduleRow {
+  id: number;
+  name: string;
+  startDate: ISODate;
+  endDate: ISODate;
+}
+
+/** The rows that differ from the saved ones, as the request body lists them. */
+export function changedRows(saved: readonly ScheduleRow[], draft: readonly ScheduleRow[]): PhaseDateEdit[] {
+  const byId = new Map(saved.map((r) => [r.id, r]));
+  return draft
+    .filter((r) => {
+      const was = byId.get(r.id);
+      return was !== undefined && (was.startDate !== r.startDate || was.endDate !== r.endDate);
+    })
+    .map((r) => ({ id: r.id, startDate: r.startDate, endDate: r.endDate }));
+}
+
+/** Working days a phase spans, both ends counted ("10" for a two-week phase). */
+export function workingDaysOf(row: Pick<ScheduleRow, "startDate" | "endDate">, cal: WorkingCalendar): number {
+  if (row.endDate < row.startDate) return 0;
+  return cal.workingDaysBetween(row.startDate, row.endDate) + (cal.isWorkingDay(row.startDate) ? 1 : 0);
+}
+
+/** Problems with a row, keyed by phase id: an inverted range, or dates outside the project's. */
+export function rowErrors(rows: readonly ScheduleRow[], project: { startDate: ISODate; predictedEndDate: ISODate }): Map<number, string> {
+  const errors = new Map<number, string>();
+  for (const r of rows) {
+    if (r.startDate === "" || r.endDate === "") errors.set(r.id, "Pick a start and an end date.");
+    else if (r.endDate < r.startDate) errors.set(r.id, "The end is before the start.");
+    else if (r.startDate < project.startDate) errors.set(r.id, "Starts before the project does.");
+    else if (r.endDate > project.predictedEndDate) errors.set(r.id, "Ends after the project does.");
+  }
+  return errors;
+}
+
+/**
+ * The phases packed back-to-back in the order given: the first keeps its start, and each next one
+ * starts the working day after the previous ends, keeping its length in working days.
+ */
+export function compactRows(rows: readonly ScheduleRow[], cal: WorkingCalendar): ScheduleRow[] {
+  let next: ISODate | null = null;
+  return rows.map((r) => {
+    const length = Math.max(workingDaysOf(r, cal), 1);
+    const startDate: ISODate = next ?? r.startDate;
+    const endDate = cal.addWorkingDays(startDate, cal.isWorkingDay(startDate) ? length - 1 : length);
+    next = cal.addWorkingDays(endDate, 1);
+    return { ...r, startDate, endDate };
+  });
+}
+
+export type PinMode = "start" | "end";
+
+/**
+ * Pins a day as a phase's start or end. Pinning the start past the end drags the end to the same
+ * day, and pinning the end before the start drags the start back, so the range never inverts.
+ * Pinning a start moves on to the end, ready for the next click.
+ */
+export function pinDay(row: ScheduleRow, mode: PinMode, day: ISODate): { row: ScheduleRow; next: PinMode } {
+  if (mode === "start") return { row: { ...row, startDate: day, endDate: row.endDate < day ? day : row.endDate }, next: "end" };
+  return { row: { ...row, endDate: day, startDate: row.startDate > day ? day : row.startDate }, next: "end" };
+}
+
+/** The months (first day of each) a calendar of the rows and the project spans, in order. */
+export function calendarMonths(rows: readonly ScheduleRow[], project: { startDate: ISODate; predictedEndDate: ISODate }): ISODate[] {
+  const first = rows.reduce((d, r) => (r.startDate < d ? r.startDate : d), project.startDate).slice(0, 7);
+  const last = rows.reduce((d, r) => (r.endDate > d ? r.endDate : d), project.predictedEndDate).slice(0, 7);
+  const months: ISODate[] = [];
+  let year = Number(first.slice(0, 4));
+  let month = Number(first.slice(5, 7));
+  while (`${year}-${String(month).padStart(2, "0")}` <= last) {
+    months.push(`${year}-${String(month).padStart(2, "0")}-01`);
+    if (++month > 12) {
+      month = 1;
+      year++;
+    }
+  }
+  return months;
+}
+
+/** The phases that cover `day`, in order. */
+export function phasesOnDay(rows: readonly ScheduleRow[], day: ISODate): ScheduleRow[] {
+  return rows.filter((r) => r.startDate <= day && day <= r.endDate);
+}

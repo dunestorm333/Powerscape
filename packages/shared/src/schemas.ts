@@ -176,6 +176,21 @@ export const phaseMoveSchema = z
     path: ["endDate"],
   });
 
+/** Every phase's dates to set at once (the project's Schedule dialog); each is given in full. */
+export const phaseScheduleSchema = z
+  .object({
+    phases: z
+      .array(
+        z
+          .object({ id: positiveId, startDate: isoDate, endDate: isoDate })
+          .strict()
+          .refine((v) => v.endDate >= v.startDate, { message: "End date must be on or after the start date", path: ["endDate"] }),
+      )
+      .min(1)
+      .refine((list) => new Set(list.map((p) => p.id)).size === list.length, "A phase can only be listed once"),
+  })
+  .strict();
+
 export const phaseReorderSchema = z.object({ phaseIds: z.array(positiveId).min(1) }).strict();
 
 export const phaseDependencyCreateSchema = z.object({ predecessorId: positiveId }).strict();
@@ -231,6 +246,7 @@ export const taskSubscriberSetSchema = z.discriminatedUnion("isExcluded", [
 export type PhaseCreateInput = z.input<typeof phaseCreateSchema>;
 export type PhaseUpdateInput = z.input<typeof phaseUpdateSchema>;
 export type PhaseMoveInput = z.input<typeof phaseMoveSchema>;
+export type PhaseScheduleInput = z.input<typeof phaseScheduleSchema>;
 export type PhaseReorderInput = z.input<typeof phaseReorderSchema>;
 export type PhaseDependencyCreateInput = z.input<typeof phaseDependencyCreateSchema>;
 export type TaskCreateInput = z.input<typeof taskCreateSchema>;

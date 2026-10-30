@@ -143,8 +143,7 @@ handled by project dependencies, §2.2):
 - **Dates follow dependencies.** Phase dependencies are scheduled with the same auto-shift
   engine as projects (§2.3), applied to the phases within a project: if a predecessor phase's
   end date moves later, dependent phases move later too (start, end and all their tasks' dates, by working days), with
-  the same "this will move N phases" confirmation and undo. Dragging a phase or editing its start date
-  works like dragging a project bar. If a phase would be pushed past the project's end date,
+  the same "this will move N phases" confirmation and undo. Setting a phase's dates (in the project's Schedule dialog) works like moving a project. If a phase would be pushed past the project's end date,
   the dialog says so and offers to extend the project.
 - Circular phase dependencies are rejected, using the same cycle check as projects.
 - When a phase becomes unblocked, the owners of its tasks are notified that they can start.
@@ -1555,50 +1554,55 @@ holds two tasks.
 owner, on the roadmap and the personal board alike, and linked duplicates give way to a stacked
 card holding two tasks with mirrored sub-tasks.
 
-### Phase 4.6: Unified schedule dialog (short, between Phases 4.5 and 5)
+### Phase 4.6: Unified schedule calendar (short, between Phases 4.5 and 5)
 
-Phase dates are edited in one place per project instead of one phase dialog at a time: a single
-Schedule dialog lists every phase of the project with its dates.
+Phase dates are set in one place per project instead of one phase at a time: a single Schedule
+calendar shows every phase of the project and lets you pin each one's start and end on it, and
+dragging phases on the roadmap is turned off.
 
-- [ ] Schedule dialog: a "Schedule" button in the project focus header opens one dialog that lists
-      every phase in order as a table row (name, start, end, working days) with a date picker for
-      each start and end. All changes are held in the dialog and saved together with Save, as one
-      undoable step; Cancel discards them. Roadmap-only: hidden on the personal board, whose phases
-      have no dates
-- [ ] Per-phase date fields removed: the phase dialog (create and edit) keeps name and description
-      only, with no start or end fields. Dragging a phase block on the roadmap still works and is
-      unchanged. A new phase is still created with the default dates (the working day after the
-      previous phase ends, 10 working days) and can be adjusted in the Schedule dialog
-- [ ] Apply as entered: the dates typed in are applied as given. An end before its start, or
-      dates outside the project's range (unless the project dates are changed in the same dialog),
-      are shown as inline errors and block Save. A phase that would violate a dependency is not
-      rejected: dependent phases are pushed later only when a constraint is violated, as the
-      engine already does, and the dialog shows the "this will move N phases" summary (with the
-      phases and their new dates) before saving. If the shift would pass the project's end, it
-      offers to extend the project, as elsewhere. A phase the user edited in the same save is
-      never moved by the shift
-- [ ] Shift all: a "Shift all by N working days" control (negative moves earlier) moves every
-      phase's start and end together, keeping durations, and fills the table for review before Save.
-      Default: earlier shifts are refused if any phase would start before the project's start
-- [ ] Chain back-to-back: a "Chain phases" action lays the phases out one after another from a
-      chosen start date, in their order, keeping each phase's working-day duration, with each
-      starting the working day after the previous one ends. It fills the table for review before
-      Save and does not change phase dependencies
-- [ ] Project dates: the project's start and end date are editable in the same dialog, and phases
-      are validated against the dates as edited. Saving changed project dates goes through the
-      normal project move (its own auto-shift of dependent projects and confirmation); phases are
-      not moved by it, only checked against the new range
-- [ ] Reminders: a saved change of a phase's dates moves its tasks' reminders by the same number
-      of working days as the phase's start moved, keeping their time, as for any phase move
-- [ ] Tests: the dialog lists all phases and saves several changes as one step (and its undo);
-      Cancel discards; inline errors for end before start and out-of-range dates; dependency
-      shift summary and confirmation, edited phases not shifted, extend-project offer; Shift all
-      (forward, backward, refused before project start); Chain from a chosen start across
-      weekends; project dates edited with phases; reminders moving with the phases; phase dialog
-      without date fields; not offered on the personal board
+- [x] Schedule calendar: a "Schedule" button in the project focus view (and "Schedule…" in a phase's
+      menu, or a click on its dates) opens one dialog with a single scrolling calendar of whole
+      months from the project's start to its end (wider if a phase already lies outside).
+      Every phase is drawn on it as a coloured band (up to three stacked on a day, the selected
+      phase thicker), with the selected phase's start and end days marked S and E. Weekends are
+      shaded and days outside the project can't be pinned. Only editors see it, and not on the
+      personal board, whose phases have no dates
+- [x] Pinning: a list of the phases sits beside the calendar, each showing its dates and length in
+      working days. Pick a phase, then click a day to pin its start and the next click pins its
+      end (a Start/End toggle switches between them). Pinning a start after the end moves the end to
+      the same day, and an end before the start moves the start back, so a range never inverts.
+      Arrow keys move between days. All pins are held in the dialog and saved together with Save
+      dates, as one undoable step; Cancel discards them
+- [x] Compact: a "Compact phases" button lays the phases out back-to-back in their order: the
+      first keeps its start and each next one starts the working day after the previous one ends,
+      keeping its length in working days. It also pulls overlapping phases apart and doesn't
+      touch phase dependencies. It fills the calendar for review (it can run past the project's
+      end, which is flagged and blocks Save) and nothing is saved until Save dates
+- [x] Per-phase date fields removed: the "Edit dates" dialog and the date picker of the new-phase
+      form are gone (the phase menu only links to the Schedule calendar). A new phase is still
+      created with the default dates (the working day after the previous phase ends, 10 working
+      days) and pinned on the calendar afterwards
+- [x] Phases can't be moved from the roadmap: the phase sub-bars on the roadmap only open the
+      project's focus view at that phase, with no dragging
+- [x] Apply as entered: the dates pinned are applied as given. Phases that wait on a pinned phase
+      are pushed later only where a dependency is violated, never earlier, and the "this will
+      move N phases" confirmation lists them (with the phases the user pinned marked) before
+      saving; if a push would pass the project's end it offers to extend the project, as
+      elsewhere. A phase pinned in the same save is never pushed: pins that break a dependency
+      among themselves are refused with the earliest start allowed
+- [x] Reminders: a saved change of a phase's dates moves its tasks' reminders by the same number
+      of working days as the phase's start moved, keeping their time, as for any phase move. A
+      moved reminder never lands on a weekend: a Saturday goes to the Friday before and a Sunday to
+      the Monday after (this applies to every reminder move: phase shifts and project moves)
+- [x] Tests: the schedule endpoint applies several phases as one step (and its undo), dependents
+      pushed with their reminders, pinned phases never pushed, refusal naming the earliest start,
+      project end and start effects, no-op edits, body validation, other projects' phases,
+      viewer and outsider access; the shared preview and schema; compacting (gaps, overlaps, weekends, lengths kept); pinning a start or an end
+      (dragging the other end along), the months the calendar spans, the phases covering a day,
+      changed-pin detection, inline validation, and the schedule confirmation in the frontend helpers
 
-**Deliverable**: A project's phase dates are set together in one Schedule dialog, with bulk shift,
-chaining and project dates, instead of per-phase date fields.
+**Deliverable**: A project's phase dates are pinned together on one Schedule calendar instead of
+per-phase date fields or dragging on the roadmap.
 
 ### Phase 5: Microsoft Entra SSO
 
@@ -1707,12 +1711,12 @@ chaining and project dates, instead of per-phase date fields.
 
 ## 14. Decisions
 
-- **2026-10-30 — One Schedule dialog replaces per-phase date fields (Phase 4.6).** A project's
-  phase dates are edited together in a table dialog opened from the project header, saved as one
-  undoable step; the phase dialog no longer has date fields, while dragging blocks on the
-  roadmap stays. Dates are applied as entered, with the existing shift-on-violation summary for
-  dependents. Bulk Shift all, Chain phases and project dates live in the same dialog. Defaults
-  chosen: earlier shifts can't pass the project start, and Chain does not alter dependencies.
+- **2026-10-30 — One Schedule calendar replaces per-phase date fields (Phase 4.6).** A project's
+  phase dates are pinned together on one scrolling calendar of the whole project, opened from the
+  project header and saved as one undoable step; the per-phase dates dialog and the new-phase
+  date picker are removed, and phases can no longer be dragged on the roadmap. Dates are applied
+  as pinned, with the existing shift-on-violation summary for dependents, and pins that break a
+  dependency among themselves are refused. Bulk shift and project dates were considered and left out; a Compact button packs phases back-to-back. A moved reminder that would land on a weekend goes to the nearest Monday or Friday.
 
 - **2026-10-30 — Reminders replace task dates, and stacked cards replace linked duplicates
   (Phase 4.5).** Tasks no longer have start or due dates; a top-level task has an optional

@@ -15,7 +15,7 @@ import type {
   PhaseCreateInput,
   PhaseDependencyDTO,
   PhaseDateChange,
-  PhaseMoveInput,
+  PhaseScheduleInput,
   ReminderChange,
   PhaseDTO,
   PhaseListDTO,
@@ -164,10 +164,10 @@ export const endpoints = {
   deleteTask: (id: number) => api<PhaseWriteResultDTO>(`/api/tasks/${id}`, { method: "DELETE" }),
 
   // Shifting phases and phase dependencies
-  previewPhaseMove: (id: number, body: PhaseMoveInput) =>
-    api<PhaseMoveWriteDTO>(`/api/phases/${id}/move/preview`, { method: "POST", body }),
-  movePhase: (id: number, body: PhaseMoveInput) =>
-    api<PhaseMoveWriteDTO & { batchId: string }>(`/api/phases/${id}/move`, { method: "POST", body }),
+  previewPhaseSchedule: (projectId: number, body: PhaseScheduleInput) =>
+    api<PhaseMoveWriteDTO>(`/api/projects/${projectId}/phases/schedule/preview`, { method: "POST", body }),
+  schedulePhases: (projectId: number, body: PhaseScheduleInput) =>
+    api<PhaseMoveWriteDTO & { batchId: string }>(`/api/projects/${projectId}/phases/schedule`, { method: "POST", body }),
   addPhaseDependency: (phaseId: number, predecessorId: number) =>
     api<PhaseDependencyWriteDTO>(`/api/phases/${phaseId}/dependencies`, { method: "POST", body: { predecessorId } }),
   removePhaseDependency: (phaseId: number, depId: number) =>

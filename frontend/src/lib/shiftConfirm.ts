@@ -14,8 +14,11 @@ export interface ShiftPreview {
   phases?: readonly Pick<PhaseDTO, "id" | "startDate" | "endDate">[];
 }
 
-/** phaseMove: a phase's start and/or end set directly (dialog or dragging its block); dependency: a new phase dependency. */
-export type ShiftKind = "phaseMove" | "dependency";
+/**
+ * phaseMove: one phase's start and/or end set directly; schedule: several phases' dates set
+ * together in the Schedule dialog; dependency: a new phase dependency.
+ */
+export type ShiftKind = "phaseMove" | "schedule" | "dependency";
 
 export interface ShiftRow {
   phaseId: number;
@@ -63,8 +66,10 @@ export function shiftConfirmation(input: {
   projectEnd: ISODate;
   /** For a phase move: the phase being moved. */
   subjectPhaseId?: number;
+  /** For a schedule: the phases whose dates were set directly; the others only move because they wait on them. */
+  editedPhaseIds?: readonly number[];
 }): ShiftConfirmation {
-  const { kind, preview, phases, projectEnd, subjectPhaseId } = input;
+  const { kind, preview, phases, projectEnd, subjectPhaseId, editedPhaseIds = [] } = input;
   const names = new Map(phases.map((p) => [p.id, p.name]));
 
   // Every phase as it would be afterwards: now, then touched phases, then moves.
@@ -81,7 +86,7 @@ export function shiftConfirmation(input: {
     oldEnd: c.oldEnd,
     newStart: c.newStart,
     newEnd: c.newEnd,
-    isSubject: kind === "phaseMove" && c.phaseId === subjectPhaseId,
+    isSubject: kind === "schedule" ? editedPhaseIds.includes(c.phaseId) : kind === "phaseMove" && c.phaseId === subjectPhaseId,
     pastProjectEnd: c.newEnd > projectEnd,
   }));
 
@@ -93,7 +98,10 @@ export function shiftConfirmation(input: {
 
   const movedCount = rows.length;
   const dependentCount = rows.filter((r) => !r.isSubject).length;
-  const parts = [movedCount > 0 ? `This will move ${plural(movedCount, "phase")}.` : "No other phases move."];
+  const parts =
+    kind === "schedule"
+      ? [dependentCount > 0 ? `This also pushes ${plural(dependentCount, "phase")} waiting on the ones you changed.` : "No other phases move."]
+      : [movedCount > 0 ? `This will move ${plural(movedCount, "phase")}.` : "No other phases move."];
   if (extension) parts.push("A phase would end after the project.");
 
   return {
@@ -107,8 +115,9 @@ export function shiftConfirmation(input: {
 }
 
 /** The confirm button's label: "Move 3 phases", "Link and move 1 phase". */
-export function confirmLabel(kind: ShiftKind, confirmation: Pick<ShiftConfirmation, "movedCount">): string {
+export function confirmLabel(kind: ShiftKind, confirmation: Pick<ShiftConfirmation, "movedCount" | "dependentCount">): string {
   const n = confirmation.movedCount;
+  if (kind === "schedule") return confirmation.dependentCount > 0 ? `Save and push ${plural(confirmation.dependentCount, "phase")}` : "Save dates";
   if (kind === "phaseMove") return n > 0 ? `Move ${plural(n, "phase")}` : "Move phase";
   return n > 0 ? `Link and move ${plural(n, "phase")}` : "Link";
 }

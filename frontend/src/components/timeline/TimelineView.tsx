@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
   addDays,
@@ -14,18 +13,15 @@ import { CalendarDays, Lock, LockOpen, Plus } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { useMoveProject } from "../../hooks/useMoveProject";
-import { usePhaseShift } from "../../hooks/usePhaseShift";
-import { endpoints } from "../../api/endpoints";
 import { barSpring, instant } from "../../lib/animations";
 import { canMoveBar } from "../../lib/moveLock";
-import { dragDates } from "../../lib/phaseDates";
 import { scheduleStatus, type ScheduleStatus } from "../../lib/timelineProgress";
 import { canLinkProject, chainedTo, projectChainTargets } from "../../lib/projectChain";
 import { cubicAt, sampleCubic, type Cubic, type Point } from "../../lib/phaseChain";
 import { BAR_H, blockHeight, layoutRows, phasesWithDates } from "../../lib/timelineRows";
 import { bands, computeRange, Scale, shortDate, ticks, type Zoom } from "../../lib/timelineScale";
 import { useMe } from "../../queries/useAuth";
-import { invalidateProject, usePhaseLists, type PhaseListState } from "../../queries/usePhases";
+import { usePhaseLists, type PhaseListState } from "../../queries/usePhases";
 import { useUsers } from "../../queries/useTeam";
 import { taskMembers } from "../../lib/taskMembers";
 import { useLinkProjects, useProjectOwnerIds, useProjects, useUndo, useUnlinkProjects } from "../../queries/useProjects";
@@ -223,8 +219,6 @@ function TimelineCanvas({
   const linkProjects = useLinkProjects();
   const unlinkProjects = useUnlinkProjects();
   const undo = useUndo();
-  const qc = useQueryClient();
-  const phaseShift = usePhaseShift();
   // A chain dragged from a bar's handle (§3.6): `chain` while it's held, `chainRun` until its
   // retract or connect animation ends.
   const [chain, setChain] = useState<{ sourceId: number; overId: number | null } | null>(null);
@@ -443,44 +437,6 @@ function TimelineCanvas({
       openProject(projectId);
     },
     [setPhaseToFocus, openProject],
-  );
-
-  // A phase's block dragged on the roadmap: both its dates move by the same days. Dependents pushed
-  // later or a project that would be outgrown are confirmed first (usePhaseShift), then it can be undone.
-  const movePhase = useCallback(
-    (projectId: number, phase: DatedPhaseDTO, days: number) => {
-      const project = latest.current.byId.get(projectId);
-      const phases = phaseLists.get(projectId)?.data?.phases;
-      if (!project || !phases) return;
-      const body = dragDates(phase, days);
-      const undoBatch = (batchId: string) =>
-        endpoints
-          .undo(batchId)
-          .catch((err) => toast({ message: errorMessage(err), tone: "error" }))
-          .finally(() => void Promise.all([invalidateProject(qc, projectId), qc.invalidateQueries({ queryKey: ["projects"] })]));
-      phaseShift
-        .request({
-          kind: "phaseMove",
-          subjectPhaseId: phase.id,
-          scope: { project, phases },
-          title: `Move “${phase.name}” to ${shortDate(body.startDate)} – ${shortDate(body.endDate)}?`,
-          preview: () => endpoints.previewPhaseMove(phase.id, body),
-          apply: async () => {
-            const result = await endpoints.movePhase(phase.id, body);
-            await Promise.all([invalidateProject(qc, projectId), qc.invalidateQueries({ queryKey: ["projects"] })]);
-            return result;
-          },
-          onApplied: (result) => {
-            const others = result.phaseChanges.length - 1;
-            toast({
-              message: `Moved ${phase.name}${others > 0 ? ` and ${others} dependent phase${others === 1 ? "" : "s"}` : ""}`,
-              action: { label: "Undo", onClick: () => void undoBatch(result.batchId) },
-            });
-          },
-        })
-        .catch((err: unknown) => toast({ message: errorMessage(err), tone: "error" }));
-    },
-    [phaseLists, phaseShift, qc, toast],
   );
 
   const handlerCache = useRef(new Map<number, BarHandlers>());
@@ -752,9 +708,7 @@ function TimelineCanvas({
                       today={today}
                       transition={rowTransition}
                       shiftX={geometry.x - original.x}
-                      editable={canEdit(p) && !phaseShift.busy}
                       onOpenPhase={openPhase}
-                      onMovePhase={movePhase}
                     />
                   )}
                 </g>
@@ -843,7 +797,6 @@ function TimelineCanvas({
       {breaks.map((b) => (
         <ChainBreak key={b.key} path={b.path} at={b.at} tone="metal" onDone={() => setBreaks((all) => all.filter((x) => x !== b))} />
       ))}
-      {phaseShift.dialog}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { defaultCalendar, QUADRANT_LABELS, type PhaseDTO, type PhaseMoveInput, type ProjectDetailDTO, type Quadrant, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
-import { ChevronsDownUp, ChevronsUpDown, Plus } from "lucide-react";
+import { defaultCalendar, QUADRANT_LABELS, type PhaseDateEdit, type PhaseDTO, type ProjectDetailDTO, type Quadrant, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
+import { CalendarRange, ChevronsDownUp, ChevronsUpDown, Plus } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/client";
@@ -9,9 +9,6 @@ import { usePhaseShift, type ShiftOutcome } from "../../hooks/usePhaseShift";
 import { splitHidden, toFullIndex, type KanbanFilterState } from "../../lib/kanbanFilters";
 import { cardsOf, datedPhases, type Card, defaultOwnerId, moveIdTo, ownerOptions, taskIndexOfCard, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
 import { chainTargets, previewDependencyAdd } from "../../lib/phaseDependencies";
-import { earliestStartOf, lastPhaseEnd, newPhaseDates } from "../../lib/phaseDates";
-import { shortDate } from "../../lib/timelineScale";
-import { formatDate } from "../shared/ui";
 import { useMe } from "../../queries/useAuth";
 import { MoveToBoardDialog } from "../board/MoveToBoardButton";
 import { KanbanFilters } from "../board/KanbanFilters";
@@ -28,7 +25,7 @@ import {
   usePhaseList,
   useProjectSubscribers,
   useRemovePhaseDependency,
-  useMovePhase,
+  useSchedulePhases,
   useReorderPhases,
   useUpdatePhase,
   useUpdateTask,
@@ -38,7 +35,8 @@ import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText } from "../shared/ui";
 import { CanvasContext, type CanvasApi, type ChainDragState, type DragItem, type DropTarget } from "./canvasContext";
-import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog, PhaseDatesDialog } from "./PhaseDialogs";
+import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog } from "./PhaseDialogs";
+import { PhaseScheduleDialog } from "./PhaseScheduleDialog";
 import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
 import { QuadrantDock } from "./QuadrantDock";
@@ -88,7 +86,7 @@ export function PhaseCanvas({
   const updatePhase = useUpdatePhase(projectId);
   const reorderPhases = useReorderPhases(projectId);
   const deletePhase = useDeletePhase(projectId);
-  const movePhase = useMovePhase(projectId);
+  const schedulePhases = useSchedulePhases(projectId);
   const addDependency = useAddPhaseDependency(projectId);
   const removeDependency = useRemovePhaseDependency(projectId);
   const navigate = useNavigate();
@@ -100,7 +98,7 @@ export function PhaseCanvas({
   // The task being delegated; `stack` when it was dropped on the dock, which delegates both sections of a stacked card.
   const [delegating, setDelegating] = useState<{ task: TaskDTO; stack: boolean } | null>(null);
   const [boarding, setBoarding] = useState<TaskDTO | null>(null);
-  const [datesFor, setDatesFor] = useState<PhaseDTO | null>(null);
+  const [scheduling, setScheduling] = useState(false);
   const [roadmapping, setRoadmapping] = useState<TaskDTO | null>(null);
   const [deleting, setDeleting] = useState<PhaseDTO | null>(null);
   const [addingPhase, setAddingPhase] = useState(false);
@@ -206,26 +204,24 @@ export function PhaseCanvas({
   }
 
   /**
-   * Sets a phase's dates (the dates dialog). A move that pushes other phases or outgrows the
-   * project is confirmed first (usePhaseShift); a refusal because of a predecessor is reported
-   * with the earliest allowed start.
+   * Saves the Schedule dialog: the phases whose dates were edited, as entered. Phases that wait
+   * on them and would be pushed, or a project that would be outgrown, are confirmed first
+   * (usePhaseShift); a refusal because the edits break a dependency is shown in the dialog.
    */
-  function movePhaseDates(phase: PhaseDTO, body: PhaseMoveInput): Promise<ShiftOutcome> {
-    const start = body.startDate ?? phase.startDate;
-    const end = body.endDate ?? phase.endDate;
-    return shift
-      .request({
-        kind: "phaseMove",
-        subjectPhaseId: phase.id,
-        title: `Set “${phase.name}” to ${start ? shortDate(start) : "?"} – ${end ? shortDate(end) : "?"}?`,
-        preview: () => endpoints.previewPhaseMove(phase.id, body),
-        apply: () => movePhase.mutateAsync({ id: phase.id, ...body }),
-        onApplied: (result) => writeToast(`Updated the dates of ${phase.name}`, result),
-      })
-      .catch((err: unknown) => {
-        const earliest = earliestStartOf(err);
-        throw earliest ? new Error(`${phase.name} can't start before ${formatDate(earliest)}, when the phases it waits on finish.`) : err;
-      });
+  function saveSchedule(edits: PhaseDateEdit[]): Promise<ShiftOutcome> {
+    const edited = new Set(edits.map((e) => e.id));
+    return shift.request({
+      kind: "schedule",
+      editedPhaseIds: [...edited],
+      title: `Save new dates for ${edits.length} phase${edits.length === 1 ? "" : "s"}?`,
+      preview: () => endpoints.previewPhaseSchedule(projectId, { phases: edits }),
+      apply: () => schedulePhases.mutateAsync({ phases: edits }),
+      onApplied: (result) =>
+        writeToast(`Updated the dates of ${edits.length} phase${edits.length === 1 ? "" : "s"}`, {
+          ...result,
+          phaseChanges: result.phaseChanges.filter((c) => !edited.has(c.phaseId)),
+        }),
+    });
   }
 
   const api: CanvasApi = {
@@ -338,7 +334,7 @@ export function PhaseCanvas({
       return "applied" as const;
     },
     renamePhase: (phase, name) => updatePhase.mutate({ id: phase.id, name }, { onError: fail }),
-    editPhaseDates: setDatesFor,
+    openSchedule: () => setScheduling(true),
     placePhase: (phaseId, index) => {
       const ids = phases.map((p) => p.id);
       const next = moveIdTo(ids, phaseId, index);
@@ -422,6 +418,12 @@ export function PhaseCanvas({
               )}
             </div>
             {canEdit && (
+              <div className="flex items-center gap-2">
+                {!personal && (
+                  <Button variant="ghost" onClick={() => setScheduling(true)}>
+                    <CalendarRange size={14} aria-hidden /> Schedule
+                  </Button>
+                )}
               <Button
                 variant="ghost"
                 onClick={() => {
@@ -433,6 +435,7 @@ export function PhaseCanvas({
               >
                 <Plus size={14} /> Add phase
               </Button>
+              </div>
             )}
           </div>
           {!personal && (
@@ -476,11 +479,7 @@ export function PhaseCanvas({
           <AddPhaseColumn
             open={addingPhase}
             onOpenChange={setAddingPhase}
-            defaults={personal ? null : newPhaseDates(lastPhaseEnd(phases), project.startDate, defaultCalendar)}
-            projectEnd={project.predictedEndDate}
-            onCreate={(name, dates) =>
-              createPhase.mutateAsync({ name, ...dates }).then((result) => writeToast(`Added phase ${name}`, result))
-            }
+            onCreate={(name) => createPhase.mutateAsync({ name }).then((result) => writeToast(`Added phase ${name}`, result))}
           />
           <ChainLinks container={scroller} />
         </div>
@@ -543,7 +542,15 @@ export function PhaseCanvas({
             .then((result) => writeToast(`Deleted phase ${phase.name}`, result))
         }
       />
-      <PhaseDatesDialog phase={datesFor} onClose={() => setDatesFor(null)} onSave={movePhaseDates} />
+      {!personal && (
+        <PhaseScheduleDialog
+          open={scheduling}
+          onClose={() => setScheduling(false)}
+          project={project}
+          phases={phases}
+          onSave={saveSchedule}
+        />
+      )}
       <MoveToRoadmapDialog task={roadmapping} onClose={() => setRoadmapping(null)} onMoved={() => sheetTaskId === roadmapping?.id && closeTask()} />
       {boarding && (
         <MoveToBoardDialog

@@ -1,12 +1,9 @@
-import { defaultCalendar, earliestPhaseStart, type ISODate, type PhaseDTO, type PhaseMoveInput, type TaskDTO } from "@powerscape/shared";
+import type { PhaseDTO, TaskDTO } from "@powerscape/shared";
 import { Forward, Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
-import { dateChanges } from "../../lib/phaseDates";
-import { datedPhases } from "../../lib/phaseCanvas";
-import { DateRangePicker } from "../shared/DateRangePicker";
 import { ESC_LOCAL } from "../shared/Menu";
-import { Button, ErrorText, Field, formatDate, Modal } from "../shared/ui";
+import { Button, ErrorText, Field, Modal } from "../shared/ui";
 import { useCanvas } from "./canvasContext";
 
 /**
@@ -167,101 +164,20 @@ export function DelegateDialog({
 }
 
 /**
- * Set a phase's start and end date (its dialog). The calendar won't offer days before the phase's
- * predecessors finish. Saving goes through the phase move, which confirms any dependent phases it
- * pushes or a project it outgrows; the server's refusal is shown here.
+ * The last column of the canvas: add a phase. It gets the default dates (the working day after
+ * the previous phase ends, for 10 working days); the Schedule dialog sets them afterwards.
  */
-export function PhaseDatesDialog({
-  phase,
-  onClose,
-  onSave,
-}: {
-  phase: PhaseDTO | null;
-  onClose: () => void;
-  onSave: (phase: PhaseDTO, body: PhaseMoveInput) => Promise<unknown>;
-}) {
-  return (
-    <Modal
-      open={phase !== null}
-      onOpenChange={(open) => !open && onClose()}
-      title={phase ? `Dates of “${phase.name}”` : "Phase dates"}
-      description="Moving the start carries the phase's reminders with it. Phases that wait on this one are pushed later if needed."
-    >
-      {phase && phase.startDate && phase.endDate && <PhaseDatesForm key={phase.id} phase={phase} onClose={onClose} onSave={onSave} />}
-    </Modal>
-  );
-}
-
-function PhaseDatesForm({
-  phase,
-  onClose,
-  onSave,
-}: {
-  phase: PhaseDTO;
-  onClose: () => void;
-  onSave: (phase: PhaseDTO, body: PhaseMoveInput) => Promise<unknown>;
-}) {
-  const c = useCanvas();
-  const [range, setRange] = useState({ start: phase.startDate!, end: phase.endDate! });
-  const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  const earliest = earliestPhaseStart(phase.id, datedPhases(c.phases), c.dependencies, defaultCalendar);
-  const body = dateChanges(phase, range);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!body) return onClose();
-    setBusy(true);
-    setError(null);
-    try {
-      await onSave(phase, body);
-      onClose();
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form onSubmit={submit} className="space-y-4">
-      <DateRangePicker
-        label="Dates"
-        endLabel="end"
-        value={range}
-        onChange={(r) => setRange({ start: r.start, end: r.end })}
-        min={earliest ?? undefined}
-        hint={earliest ? `Can't start before ${formatDate(earliest)}, when the phases it waits on finish.` : undefined}
-      />
-      <ErrorText error={error} />
-      <div className="flex justify-end gap-2">
-        <Button onClick={onClose}>Cancel</Button>
-        <Button type="submit" variant="primary" disabled={!body || busy}>
-          {busy ? "Checking…" : "Save dates"}
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-/** The last column of the canvas: add a phase (its dates default to the working day after the previous phase, for 10 working days). */
 export function AddPhaseColumn({
   open,
   onOpenChange,
-  defaults,
-  projectEnd,
   onCreate,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Dates offered for the new phase; null on the personal board, whose phases have none. */
-  defaults: { startDate: ISODate; endDate: ISODate } | null;
-  projectEnd: ISODate;
-  onCreate: (name: string, dates: { startDate: ISODate; endDate: ISODate } | null) => Promise<unknown>;
+  onCreate: (name: string) => Promise<unknown>;
 }) {
   const c = useCanvas();
   const [name, setName] = useState("");
-  const [range, setRange] = useState({ start: "", end: "" });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [wasOpen, setWasOpen] = useState(false);
@@ -271,15 +187,13 @@ export function AddPhaseColumn({
     setWasOpen(open);
     if (open) {
       setName("");
-      setRange({ start: defaults?.startDate ?? "", end: defaults?.endDate ?? "" });
       setError(null);
     }
   }
 
   if (!c.canEdit) return null;
 
-  const dated = defaults !== null;
-  const ready = name.trim() && (!dated || (range.start !== "" && range.end !== ""));
+  const ready = name.trim() !== "";
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -287,7 +201,7 @@ export function AddPhaseColumn({
     setBusy(true);
     setError(null);
     try {
-      await onCreate(name.trim(), dated ? { startDate: range.start, endDate: range.end } : null);
+      await onCreate(name.trim());
       onOpenChange(false);
     } catch (err) {
       setError(errorMessage(err));
@@ -314,15 +228,6 @@ export function AddPhaseColumn({
           <Field label="Name">
             <input autoFocus className="input py-1.5" maxLength={200} required value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
-          {dated && (
-            <DateRangePicker
-              label="Dates"
-              endLabel="end"
-              value={range}
-              onChange={(r) => setRange({ start: r.start, end: r.end })}
-              hint={range.end > projectEnd ? `This ends after the project, which ends ${formatDate(projectEnd)}.` : undefined}
-            />
-          )}
           {error && <ErrorText error={new Error(error)} />}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => onOpenChange(false)}>

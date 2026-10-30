@@ -7,6 +7,7 @@ import {
   isPhaseComplete,
   phaseProgress,
   previewPhaseMove,
+  previewPhaseSchedule,
   progressOf,
   projectProgress,
   shiftDependentPhases,
@@ -17,6 +18,7 @@ import {
 import {
   phaseCreateSchema,
   phaseMoveSchema,
+  phaseScheduleSchema,
   phaseUpdateSchema,
   taskCreateSchema,
   taskUpdateSchema,
@@ -272,5 +274,94 @@ describe("task schemas", () => {
 
   it("reject unknown quadrants", () => {
     expect(taskCreateSchema.safeParse({ ...base, quadrant: "urgent" }).success).toBe(false);
+  });
+});
+
+describe("previewPhaseSchedule", () => {
+  const phases: SchedulablePhase[] = [
+    { id: 1, startDate: "2026-01-05", endDate: "2026-01-09" },
+    { id: 2, startDate: "2026-01-12", endDate: "2026-01-16" },
+    { id: 3, startDate: "2026-01-19", endDate: "2026-01-23" },
+  ];
+  const allTasks: SchedulableTask[] = [
+    { id: 10, phaseId: 1, reminderAt: "2026-01-09T09:00" },
+    { id: 20, phaseId: 2, reminderAt: "2026-01-14T15:30" },
+    { id: 30, phaseId: 3, reminderAt: "2026-01-22T09:00" },
+  ];
+  const chain = [
+    { sourcePhaseId: 1, targetPhaseId: 2 },
+    { sourcePhaseId: 2, targetPhaseId: 3 },
+  ];
+
+  it("applies edits as given, edited phases first, with reminders moving by their start", () => {
+    const r = previewPhaseSchedule(
+      [
+        { id: 3, startDate: "2026-01-21", endDate: "2026-01-30" },
+        { id: 1, startDate: "2026-01-06", endDate: "2026-01-09" },
+      ],
+      phases,
+      allTasks,
+      [],
+      cal,
+    );
+    expect(r.phaseChanges.map((c) => [c.phaseId, c.newStart, c.newEnd, c.shiftDays])).toEqual([
+      [3, "2026-01-21", "2026-01-30", 2],
+      [1, "2026-01-06", "2026-01-09", 1],
+    ]);
+    expect(r.reminderChanges).toEqual([
+      { taskId: 30, oldReminder: "2026-01-22T09:00", newReminder: "2026-01-26T09:00" },
+      { taskId: 10, oldReminder: "2026-01-09T09:00", newReminder: "2026-01-12T09:00" },
+    ]);
+    expect(r.blocked).toEqual([]);
+  });
+
+  it("drops edits that change nothing", () => {
+    const r = previewPhaseSchedule([{ id: 2, startDate: "2026-01-12", endDate: "2026-01-16" }], phases, allTasks, chain, cal);
+    expect(r.phaseChanges).toEqual([]);
+    expect(r.reminderChanges).toEqual([]);
+  });
+
+  it("pushes only unedited dependents, listed after the edited phases, with their reminders", () => {
+    const r = previewPhaseSchedule([{ id: 1, startDate: "2026-01-05", endDate: "2026-01-14" }], phases, allTasks, chain, cal);
+    expect(r.phaseChanges.map((c) => [c.phaseId, c.newStart, c.newEnd])).toEqual([
+      [1, "2026-01-05", "2026-01-14"],
+      [2, "2026-01-15", "2026-01-21"],
+      [3, "2026-01-22", "2026-01-28"],
+    ]);
+    expect(r.reminderChanges.map((c) => c.taskId)).toEqual([20, 30]);
+    expect(r.blocked).toEqual([]);
+  });
+
+  it("reports an edited phase that breaks a dependency among the edits, with its earliest start", () => {
+    const r = previewPhaseSchedule(
+      [
+        { id: 1, startDate: "2026-01-05", endDate: "2026-01-14" },
+        { id: 2, startDate: "2026-01-12", endDate: "2026-01-15" },
+      ],
+      phases,
+      allTasks,
+      chain,
+      cal,
+    );
+    expect(r.blocked).toEqual([{ phaseId: 2, earliestStart: "2026-01-15" }]);
+  });
+
+  it("never pulls dependents earlier", () => {
+    const r = previewPhaseSchedule([{ id: 1, startDate: "2026-01-05", endDate: "2026-01-07" }], phases, allTasks, chain, cal);
+    expect(r.phaseChanges.map((c) => c.phaseId)).toEqual([1]);
+  });
+
+  it("rejects unknown phases", () => {
+    expect(() => previewPhaseSchedule([{ id: 9, startDate: "2026-01-05", endDate: "2026-01-07" }], phases, allTasks, [], cal)).toThrow();
+  });
+
+  it("the schedule body needs full, ordered, unique phase dates", () => {
+    const ok = { id: 1, startDate: "2026-01-05", endDate: "2026-01-07" };
+    expect(phaseScheduleSchema.safeParse({ phases: [ok] }).success).toBe(true);
+    expect(phaseScheduleSchema.safeParse({ phases: [] }).success).toBe(false);
+    expect(phaseScheduleSchema.safeParse({ phases: [{ id: 1, startDate: "2026-01-05" }] }).success).toBe(false);
+    expect(phaseScheduleSchema.safeParse({ phases: [{ ...ok, endDate: "2026-01-04" }] }).success).toBe(false);
+    expect(phaseScheduleSchema.safeParse({ phases: [ok, ok] }).success).toBe(false);
+    expect(phaseScheduleSchema.safeParse({ phases: [{ ...ok, name: "x" }] }).success).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import type { PhaseCreateInput, PhaseListDTO, PhaseMoveInput, PhaseUpdateInput, TaskCreateInput, TaskDTO, TaskUpdateInput } from "@powerscape/shared";
+import type { PhaseCreateInput, PhaseListDTO, PhaseScheduleInput, PhaseUpdateInput, TaskCreateInput, TaskDTO, TaskUpdateInput } from "@powerscape/shared";
 import { errorMessage } from "../api/client";
 import { endpoints, type PhaseWriteResultDTO } from "../api/endpoints";
 import { moveTaskInList, patchStack, patchTask, removeTask, reorderPhasesInList } from "../lib/phaseCanvas";
@@ -230,11 +230,11 @@ export function useUpdateTask(projectId: number) {
 
 // ---- Shifting phases and phase dependencies (§2.4) ----
 
-/** Applies a phase move (its start and/or end, its tasks' reminders, and dependents pushed later). */
-export function useMovePhase(projectId: number) {
+/** Sets several phases' dates at once (their tasks' reminders move too, and dependents are pushed later). */
+export function useSchedulePhases(projectId: number) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...dates }: PhaseMoveInput & { id: number }) => endpoints.movePhase(id, dates),
+    mutationFn: (body: PhaseScheduleInput) => endpoints.schedulePhases(projectId, body),
     onSettled: () => invalidateProject(qc, projectId),
   });
 }

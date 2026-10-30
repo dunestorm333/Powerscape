@@ -1,4 +1,4 @@
-import { defaultCalendar, type ProjectChangeDTO } from "@powerscape/shared";
+import { defaultCalendar, shiftDateTime, type ProjectChangeDTO } from "@powerscape/shared";
 import { nowISO, type DB } from "../db/sqlite.js";
 import { writeAudit } from "./auditService.js";
 import { writePhaseRow, writeTaskRow, type PhaseRow, type TaskRow } from "./phaseService.js";
@@ -51,7 +51,7 @@ export function carryProjectContents(db: DB, userId: number, batchId: string, ch
       .prepare("SELECT * FROM tasks WHERE project_id = ? AND status <> 'done' AND reminder_at IS NOT NULL ORDER BY id")
       .all(c.projectId) as TaskRow[];
     for (const t of tasks) {
-      const after: TaskRow = { ...t, reminder_at: shifted(t.reminder_at!, days), updated_at: now };
+      const after: TaskRow = { ...t, reminder_at: shiftDateTime(t.reminder_at!, days, cal), updated_at: now };
       writeTaskRow(db, after);
       writeAudit(db, userId, batchId, "task_updated", "task", t.id, t, after);
     }

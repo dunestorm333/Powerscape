@@ -8,6 +8,8 @@ export interface ShiftRequest<R> {
   kind: ShiftKind;
   /** For a phase move: the phase being moved. */
   subjectPhaseId?: number;
+  /** For a schedule: the phases whose dates were set directly. */
+  editedPhaseIds?: readonly number[];
   /** For a change made outside a project's own view (the roadmap): the project and its phases. Defaults to the hook's. */
   scope?: { project: ProjectDTO; phases: readonly PhaseDTO[] };
   /** Dialog title, e.g. "Move Design to start 16 Nov?". */
@@ -61,6 +63,7 @@ export function usePhaseShift(defaultProject?: ProjectDTO, defaultPhases: readon
       confirmation = shiftConfirmation({
         kind: req.kind,
         subjectPhaseId: req.subjectPhaseId,
+        editedPhaseIds: req.editedPhaseIds,
         preview,
         phases,
         projectEnd: project.predictedEndDate,
