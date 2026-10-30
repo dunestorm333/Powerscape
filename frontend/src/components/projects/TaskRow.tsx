@@ -1,5 +1,5 @@
 import { QUADRANT_LABELS, QUADRANTS, type TaskDTO } from "@powerscape/shared";
-import { ChevronDown, ChevronRight, ArrowDown, ArrowRight, ArrowUp, Bell, Copy, Ellipsis, GripVertical, KanbanSquare, Layers, Layers2, Milestone, Pencil, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, Copy, Ellipsis, GripVertical, KanbanSquare, Layers, Layers2, Milestone, Pencil, Trash2 } from "lucide-react";
 import { dimmedSections } from "../../lib/kanbanFilters";
 import { formatReminder } from "../../lib/reminder";
 import type { Card } from "../../lib/phaseCanvas";
@@ -229,6 +229,18 @@ function TaskSection({
           </div>
         </div>
 
+        {subtasks.length > 0 && (
+          <button
+            type="button"
+            aria-expanded={!folded}
+            aria-label={`${folded ? "Expand" : "Collapse"} sub-tasks of ${task.title}`}
+            title={folded ? "Expand sub-tasks" : "Collapse sub-tasks"}
+            onClick={() => c.toggleSubtasks(task.id)}
+            className="shrink-0 rounded p-0.5 text-zinc-400 hover:bg-zinc-700 hover:text-zinc-100"
+          >
+            {folded ? <ChevronsUpDown size={16} aria-hidden /> : <ChevronsDownUp size={16} aria-hidden />}
+          </button>
+        )}
         {c.canEdit && (
           <Menu
             label={`Actions for ${task.title}`}
