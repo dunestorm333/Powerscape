@@ -16,10 +16,17 @@ export function phasesUnblocked(db: DB, projectId: number, phaseIds: readonly nu
   for (const phaseId of phaseIds) {
     const phaseName = db.prepare("SELECT name FROM project_phases WHERE id = ?").pluck().get(phaseId) as string;
     // Owners of the work that can now start; finished tasks have nothing left to start.
+    // A linked card with an unfinished shared sub-task of its own still has work to start.
     const owners = db
-      .prepare("SELECT DISTINCT owner_id FROM tasks WHERE phase_id = ? AND status <> 'done' ORDER BY owner_id")
+      .prepare(
+        `SELECT owner_id FROM tasks WHERE phase_id = ? AND status <> 'done'
+         UNION
+         SELECT card.owner_id FROM subtask_card_status c JOIN tasks card ON card.id = c.card_id
+         WHERE card.phase_id = ? AND c.status <> 'done'
+         ORDER BY 1`,
+      )
       .pluck()
-      .all(phaseId) as number[];
+      .all(phaseId, phaseId) as number[];
     notify(
       db,
       owners,

@@ -14,7 +14,10 @@ import {
 import {
   createTask,
   deleteTask,
+  duplicateTask,
   getTask,
+  linkedDuplicateTask,
+  unlinkTask,
   listProjectTasks,
   listPinnedTasks,
   listTasks,
@@ -111,6 +114,22 @@ export function phaseRoutes(app: FastifyInstance, { db }: { db: DB }): void {
 
   app.patch<{ Params: { id: string } }>("/api/tasks/:id", async (req) =>
     updateTask(db, requireUser(req), parseId(req.params.id), req.body),
+  );
+
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/duplicate", async (req, reply) => {
+    const result = duplicateTask(db, requireUser(req), parseId(req.params.id));
+    reply.code(201);
+    return result;
+  });
+
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/linked-duplicate", async (req, reply) => {
+    const result = linkedDuplicateTask(db, requireUser(req), parseId(req.params.id), req.body ?? {});
+    reply.code(201);
+    return result;
+  });
+
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/unlink", async (req) =>
+    unlinkTask(db, requireUser(req), parseId(req.params.id)),
   );
 
   app.delete<{ Params: { id: string } }>("/api/tasks/:id", async (req) =>

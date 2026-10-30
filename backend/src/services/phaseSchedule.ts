@@ -68,9 +68,15 @@ export function loadPhaseDependencies(db: DB, projectId: number): (PhaseDependen
 export function blockedPhases(db: DB, projectId: number): Map<number, boolean> {
   const incomplete = new Set(
     db
-      .prepare("SELECT DISTINCT phase_id FROM tasks WHERE project_id = ? AND status <> 'done'")
+      .prepare(
+        `SELECT phase_id FROM tasks WHERE project_id = ? AND status <> 'done'
+         UNION
+         SELECT card.phase_id FROM subtask_card_status c JOIN tasks s ON s.id = c.subtask_id
+         JOIN tasks card ON card.id = c.card_id
+         WHERE s.project_id = ? AND c.status <> 'done'`,
+      )
       .pluck()
-      .all(projectId) as number[],
+      .all(projectId, projectId) as number[],
   );
   const ids = db.prepare("SELECT id FROM project_phases WHERE project_id = ?").pluck().all(projectId) as number[];
   const blocked = new Map(ids.map((id) => [id, false]));

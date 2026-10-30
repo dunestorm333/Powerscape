@@ -12,9 +12,12 @@ import { HttpError } from "./errors.js";
 import { registerAuth } from "./middleware/auth.js";
 import { authRoutes } from "./routes/auth.js";
 import { notificationRoutes } from "./routes/notifications.js";
+import { overviewRoutes } from "./routes/overview.js";
+import { personalBoardRoutes } from "./routes/personalBoard.js";
 import { phaseRoutes } from "./routes/phases.js";
 import { projectRoutes } from "./routes/projects.js";
 import { subscriberRoutes } from "./routes/subscribers.js";
+import { tagRoutes } from "./routes/tags.js";
 import { teamRoutes } from "./routes/team.js";
 import { setWorkspaceTimezone } from "./services/workspaceTime.js";
 
@@ -72,6 +75,9 @@ export async function buildApp(
   phaseRoutes(app, { db });
   subscriberRoutes(app, { db });
   notificationRoutes(app, { db });
+  tagRoutes(app, { db });
+  personalBoardRoutes(app, { db });
+  overviewRoutes(app, { db });
 
   const staticDir = config.staticDir ? resolve(config.staticDir) : null;
   if (staticDir && existsSync(join(staticDir, "index.html"))) {

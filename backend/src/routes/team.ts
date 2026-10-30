@@ -40,7 +40,7 @@ export function teamRoutes(app: FastifyInstance, { config, db }: { config: Confi
     db.transaction(() => {
       if (data.isActive === false) {
         const owned = db
-          .prepare("SELECT COUNT(*) FROM projects WHERE owner_id = ? AND status <> 'archived'")
+          .prepare("SELECT COUNT(*) FROM projects WHERE owner_id = ? AND status <> 'archived' AND personal_owner_id IS NULL")
           .pluck()
           .get(id) as number;
         if (owned > 0) throw conflict(`Reassign this user's ${owned} project(s) before deactivating them`);

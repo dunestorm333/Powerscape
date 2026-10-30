@@ -15,7 +15,7 @@ import {
 } from "@powerscape/shared";
 import { nowISO, type DB } from "../db/sqlite.js";
 import { badRequest, conflict, notFound } from "../errors.js";
-import { requireProjectRole } from "./accessService.js";
+import { rejectPersonalProject, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { notifyProjectStatusChange } from "./notificationService.js";
@@ -87,7 +87,8 @@ export function listProjects(db: DB, user: UserRow, includeArchived: boolean): P
        FROM projects p
        LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = ?
        LEFT JOIN subscribers s ON s.project_id = p.id AND s.user_id = ?
-       WHERE (? = 1 OR m.role IS NOT NULL OR s.id IS NOT NULL)
+       WHERE p.personal_owner_id IS NULL
+         AND (? = 1 OR m.role IS NOT NULL OR s.id IS NOT NULL)
          AND (? = 1 OR p.status <> 'archived')
        ORDER BY p.start_date, p.id`,
     )
@@ -105,8 +106,18 @@ export function listProjects(db: DB, user: UserRow, includeArchived: boolean): P
       db
         .prepare("SELECT project_id, COUNT(*) AS total, SUM(status = 'done') AS done FROM tasks GROUP BY project_id")
         .all() as { project_id: number; total: number; done: number }[]
-    ).map((c) => [c.project_id, c]),
+    ).map((c) => [c.project_id, { ...c }]),
   );
+  // A sub-task shared by linked cards counts once per card, each with that card's own status.
+  for (const e of db
+    .prepare("SELECT s.project_id, COUNT(*) AS total, SUM(c.status = 'done') AS done FROM subtask_card_status c JOIN tasks s ON s.id = c.subtask_id GROUP BY s.project_id")
+    .all() as { project_id: number; total: number; done: number }[]) {
+    const c = counts.get(e.project_id);
+    if (c) {
+      c.total += e.total;
+      c.done += e.done;
+    }
+  }
   const projects: ProjectListItemDTO[] = rows.map((r) => {
     const c = counts.get(r.id);
     return { ...toProjectDTO(r, r.my_role), progress: progressOf(c?.done ?? 0, c?.total ?? 0) };
@@ -182,6 +193,7 @@ export function createProject(db: DB, user: UserRow, input: ProjectCreateInput):
 export function updateProject(db: DB, user: UserRow, projectId: number, input: unknown): ProjectDTO {
   const data = projectUpdateSchema.parse(input);
   const role = requireProjectRole(db, user, projectId, "editor");
+  rejectPersonalProject(db, projectId);
   if ((data.ownerId !== undefined || data.status === "archived") && role !== "admin") {
     requireProjectRole(db, user, projectId, "admin");
   }

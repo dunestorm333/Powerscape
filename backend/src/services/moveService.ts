@@ -18,12 +18,14 @@ import {
 } from "@powerscape/shared";
 import { nowISO, type DB } from "../db/sqlite.js";
 import { badRequest, conflict, forbidden, notFound } from "../errors.js";
-import { requireProjectRole } from "./accessService.js";
+import { rejectPersonalProject, requireProjectRole } from "./accessService.js";
 import { writeAudit, type AuditRow } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { recomputePhaseEnd } from "./phaseService.js";
 import { carryProjectContents, countCarried } from "./projectCarry.js";
 import { beginPhaseWrite, completePhaseWrite, type PhaseWrite } from "./phaseSchedule.js";
+import { undoCardStatusRow, undoLinkGroupRow } from "./linkService.js";
+import { undoTaskTagsRow } from "./tagService.js";
 import { undoPhaseDependencyRow, undoPhaseTaskRow } from "./phaseUndo.js";
 import { notifyProjectsDelayed } from "./notificationService.js";
 import { getProjectRow, toDependencyDTO, type DependencyRow, type ProjectRow } from "./projectService.js";
@@ -38,7 +40,7 @@ const cal = defaultCalendar;
 
 /** The whole graph, regardless of who can see it: the server is the source of truth. */
 function loadSchedule(db: DB): { projects: Map<ProjectId, ScheduledProject>; dependencies: ScheduleDependency[] } {
-  const rows = db.prepare("SELECT id, start_date, predicted_end_date, is_pinned, status FROM projects").all() as Pick<
+  const rows = db.prepare("SELECT id, start_date, predicted_end_date, is_pinned, status FROM projects WHERE personal_owner_id IS NULL").all() as Pick<
     ProjectRow,
     "id" | "start_date" | "predicted_end_date" | "is_pinned" | "status"
   >[];
@@ -93,6 +95,7 @@ function conflictError(result: ShiftResult) {
 export function previewProjectMove(db: DB, user: UserRow, projectId: number, input: unknown): MoveResultDTO {
   const data = moveSchema.parse(input);
   requireProjectRole(db, user, projectId, "editor");
+  rejectPersonalProject(db, projectId);
   const { projects, dependencies } = loadSchedule(db);
   const result = previewMove(projectId, data.startDate, data.predictedEndDate, projects, dependencies, cal);
   const changes = toChangeList(result.changes);
@@ -102,6 +105,7 @@ export function previewProjectMove(db: DB, user: UserRow, projectId: number, inp
 export function moveProject(db: DB, user: UserRow, projectId: number, input: unknown): MoveResultDTO {
   const data = moveSchema.parse(input);
   requireProjectRole(db, user, projectId, "editor");
+  rejectPersonalProject(db, projectId);
   return db.transaction(() => {
     const { projects, dependencies } = loadSchedule(db);
     const result = previewMove(projectId, data.startDate, data.predictedEndDate, projects, dependencies, cal);
@@ -119,6 +123,8 @@ export function addDependency(db: DB, user: UserRow, successorId: number, input:
   const data = dependencyCreateSchema.parse(input);
   requireProjectRole(db, user, successorId, "editor");
   requireProjectRole(db, user, data.predecessorId, "editor");
+  rejectPersonalProject(db, successorId);
+  rejectPersonalProject(db, data.predecessorId);
 
   return db.transaction(() => {
     const existing = db.prepare("SELECT source_project_id, target_project_id FROM dependencies").all() as DependencyRow[];
@@ -187,6 +193,13 @@ const UNDOABLE = new Set([
   "task_deleted",
   "phase_dependency_added",
   "phase_dependency_removed",
+  "task_tags_updated",
+  "task_link_group_created",
+  "task_link_group_updated",
+  "task_link_group_deleted",
+  "task_card_status_created",
+  "task_card_status_updated",
+  "task_card_status_deleted",
   ...SUBSCRIBER_ACTIONS,
   ...LEGACY_SUBSCRIBER_ACTIONS,
 ]);
@@ -215,15 +228,25 @@ export function undoBatch(db: DB, user: UserRow, batchId: string): UndoResultDTO
     const restoredLinks = new Map<number, Set<number>>();
     for (const row of rows) {
       if (!PHASE_ENTITIES.has(row.entity_type)) continue;
-      const { project_id } = JSON.parse((row.old_values ?? row.new_values)!) as { project_id: number };
-      if (!phaseWrites.has(project_id)) {
-        // Undo/redo restores an earlier state: no "you can start" notifications.
-        phaseWrites.set(project_id, beginPhaseWrite(db, user.id, undoBatchId, project_id, { forward: false }));
+      // A task moved between projects touches both of them.
+      for (const values of [row.old_values, row.new_values]) {
+        if (values === null) continue;
+        const { project_id } = JSON.parse(values) as { project_id: number };
+        if (!phaseWrites.has(project_id)) {
+          // Undo/redo restores an earlier state: no "you can start" notifications.
+          phaseWrites.set(project_id, beginPhaseWrite(db, user.id, undoBatchId, project_id, { forward: false }));
+        }
       }
     }
     for (const row of rows) {
       if (SUBSCRIBER_ENTITIES.has(row.entity_type)) {
         undoSubscriberRow(db, user, undoBatchId, row);
+      } else if (row.entity_type === "task_link_group") {
+        undoLinkGroupRow(db, user, undoBatchId, row);
+      } else if (row.entity_type === "task_card_status") {
+        undoCardStatusRow(db, user, undoBatchId, row);
+      } else if (row.entity_type === "task_tags") {
+        undoTaskTagsRow(db, user, undoBatchId, row);
       } else if (row.entity_type === "phase" || row.entity_type === "task") {
         undoPhaseTaskRow(db, user, undoBatchId, row, touchedPhases);
       } else if (row.entity_type === "phase_dependency") {

@@ -54,6 +54,8 @@ export interface TaskRow {
   project_id: number;
   phase_id: number;
   parent_id: number | null;
+  /** Linked-duplicate group (task_link_groups.id); null when not linked. */
+  link_group_id: number | null;
   order_index: number;
   owner_id: number;
   title: string;
@@ -73,6 +75,7 @@ export const TASK_COLUMNS = [
   "project_id",
   "phase_id",
   "parent_id",
+  "link_group_id",
   "order_index",
   "owner_id",
   "title",
@@ -125,7 +128,7 @@ export function writePhaseRow(db: DB, row: PhaseRow): void {
 }
 
 // Audit snapshots written before migration 009 have no parent_id; undo restores them as top-level.
-const withParent = (row: TaskRow): TaskRow => ({ ...row, parent_id: row.parent_id ?? null });
+const withParent = (row: TaskRow): TaskRow => ({ ...row, parent_id: row.parent_id ?? null, link_group_id: row.link_group_id ?? null });
 
 export function insertTaskRow(db: DB, row: TaskRow): void {
   db.prepare(`INSERT INTO tasks (${TASK_COLUMNS.join(", ")}) VALUES (${TASK_COLUMNS.map((c) => `@${c}`).join(", ")})`).run(withParent(row));
@@ -179,7 +182,140 @@ export function waitingOn(
     .map((p) => p.name);
 }
 
-export function toTaskDTO(row: TaskRow, today: string = workspaceToday()): TaskDTO {
+/** Tag ids per task, sorted, in one query (no entry for untagged tasks). */
+export function loadTaskTagIds(db: DB, taskIds: readonly number[]): Map<number, number[]> {
+  const byTask = new Map<number, number[]>();
+  // Chunked to stay under SQLite's bound-parameter limit.
+  for (let i = 0; i < taskIds.length; i += 500) {
+    const chunk = taskIds.slice(i, i + 500);
+    const rows = db
+      .prepare(`SELECT task_id, tag_id FROM task_tags WHERE task_id IN (${chunk.map(() => "?").join(",")}) ORDER BY tag_id`)
+      .all(...chunk) as { task_id: number; tag_id: number }[];
+    for (const r of rows) {
+      const list = byTask.get(r.task_id);
+      if (list) list.push(r.tag_id);
+      else byTask.set(r.task_id, [r.tag_id]);
+    }
+  }
+  return byTask;
+}
+
+/** Per link group: its holder and members (ascending ids), batch-loaded for the groups of `rows`. */
+export function loadLinkInfo(db: DB, rows: readonly Pick<TaskRow, "link_group_id">[]): Map<number, LinkInfo> {
+  const ids = [...new Set(rows.map((r) => r.link_group_id).filter((g): g is number => g !== null && g !== undefined))];
+  const info = new Map<number, LinkInfo>();
+  for (let i = 0; i < ids.length; i += 500) {
+    const chunk = ids.slice(i, i + 500);
+    const marks = chunk.map(() => "?").join(",");
+    for (const g of db.prepare(`SELECT id, holder_task_id FROM task_link_groups WHERE id IN (${marks})`).all(...chunk) as {
+      id: number;
+      holder_task_id: number;
+    }[]) {
+      info.set(g.id, { holderId: g.holder_task_id, memberIds: [] });
+    }
+    for (const m of db
+      .prepare(`SELECT id, link_group_id FROM tasks WHERE link_group_id IN (${marks}) ORDER BY id`)
+      .all(...chunk) as { id: number; link_group_id: number }[]) {
+      info.get(m.link_group_id)?.memberIds.push(m.id);
+    }
+  }
+  return info;
+}
+
+type CardStatusDTO = TaskDTO["cardStatuses"][number];
+
+/**
+ * Per shared sub-task among `rows`: each member card's own status of it (ascending card id). The
+ * holder's is the sub-task row's own status; the other members' come from subtask_card_status.
+ */
+export function loadCardStatuses(db: DB, rows: readonly TaskRow[]): Map<number, CardStatusDTO[]> {
+  const out = new Map<number, CardStatusDTO[]>();
+  const subs = rows.filter((r) => r.parent_id !== null);
+  if (subs.length === 0) return out;
+  const parentIds = [...new Set(subs.map((r) => r.parent_id!))];
+  const parents: { id: number; link_group_id: number | null }[] = [];
+  for (let i = 0; i < parentIds.length; i += 500) {
+    const chunk = parentIds.slice(i, i + 500);
+    parents.push(
+      ...(db.prepare(`SELECT id, link_group_id FROM tasks WHERE id IN (${chunk.map(() => "?").join(",")})`).all(...chunk) as {
+        id: number;
+        link_group_id: number | null;
+      }[]),
+    );
+  }
+  const groupOf = new Map(parents.filter((p) => p.link_group_id !== null).map((p) => [p.id, p.link_group_id!]));
+  if (groupOf.size === 0) return out;
+  const info = loadLinkInfo(db, parents);
+  const shared = subs.filter((r) => {
+    const g = groupOf.get(r.parent_id!);
+    return g !== undefined && info.get(g)?.holderId === r.parent_id;
+  });
+  const own = new Map<string, { status: TaskStatus; completed_at: string | null }>();
+  for (let i = 0; i < shared.length; i += 500) {
+    const chunk = shared.slice(i, i + 500).map((r) => r.id);
+    for (const c of db
+      .prepare(`SELECT card_id, subtask_id, status, completed_at FROM subtask_card_status WHERE subtask_id IN (${chunk.map(() => "?").join(",")})`)
+      .all(...chunk) as { card_id: number; subtask_id: number; status: TaskStatus; completed_at: string | null }[]) {
+      own.set(`${c.card_id}:${c.subtask_id}`, c);
+    }
+  }
+  for (const r of shared) {
+    const members = info.get(groupOf.get(r.parent_id!)!)!.memberIds;
+    out.set(
+      r.id,
+      members.map((m) => {
+        const c = m === r.parent_id ? r : own.get(`${m}:${r.id}`) ?? r;
+        return { taskId: m, status: c.status, completedAt: c.completed_at };
+      }),
+    );
+  }
+  return out;
+}
+
+/**
+ * The extra progress entries linked cards add: every non-holder member of a shared sub-task
+ * counts it once more, with that card's own status (the holder's is the sub-task row itself).
+ * Each entry belongs to the phase (and owner, due date) of the CARD it is for, not of the holder
+ * whose phase the shared row sits in. Pass a projectId to scope it, or null for every project.
+ */
+export function loadCardStatusExtras(
+  db: DB,
+  projectId: number | null,
+): { phase_id: number; status: TaskStatus; project_id: number; card_id: number; owner_id: number; due_date: string }[] {
+  return db
+    .prepare(
+      `SELECT card.phase_id, c.status, card.project_id, c.card_id, card.owner_id, card.due_date
+       FROM subtask_card_status c
+       JOIN tasks s ON s.id = c.subtask_id
+       JOIN tasks card ON card.id = c.card_id
+       WHERE (? IS NULL OR s.project_id = ?)`,
+    )
+    .all(projectId, projectId) as {
+    phase_id: number;
+    status: TaskStatus;
+    project_id: number;
+    card_id: number;
+    owner_id: number;
+    due_date: string;
+  }[];
+}
+
+export interface LinkInfo {
+  holderId: number;
+  memberIds: number[];
+}
+
+/** DTOs for many tasks with their tags and link groups batch-loaded. */
+export function toTaskDTOs(db: DB, rows: readonly TaskRow[]): TaskDTO[] {
+  const tags = loadTaskTagIds(db, rows.map((r) => r.id));
+  const links = loadLinkInfo(db, rows);
+  const statuses = loadCardStatuses(db, rows);
+  return rows.map((r) =>
+    toTaskDTO(r, tags.get(r.id) ?? [], undefined, r.link_group_id === null ? undefined : links.get(r.link_group_id), statuses.get(r.id)),
+  );
+}
+
+export function toTaskDTO(row: TaskRow, tagIds: number[], today: string = workspaceToday(), link?: LinkInfo, cardStatuses: CardStatusDTO[] = []): TaskDTO {
   return {
     id: row.id,
     projectId: row.project_id,
@@ -197,6 +333,11 @@ export function toTaskDTO(row: TaskRow, today: string = workspaceToday()): TaskD
     // Sub-tasks have no dates of their own, so no due status.
     dueStatus: row.parent_id === null ? dueStatus({ dueDate: row.due_date, done: row.status === "done", today }) : null,
     completedAt: row.completed_at,
+    tagIds,
+    linkGroupId: link ? row.link_group_id : null,
+    subtaskHolderId: link ? link.holderId : row.id,
+    linkedTaskIds: link ? link.memberIds.filter((id) => id !== row.id) : [],
+    cardStatuses,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -212,7 +353,12 @@ export function loadPhaseList(db: DB, projectId: number): PhaseListDTO {
     .all(projectId) as TaskRow[];
   const dependencies = loadDependencies(db, projectId);
 
-  const progressByPhase = new Map(phaseRows.map((p) => [p.id, phaseProgress(taskRows.filter((t) => t.phase_id === p.id))]));
+  // Linked cards each count their own status of a shared sub-task, so a sub-task shared by N cards
+  // adds N entries: the row (the holder's) plus one per other member.
+  const extras = loadCardStatusExtras(db, projectId);
+  const progressByPhase = new Map(
+    phaseRows.map((p) => [p.id, phaseProgress([...taskRows.filter((t) => t.phase_id === p.id), ...extras.filter((e) => e.phase_id === p.id)])]),
+  );
   const info = new Map(phaseRows.map((p) => [p.id, { name: p.name, complete: isPhaseComplete(progressByPhase.get(p.id)!) }]));
   const today = todayISO();
 
@@ -239,7 +385,7 @@ export function loadPhaseList(db: DB, projectId: number): PhaseListDTO {
   return {
     phases,
     dependencies,
-    tasks: taskRows.map((t) => toTaskDTO(t)),
+    tasks: toTaskDTOs(db, taskRows),
     progress: projectProgress(phases.map((p) => p.progress)),
   };
 }

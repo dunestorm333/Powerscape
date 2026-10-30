@@ -10,7 +10,7 @@ import {
 } from "@powerscape/shared";
 import type { DB } from "../db/sqlite.js";
 import { badRequest, conflict, notFound } from "../errors.js";
-import { requireProjectRole } from "./accessService.js";
+import { rejectPersonalProject, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import {
@@ -82,6 +82,7 @@ export function addPhaseDependency(db: DB, user: UserRow, phaseId: number, input
   const data = phaseDependencyCreateSchema.parse(input);
   const successor = getPhaseRow(db, phaseId);
   requireProjectRole(db, user, successor.project_id, "editor");
+  rejectPersonalProject(db, successor.project_id);
   return db.transaction(() => {
     const predecessor = db.prepare("SELECT * FROM project_phases WHERE id = ?").get(data.predecessorId) as PhaseRow | undefined;
     // Another project's phase is reported exactly like a missing one.

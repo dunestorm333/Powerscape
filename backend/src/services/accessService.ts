@@ -1,6 +1,6 @@
 import type { ProjectRole } from "@powerscape/shared";
 import type { DB } from "../db/sqlite.js";
-import { forbidden, notFound } from "../errors.js";
+import { badRequest, forbidden, notFound } from "../errors.js";
 import type { UserRow } from "./authService.js";
 
 const RANK: Record<ProjectRole, number> = { viewer: 1, editor: 2, admin: 3 };
@@ -8,9 +8,16 @@ const RANK: Record<ProjectRole, number> = { viewer: 1, editor: 2, admin: 3 };
 /**
  * Effective project role (PROJECT_PLAN.md §4.1 Access rules): system admins are project
  * admins everywhere; members have their stored role (owners are stored as admins);
- * subscribers can read.
+ * subscribers can read. A personal project belongs to its owner alone.
  */
 export function projectRoleFor(db: DB, user: UserRow, projectId: number): ProjectRole | null {
+  // A personal project is private to its owner, admins included. Owners are editors, not
+  // admins: there is nobody to manage (no members, subscribers or links).
+  const personalOwner = db.prepare("SELECT personal_owner_id FROM projects WHERE id = ?").pluck().get(projectId) as
+    | number
+    | null
+    | undefined;
+  if (personalOwner != null) return personalOwner === user.id ? "editor" : null;
   if (user.system_role === "admin") return "admin";
   const role = db
     .prepare("SELECT role FROM project_members WHERE project_id = ? AND user_id = ?")
@@ -42,4 +49,13 @@ export function requireProjectRole(db: DB, user: UserRow, projectId: number, min
 
 export function requireSystemAdmin(user: UserRow): void {
   if (user.system_role !== "admin") throw forbidden();
+}
+
+export function isPersonalProject(db: DB, projectId: number): boolean {
+  return db.prepare("SELECT personal_owner_id IS NOT NULL FROM projects WHERE id = ?").pluck().get(projectId) === 1;
+}
+
+/** For roadmap-only features (project edits, schedule moves, project and phase links). */
+export function rejectPersonalProject(db: DB, projectId: number): void {
+  if (isPersonalProject(db, projectId)) throw badRequest("Not available on your personal board");
 }
