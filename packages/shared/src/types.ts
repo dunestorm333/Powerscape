@@ -59,6 +59,23 @@ export interface TaskDTO {
   /** Due today / overdue in the workspace's time zone; null when neither (or done). */
   dueStatus: DueStatus;
   completedAt: string | null;
+  /** Ids of the task's tags (§Phase 4); resolve names and colours from GET /api/tags. */
+  tagIds: number[];
+  /** Linked-duplicate group (§Phase 4 revision 3); null when the card isn't linked. */
+  linkGroupId: number | null;
+  /**
+   * The task whose id the card's sub-tasks use as `parentId`: the card's own id when not linked,
+   * otherwise the group's holder. A card's sub-tasks are the tasks with `parentId === subtaskHolderId`.
+   */
+  subtaskHolderId: number;
+  /** The other members of the link group (ascending ids); [] when not linked. */
+  linkedTaskIds: number[];
+  /**
+   * For a sub-task shared by a linked group: each member card's own status of it (one entry per
+   * member including the holder, ascending taskId). `status`/`completedAt` above are the holder's.
+   * [] for everything else.
+   */
+  cardStatuses: { taskId: number; status: TaskStatus; completedAt: string | null }[];
   createdAt: string;
   updatedAt: string;
 }
@@ -66,6 +83,8 @@ export interface TaskDTO {
 /** A task in its owner's Pinned list: pinned by being in Do. */
 export interface PinnedTaskDTO extends TaskDTO {
   projectName: string;
+  /** On the owner's personal board rather than a roadmap project. */
+  isPersonal: boolean;
 }
 
 export interface SubscriberDTO {

@@ -1,0 +1,58 @@
+import type { TaskStatus } from "./phases.js";
+import type { ISODate } from "./calendar.js";
+
+/** One user's workload across the projects the viewer can see (§5.1 Team Overview). */
+export interface TeamOverviewUserDTO {
+  userId: number;
+  displayName: string;
+  openTasks: number;
+  doneTasks: number;
+  overdueTasks: number;
+  /** Open tasks per project, largest first. */
+  openByProject: { projectId: number; projectName: string; colorTag: string; openTasks: number }[];
+}
+
+export interface TeamOverviewDTO {
+  users: TeamOverviewUserDTO[];
+}
+
+export interface SearchTaskHit {
+  id: number;
+  title: string;
+  status: TaskStatus;
+  dueDate: ISODate;
+  projectId: number;
+  projectName: string;
+  phaseId: number;
+  phaseName: string;
+  /** On the signed-in user's personal board (project/phase are the hidden personal ones). */
+  isPersonal: boolean;
+}
+
+export interface SearchProjectHit {
+  id: number;
+  name: string;
+  colorTag: string;
+  status: string;
+}
+
+export interface SearchPhaseHit {
+  id: number;
+  name: string;
+  projectId: number;
+  projectName: string;
+}
+
+export interface SearchTagHit {
+  id: number;
+  name: string;
+  color: string;
+}
+
+/** Results of GET /api/search?q=, limited to what the signed-in user can access. */
+export interface SearchResultsDTO {
+  tasks: SearchTaskHit[];
+  tags: SearchTagHit[];
+  projects: SearchProjectHit[];
+  phases: SearchPhaseHit[];
+}

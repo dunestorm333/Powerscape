@@ -198,6 +198,11 @@ export const taskUpdateSchema = z
     /** Moves the task to another phase of the same project. */
     phaseId: positiveId,
     orderIndex: z.number().int().min(0),
+    /**
+     * Sub-task of linked cards only: applies `status` to this member card's own status for the
+     * shared sub-task instead of the holder's.
+     */
+    forCardId: positiveId,
   })
   .partial()
   .refine(taskDateRange, taskDateRangeMessage);
