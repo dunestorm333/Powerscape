@@ -62,7 +62,7 @@ function PinnedList() {
         <Pin size={12} aria-hidden /> Pinned
       </h2>
       {pinned.length === 0 ? (
-        <p className="px-2.5 text-xs text-zinc-500">Tasks you move into Do show up here.</p>
+        <p className="px-2.5 text-xs text-zinc-500">Tasks you pin with the pin icon or Pick Up show up here.</p>
       ) : (
         <ul className="min-h-0 space-y-0.5 overflow-y-auto">
           {pinned.map((t) => (

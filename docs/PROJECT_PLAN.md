@@ -1796,11 +1796,13 @@ more prominent home.
       glow stays steady. A long list scrolls inside the group, which takes at most 40% of the
       sidebar
 - [x] Pin button: every top-level task on the roadmap and the personal board has a pin icon just
-      left of its "..." menu (for editors). One click is Pick Up: the task moves to Do and its
-      owner becomes the signed-in user, in one undoable step with the usual toast, and it appears
-      in the sidebar's Pinned group. A task that is already pinned for you (in Do and yours) shows
-      a filled red pin and the button is disabled. On a linked sub-tasks card each section has its
-      own pin and pins only that task. Sub-tasks have no pin
+      left of its "..." menu, and the task sheet has the same pin beside its close button (for
+      editors). One click is Pick Up: the task moves to Do and its owner becomes the signed-in
+      user, in one undoable step with the usual toast, and it appears in the sidebar's Pinned
+      group. A task that is already pinned for you (in Do and yours) shows a filled red pin, and
+      clicking it unpins: the task goes back to Backlog and keeps its owner. On a linked
+      sub-tasks card each section has its own pin and acts only on that task. Sub-tasks have no
+      pin
 - [x] Tests: picking a task up sets the quadrant and the owner in one patch and undo restores
       both; the shared quadrant labels
 

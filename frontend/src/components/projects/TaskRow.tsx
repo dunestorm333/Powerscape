@@ -249,12 +249,11 @@ function TaskSection({
           <button
             type="button"
             aria-pressed={pinnedForMe}
-            aria-label={pinnedForMe ? `${task.title} is pinned for you` : `Pin ${task.title} for you`}
-            title={pinnedForMe ? "Pinned for you" : "Pin for you: takes the task over and moves it to Do"}
-            disabled={pinnedForMe}
-            onClick={() => c.reclassify(task, "do")}
-            className={`shrink-0 rounded p-0.5 hover:bg-zinc-800 disabled:cursor-default ${
-              pinnedForMe ? "text-red-400" : "text-zinc-500 opacity-70 hover:text-zinc-200 group-hover:opacity-100 focus-visible:opacity-100"
+            aria-label={pinnedForMe ? `Unpin ${task.title}` : `Pin ${task.title} for you`}
+            title={pinnedForMe ? "Pinned for you. Click to unpin (back to Backlog)" : "Pin for you: takes the task over and moves it to Do"}
+            onClick={() => c.reclassify(task, pinnedForMe ? "backlog" : "do")}
+            className={`shrink-0 rounded p-0.5 hover:bg-zinc-800 ${
+              pinnedForMe ? "text-red-400 hover:text-red-300" : "text-zinc-500 opacity-70 hover:text-zinc-200 group-hover:opacity-100 focus-visible:opacity-100"
             }`}
           >
             <Pin size={16} aria-hidden fill={pinnedForMe ? "currentColor" : "none"} />

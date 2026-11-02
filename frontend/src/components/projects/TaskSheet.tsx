@@ -5,7 +5,7 @@ import {
   type TaskDTO,
   type TaskUpdateInput,
 } from "@powerscape/shared";
-import { Copy, Layers, Layers2, Lock, X } from "lucide-react";
+import { Copy, Layers, Layers2, Lock, Pin, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useWriteToast } from "../../queries/usePhases";
@@ -170,6 +170,8 @@ function TaskSheetBody({
   const phase = c.phases.find((p) => p.id === task.phaseId);
   const parent = task.parentId === null ? undefined : c.findTask(task.parentId);
   const owner = c.ownerName(task.ownerId);
+  // Pinned for you: in Do and yours (the sidebar's Pinned list).
+  const pinnedForMe = task.quadrant === "do" && task.ownerId === me.id;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -232,7 +234,21 @@ function TaskSheetBody({
             </span>
           </div>
         </div>
-        <CloseButton onClose={onClose} />
+        <div className="flex shrink-0 items-center gap-1">
+          {c.canEdit && task.parentId === null && (
+            <button
+              type="button"
+              aria-pressed={pinnedForMe}
+              aria-label={pinnedForMe ? `Unpin ${task.title}` : `Pin ${task.title} for you`}
+              title={pinnedForMe ? "Pinned for you. Click to unpin (back to Backlog)" : "Pin for you: takes the task over and moves it to Do"}
+              onClick={() => c.reclassify(task, pinnedForMe ? "backlog" : "do")}
+              className={`rounded p-1.5 hover:bg-zinc-800 ${pinnedForMe ? "text-red-400 hover:text-red-300" : "text-zinc-400 hover:text-zinc-100"}`}
+            >
+              <Pin size={18} aria-hidden fill={pinnedForMe ? "currentColor" : "none"} />
+            </button>
+          )}
+          <CloseButton onClose={onClose} />
+        </div>
       </header>
 
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-5">

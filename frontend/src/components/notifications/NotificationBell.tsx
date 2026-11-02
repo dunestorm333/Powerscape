@@ -176,7 +176,7 @@ export function NotificationBell() {
                   <Bell size={20} className="mx-auto mb-2 text-zinc-600" aria-hidden />
                   <p className="font-medium text-zinc-300">{unreadOnly ? "You're all caught up" : "No notifications yet"}</p>
                   <p className="mt-1 text-xs text-zinc-500">
-                    Project milestones, phases you can start and SLA warnings show up here.
+                    Project milestones, phases you can start, tasks handed to you and task reminders show up here.
                   </p>
                 </div>
               ) : (
