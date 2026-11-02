@@ -847,6 +847,29 @@ TEAM
   POST   /api/projects/:id/members
   DELETE /api/projects/:id/members/:userId
 
+SEARCH AND TAGS
+  GET    /api/search?q=&scope=&owners=&kinds=
+                                          → the Search HUD (Phases 4, 4.9). Results are
+                                            { tasks, members, tags, projects, phases }, at most 8 of
+                                            each, prefix matches first, limited to what the signed-in
+                                            user can access.
+                                            scope=roadmap: roadmap tasks, projects, phases and the tags
+                                            in use on them, plus members found by name.
+                                            scope=board: only the user's own personal-board tasks and
+                                            the tags on them; no projects, phases or members, and
+                                            `owners` is ignored. Without a scope both are searched.
+                                            owners=1,2: narrow the tasks to those owners; an empty q
+                                            then lists their tasks.
+                                            kinds=tags,members,…: return only those kinds (the @ # % !
+                                            prefixes send members, tags, projects, tasks); an empty q
+                                            then lists the first of each kind asked for. Unknown kinds
+                                            are ignored.
+  GET    /api/tags/:id/tasks              → the roadmap tasks carrying a tag, in projects the user can
+                                            see, grouped by project on the client (never personal
+                                            board tasks); shown when a tag is picked in the Roadmap scope
+  GET    /api/tags                        → all tags
+  PUT    /api/tasks/:id/tags              → set a task's tags ({tagIds})
+
 SUBSCRIBERS
   GET    /api/projects/:id/subscribers          → list project subscribers
   POST   /api/projects/:id/subscribers          → add subscriber (with role)
