@@ -2,7 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { Pin, X } from "lucide-react";
 import { motion, useReducedMotion, type Transition, type Variants } from "motion/react";
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useState, type CSSProperties } from "react";
 import { contrastText } from "../../lib/color";
 import { initialFilters, NO_FILTERS, type KanbanFilterState } from "../../lib/kanbanFilters";
 import { progressLabel } from "../../lib/phaseCanvas";
@@ -35,9 +35,12 @@ interface Rect {
   height: number;
 }
 
+/** Below the app's header (the search box), which stays visible and usable above the focus view. */
 function panelRect(): Rect {
   const width = Math.min(window.innerWidth - INSET * 2, MAX_WIDTH);
-  return { left: (window.innerWidth - width) / 2, top: INSET, width, height: window.innerHeight - INSET * 2 };
+  const headerBottom = document.querySelector("[data-app-header]")?.getBoundingClientRect().bottom ?? 0;
+  const top = Math.max(INSET, headerBottom + INSET / 2);
+  return { left: (window.innerWidth - width) / 2, top, width, height: window.innerHeight - top - INSET };
 }
 
 /** The visible part of a project's bar on the timeline, or null if it isn't on screen. */
@@ -139,10 +142,19 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
     return () => setToastHost(null);
   }, [toastHost, setToastHost]);
 
-  useEffect(() => {
+  // The panel sits below the app header. On a direct visit to a project the header isn't in the page yet
+  // when this first renders, so measure again once it is, and whenever the window or the header changes size.
+  useLayoutEffect(() => {
     const onResize = () => setRect(panelRect());
+    onResize();
     window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    const header = document.querySelector("[data-app-header]");
+    const observer = header ? new ResizeObserver(onResize) : null;
+    if (header) observer?.observe(header);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      observer?.disconnect();
+    };
   }, []);
 
   const project = detail?.project ?? list?.projects.find((p) => p.id === projectId);
@@ -152,18 +164,21 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
   const close = () => void navigate({ to: "/" });
   const zoom: ZoomContext = { projectId, reduced };
 
+  // Not modal, so the search box in the header above it keeps working (a modal dialog traps focus and
+  // blocks clicks outside it); the dimming still catches clicks elsewhere and closes the panel.
   return (
-    <Dialog.Root open onOpenChange={(open) => !open && close()}>
+    <Dialog.Root open modal={false} onOpenChange={(open) => !open && close()}>
       <Dialog.Portal forceMount>
-        {/* Recede the roadmap behind: dim and desaturate, no blur. */}
-        <Dialog.Overlay asChild forceMount>
-          <motion.div
-            className="fixed inset-0 z-30 bg-zinc-950/30 backdrop-saturate-[.25]"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1, transition: { duration: reduced ? 0.15 : 0.35 } }}
-            exit={{ opacity: 0, transition: { duration: reduced ? 0.15 : 0.3 } }}
-          />
-        </Dialog.Overlay>
+        {/* Recede the roadmap behind with a dark shade (the header stays above it). Radix renders its own
+            Dialog.Overlay only for modal dialogs, so this is a plain element; a click on it is outside the
+            panel and closes it. */}
+        <motion.div
+          aria-hidden
+          className="fixed inset-0 z-30 bg-black/[0.15]"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1, transition: { duration: reduced ? 0.15 : 0.35 } }}
+          exit={{ opacity: 0, transition: { duration: reduced ? 0.15 : 0.3 } }}
+        />
 
         <Dialog.Content
           asChild
@@ -185,7 +200,7 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
           }}
           // Toasts render inside the panel while it's open; this guards any shown before it opened.
           onInteractOutside={(e) => {
-            if ((e.target as HTMLElement | null)?.closest?.("[data-toaster]")) e.preventDefault();
+            if ((e.target as HTMLElement | null)?.closest?.("[data-toaster], [data-app-header]")) e.preventDefault();
           }}
         >
           <motion.div
@@ -286,7 +301,9 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
                 </div>
               </header>
 
-              <div role="tablist" aria-label="Project view" className="flex shrink-0 gap-1 border-b border-zinc-800 px-6 pt-2">
+              <div role="tablist" aria-label="Project view" className={`flex shrink-0 gap-1 border-b border-zinc-800 px-6 pt-2 transition-colors duration-300 motion-reduce:transition-none ${
+                  taskId && view === "phases" ? "bg-black/[0.07]" : ""
+                }`}>
                 {(["phases", "details"] as const).map((v) => (
                   <button
                     key={v}

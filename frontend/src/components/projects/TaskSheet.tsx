@@ -1,13 +1,8 @@
-import {
-  QUADRANT_LABELS,
-  QUADRANTS,
-  type Quadrant,
-  type TaskDTO,
-  type TaskUpdateInput,
-} from "@powerscape/shared";
+import { type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
 import { ArrowDown, ArrowUp, Copy, Layers, Layers2, Lock, Pin, Trash2, X } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { clampSheetWidth } from "../../lib/sheetWidth";
 import { useWriteToast } from "../../queries/usePhases";
 import { useSetTaskTags } from "../../queries/useTags";
 import { ESC_LOCAL } from "../shared/Menu";
@@ -24,7 +19,7 @@ import { ReminderChip, LinkedBadge } from "./TaskRow";
 import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
 import { TASK_STATUS_LABEL } from "./TaskForm";
 
-const KEYS = ["title", "description", "ownerId", "status", "quadrant", "phaseId", "reminderAt"] as const;
+const KEYS = ["title", "description", "ownerId", "status", "phaseId", "reminderAt"] as const;
 type Values = Pick<TaskDTO, (typeof KEYS)[number]>;
 
 const valuesOf = (t: TaskDTO): Values => Object.fromEntries(KEYS.map((k) => [k, t[k]])) as Values;
@@ -46,18 +41,24 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * The task detail sheet (§5.5 "Drilling further: tasks"): opens over the phase canvas inside the
- * panel, which defocuses behind it. Shows and edits every field, its due status, and the task's
- * subscribers. Esc (or the close button, or a click on the canvas) closes just the sheet.
+ * The task detail sheet (§5.5 "Drilling further: tasks"): a panel beside the phase canvas, which
+ * narrows to the space left of it (nothing sits behind the panel) and keeps scrolling. Its left edge
+ * can be dragged to resize it. Shows and edits every field, its due status, and the task's
+ * subscribers. Esc or the close button closes just the sheet.
  */
 export function TaskSheet({
   taskId,
   task,
   projectOwnerId,
+  width,
+  onWidthChange,
   onClose,
   onSave,
 }: {
   taskId: number;
+  /** The panel's width in px, and how a drag or the arrow keys on its edge change it. */
+  width: number;
+  onWidthChange: (width: number) => void;
   /** Undefined when the task isn't in this project (deleted, or a stale link). */
   task: TaskDTO | undefined;
   projectOwnerId: number;
@@ -74,15 +75,6 @@ export function TaskSheet({
 
   return (
     <>
-      {/* The defocused canvas: a click on it closes the sheet. */}
-      <motion.div
-        aria-hidden
-        className="absolute inset-0 z-10"
-        onClick={onClose}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-      />
       <motion.div
         ref={ref}
         role="dialog"
@@ -98,14 +90,26 @@ export function TaskSheet({
             onClose();
           }
         }}
-        className="absolute inset-y-0 right-0 z-20 flex w-full flex-col border-l border-zinc-800 bg-zinc-900 shadow-2xl outline-none sm:w-[min(36rem,100%)]"
+        style={{ width }}
+        className="relative flex shrink-0 flex-col overflow-hidden rounded-l-2xl border-l border-zinc-800 bg-zinc-900 outline-none max-sm:rounded-none max-sm:absolute max-sm:inset-0 max-sm:z-20 max-sm:!w-full"
         initial={reduced ? { opacity: 0 } : { opacity: 0, x: 32, scale: 0.98 }}
         animate={{ opacity: 1, x: 0, scale: 1 }}
         exit={reduced ? { opacity: 0 } : { opacity: 0, x: 32, scale: 0.98 }}
         transition={reduced ? { duration: 0.15 } : { type: "spring", stiffness: 380, damping: 34 }}
       >
+        <ResizeHandle width={width} onChange={onWidthChange} />
+        {/* The panel stays put when another task is picked (so the canvas never resizes); only its content changes. */}
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={task ? `task-${task.id}` : `missing-${taskId}`}
+            className="flex min-h-0 flex-1 flex-col"
+            initial={reduced ? { opacity: 0 } : { opacity: 0, x: 24 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={reduced ? { opacity: 0 } : { opacity: 0, x: -24 }}
+            transition={{ duration: reduced ? 0.1 : 0.16, ease: "easeOut" }}
+          >
         {task ? (
-          <TaskSheetBody key={task.id} task={task} projectOwnerId={projectOwnerId} onClose={onClose} onSave={onSave} />
+          <TaskSheetBody task={task} projectOwnerId={projectOwnerId} onClose={onClose} onSave={onSave} />
         ) : (
           <div className="space-y-4 p-6">
             <div className="flex items-start justify-between gap-3">
@@ -117,8 +121,42 @@ export function TaskSheet({
             <p className="text-zinc-400">It may have been deleted or moved elsewhere.</p>
           </div>
         )}
+          </motion.div>
+        </AnimatePresence>
       </motion.div>
     </>
+  );
+}
+
+/** The panel's left edge: drag it (or use the arrow keys when focused) to resize the panel. */
+function ResizeHandle({ width, onChange }: { width: number; onChange: (width: number) => void }) {
+  const drag = (e: PointerEvent<HTMLDivElement>) => {
+    const panel = e.currentTarget.parentElement;
+    const container = panel?.parentElement;
+    if (!panel || !container || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    const right = panel.getBoundingClientRect().right;
+    onChange(clampSheetWidth(right - e.clientX, container.getBoundingClientRect().width));
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.key === "ArrowLeft" ? 24 : e.key === "ArrowRight" ? -24 : 0;
+    if (step === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const available = e.currentTarget.parentElement?.parentElement?.getBoundingClientRect().width ?? width + 1000;
+    onChange(clampSheetWidth(width + step, available));
+  };
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the task panel"
+      aria-valuenow={width}
+      tabIndex={0}
+      onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+      onPointerMove={drag}
+      onKeyDown={onKeyDown}
+      className="absolute inset-y-0 left-0 z-30 w-2 cursor-col-resize touch-none transition-colors hover:bg-indigo-400/40 focus-visible:bg-indigo-400/60 focus-visible:outline-none max-sm:hidden"
+    />
   );
 }
 
@@ -170,17 +208,13 @@ function TaskSheetBody({
   const phase = c.phases.find((p) => p.id === task.phaseId);
   const parent = task.parentId === null ? undefined : c.findTask(task.parentId);
   const owner = c.ownerName(task.ownerId);
-  // Pinned for you: in Do and yours (the sidebar's Pinned list).
   const position = c.cardPosition(task);
+  // Pinned for you: in Do and yours (the sidebar's Pinned list).
   const pinnedForMe = task.quadrant === "do" && task.ownerId === me.id;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!dirty) return;
-    if (changes.quadrant === "delegate" && (changes.ownerId === undefined || changes.ownerId === task.ownerId)) {
-      setError(new Error("Delegate hands the task to someone else: choose another owner too."));
-      return;
-    }
     setBusy(true);
     setError(null);
     try {
@@ -288,15 +322,6 @@ function TaskSheetBody({
                 {c.owners.map((o) => (
                   <option key={o.id} value={o.id}>
                     {o.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Quadrant" hint="Delegate hands the task to another owner">
-              <select className="input" value={form.quadrant} onChange={(e) => set("quadrant", e.target.value as Quadrant)}>
-                {QUADRANTS.map((q) => (
-                  <option key={q} value={q}>
-                    {QUADRANT_LABELS[q]}
                   </option>
                 ))}
               </select>

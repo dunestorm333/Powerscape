@@ -1,0 +1,36 @@
+/*
+ * The width of the task panel beside the phase canvas, which the user can drag and which is kept
+ * in this browser (a per-viewer convenience). Storage can be missing or throw: reads then fall back
+ * to the default and writes are dropped.
+ */
+
+export const SHEET_WIDTH_KEY = "powerscape-task-sheet-width";
+export const DEFAULT_SHEET_WIDTH = 576;
+export const MIN_SHEET_WIDTH = 384;
+/** Room always left for the canvas beside the panel. */
+export const MIN_CANVAS_WIDTH = 320;
+
+export type Store = Pick<Storage, "getItem" | "setItem">;
+
+/** The width kept within the panel's own limits and leaving the canvas its minimum. */
+export function clampSheetWidth(width: number, available: number): number {
+  const max = Math.max(MIN_SHEET_WIDTH, available - MIN_CANVAS_WIDTH);
+  return Math.round(Math.min(max, Math.max(MIN_SHEET_WIDTH, width)));
+}
+
+export function readSheetWidth(storage: Store | undefined): number {
+  try {
+    const n = Number(storage?.getItem(SHEET_WIDTH_KEY));
+    return Number.isFinite(n) && n >= MIN_SHEET_WIDTH ? n : DEFAULT_SHEET_WIDTH;
+  } catch {
+    return DEFAULT_SHEET_WIDTH;
+  }
+}
+
+export function writeSheetWidth(storage: Store | undefined, width: number): void {
+  try {
+    storage?.setItem(SHEET_WIDTH_KEY, String(Math.round(width)));
+  } catch {
+    /* kept for this visit only */
+  }
+}

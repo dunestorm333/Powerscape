@@ -1810,12 +1810,18 @@ more prominent home.
 - [x] Delete Task target: the dock's last target is renamed **Delete Task** (it was Eliminate)
       and loses its burning effect. Dropping a task on it asks for the usual confirmation, then
       deletes the task with the Undo toast, and it shows no count. The Eliminate quadrant itself
-      is unchanged: it can still be chosen in a task's Reclassify menu and the task sheet's
-      Quadrant field, where it is not a delete
+      is unchanged: it can still be chosen in a task's Reclassify menu, where it is not a delete
 - [x] Task sheet has every card-menu action: besides Duplicate, Create linked sub-tasks, Move to
-      my board, the pin and the Quadrant and Phase fields it already had, the sheet gets Move up,
+      my board, the pin and the Phase field it already had, the sheet gets Move up,
       Move down (top-level tasks, among the cards shown in the phase) and Delete task, which asks
       to confirm and closes the sheet once deleted
+- [x] No Quadrant field in the task sheet: the Eisenhower "Quadrant" dropdown (and its "Delegate
+      hands the task to another owner" hint) is removed from the sheet. The quadrant is still
+      set by the pin (Pick Up, and unpin back to Backlog), the dock and the card menu's
+      Reclassify; handing a task to someone else is done with the sheet's Owner field. The
+      quadrant badge in the sheet's header stays. Reclassify's Delegate and Eliminate entries
+      therefore have no sheet equivalent apart from the Owner field, a known exception to the
+      "same actions in both places" rule in §5.2
 - [x] Tests: picking a task up sets the quadrant and the owner in one patch and undo restores
       both; the shared quadrant labels
 

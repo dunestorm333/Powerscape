@@ -11,7 +11,7 @@ import { Ban, CalendarClock, Forward, Inbox, OctagonAlert, Zap, type LucideIcon 
 export const QUADRANT_STYLE: Record<Quadrant, { icon: LucideIcon; badge: string; target: string; short: string }> = {
   do: {
     icon: Zap,
-    short: "Pick Up",
+    short: "Pin",
     badge: "bg-rose-500/15 text-rose-300 ring-rose-500/30",
     target: "border-rose-500/40 bg-rose-500/10 text-rose-300",
   },
@@ -36,6 +36,8 @@ export const QUADRANT_STYLE: Record<Quadrant, { icon: LucideIcon; badge: string;
 };
 
 export function QuadrantBadge({ quadrant }: { quadrant: Quadrant }) {
+  // A pinned task (Do) shows no label: the pin button and the sidebar's Pinned list already say so.
+  if (quadrant === "do") return null;
   const style = QUADRANT_STYLE[quadrant];
   const Icon = style.icon;
   return (

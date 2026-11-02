@@ -5,13 +5,13 @@ import { quadrantCounts } from "../../lib/phaseCanvas";
 import { useCanvas } from "./canvasContext";
 import { QUADRANT_STYLE } from "./TaskBadges";
 
-/** Left to right: Pick Up, Backlog, Delegate, My board (Roadmap on the personal board), a divider, then Delete Task (the destructive one) last. */
+/** Left to right: Pin, Backlog, Delegate, My board (Roadmap on the personal board), a divider, then Delete Task (the destructive one) last. */
 const DOCK_ORDER = [...QUADRANTS.filter((q) => q !== "eliminate"), "board", "divider", "delete"] as const;
 
 /**
  * The project's open tasks per Eisenhower quadrant, as a bar floating at the bottom centre of
  * the focus view (it stays put while the canvas scrolls). While a task is dragged the bar lifts
- * and each quadrant becomes a larger drop target showing its action: Pick Up takes the task over and pins it, Backlog
+ * and each quadrant becomes a larger drop target showing its action: Pin takes the task over and pins it, Backlog
  * files it, Delegate asks who takes it over, Delete Task deletes it (after a confirmation, with an Undo toast). The keyboard route is the
  * task's menu (Reclassify, which applies to that task only; a drop applies to both sections of a linked sub-tasks card). A fifth target, My board, takes the task off the roadmap onto the
  * user's personal board after a confirmation (the menu's "Move to my board…" is the keyboard route); on the personal board the fifth target is Roadmap, which opens the project and phase picker (the menu's "Move to roadmap…"). It sits above the canvas but below the task sheet, menus and dialogs.

@@ -10,6 +10,8 @@ import { splitHidden, toFullIndex, type KanbanFilterState } from "../../lib/kanb
 import { cardsOf, datedPhases, type Card, defaultOwnerId, moveIdTo, ownerOptions, taskIndexOfCard, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
 import { chainTargets, previewDependencyAdd } from "../../lib/phaseDependencies";
 import { useMe } from "../../queries/useAuth";
+import { browserStorage } from "../../lib/expandedProjects";
+import { readSheetWidth, writeSheetWidth } from "../../lib/sheetWidth";
 import { MoveToBoardDialog } from "../board/MoveToBoardButton";
 import { KanbanFilters } from "../board/KanbanFilters";
 import { MoveToRoadmapDialog } from "../board/MoveToRoadmapDialog";
@@ -70,6 +72,12 @@ export function PhaseCanvas({
   const { project } = detail;
   const projectId = project.id;
   const me = useMe();
+  // The task panel's width, dragged by the user and kept in this browser.
+  const [sheetWidth, setSheetWidth] = useState(() => readSheetWidth(browserStorage()));
+  const changeSheetWidth = (width: number) => {
+    setSheetWidth(width);
+    writeSheetWidth(browserStorage(), width);
+  };
   const { data: list, error, isLoading } = usePhaseList(projectId);
   const { data: subscribers = [] } = useProjectSubscribers(projectId, !personal);
   const { data: users = [] } = useUsers();
@@ -284,7 +292,7 @@ export function PhaseCanvas({
       }
     },
     reclassify: (task, quadrant: Quadrant, opts) => {
-      // Pick Up also hands the task to you, so it isn't a no-op for a task that is already in Do but someone else's.
+      // Pinning also hands the task to you, so it isn't a no-op for a pinned task that is someone else's.
       const takeOver = quadrant === "do" && task.ownerId !== me.id;
       if (quadrant === task.quadrant && !takeOver && !(opts?.linked && task.linkedId !== null)) return;
       const both = opts?.linked === true && task.linkedId !== null;
@@ -292,8 +300,8 @@ export function PhaseCanvas({
       const also = both ? " and its linked task" : "";
       if (quadrant === "delegate") setDelegating({ task, linked: both });
       else if (quadrant === "do") {
-        // Pick Up: the task goes to you and is pinned.
-        patch(task, { quadrant, ownerId: me.id, ...linkedInput }, `Picked up “${task.title}”${also}`);
+        // Pin: the task goes to you and is pinned.
+        patch(task, { quadrant, ownerId: me.id, ...linkedInput }, `Pinned “${task.title}”${also}`);
       }
       else patch(task, { quadrant, ...linkedInput }, `“${task.title}”${also} ${both ? "are" : "is"} now ${QUADRANT_LABELS[quadrant]}`);
     },
@@ -405,13 +413,9 @@ export function PhaseCanvas({
 
   return (
     <CanvasContext.Provider value={api}>
-      <div className="relative h-full min-h-0">
-      <div
-        inert={sheetTaskId !== null}
-        className={`relative flex h-full min-h-0 flex-col transition-[opacity,filter] duration-300 motion-reduce:transition-none ${
-          sheetTaskId !== null ? "opacity-50 saturate-50" : ""
-        }`}
-      >
+      {/* The canvas and, beside it, the task panel: the canvas narrows to the space left of the panel. */}
+      <div className="flex h-full min-h-0">
+      <div className="relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col">
         <div className="shrink-0 space-y-3 px-6 pt-4 pb-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -494,12 +498,21 @@ export function PhaseCanvas({
           <ChainLinks container={scroller} />
         </div>
         <QuadrantDock tasks={tasks} />
+        {/* A slight shade over the canvas while a task is open beside it; it runs on under the panel so its rounded corners show shade, not a square notch. */}
+        <div
+          aria-hidden
+          className={`pointer-events-none absolute inset-y-0 left-0 -right-6 z-[16] bg-black/[0.07] transition-opacity duration-300 motion-reduce:transition-none ${
+            sheetTaskId !== null ? "opacity-100" : "opacity-0"
+          }`}
+        />
       </div>
       <AnimatePresence>
         {sheetTaskId !== null && (
           <TaskSheet
-            key={sheetTaskId}
+            key="task-sheet"
             taskId={sheetTaskId}
+            width={sheetWidth}
+            onWidthChange={changeSheetWidth}
             task={tasks.find((t) => t.id === sheetTaskId)}
             projectOwnerId={project.ownerId}
             onClose={closeTask}

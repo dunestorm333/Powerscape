@@ -16,13 +16,26 @@ const navActive = "bg-zinc-900 text-zinc-100";
 
 export function AppShell() {
   return (
-    <div className="flex h-full">
-      <Sidebar />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex shrink-0 items-center justify-center border-b border-zinc-800 px-4 py-2">
+    <div className="flex h-full flex-col">
+      {/* The titlebar: the app's name on the left, search in the middle, notifications on the right, across the whole window. */}
+      <header
+        data-app-header
+        className="relative z-40 grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-zinc-800 bg-zinc-950 px-4 py-2"
+      >
+        <div className="flex min-w-0 items-center gap-2.5">
+          <img src="/favicon.svg" alt="" className="size-7 shrink-0" />
+          <span className="truncate text-base font-semibold tracking-tight">Powerscape</span>
+        </div>
+        <div className="w-[min(28rem,45vw)]">
           <SearchHud />
-        </header>
-        <main className="min-h-0 flex-1 overflow-auto">
+        </div>
+        <div className="flex justify-end">
+          <NotificationBell />
+        </div>
+      </header>
+      <div className="flex min-h-0 flex-1">
+        <Sidebar />
+        <main className="min-h-0 min-w-0 flex-1 overflow-auto">
           <Outlet />
         </main>
       </div>
@@ -62,7 +75,7 @@ function PinnedList() {
         <Pin size={12} aria-hidden /> Pinned
       </h2>
       {pinned.length === 0 ? (
-        <p className="px-2.5 text-xs text-zinc-500">Tasks you pin with the pin icon or Pick Up show up here.</p>
+        <p className="px-2.5 text-xs text-zinc-500">Tasks you pin show up here.</p>
       ) : (
         <ul className="min-h-0 space-y-0.5 overflow-y-auto">
           {pinned.map((t) => (
@@ -89,13 +102,7 @@ function Sidebar() {
 
   return (
     <nav aria-label="Main" className="flex w-60 shrink-0 flex-col border-r border-zinc-800 bg-zinc-950">
-      <div className="flex items-center gap-2.5 px-4 py-4">
-        <img src="/favicon.svg" alt="" className="size-7" />
-        <span className="min-w-0 flex-1 text-base font-semibold tracking-tight">Powerscape</span>
-        <NotificationBell />
-      </div>
-
-      <div className="space-y-0.5 px-2">
+      <div className="space-y-0.5 px-2 pt-3">
         <Link to="/" className={navLink} activeProps={{ className: navActive }} activeOptions={{ exact: true }}>
           <GanttChart size={16} /> Roadmap
         </Link>
