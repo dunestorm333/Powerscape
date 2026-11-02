@@ -114,6 +114,11 @@
     @apply mb-1 block text-xs font-medium text-zinc-400;
   }
 
+  /* The search results panel: near-opaque and unblurred so text stays legible over the page behind. */
+  .search-panel {
+    @apply rounded-xl border border-zinc-700 bg-zinc-900/[0.98] shadow-xl;
+  }
+
   .card {
     @apply rounded-xl border border-zinc-800 bg-zinc-900/60 p-5;
   }

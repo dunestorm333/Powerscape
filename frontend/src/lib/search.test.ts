@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SearchResultsDTO } from "@powerscape/shared";
-import { debounce, flattenGroups, groupResults, moveIndex, targetFor } from "./search";
+import { debounce, flattenGroups, groupResults, limitToScope, moveIndex, scopeForPath, SEARCH_SCOPES, targetFor } from "./search";
 
 const results: SearchResultsDTO = {
   tasks: [
@@ -56,6 +56,42 @@ describe("search helpers", () => {
     expect(by("tasks")).toEqual({ to: "/projects/$projectId/tasks/$taskId", params: { projectId: "7", taskId: "1" } });
     expect(by("phases")).toEqual({ to: "/projects/$projectId", params: { projectId: "7" }, phaseId: 3 });
     expect(by("projects")).toEqual({ to: "/projects/$projectId", params: { projectId: "7" } });
-    expect(by("tags")).toEqual({ to: "/board", search: { tag: 9 } });
+    expect(targetFor(items.find((i) => i.group === "tags")!, "board")).toEqual({ to: "/board", search: { tag: 9 } });
+  });
+
+  it("opens a tag from Roadmap scope as a roadmap filter, never the board", () => {
+    const tag = flattenGroups(groupResults({ ...results, tags: [{ id: 9, name: "x", color: "#000" }] })).find((i) => i.group === "tags")!;
+    expect(targetFor(tag, "roadmap")).toEqual({ to: "roadmap-tag", tagId: 9 });
+    expect(targetFor(tag)).toEqual({ to: "roadmap-tag", tagId: 9 });
+    expect(targetFor(tag, "board")).toEqual({ to: "/board", search: { tag: 9 } });
+  });
+});
+
+describe("search scope", () => {
+  it("lists Roadmap and My board crumbs", () => {
+    expect(SEARCH_SCOPES.map((s) => s.label)).toEqual(["Roadmap", "My board"]);
+  });
+
+  it("follows the current view: My board on the board, Roadmap everywhere else", () => {
+    expect(scopeForPath("/board")).toBe("board");
+    expect(scopeForPath("/board/")).toBe("board");
+    for (const path of ["/", "/projects/7", "/projects/7/tasks/1", "/team", "/settings", "/boardroom"]) {
+      expect(scopeForPath(path)).toBe("roadmap");
+    }
+  });
+
+  it("keeps only the active scope's results, so board results never reach the Roadmap or the reverse", () => {
+    const mixed: SearchResultsDTO = { ...results, tags: [{ id: 9, name: "x", color: "#000" }] };
+    const road = limitToScope(mixed, "roadmap");
+    expect(road.tasks.map((t) => t.id)).toEqual([1]);
+    expect(road.tasks.every((t) => !t.isPersonal)).toBe(true);
+    expect(road.projects).toEqual(mixed.projects);
+    expect(road.phases).toEqual(mixed.phases);
+    expect(road.tags).toEqual(mixed.tags);
+    const board = limitToScope(mixed, "board");
+    expect(board.tasks.map((t) => t.id)).toEqual([2]);
+    expect(board.projects).toEqual([]);
+    expect(board.phases).toEqual([]);
+    expect(board.tags).toEqual(mixed.tags);
   });
 });

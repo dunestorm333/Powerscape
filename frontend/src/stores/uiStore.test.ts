@@ -90,3 +90,16 @@ describe("roadmap move lock", () => {
     expect(useUiStore.getState().moveLocked).toBe(true);
   });
 });
+
+describe("search tag filters", () => {
+  it("keeps the roadmap tag and the focus-view tag separate, and clears them", () => {
+    const { setRoadmapTagId, setFocusTagId } = useUiStore.getState();
+    setRoadmapTagId(4);
+    expect(useUiStore.getState()).toMatchObject({ roadmapTagId: 4, focusTagId: null });
+    setFocusTagId(7);
+    expect(useUiStore.getState()).toMatchObject({ roadmapTagId: 4, focusTagId: 7 });
+    setRoadmapTagId(null);
+    setFocusTagId(null);
+    expect(useUiStore.getState()).toMatchObject({ roadmapTagId: null, focusTagId: null });
+  });
+});

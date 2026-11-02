@@ -22,6 +22,7 @@ import type {
   PhaseUpdateInput,
   PinnedTaskDTO,
   SearchResultsDTO,
+  SearchScope,
   TagCreateInput,
   TagDTO,
   TagUpdateInput,
@@ -160,7 +161,7 @@ export const endpoints = {
   moveTaskToRoadmap: (taskId: number, body: TaskMoveToRoadmapInput) =>
     api<TaskDTO & { batchId: string | null }>(`/api/tasks/${taskId}/move-to-roadmap`, { method: "POST", body }),
   teamOverview: () => api<TeamOverviewDTO>("/api/overview/team"),
-  search: (q: string) => api<SearchResultsDTO>(`/api/search?q=${encodeURIComponent(q)}`),
+  search: (q: string, scope: SearchScope) => api<SearchResultsDTO>(`/api/search?q=${encodeURIComponent(q)}&scope=${scope}`),
   deleteTask: (id: number) => api<PhaseWriteResultDTO>(`/api/tasks/${id}`, { method: "DELETE" }),
 
   // Shifting phases and phase dependencies

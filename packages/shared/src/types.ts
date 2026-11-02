@@ -205,6 +205,8 @@ export interface MemberDTO {
 /** A roadmap row: the project plus its task roll-up (done ÷ all tasks across its phases, §2.4). */
 export interface ProjectListItemDTO extends ProjectDTO {
   progress: Progress;
+  /** Ids of the tags in use on the project's tasks (the roadmap's tag filter). */
+  tagIds: number[];
 }
 
 export interface ProjectListDTO {

@@ -509,3 +509,64 @@ describe("move to roadmap", () => {
     expect(await getTask(kid.id)).toMatchObject({ projectId: annBoard.project.id, parentId: a.id });
   });
 });
+
+describe("search scope", () => {
+  const find = async (cookie: string, q: string, scope?: string) =>
+    (await json<SearchResultsDTO>(cookie, "GET", `/api/search?q=${encodeURIComponent(q)}${scope ? `&scope=${scope}` : ""}`)).body;
+  const setName = (table: "projects" | "project_phases", id: number, name: string) =>
+    ctx.db.prepare(`UPDATE ${table} SET name = ? WHERE id = ?`).run(name, id);
+
+  async function seed() {
+    const zebra = await createProject(ctx, ctx.admin, "Zebra Co", "2030-01-07", "2030-03-29");
+    await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${zebra}/members`, payload: { userId: ann.id, role: "editor" } });
+    setName("project_phases", general, "Zebra roadmap phase");
+    setName("project_phases", annPhase, "Zebra board phase");
+    const roadTag = await mkTag("zebra-road");
+    const boardTag = await mkTag("zebra-board");
+    const unusedTag = await mkTag("zebra-unused");
+    const r = await road("zebra roadmap");
+    const p = await mine("zebra chore");
+    await json(ann.cookie, "PUT", `/api/tasks/${r.id}/tags`, { tagIds: [roadTag] });
+    await json(ann.cookie, "PUT", `/api/tasks/${p.id}/tags`, { tagIds: [boardTag] });
+    return { zebra, roadTag, boardTag, unusedTag, r, p };
+  }
+
+  it("roadmap scope returns only roadmap tasks, projects, phases and the tags on them", async () => {
+    const s = await seed();
+    const res = await find(ann.cookie, "zebra", "roadmap");
+    expect(res.tasks.map((t) => t.id)).toEqual([s.r.id]);
+    expect(res.projects.map((x) => x.id)).toEqual([s.zebra]);
+    expect(res.phases.map((x) => x.id)).toEqual([general]);
+    expect(res.tags.map((t) => t.id)).toEqual([s.roadTag]);
+  });
+
+  it("board scope returns only the user's own board tasks and their tags, never roadmap results", async () => {
+    const s = await seed();
+    const res = await find(ann.cookie, "zebra", "board");
+    expect(res.tasks.map((t) => [t.id, t.isPersonal])).toEqual([[s.p.id, true]]);
+    expect(res.tags.map((t) => t.id)).toEqual([s.boardTag]);
+    expect(res.projects).toEqual([]);
+    expect(res.phases).toEqual([]);
+  });
+
+  it("another user's board is never reachable, in any scope", async () => {
+    const s = await seed();
+    for (const scope of ["board", "roadmap"]) {
+      for (const who of [bob.cookie, ctx.admin]) {
+        const res = await find(who, "zebra", scope);
+        expect(res.tasks.map((t) => t.id)).not.toContain(s.p.id);
+        expect(res.tags.map((t) => t.id)).not.toContain(s.boardTag);
+      }
+    }
+    expect((await find(bob.cookie, "zebra", "board")).tasks).toEqual([]);
+  });
+
+  it("without a scope it searches both, and ignores an unknown scope", async () => {
+    const s = await seed();
+    for (const scope of [undefined, "nonsense"]) {
+      const res = await find(ann.cookie, "zebra", scope);
+      expect(res.tasks.map((t) => t.id).sort()).toEqual([s.r.id, s.p.id].sort());
+      expect(res.tags.map((t) => t.id)).toContain(s.unusedTag);
+    }
+  });
+});

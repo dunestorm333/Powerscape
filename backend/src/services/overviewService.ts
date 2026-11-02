@@ -1,4 +1,4 @@
-import type { SearchResultsDTO, TeamOverviewDTO, TeamOverviewUserDTO } from "@powerscape/shared";
+import type { SearchResultsDTO, SearchScope, TeamOverviewDTO, TeamOverviewUserDTO } from "@powerscape/shared";
 import type { DB } from "../db/sqlite.js";
 import type { UserRow } from "./authService.js";
 import { workspaceNow } from "./workspaceTime.js";
@@ -74,7 +74,12 @@ export function teamOverview(db: DB, user: UserRow, now = workspaceNow()): TeamO
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
-export function search(db: DB, user: UserRow, rawQuery: string): SearchResultsDTO {
+/**
+ * `scope` limits the results: "roadmap" covers roadmap tasks, projects and phases the user can see
+ * and the tags in use on them; "board" covers only the user's own personal board (its tasks and the
+ * tags on them). Without a scope, both are searched.
+ */
+export function search(db: DB, user: UserRow, rawQuery: string, scope?: SearchScope): SearchResultsDTO {
   const q = rawQuery.trim();
   const empty: SearchResultsDTO = { tasks: [], tags: [], projects: [], phases: [] };
   if (!q) return empty;
@@ -82,6 +87,8 @@ export function search(db: DB, user: UserRow, rawQuery: string): SearchResultsDT
   const contains = `%${escaped}%`;
   const prefix = `${escaped}%`;
   const access = accessArgs(user);
+  const roadmap = scope !== "board" ? 1 : 0;
+  const board = scope !== "roadmap" ? 1 : 0;
   // Prefix matches first, then alphabetical (case-insensitive), then id for stability.
   const order = (col: string) => `ORDER BY ${col} NOT LIKE ? ESCAPE '\\', ${col} COLLATE NOCASE, id LIMIT ${SEARCH_LIMIT}`;
 
@@ -92,30 +99,39 @@ export function search(db: DB, user: UserRow, rawQuery: string): SearchResultsDT
        FROM tasks t
        JOIN projects p ON p.id = t.project_id
        JOIN project_phases ph ON ph.id = t.phase_id
-       WHERE t.title LIKE ? ESCAPE '\\' AND (t.project_id IN (${ACCESSIBLE_PROJECTS}) OR p.personal_owner_id = ?)
+       WHERE t.title LIKE ? ESCAPE '\\'
+         AND ((? = 1 AND t.project_id IN (${ACCESSIBLE_PROJECTS})) OR (? = 1 AND p.personal_owner_id = ?))
        ORDER BY t.title NOT LIKE ? ESCAPE '\\', t.title COLLATE NOCASE, t.id LIMIT ${SEARCH_LIMIT}`,
     )
-    .all(contains, ...access, user.id, prefix) as Record<string, never>[];
+    .all(contains, roadmap, ...access, board, user.id, prefix) as Record<string, never>[];
 
   const tags = db
-    .prepare(`SELECT id, name, color FROM tags WHERE name LIKE ? ESCAPE '\\' ${order("name")}`)
-    .all(contains, prefix) as { id: number; name: string; color: string }[];
+    .prepare(
+      `SELECT id, name, color FROM tags
+       WHERE name LIKE ? ESCAPE '\\'
+         AND (? = 0 OR EXISTS (
+               SELECT 1 FROM task_tags tt JOIN tasks t ON t.id = tt.task_id JOIN projects p ON p.id = t.project_id
+               WHERE tt.tag_id = tags.id
+                 AND ((? = 1 AND t.project_id IN (${ACCESSIBLE_PROJECTS})) OR (? = 1 AND p.personal_owner_id = ?))))
+       ${order("name")}`,
+    )
+    .all(contains, scope ? 1 : 0, roadmap, ...access, board, user.id, prefix) as { id: number; name: string; color: string }[];
 
   const projects = db
     .prepare(
       `SELECT id, name, color_tag, status FROM projects
-       WHERE name LIKE ? ESCAPE '\\' AND id IN (${ACCESSIBLE_PROJECTS}) ${order("name")}`,
+       WHERE name LIKE ? ESCAPE '\\' AND ? = 1 AND id IN (${ACCESSIBLE_PROJECTS}) ${order("name")}`,
     )
-    .all(contains, ...access, prefix) as { id: number; name: string; color_tag: string; status: string }[];
+    .all(contains, roadmap, ...access, prefix) as { id: number; name: string; color_tag: string; status: string }[];
 
   const phases = db
     .prepare(
       `SELECT ph.id, ph.name, ph.project_id, p.name AS project_name
        FROM project_phases ph JOIN projects p ON p.id = ph.project_id
-       WHERE ph.name LIKE ? ESCAPE '\\' AND ph.project_id IN (${ACCESSIBLE_PROJECTS})
+       WHERE ph.name LIKE ? ESCAPE '\\' AND ? = 1 AND ph.project_id IN (${ACCESSIBLE_PROJECTS})
        ORDER BY ph.name NOT LIKE ? ESCAPE '\\', ph.name COLLATE NOCASE, ph.id LIMIT ${SEARCH_LIMIT}`,
     )
-    .all(contains, ...access, prefix) as { id: number; name: string; project_id: number; project_name: string }[];
+    .all(contains, roadmap, ...access, prefix) as { id: number; name: string; project_id: number; project_name: string }[];
 
   return {
     tasks: tasks.map((r: any) => ({

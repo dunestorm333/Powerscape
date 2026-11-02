@@ -4,7 +4,7 @@ import { Pin, X } from "lucide-react";
 import { motion, useReducedMotion, type Transition, type Variants } from "motion/react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { contrastText } from "../../lib/color";
-import { NO_FILTERS, type KanbanFilterState } from "../../lib/kanbanFilters";
+import { initialFilters, NO_FILTERS, type KanbanFilterState } from "../../lib/kanbanFilters";
 import { progressLabel } from "../../lib/phaseCanvas";
 import { usePersonalProject } from "../../queries/usePersonalBoard";
 import { usePhaseList } from "../../queries/usePhases";
@@ -104,6 +104,15 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
   // the phase canvas: switch to it.
   const { taskId } = useParams({ strict: false }) as { taskId?: string };
   const phaseToFocus = useUiStore((s) => s.phaseToFocus);
+  // A tag chosen in Search while this project is open filters its phases.
+  const focusTagId = useUiStore((s) => s.focusTagId);
+  const setFocusTagId = useUiStore((s) => s.setFocusTagId);
+  useEffect(() => {
+    if (focusTagId === null) return;
+    setFilters(initialFilters(focusTagId));
+    setView("phases");
+    setFocusTagId(null);
+  }, [focusTagId, setFocusTagId]);
   const [shownFor, setShownFor] = useState<string | number | null>(null);
   // The personal project is not on the roadmap: a link to it (an old Pinned or search link) goes to
   // the board. It is recognised by being absent from the project list while still readable.
