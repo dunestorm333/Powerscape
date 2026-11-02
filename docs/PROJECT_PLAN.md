@@ -1624,6 +1624,129 @@ makes the task fall back to Review so it can't sit complete with open work under
 
 **Deliverable**: A task marked Done drops back to Review as soon as one of its sub-tasks is reopened.
 
+### Phase 4.8: Whole-chain phase unlocking (short, between Phases 4.7 and 5)
+
+A phase that is chained to others, directly or through a run of phases, stays locked until every
+task in every phase before it in the chain is done, not only in the phase it directly follows.
+
+- [x] Whole-chain blocking: a phase is blocked while any phase upstream of it is incomplete,
+      following its dependencies all the way back (if phase 3 depends on 2 and 2 depends on 1,
+      phase 3 waits on both 1 and 2; a phase with several predecessors waits on all of their
+      chains). Today only direct predecessors count, so an empty or already complete middle phase
+      can unlock phase 3 while phase 1 is still open
+- [x] Waiting on: the lock and the "Waiting on" chips list every incomplete upstream phase, the
+      direct ones first and the indirect ones marked as such, so it is clear why a phase is
+      locked. Dependency arrows and the stored links are unchanged (only direct links are drawn
+      and edited)
+- [x] Unlocking: a phase unlocks, with its brief highlight and the "you can start" notification
+      to its tasks' owners, only when the last incomplete upstream phase completes. Re-blocking
+      works the same way: reopening or adding a task in any upstream phase locks every downstream
+      phase again, and tasks already past To do in them keep their status
+- [x] Empty phases: a phase with no tasks counts as complete for the phases after it only once it
+      is itself unblocked, so an empty middle phase can't be used to skip the chain
+- [x] Existing data: nothing is migrated. The blocked state is computed from the dependencies, so
+      phases that were unlocked under the old rule become locked on release if an upstream phase
+      is incomplete; their tasks past To do are left as they are
+- [x] Tests: blocking through a chain of three or more phases, a phase with two chains converging,
+      an empty middle phase, a diamond shape, listing direct and indirect "Waiting on" phases,
+      unlocking and its notification only when the last upstream phase completes, re-blocking from
+      a reopened task or sub-task upstream (including the Phase 4.7 revert of a Done task),
+      guarded status changes (a task can't leave To do while blocked), and the personal board
+      (no phase dependencies, so unaffected)
+
+**Deliverable**: A chained phase unlocks only when all the phases before it in the chain are fully
+done.
+
+### Phase 4.9: Search bar improvements (short, between Phases 4.8 and 5)
+
+The Search HUD (Phase 4) gets a visible scope, a member filter, a more readable results panel and
+a fix for tag searches that land on the wrong view.
+
+- [x] Scope breadcrumb: the search box and its results panel show a breadcrumb naming where the
+      search runs, **Roadmap** or **My board**. It follows the view the user is on (My board on
+      the personal board, Roadmap everywhere else) and the results are limited to that scope:
+      tasks, tags, projects and phases of the roadmap, or of the user's own board. Clicking
+      the other crumb switches the scope for that search without leaving the current view.
+      Default: the scope resets to the current view each time the box is opened
+- [x] Readable panel: the results panel and search box are given a solid, near-opaque surface
+      (less transparency or blur) so result text, group headings and the highlighted row stay
+      legible over the roadmap or board behind them, in light and dark themes, meeting the
+      same text contrast as the rest of the app
+- [x] Bug, tag search: opening a tag result applies it as a filter on the Roadmap when the search
+      scope is Roadmap, instead of always opening My board. It lists the roadmap tasks carrying the
+      tag, grouped by project (each opens in its project), or filters the open project's focus
+      view if one is showing, and a tag from My board still filters the board
+- [x] Member filter: on the Roadmap scope, search also finds members by name (a Members group in
+      the results). Picking one doesn't navigate: it adds a removable chip in the panel and
+      narrows the task results to tasks that member owns, so several members can be combined (any
+      of them) and a query can be left empty to list their tasks. It is not offered on My board,
+      which only holds your own tasks, so the chips are hidden and ignored there (and come back when
+      the scope switches back)
+- [x] Prefixes: a leading character limits the search to one kind of result: `@` members, `#`
+      tags, `%` projects, `!` tasks. The rest of the text is the term, and a bare prefix lists that
+      kind. Picking a member after `@` keeps the `@` so more members can be added one after
+      another as filter chips; picking anything else opens it as usual. Phases have no prefix and
+      are only found without one. A hint line in the panel lists the prefixes. Default: only a
+      prefix at the very start counts, so "plain @ann" is an ordinary search
+- [x] Shortcut: Ctrl+X focuses the search box (selecting its text) from anywhere in the app. It
+      does nothing while typing in a text field, a text area or a dropdown, where Ctrl+X still
+      cuts, and it needs no other modifier (on macOS it is the Control key, not Command)
+- [x] Tests: results limited to the active scope for tasks, tags, projects and phases (and My
+      board results never leaking into Roadmap scope or the reverse), the breadcrumb following
+      the current view and switching scope, a tag result from Roadmap scope filtering the roadmap
+      and not navigating to My board, a tag result from My board scope filtering the board, member
+      results and the owner filter (one, several, an empty query, never on the board), each
+      prefix limiting results to its kind (and a bare prefix listing it, a prefix mid-text being
+      ordinary), the Ctrl+X shortcut (alone, not in text fields), and the
+      panel's text contrast in both themes
+
+**Deliverable**: Search shows whether it covers the Roadmap or My board, can be narrowed to
+chosen members, stays readable over the page behind it, and opens tag results in the right view.
+
+### Phase 4.10: Rename stacked duplicate to linked sub-tasks (short, between Phases 4.9 and 5)
+
+The stacked card from Phase 4.5 is renamed **linked sub-tasks**, since its defining trait is that
+the two tasks share a mirrored sub-task list. This is a naming change only: behaviour is as in
+Phase 4.5.
+
+- [x] Menu and sheet: the card menu and task sheet action "Stack duplicate" becomes "Create
+      linked sub-tasks" and "Unstack" becomes "Unlink sub-tasks", with the same confirmations, toasts,
+      undo labels and tooltips reworded to match (e.g. "Linked sub-tasks created", "Unlinked
+      sub-tasks")
+- [x] Wording everywhere: help text, empty states, activity log entries and notifications say
+      "linked sub-tasks" instead of "stacked" or "stack". Activity entries already recorded keep
+      their old text. The card's look (two sections with a stacked edge) is unchanged
+- [x] Code names: UI labels, i18n strings, API and shared-schema names and the activity action
+      names use the new term (stack/unstack to linked-sub-tasks/unlink), with a migration for any
+      stored enum or action values. Nothing about the data or behaviour changes
+- [x] Tests: the renamed actions and labels in the card menu and task sheet, the API and schema
+      under the new names, the migration of stored action values, and that stacking, mirrored
+      sub-task edits, filters, dock drops, unlinking and undo behave exactly as before
+
+**Deliverable**: The two-task card is called linked sub-tasks throughout the app, with no change
+in behaviour.
+
+### Phase 4.11: Roadmap phase rows (short, between Phases 4.10 and 5)
+
+The phases drawn under an expanded project on the roadmap were thin lines with small text. They are
+made much taller so the space in the project block is used more efficiently, and the roadmap
+can collapse or expand every project at once.
+
+- [x] Taller rows: each phase line under an expanded project is about 60% taller (48 px instead of
+      30) with a phase bar of 34 px instead of 16, and the name and progress beside it are
+      larger (13 px). The project's own bar, the label column and the dependency arrows keep
+      lining up, since every position comes from the same row layout
+- [x] Collapse all: a button in the roadmap's controls reads "Collapse all" while any project
+      shows its phases, and closes every project's phases at once; when none is open it reads
+      "Expand all" and opens them all. The choice is remembered per user in this browser, like
+      a single project's toggle, and it covers every project on the roadmap
+- [x] Tests: the row layout, label column and block height follow the phase row height (they are
+      tested against it, not a fixed number), and expanding or collapsing every row at once and
+      remembering it per user
+
+**Deliverable**: Expanded projects on the roadmap show their phases as larger, easier to read bars,
+and one button collapses or expands them all.
+
 ### Phase 5: Microsoft Entra SSO
 
 - [ ] Register app in Entra (client ID, tenant ID, redirect URI)
@@ -1730,6 +1853,23 @@ makes the task fall back to Review so it can't sit complete with open work under
   - how the switcher looks, and whether the roadmap URL carries the roadmap.
 
 ## 14. Decisions
+
+- **2026-11-02 — "Stacked duplicate" is renamed "linked sub-tasks" (Phase 4.10).** Only the name
+  changes. Assumed: "Unstack" becomes "Unlink sub-tasks", the card keeps its stacked-edge look,
+  old activity entries keep their text, and Phase 4.5 is left as written since it is finished.
+  The name echoes the retired "linked duplicates" (Phase 4.5), which shared sub-task rows with
+  per-card status; these cards still hold two separate tasks with mirrored sub-tasks.
+
+- **2026-11-02 — Search bar improvements get their own phase (Phase 4.9).** Phase 4 is fully
+  ticked, so the scope breadcrumb, panel legibility and tag-search fix sit in a new intermediate
+  phase. Assumed: the breadcrumb both shows and switches the scope (Roadmap or My board), and
+  the scope resets to the current view when the box is opened.
+
+- **2026-11-02 — Phases unlock only when the whole chain before them is done (Phase 4.8).** Read
+  "chained more than once" as a chain through other phases (3 after 2 after 1), which also
+  covers a phase linked directly to both. Assumed: an empty middle phase doesn't unlock
+  its successors until it is unblocked itself, and only direct links are drawn, but the lock
+  names every incomplete upstream phase.
 
 - **2026-10-30 — Reopening a sub-task sends a Done task back to Review (Phase 4.7).** Assumed:
   the revert also fires when an open sub-task is added to a Done task, and it is one undoable step
@@ -1868,4 +2008,4 @@ makes the task fall back to Review so it can't sit complete with open work under
 
 ---
 
-*Last updated: 2026-10-30*
+*Last updated: 2026-11-02*
