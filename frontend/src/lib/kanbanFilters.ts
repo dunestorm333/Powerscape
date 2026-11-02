@@ -53,7 +53,7 @@ export function matchesFilters(task: KanbanFilterable, f: KanbanFilterState): bo
   return matchesTags(task, f.tagIds) && matchesCompletion(task, f.completion) && matchesMembers(task, f.memberIds);
 }
 
-/** A card: one task, or the two sections of a stacked card. */
+/** A card: one task, or the two sections of a linked sub-tasks card. */
 export interface FilterableCard<T extends KanbanFilterable> {
   tasks: readonly T[];
 }
@@ -67,7 +67,7 @@ export function splitHidden<C extends FilterableCard<KanbanFilterable>>(cards: r
   return { visible, hidden: cards.length - visible.length };
 }
 
-/** For a visible stacked card: which sections do not match the filters (shown dimmed). Nothing is dimmed without filters or on a single card. */
+/** For a visible linked sub-tasks card: which sections do not match the filters (shown dimmed). Nothing is dimmed without filters or on a single card. */
 export function dimmedSections<T extends KanbanFilterable>(card: FilterableCard<T>, f: KanbanFilterState): boolean[] {
   if (card.tasks.length < 2 || !hasActiveFilters(f)) return card.tasks.map(() => false);
   return card.tasks.map((t) => !matchesFilters(t, f));

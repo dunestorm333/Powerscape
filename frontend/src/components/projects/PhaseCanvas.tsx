@@ -20,8 +20,8 @@ import {
   useDeletePhase,
   useDeleteTask,
   useDuplicateTask,
-  useStackTask,
-  useUnstackTask,
+  useLinkSubtasks,
+  useUnlinkSubtasks,
   usePhaseList,
   useProjectSubscribers,
   useRemovePhaseDependency,
@@ -80,8 +80,8 @@ export function PhaseCanvas({
   const createTask = useCreateTask(projectId);
   const deleteTask = useDeleteTask(projectId);
   const duplicateTask = useDuplicateTask(projectId);
-  const stack = useStackTask(projectId);
-  const unstack = useUnstackTask(projectId);
+  const link = useLinkSubtasks(projectId);
+  const unlink = useUnlinkSubtasks(projectId);
   const createPhase = useCreatePhase(projectId);
   const updatePhase = useUpdatePhase(projectId);
   const reorderPhases = useReorderPhases(projectId);
@@ -95,8 +95,8 @@ export function PhaseCanvas({
 
   const [drag, setDrag] = useState<DragItem | null>(null);
   const [drop, setDrop] = useState<DropTarget>(null);
-  // The task being delegated; `stack` when it was dropped on the dock, which delegates both sections of a stacked card.
-  const [delegating, setDelegating] = useState<{ task: TaskDTO; stack: boolean } | null>(null);
+  // The task being delegated; `linked` when it was dropped on the dock, which delegates both sections of a linked sub-tasks card.
+  const [delegating, setDelegating] = useState<{ task: TaskDTO; linked: boolean } | null>(null);
   const [boarding, setBoarding] = useState<TaskDTO | null>(null);
   const [scheduling, setScheduling] = useState(false);
   const [roadmapping, setRoadmapping] = useState<TaskDTO | null>(null);
@@ -119,7 +119,7 @@ export function PhaseCanvas({
   const canEdit = project.myRole !== "viewer" && project.status !== "archived";
   const phases = useMemo(() => list?.phases ?? [], [list]);
   const tasks = useMemo(() => list?.tasks ?? [], [list]);
-  // Each phase's top-level tasks as cards: a stacked card holds two tasks and moves as one.
+  // Each phase's top-level tasks as cards: a linked sub-tasks card holds two tasks and moves as one.
   const groups = useMemo(() => new Map([...tasksByPhase(phases, tasks)].map(([phaseId, list]) => [phaseId, cardsOf(list)])), [phases, tasks]);
   // The filters hide cards (with their sub-tasks) when no section matches; phases stay and count what is hidden.
   const shown = useMemo(() => {
@@ -265,7 +265,7 @@ export function PhaseCanvas({
     },
     moveTask: (task, phaseId, index) => {
       // `index` counts the cards on screen; with filters on, translate it to the full card order,
-      // then to the API's index among the phase's tasks (a stacked card holds two).
+      // then to the API's index among the phase's tasks (a linked sub-tasks card holds two).
       const mine = (card: Card) => card.tasks.some((t) => t.id === task.id);
       const all = groups.get(phaseId) ?? [];
       const siblings = all.filter((card) => !mine(card));
@@ -280,13 +280,13 @@ export function PhaseCanvas({
       }
     },
     reclassify: (task, quadrant: Quadrant, opts) => {
-      if (quadrant === task.quadrant && !(opts?.stack && task.stackId !== null)) return;
-      const both = opts?.stack === true && task.stackId !== null;
-      const stackInput = both ? { applyToStack: true } : {};
-      const also = both ? " and its stacked task" : "";
-      if (quadrant === "delegate") setDelegating({ task, stack: both });
-      else if (quadrant === "do") patch(task, { quadrant, ...stackInput }, `Pinned “${task.title}”${also}`);
-      else patch(task, { quadrant, ...stackInput }, `“${task.title}”${also} ${both ? "are" : "is"} now ${QUADRANT_LABELS[quadrant]}`);
+      if (quadrant === task.quadrant && !(opts?.linked && task.linkedId !== null)) return;
+      const both = opts?.linked === true && task.linkedId !== null;
+      const linkedInput = both ? { applyToLinked: true } : {};
+      const also = both ? " and its linked task" : "";
+      if (quadrant === "delegate") setDelegating({ task, linked: both });
+      else if (quadrant === "do") patch(task, { quadrant, ...linkedInput }, `Pinned “${task.title}”${also}`);
+      else patch(task, { quadrant, ...linkedInput }, `“${task.title}”${also} ${both ? "are" : "is"} now ${QUADRANT_LABELS[quadrant]}`);
     },
     openTask,
     // Confirmed first: the row (and focus with it) goes away, so the Undo toast may be a long
@@ -296,14 +296,14 @@ export function PhaseCanvas({
         onSuccess: (result) => writeToast(`Duplicated “${task.title}”`, result),
         onError: fail,
       }),
-    stackTask: (task) =>
-      stack.mutate(task.id, {
-        onSuccess: (result) => writeToast(`Stacked a duplicate of “${task.title}”`, result),
+    linkSubtasks: (task) =>
+      link.mutate(task.id, {
+        onSuccess: (result) => writeToast(`Linked sub-tasks created for “${task.title}”`, result),
         onError: fail,
       }),
-    unstackTask: (task) =>
-      unstack.mutate(task.id, {
-        onSuccess: (result) => writeToast(`Unstacked “${task.title}”`, result),
+    unlinkSubtasks: (task) =>
+      unlink.mutate(task.id, {
+        onSuccess: (result) => writeToast(`Unlinked sub-tasks of “${task.title}”`, result),
         onError: fail,
       }),
     moveToBoard: setBoarding,
@@ -523,12 +523,12 @@ export function PhaseCanvas({
         task={delegating?.task ?? null}
         onClose={() => setDelegating(null)}
         onConfirm={(task, ownerId) => {
-          const both = delegating?.stack === true;
+          const both = delegating?.linked === true;
           setDelegating(null);
           patch(
             task,
-            { quadrant: "delegate", ownerId, ...(both ? { applyToStack: true } : {}) },
-            `Delegated “${task.title}”${both ? " and its stacked task" : ""} to ${names.get(ownerId) ?? "them"}`,
+            { quadrant: "delegate", ownerId, ...(both ? { applyToLinked: true } : {}) },
+            `Delegated “${task.title}”${both ? " and its linked task" : ""} to ${names.get(ownerId) ?? "them"}`,
           );
         }}
       />

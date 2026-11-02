@@ -20,18 +20,18 @@ import { auditTaskSubscribersRemoved } from "./subscriberService.js";
 import {
   applySiblingOrder,
   insertAuditedTask,
-  leaveStack,
+  leaveLinked,
   ownerOk,
   planOrder,
   saveTask,
-  stackPartner,
+  linkedPartner,
   twinOf,
 } from "./taskCore.js";
 import {
   completionPatch,
   getPhaseRow,
   getTaskRow,
-  loadStackPartners,
+  loadLinkedPartners,
   loadTaskTagIds,
   toTaskDTO,
   toTaskDTOs,
@@ -102,7 +102,7 @@ export function createTask(db: DB, user: UserRow, projectId: number, input: unkn
       quadrant_set_at: now,
       reminder_at: data.reminderAt ?? null,
       reminder_sent_for: null,
-      stack_id: null,
+      linked_id: null,
       twin_id: null,
       completed_at: null,
       created_at: now,
@@ -110,8 +110,8 @@ export function createTask(db: DB, user: UserRow, projectId: number, input: unkn
     };
     Object.assign(base, completionPatch({ status: "todo" }, base));
     let created = insertAuditedTask(db, user.id, batchId, base);
-    // A sub-task of a stacked card is mirrored into the other section (To do there).
-    const partner = parent ? stackPartner(db, parent) : undefined;
+    // A sub-task of a linked sub-tasks card is mirrored into the other section (To do there).
+    const partner = parent ? linkedPartner(db, parent) : undefined;
     if (partner) {
       const mirror = planOrder(db, partner.phase_id, null, undefined, partner.id);
       const twin = insertAuditedTask(db, user.id, batchId, { ...base, parent_id: partner.id, order_index: mirror.at, status: "todo", completed_at: null, twin_id: created.id });
@@ -130,14 +130,14 @@ export function createTask(db: DB, user: UserRow, projectId: number, input: unkn
 
 /**
  * Inserts a copy of a task (keeping description, owner, quadrant, reminder and tags; fresh status,
- * no stack) and returns it. The copies start again at To do, not completed.
+ * no linked sub-tasks) and returns it. The copies start again at To do, not completed.
  */
 export function insertCopy(db: DB, userId: number, batchId: string, src: TaskRow, patch: Partial<TaskRow>): TaskRow {
   const now = nowISO();
   const copy = insertAuditedTask(db, userId, batchId, {
     ...fresh(src),
     ...patch,
-    stack_id: null,
+    linked_id: null,
     twin_id: null,
     reminder_sent_for: null,
     status: "todo",
@@ -153,7 +153,7 @@ export function insertCopy(db: DB, userId: number, batchId: string, src: TaskRow
 /**
  * Copies a task (or a sub-task) with its sub-tasks and tags, directly after the original among
  * its siblings. The copies start fresh (To do, not completed); subscriber overrides and history
- * are not copied. Duplicating a sub-task of a stacked card adds the copy to the other section too.
+ * are not copied. Duplicating a sub-task of a linked sub-tasks card adds the copy to the other section too.
  * One audit batch, so one undo removes everything.
  */
 export function duplicateTask(db: DB, user: UserRow, taskId: number): TaskResultDTO {
@@ -193,11 +193,11 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
   requireProjectRole(db, user, before.project_id, "editor");
   return db.transaction(() => {
     const isSub = before.parent_id !== null;
-    const partner = isSub ? undefined : stackPartner(db, before);
+    const partner = isSub ? undefined : linkedPartner(db, before);
     const twin = isSub ? twinOf(db, before) : undefined;
     if (isSub && data.reminderAt !== undefined && data.reminderAt !== null) throw badRequest("Sub-tasks don't have a reminder");
-    if (isSub && data.applyToStack !== undefined) throw badRequest("applyToStack only applies to a stacked card");
-    if (data.applyToStack && !partner) throw badRequest("This task isn't stacked");
+    if (isSub && data.applyToLinked !== undefined) throw badRequest("applyToLinked only applies to a linked sub-tasks card");
+    if (data.applyToLinked && !partner) throw badRequest("This task has no linked sub-tasks");
 
     const touched = new Set([before.phase_id]);
     const phaseChanged = data.phaseId !== undefined && data.phaseId !== before.phase_id;
@@ -220,7 +220,7 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
       const open = db.prepare("SELECT COUNT(*) FROM tasks WHERE parent_id = ? AND status <> 'done'").pluck().get(taskId) as number;
       if (open > 0) throw badRequest("Complete all sub-tasks before completing this task");
     }
-    // A stacked card moves as one: both tasks and all their sub-tasks.
+    // A linked sub-tasks card moves as one: both tasks and all their sub-tasks.
     const movers = partner ? [before, partner] : [before];
     const children = phaseChanged
       ? (db
@@ -291,10 +291,10 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
       }
     }
 
-    // Dropping a stacked card on a dock target applies it to both sections.
+    // Dropping a linked sub-tasks card on a dock target applies it to both sections.
     const delegated: { task: TaskRow; fromUserId: number }[] = [];
     if (data.ownerId !== undefined && data.ownerId !== before.owner_id) delegated.push({ task: after, fromUserId: before.owner_id });
-    if (data.applyToStack && partner) {
+    if (data.applyToLinked && partner) {
       const current = getTaskRow(db, partner.id);
       const mirrored: Partial<TaskRow> = {};
       if (data.quadrant !== undefined && data.quadrant !== current.eisenhower_quadrant) {
@@ -345,7 +345,7 @@ export function deleteTask(db: DB, user: UserRow, taskId: number): TaskDeleteRes
     const batchId = randomUUID();
     const w = beginPhaseWrite(db, user.id, batchId, before.project_id);
     // Deleting one section leaves the other as an ordinary card.
-    if (before.parent_id === null) leaveStack(db, user.id, batchId, before);
+    if (before.parent_id === null) leaveLinked(db, user.id, batchId, before);
     // Its sub-tasks are deleted first, each audited, so undo (which runs backwards) restores the
     // parent before them. Subscriber overrides go with their task (cascade); audit them too.
     const children = db.prepare("SELECT * FROM tasks WHERE parent_id = ? ORDER BY order_index, id").all(taskId) as TaskRow[];
@@ -354,7 +354,7 @@ export function deleteTask(db: DB, user: UserRow, taskId: number): TaskDeleteRes
       db.prepare("DELETE FROM tasks WHERE id = ?").run(child.id);
       writeAudit(db, user.id, batchId, "task_deleted", "task", child.id, child, null);
     }
-    // A sub-task of a stacked card is deleted from the other section as well.
+    // A sub-task of a linked sub-tasks card is deleted from the other section as well.
     const twin = before.parent_id !== null ? twinOf(db, before) : undefined;
     const removed = twin ? [before, twin] : [before];
     for (const row of removed) {
@@ -440,7 +440,7 @@ export function listPinnedTasks(db: DB, user: UserRow): PinnedTaskDTO[] {
     )
     .all({ user: user.id, admin: isAdmin ? 1 : 0 }) as (TaskRow & { project_name: string; is_personal: number })[];
   const tags = loadTaskTagIds(db, rows.map((r) => r.id));
-  const partners = loadStackPartners(db, rows);
+  const partners = loadLinkedPartners(db, rows);
   const now = workspaceNow();
   return rows.map(({ project_name, is_personal, ...row }) => ({
     ...toTaskDTO(row, tags.get(row.id) ?? [], now, partners.get(row.id) ?? null),

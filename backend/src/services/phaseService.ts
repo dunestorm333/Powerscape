@@ -66,9 +66,9 @@ export interface TaskRow {
   reminder_at: string | null;
   /** The reminder_at value that already notified the owner; a different reminder arms it again. */
   reminder_sent_for: string | null;
-  /** Shared by the two tasks of a stacked card; null for an ordinary task. */
-  stack_id: number | null;
-  /** The mirrored sub-task in the other section of a stack (sub-tasks of stacked tasks only). */
+  /** Shared by the two tasks of a linked sub-tasks card; null for an ordinary task. */
+  linked_id: number | null;
+  /** The mirrored sub-task in the other section of linked sub-tasks (sub-tasks of linked tasks only). */
   twin_id: number | null;
   completed_at: string | null;
   created_at: string;
@@ -89,7 +89,7 @@ export const TASK_COLUMNS = [
   "quadrant_set_at",
   "reminder_at",
   "reminder_sent_for",
-  "stack_id",
+  "linked_id",
   "twin_id",
   "completed_at",
   "created_at",
@@ -133,14 +133,14 @@ export function writePhaseRow(db: DB, row: PhaseRow): void {
   db.prepare(`UPDATE project_phases SET ${PHASE_COLUMNS.map((c) => `${c} = @${c}`).join(", ")} WHERE id = @id`).run(row);
 }
 
-// Audit snapshots written before migrations 009 and 015 lack parent_id, reminder and stack columns;
-// undo restores them as top-level tasks without a reminder or stack.
+// Audit snapshots written before migrations 009 and 015 lack parent_id, reminder and linked columns;
+// undo restores them as top-level tasks without a reminder or linked sub-tasks.
 const withParent = (row: TaskRow): TaskRow => ({
   ...row,
   parent_id: row.parent_id ?? null,
   reminder_at: row.reminder_at ?? null,
   reminder_sent_for: row.reminder_sent_for ?? null,
-  stack_id: row.stack_id ?? null,
+  linked_id: row.linked_id ?? null,
   twin_id: row.twin_id ?? null,
 });
 
@@ -196,32 +196,32 @@ export function loadTaskTagIds(db: DB, taskIds: readonly number[]): Map<number, 
   return byTask;
 }
 
-/** The other task of each stacked card among `rows` (task id -> partner id). */
-export function loadStackPartners(db: DB, rows: readonly Pick<TaskRow, "id" | "stack_id">[]): Map<number, number> {
-  const stackIds = [...new Set(rows.map((r) => r.stack_id).filter((g): g is number => g !== null && g !== undefined))];
+/** The other task of each linked sub-tasks card among `rows` (task id -> partner id). */
+export function loadLinkedPartners(db: DB, rows: readonly Pick<TaskRow, "id" | "linked_id">[]): Map<number, number> {
+  const linkedIds = [...new Set(rows.map((r) => r.linked_id).filter((g): g is number => g !== null && g !== undefined))];
   const partners = new Map<number, number>();
-  for (let i = 0; i < stackIds.length; i += 500) {
-    const chunk = stackIds.slice(i, i + 500);
+  for (let i = 0; i < linkedIds.length; i += 500) {
+    const chunk = linkedIds.slice(i, i + 500);
     const members = db
-      .prepare(`SELECT id, stack_id FROM tasks WHERE parent_id IS NULL AND stack_id IN (${chunk.map(() => "?").join(",")}) ORDER BY id`)
-      .all(...chunk) as { id: number; stack_id: number }[];
+      .prepare(`SELECT id, linked_id FROM tasks WHERE parent_id IS NULL AND linked_id IN (${chunk.map(() => "?").join(",")}) ORDER BY id`)
+      .all(...chunk) as { id: number; linked_id: number }[];
     for (const a of members) {
-      const other = members.find((b) => b.stack_id === a.stack_id && b.id !== a.id);
+      const other = members.find((b) => b.linked_id === a.linked_id && b.id !== a.id);
       if (other) partners.set(a.id, other.id);
     }
   }
   return partners;
 }
 
-/** DTOs for many tasks with their tags and stack partners batch-loaded. */
+/** DTOs for many tasks with their tags and linked partners batch-loaded. */
 export function toTaskDTOs(db: DB, rows: readonly TaskRow[]): TaskDTO[] {
   const tags = loadTaskTagIds(db, rows.map((r) => r.id));
-  const partners = loadStackPartners(db, rows);
+  const partners = loadLinkedPartners(db, rows);
   const now = workspaceNow();
   return rows.map((r) => toTaskDTO(r, tags.get(r.id) ?? [], now, partners.get(r.id) ?? null));
 }
 
-export function toTaskDTO(row: TaskRow, tagIds: number[], now: string = workspaceNow(), stackPartnerId: number | null = null): TaskDTO {
+export function toTaskDTO(row: TaskRow, tagIds: number[], now: string = workspaceNow(), linkedPartnerId: number | null = null): TaskDTO {
   return {
     id: row.id,
     projectId: row.project_id,
@@ -239,8 +239,8 @@ export function toTaskDTO(row: TaskRow, tagIds: number[], now: string = workspac
     dueStatus: row.parent_id === null ? dueStatus({ reminderAt: row.reminder_at, done: row.status === "done", now }) : null,
     completedAt: row.completed_at,
     tagIds,
-    stackId: stackPartnerId === null ? null : row.stack_id,
-    stackedWithId: stackPartnerId,
+    linkedId: linkedPartnerId === null ? null : row.linked_id,
+    linkedWithId: linkedPartnerId,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

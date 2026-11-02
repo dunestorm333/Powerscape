@@ -65,12 +65,12 @@ export interface TaskDTO {
   /** Ids of the task's tags (§Phase 4); resolve names and colours from GET /api/tags. */
   tagIds: number[];
   /**
-   * Stacked card: the id shared by the two tasks drawn in one card (and moved together); null for
+   * Linked sub-tasks card: the id shared by the two tasks drawn in one card (and moved together); null for
    * an ordinary task. At most two tasks share one.
    */
-  stackId: number | null;
-  /** The other task of the stacked card; null when not stacked. The lower orderIndex is drawn on top. */
-  stackedWithId: number | null;
+  linkedId: number | null;
+  /** The other task of the linked sub-tasks card; null when not linked. The lower orderIndex is drawn on top. */
+  linkedWithId: number | null;
   createdAt: string;
   updatedAt: string;
 }

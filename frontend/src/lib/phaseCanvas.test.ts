@@ -9,7 +9,7 @@ import {
   moveIdTo,
   moveTaskInList,
   ownerOptions,
-  patchStack,
+  patchLinked,
   patchTask,
   progressLabel,
   quadrantCounts,
@@ -51,8 +51,8 @@ function task(id: number, phaseId: number, orderIndex: number, overrides: Partia
     projectId: 1,
     phaseId,
     parentId: null,
-    stackId: null,
-    stackedWithId: null,
+    linkedId: null,
+    linkedWithId: null,
     orderIndex,
     ownerId: 1,
     tagIds: [],
@@ -232,14 +232,14 @@ describe("phase canvas logic", () => {
     expect(rulerOffset({ start: "2026-11-01", end: "2026-11-10" }, "2026-12-01")).toBeNull();
   });
 
-  describe("stacked cards", () => {
+  describe("linked sub-tasks cards", () => {
     // Task 10 (top) and 11 (bottom) are one card in phase 1, between tasks 9 and 12.
-    const stackedList = (): PhaseListDTO => ({
+    const linkedList = (): PhaseListDTO => ({
       ...list(),
       tasks: [
         task(9, 1, 0),
-        task(10, 1, 1, { stackId: 10, stackedWithId: 11, quadrant: "backlog" }),
-        task(11, 1, 2, { stackId: 10, stackedWithId: 10, status: "done" }),
+        task(10, 1, 1, { linkedId: 10, linkedWithId: 11, quadrant: "backlog" }),
+        task(11, 1, 2, { linkedId: 10, linkedWithId: 10, status: "done" }),
         task(12, 1, 3),
         task(30, 1, 0, { parentId: 10 }),
         task(31, 1, 0, { parentId: 11, status: "done" }),
@@ -248,19 +248,19 @@ describe("phase canvas logic", () => {
     });
     const ids = (l: PhaseListDTO, phaseId: number) => tasksByPhase(l.phases, l.tasks).get(phaseId)!.map((t) => t.id);
 
-    it("groups a stack's two tasks into one card at the first one's position", () => {
-      const cards = cardsOf(tasksByPhase(stackedList().phases, stackedList().tasks).get(1)!);
+    it("groups linked sub-tasks' two tasks into one card at the first one's position", () => {
+      const cards = cardsOf(tasksByPhase(linkedList().phases, linkedList().tasks).get(1)!);
       expect(cards.map((c) => c.tasks.map((t) => t.id))).toEqual([[9], [10, 11], [12]]);
       expect(cards.map((c) => c.id)).toEqual([9, 10, 12]);
     });
 
-    it("draws a stack whose partner is missing as an ordinary card", () => {
-      const only = tasksByPhase(stackedList().phases, stackedList().tasks).get(1)!.filter((t) => t.id !== 11);
+    it("draws a linked card whose partner is missing as an ordinary card", () => {
+      const only = tasksByPhase(linkedList().phases, linkedList().tasks).get(1)!.filter((t) => t.id !== 11);
       expect(cardsOf(only).map((c) => c.tasks.length)).toEqual([1, 1, 1]);
     });
 
     it("counts the tasks before a card for the API's order index", () => {
-      const cards = cardsOf(tasksByPhase(stackedList().phases, stackedList().tasks).get(1)!);
+      const cards = cardsOf(tasksByPhase(linkedList().phases, linkedList().tasks).get(1)!);
       expect(taskIndexOfCard(cards, 0)).toBe(0);
       expect(taskIndexOfCard(cards, 1)).toBe(1);
       expect(taskIndexOfCard(cards, 2)).toBe(3);
@@ -268,9 +268,9 @@ describe("phase canvas logic", () => {
     });
 
     it("moves both sections together, within a phase and to another", () => {
-      expect(ids(moveTaskInList(stackedList(), 10, 1, 2), 1)).toEqual([9, 12, 10, 11]);
-      expect(ids(moveTaskInList(stackedList(), 11, 1, 0), 1)).toEqual([10, 11, 9, 12]);
-      const across = moveTaskInList(stackedList(), 11, 2, 0);
+      expect(ids(moveTaskInList(linkedList(), 10, 1, 2), 1)).toEqual([9, 12, 10, 11]);
+      expect(ids(moveTaskInList(linkedList(), 11, 1, 0), 1)).toEqual([10, 11, 9, 12]);
+      const across = moveTaskInList(linkedList(), 11, 2, 0);
       expect(ids(across, 1)).toEqual([9, 12]);
       expect(ids(across, 2)).toEqual([10, 11, 20]);
       // Each section's sub-tasks follow its card.
@@ -278,33 +278,33 @@ describe("phase canvas logic", () => {
     });
 
     it("removing one section leaves the other as an ordinary card", () => {
-      const next = removeTask(stackedList(), 10);
+      const next = removeTask(linkedList(), 10);
       const other = next.tasks.find((t) => t.id === 11)!;
-      expect(other).toMatchObject({ stackId: null, stackedWithId: null });
+      expect(other).toMatchObject({ linkedId: null, linkedWithId: null });
       // Its own sub-task goes with the removed section, the other section's stays.
       expect(next.tasks.map((t) => t.id)).toEqual([9, 11, 12, 31, 20]);
     });
 
     it("counts each section and each sub-task once in progress", () => {
-      const derived = withDerived(stackedList());
+      const derived = withDerived(linkedList());
       // Phase 1: 9, 10, 11 (done), 12, 30, 31 (done).
       expect(derived.phases[0]!.progress).toMatchObject({ done: 2, total: 6 });
       expect(derived.progress).toMatchObject({ done: 2, total: 7 });
     });
 
     it("counts both sections' open tasks per quadrant in the dock", () => {
-      const l = stackedList();
+      const l = linkedList();
       l.tasks = l.tasks.map((t) => (t.id === 11 ? { ...t, status: "todo" as const, quadrant: "do" as const } : t));
       expect(quadrantCounts(l.tasks)).toMatchObject({ do: 1 });
     });
 
     it("applies a dock drop to both sections, but an ordinary edit to one", () => {
-      const both = patchStack(stackedList(), 10, { quadrant: "do", ownerId: 5 });
+      const both = patchLinked(linkedList(), 10, { quadrant: "do", ownerId: 5 });
       expect(both.tasks.filter((t) => t.quadrant === "do").map((t) => [t.id, t.ownerId])).toEqual([[10, 5], [11, 5]]);
-      const one = patchTask(stackedList(), 10, { quadrant: "do" });
+      const one = patchTask(linkedList(), 10, { quadrant: "do" });
       expect(one.tasks.filter((t) => t.quadrant === "do").map((t) => t.id)).toEqual([10]);
-      // An unstacked task has no partner to reach.
-      expect(patchStack(stackedList(), 9, { quadrant: "do" }).tasks.filter((t) => t.quadrant === "do").map((t) => t.id)).toEqual([9]);
+      // An unlinked task has no partner to reach.
+      expect(patchLinked(linkedList(), 9, { quadrant: "do" }).tasks.filter((t) => t.quadrant === "do").map((t) => t.id)).toEqual([9]);
     });
   });
 

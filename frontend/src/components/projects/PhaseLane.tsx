@@ -32,7 +32,7 @@ export function PhaseLane({
   index,
 }: {
   phase: PhaseDTO;
-  /** The phase's cards the filters show (a stacked card holds two tasks). */
+  /** The phase's cards the filters show (a linked sub-tasks card holds two tasks). */
   cards: Card[];
   /** Position in the phase order, for Move left/right. */
   position: { index: number; count: number };

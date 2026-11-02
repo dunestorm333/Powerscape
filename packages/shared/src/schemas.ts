@@ -219,15 +219,15 @@ export const taskUpdateSchema = z
     quadrant,
     /** Date and time in the workspace's time zone; null clears it. Top-level tasks only. */
     reminderAt: localDateTime.nullable(),
-    /** Moves the task (its whole stacked card) to another phase of the same project. */
+    /** Moves the task (its whole linked sub-tasks card) to another phase of the same project. */
     phaseId: positiveId,
-    /** Position among the phase's top-level tasks once the task (and its stack partner) are lifted out. */
+    /** Position among the phase's top-level tasks once the task (and its linked partner) are lifted out. */
     orderIndex: z.number().int().min(0),
     /**
-     * On a stacked task: also apply `quadrant` and `ownerId` to the other section, in the same
+     * On a linked task: also apply `quadrant` and `ownerId` to the other section, in the same
      * undoable batch (dropping a card on a dock target).
      */
-    applyToStack: z.boolean(),
+    applyToLinked: z.boolean(),
   })
   .partial()
   .strict();

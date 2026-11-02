@@ -1,6 +1,6 @@
 /*
  * Pure logic behind the focus view's phase canvas (PROJECT_PLAN.md §2.4, §5.5): grouping and
- * ordering tasks into cards (a stacked card holds two), optimistic cache edits with recomputed
+ * ordering tasks into cards (a linked sub-tasks card holds two), optimistic cache edits with recomputed
  * progress, drop positions and the date ruler's lane layout. No React, so it is unit-tested directly.
  */
 import {
@@ -50,44 +50,44 @@ export function datedPhases<P extends Pick<PhaseDTO, "startDate" | "endDate">>(p
 }
 
 /**
- * One card on the canvas: a single task, or two stacked tasks drawn as sections of the same card
+ * One card on the canvas: a single task, or two linked tasks drawn as sections of the same card
  * (the one with the lower order index on top). `id` is the top task's id, the card's identity.
  */
-export interface Card<T extends Pick<TaskDTO, "id" | "stackId"> = TaskDTO> {
+export interface Card<T extends Pick<TaskDTO, "id" | "linkedId"> = TaskDTO> {
   id: number;
   tasks: T[];
 }
 
 /**
- * Groups a phase's top-level tasks (in checklist order) into cards: tasks sharing a stack id
- * become one card at the position of the first. A stack whose partner isn't in the list (it is
+ * Groups a phase's top-level tasks (in checklist order) into cards: tasks sharing a linked id
+ * become one card at the position of the first. A linked card whose partner isn't in the list (it is
  * filtered out, or on another phase) shows as an ordinary card.
  */
-export function cardsOf<T extends Pick<TaskDTO, "id" | "stackId">>(tasks: readonly T[]): Card<T>[] {
-  const byStack = new Map<number, Card<T>>();
+export function cardsOf<T extends Pick<TaskDTO, "id" | "linkedId">>(tasks: readonly T[]): Card<T>[] {
+  const byLinked = new Map<number, Card<T>>();
   const cards: Card<T>[] = [];
   for (const t of tasks) {
-    const open = t.stackId === null ? undefined : byStack.get(t.stackId);
+    const open = t.linkedId === null ? undefined : byLinked.get(t.linkedId);
     if (open && open.tasks.length < 2) {
       open.tasks.push(t);
       continue;
     }
     const card: Card<T> = { id: t.id, tasks: [t] };
     cards.push(card);
-    if (t.stackId !== null) byStack.set(t.stackId, card);
+    if (t.linkedId !== null) byLinked.set(t.linkedId, card);
   }
   return cards;
 }
 
 /** The API's `orderIndex` for dropping before card number `cardIndex` of `others`: the tasks before it. */
-export function taskIndexOfCard(others: readonly Card<Pick<TaskDTO, "id" | "stackId">>[], cardIndex: number): number {
+export function taskIndexOfCard(others: readonly Card<Pick<TaskDTO, "id" | "linkedId">>[], cardIndex: number): number {
   return others.slice(0, Math.max(0, cardIndex)).reduce((n, c) => n + c.tasks.length, 0);
 }
 
-/** Ids of the tasks of the card `taskId` belongs to (the task, then its stack partner). */
-function stackIds(list: PhaseListDTO, taskId: number): number[] {
+/** Ids of the tasks of the card `taskId` belongs to (the task, then its linked partner). */
+function linkedIds(list: PhaseListDTO, taskId: number): number[] {
   const t = list.tasks.find((x) => x.id === taskId);
-  return t?.stackedWithId != null && list.tasks.some((x) => x.id === t.stackedWithId) ? [taskId, t.stackedWithId] : [taskId];
+  return t?.linkedWithId != null && list.tasks.some((x) => x.id === t.linkedWithId) ? [taskId, t.linkedWithId] : [taskId];
 }
 
 /** Recomputes every phase's progress and the project's progress from its tasks; each task and sub-task counts once. */
@@ -104,21 +104,21 @@ export function patchTask(list: PhaseListDTO, taskId: number, patch: Partial<Tas
   return withDerived({ ...list, tasks: list.tasks.map((t) => (t.id === taskId ? { ...t, ...patch } : t)) });
 }
 
-/** The same edit applied to a task and, when it is stacked, to the other section too (a dock drop). */
-export function patchStack(list: PhaseListDTO, taskId: number, patch: Partial<TaskDTO>): PhaseListDTO {
-  const ids = stackIds(list, taskId);
+/** The same edit applied to a task and, when it is linked, to the other section too (a dock drop). */
+export function patchLinked(list: PhaseListDTO, taskId: number, patch: Partial<TaskDTO>): PhaseListDTO {
+  const ids = linkedIds(list, taskId);
   return withDerived({ ...list, tasks: list.tasks.map((t) => (ids.includes(t.id) ? { ...t, ...patch } : t)) });
 }
 
 /**
- * Moves a task (with its stack partner, as one card) to `index` among the other tasks of
+ * Moves a task (with its linked partner, as one card) to `index` among the other tasks of
  * `toPhaseId` (the API's `orderIndex` semantics: the position once the card is taken out),
  * renumbering both phases.
  */
 export function moveTaskInList(list: PhaseListDTO, taskId: number, toPhaseId: number, index: number): PhaseListDTO {
   const moving = list.tasks.find((t) => t.id === taskId);
   if (!moving) return list;
-  const ids = stackIds(list, taskId);
+  const ids = linkedIds(list, taskId);
   const groups = tasksByPhase(list.phases, list.tasks);
   const lifted = (phaseId: number) => (groups.get(phaseId) ?? []).filter((t) => !ids.includes(t.id));
   const group = (groups.get(moving.phaseId) ?? []).filter((t) => ids.includes(t.id));
@@ -141,17 +141,17 @@ export function moveTaskInList(list: PhaseListDTO, taskId: number, toPhaseId: nu
 }
 
 /**
- * Removes a task from the cached list with its sub-tasks. The other section of a stacked card
+ * Removes a task from the cached list with its sub-tasks. The other section of a linked sub-tasks card
  * stays as an ordinary card.
  */
 export function removeTask(list: PhaseListDTO, taskId: number): PhaseListDTO {
   const gone = list.tasks.find((t) => t.id === taskId);
-  const partner = gone?.stackedWithId ?? null;
+  const partner = gone?.linkedWithId ?? null;
   return withDerived({
     ...list,
     tasks: list.tasks
       .filter((t) => t.id !== taskId && t.parentId !== taskId)
-      .map((t) => (t.id === partner ? { ...t, stackId: null, stackedWithId: null } : t)),
+      .map((t) => (t.id === partner ? { ...t, linkedId: null, linkedWithId: null } : t)),
   });
 }
 
@@ -221,7 +221,7 @@ export function defaultOwnerId(options: readonly OwnerOption[], meId: number, pr
 
 export function quadrantCounts(tasks: readonly Pick<TaskDTO, "quadrant" | "status">[]): Record<Quadrant, number> {
   const counts = Object.fromEntries(QUADRANTS.map((q) => [q, 0])) as Record<Quadrant, number>;
-  // Each open task counts, both sections of a stacked card included.
+  // Each open task counts, both sections of a linked sub-tasks card included.
   for (const t of tasks) if (t.status !== "done") counts[t.quadrant]++;
   return counts;
 }

@@ -44,18 +44,18 @@ export interface CanvasApi {
   setStatus: (task: TaskDTO, status: TaskStatus) => void;
   /** Moves a task (its whole card) to `index` among the other cards on screen in `phaseId`. */
   moveTask: (task: TaskDTO, phaseId: number, index: number) => void;
-  /** Reclassifies a task; `stack` (a dock drop) applies the quadrant to both sections of a stacked card. */
-  reclassify: (task: TaskDTO, quadrant: Quadrant, opts?: { stack?: boolean }) => void;
+  /** Reclassifies a task; `linked` (a dock drop) applies the quadrant to both sections of a linked sub-tasks card. */
+  reclassify: (task: TaskDTO, quadrant: Quadrant, opts?: { linked?: boolean }) => void;
   /** Opens the "Move to your board?" confirmation for a task. */
   moveToBoard: (task: TaskDTO) => void;
   /** Opens the "Move to roadmap" dialog for a task of the personal board. */
   moveToRoadmap: (task: TaskDTO) => void;
   /** Duplicates a task with its sub-tasks, placed after it; shows an Undo toast. */
   duplicateTask: (task: TaskDTO) => void;
-  /** Copies a top-level task into a second section of the same card ("Stack duplicate"); shows an Undo toast. */
-  stackTask: (task: TaskDTO) => void;
-  /** Splits a stacked card into two adjacent cards; shows an Undo toast. */
-  unstackTask: (task: TaskDTO) => void;
+  /** Copies a top-level task into a second section of the same card ("Linked sub-tasks"); shows an Undo toast. */
+  linkSubtasks: (task: TaskDTO) => void;
+  /** Unlinks sub-tasks: splits a linked sub-tasks card into two adjacent cards; shows an Undo toast. */
+  unlinkSubtasks: (task: TaskDTO) => void;
   /** Parent tasks whose sub-task list is folded away. */
   collapsedSubtasks: ReadonlySet<number>;
   /** Folds or unfolds one task's sub-tasks. */
@@ -69,7 +69,7 @@ export interface CanvasApi {
   renamePhase: (phase: PhaseDTO, name: string) => void;
   /** Opens the project's Schedule dialog, where every phase's dates are set. */
   openSchedule: () => void;
-  /** The Kanban filters, which dim the section of a stacked card that doesn't match. */
+  /** The Kanban filters, which dim the section of a linked sub-tasks card that doesn't match. */
   filters: KanbanFilterState;
   /** Moves a phase to `index` in the order. */
   placePhase: (phaseId: number, index: number) => void;

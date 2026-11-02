@@ -23,7 +23,7 @@ import {
   listTasks,
   updateTask,
 } from "../services/taskService.js";
-import { stackDuplicate, unstackTask } from "../services/stackService.js";
+import { linkSubtasks, unlinkSubtasks } from "../services/linkedSubtasksService.js";
 
 function parseId(value: string): number {
   const id = Number(value);
@@ -126,14 +126,14 @@ export function phaseRoutes(app: FastifyInstance, { db }: { db: DB }): void {
     return result;
   });
 
-  app.post<{ Params: { id: string } }>("/api/tasks/:id/stack", async (req, reply) => {
-    const result = stackDuplicate(db, requireUser(req), parseId(req.params.id));
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/linked-sub-tasks", async (req, reply) => {
+    const result = linkSubtasks(db, requireUser(req), parseId(req.params.id));
     reply.code(201);
     return result;
   });
 
-  app.post<{ Params: { id: string } }>("/api/tasks/:id/unstack", async (req) =>
-    unstackTask(db, requireUser(req), parseId(req.params.id)),
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/unlink", async (req) =>
+    unlinkSubtasks(db, requireUser(req), parseId(req.params.id)),
   );
 
   app.delete<{ Params: { id: string } }>("/api/tasks/:id", async (req) =>

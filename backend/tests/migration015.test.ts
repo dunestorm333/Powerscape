@@ -30,7 +30,7 @@ describe("migration 015", () => {
     task(db, { id: 1, title: 'a', start_date: "2030-01-08", due_date: "2030-01-18" });
     task(db, { id: 2, title: 'b', start_date: "2030-01-09", due_date: "2030-02-01", order_index: 1 });
     task(db, { id: 3, title: 'personal', project_id: 3, phase_id: 5, start_date: "2030-05-01", due_date: "2030-05-09" });
-    migrate(db);
+    migrate(db, { upTo: "015" });
     const phases = db.prepare("SELECT id, start_date, end_date FROM project_phases ORDER BY id").all();
     expect(phases).toEqual([
       { id: 1, start_date: "2030-01-08", end_date: "2030-02-01" }, // earliest start .. latest due
@@ -51,7 +51,7 @@ describe("migration 015", () => {
     task(db, { id: 3, title: 'sub', parent_id: 1, start_date: "2030-01-08", due_date: "2030-01-18" });
     task(db, { id: 4, title: 'long gone', start_date: "2020-01-01", due_date: "2020-01-03" });
     db.exec("INSERT INTO notifications (user_id, type, entity_type, entity_id) VALUES (1, 'task_overdue', 'task', 4), (1, 'phase_unblocked', 'phase', 1)");
-    migrate(db);
+    migrate(db, { upTo: "015" });
     expect(db.prepare("SELECT id, reminder_at, reminder_sent_for FROM tasks ORDER BY id").all()).toEqual([
       { id: 1, reminder_at: "2030-01-18T09:00", reminder_sent_for: null },
       { id: 2, reminder_at: null, reminder_sent_for: null },
@@ -81,7 +81,7 @@ describe("migration 015", () => {
       INSERT INTO subtask_card_status (card_id, subtask_id, status, completed_at) VALUES
         (11, 20, 'todo', NULL), (11, 21, 'done', '2030-02-02T00:00:00.000Z'), (12, 20, 'done', '2030-01-10T00:00:00.000Z'), (12, 21, 'todo', NULL);
       INSERT INTO task_subscribers (task_id, user_id, subscriber_role, is_excluded) VALUES (10, 2, 'cc', 0);`);
-    migrate(db);
+    migrate(db, { upTo: "015" });
 
     // The holder keeps the original rows; every other card gets copies in its own phase.
     const subs = db
@@ -114,7 +114,7 @@ describe("migration 015", () => {
   it("runs on a database with no data", () => {
     const db = new Database(":memory:");
     db.pragma("foreign_keys = ON");
-    migrate(db);
+    migrate(db, { upTo: "015" });
     expect(db.prepare("SELECT COUNT(*) FROM schema_migrations").pluck().get()).toBe(15);
   });
 });

@@ -13,7 +13,7 @@ import { beginPhaseWrite, completePhaseWrite, requireUnblocked } from "./phaseSc
 import { PERSONAL_PHASE_START, getPhaseRow, getTaskRow, toTaskDTOs, type TaskRow } from "./phaseService.js";
 import { getProjectRow, toProjectDTO } from "./projectService.js";
 import { auditTaskSubscribersRemoved } from "./subscriberService.js";
-import { applySiblingOrder, leaveStack, ownerOk, planOrder, saveTask, stackPartner } from "./taskCore.js";
+import { applySiblingOrder, leaveLinked, ownerOk, planOrder, saveTask, linkedPartner } from "./taskCore.js";
 
 /** Dates of a personal project: so wide they never constrain or show anything. Its phases have no dates. */
 export const PERSONAL_START = "2000-01-01";
@@ -74,9 +74,9 @@ export function moveToBoard(db: DB, user: UserRow, taskId: number, input: unknow
     }
     const batchId = randomUUID();
     const w = beginPhaseWrite(db, user.id, batchId, before.project_id);
-    // A stacked card moves whole, both sections together; a sub-task just loses its mirror.
-    const partner = stackPartner(db, before);
-    const unlinked = partner ? new Set<number>() : leaveStack(db, user.id, batchId, before);
+    // A linked sub-tasks card moves whole, both sections together; a sub-task just loses its mirror.
+    const partner = linkedPartner(db, before);
+    const unlinked = partner ? new Set<number>() : leaveLinked(db, user.id, batchId, before);
     const cards = [taskId, ...(partner ? [partner.id] : [])].map((id) => getTaskRow(db, id));
     const { at } = planOrder(db, phaseId, null, undefined);
     cards.forEach((card, i) => {
@@ -122,8 +122,8 @@ export function moveToRoadmap(db: DB, user: UserRow, taskId: number, input: unkn
     ownerOk(db, data.projectId, user.id);
     const batchId = randomUUID();
     const w = beginPhaseWrite(db, user.id, batchId, data.projectId);
-    // A stacked card moves whole, both sections together.
-    const partner = stackPartner(db, before0);
+    // A linked sub-tasks card moves whole, both sections together.
+    const partner = linkedPartner(db, before0);
     const cards = [taskId, ...(partner ? [partner.id] : [])].map((id) => getTaskRow(db, id));
     const kids = cards.map((card) => db.prepare("SELECT * FROM tasks WHERE parent_id = ? ORDER BY order_index, id").all(card.id) as TaskRow[]);
     // To-do gate, as when creating a task in a blocked phase.
