@@ -143,9 +143,9 @@ export const endpoints = {
     api<TaskWriteResultDTO>(`/api/projects/${projectId}/tasks`, { method: "POST", body }),
   duplicateTask: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/duplicate`, { method: "POST" }),
   /** Copies the task into a second section of the same card (one undoable batch). */
-  stackTask: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/stack`, { method: "POST" }),
-  /** Splits a stacked card into two adjacent cards with their own sub-tasks. */
-  unstackTask: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/unstack`, { method: "POST" }),
+  linkSubtasks: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/linked-sub-tasks`, { method: "POST" }),
+  /** Unlinks sub-tasks: splits a linked sub-tasks card into two adjacent cards with their own sub-tasks. */
+  unlinkSubtasks: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/unlink`, { method: "POST" }),
   updateTask: (id: number, body: TaskUpdateInput) => api<TaskWriteResultDTO>(`/api/tasks/${id}`, { method: "PATCH", body }),
   pinnedTasks: () => api<PinnedTaskDTO[]>("/api/tasks/pinned"),
 

@@ -20,7 +20,7 @@ import { formatReminder, fromInputValue, toInputValue } from "../../lib/reminder
 import { useCanvas } from "./canvasContext";
 import { TaskSubscribers } from "./Subscribers";
 import { DueBadge, QuadrantBadge } from "./TaskBadges";
-import { ReminderChip, StackBadge } from "./TaskRow";
+import { ReminderChip, LinkedBadge } from "./TaskRow";
 import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
 import { TASK_STATUS_LABEL } from "./TaskForm";
 
@@ -212,7 +212,7 @@ function TaskSheetBody({
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
             <QuadrantBadge quadrant={task.quadrant} />
             <DueBadge task={task} />
-            <StackBadge task={task} c={c} />
+            <LinkedBadge task={task} c={c} />
             <ReminderChip task={task} />
             <span>
               {TASK_STATUS_LABEL[task.status]} · {owner}
@@ -338,14 +338,14 @@ function TaskSheetBody({
               <Copy size={14} aria-hidden /> Duplicate
             </Button>
           )}
-          {c.canEdit && task.parentId === null && task.stackId === null && (
-            <Button onClick={() => c.stackTask(task)} disabled={busy}>
-              <Layers size={14} aria-hidden /> Stack duplicate
+          {c.canEdit && task.parentId === null && task.linkedId === null && (
+            <Button onClick={() => c.linkSubtasks(task)} disabled={busy}>
+              <Layers size={14} aria-hidden /> Linked sub-tasks
             </Button>
           )}
-          {c.canEdit && task.stackId !== null && (
-            <Button onClick={() => c.unstackTask(task)} disabled={busy}>
-              <Layers2 size={14} aria-hidden /> Unstack
+          {c.canEdit && task.linkedId !== null && (
+            <Button onClick={() => c.unlinkSubtasks(task)} disabled={busy}>
+              <Layers2 size={14} aria-hidden /> Unlink sub-tasks
             </Button>
           )}
           {c.canEdit && c.personal && task.parentId === null && <MoveToRoadmapButton task={task} onMoved={onClose} />}

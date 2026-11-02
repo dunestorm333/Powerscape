@@ -2,7 +2,7 @@ import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } f
 import type { PhaseCreateInput, PhaseListDTO, PhaseScheduleInput, PhaseUpdateInput, TaskCreateInput, TaskDTO, TaskUpdateInput } from "@powerscape/shared";
 import { errorMessage } from "../api/client";
 import { endpoints, type PhaseWriteResultDTO } from "../api/endpoints";
-import { moveTaskInList, patchStack, patchTask, removeTask, reorderPhasesInList } from "../lib/phaseCanvas";
+import { moveTaskInList, patchLinked, patchTask, removeTask, reorderPhasesInList } from "../lib/phaseCanvas";
 import { useUiStore } from "../stores/uiStore";
 import { projectKeys } from "./useProjects";
 
@@ -180,20 +180,20 @@ export function useDuplicateTask(projectId: number) {
   });
 }
 
-/** Stacks a duplicate of a task into the same card (POST /api/tasks/:id/stack); one undoable batch. */
-export function useStackTask(projectId: number) {
+/** Creates linked sub-tasks: a duplicate of a task in the same card (POST /api/tasks/:id/linked-sub-tasks); one undoable batch. */
+export function useLinkSubtasks(projectId: number) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => endpoints.stackTask(id),
+    mutationFn: (id: number) => endpoints.linkSubtasks(id),
     onSettled: () => invalidateProject(qc, projectId),
   });
 }
 
-/** Splits a stacked card into two adjacent cards (POST /api/tasks/:id/unstack); one undoable batch. */
-export function useUnstackTask(projectId: number) {
+/** Unlinks sub-tasks: splits a linked sub-tasks card into two adjacent cards (POST /api/tasks/:id/unlink); one undoable batch. */
+export function useUnlinkSubtasks(projectId: number) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => endpoints.unstackTask(id),
+    mutationFn: (id: number) => endpoints.unlinkSubtasks(id),
     onSettled: () => invalidateProject(qc, projectId),
   });
 }
@@ -203,10 +203,10 @@ function optimisticTaskEdit(taskId: number, input: TaskUpdateInput) {
   return (list: PhaseListDTO): PhaseListDTO => {
     const current = list.tasks.find((t) => t.id === taskId);
     if (!current) return list;
-    const { phaseId, orderIndex, applyToStack, ...fields } = input;
+    const { phaseId, orderIndex, applyToLinked, ...fields } = input;
     // Reminder edits and the like only touch the task; a dock drop's quadrant and owner reach both sections.
     const patch: Partial<TaskDTO> = { ...fields };
-    let next = applyToStack ? patchStack(list, taskId, patch) : patchTask(list, taskId, patch);
+    let next = applyToLinked ? patchLinked(list, taskId, patch) : patchTask(list, taskId, patch);
     // Reopening a sub-task sends a Done parent back to Review.
     if (current.parentId !== null && current.status === "done" && input.status === "todo") {
       const parent = list.tasks.find((t) => t.id === current.parentId);

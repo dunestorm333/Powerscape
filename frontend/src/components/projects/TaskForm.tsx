@@ -131,7 +131,7 @@ export function AddTaskRow({ phase }: { phase: PhaseDTO }) {
 /**
  * Inline "Add sub-task" under a task: just a title. The sub-task starts with its parent's owner and
  * phase (sub-tasks have no dates or reminder); everything else is edited in its own sheet. On a
- * stacked card the other section gets the same sub-task. One level deep, so sub-tasks don't get
+ * linked sub-tasks card the other section gets the same sub-task. One level deep, so sub-tasks don't get
  * this row.
  */
 export function AddSubtaskRow({ parent }: { parent: TaskDTO }) {

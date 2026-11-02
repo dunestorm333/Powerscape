@@ -36,20 +36,20 @@ function moveEntry(personal: boolean, task: TaskDTO, c: CanvasApi): MenuEntry {
     : { label: "Move to my board…", icon: <KanbanSquare size={14} />, onSelect: () => c.moveToBoard(task) };
 }
 
-/** The badge of a stacked card's sections; the tooltip names the task it is stacked with. */
-export function StackBadge({ task, c }: { task: TaskDTO; c: CanvasApi }) {
-  if (task.stackId === null) return null;
-  const other = task.stackedWithId === null ? undefined : c.findTask(task.stackedWithId);
-  const label = other ? `Stacked with “${other.title}”` : "Stacked card";
+/** The badge of a linked sub-tasks card's sections; the tooltip names the task it is linked with. */
+export function LinkedBadge({ task, c }: { task: TaskDTO; c: CanvasApi }) {
+  if (task.linkedId === null) return null;
+  const other = task.linkedWithId === null ? undefined : c.findTask(task.linkedWithId);
+  const label = other ? `Linked sub-tasks with “${other.title}”` : "Linked sub-tasks card";
   return (
     <span
       role="img"
       aria-label={label}
       title={label}
-      data-stack-badge
+      data-linked-badge
       className="inline-flex items-center gap-1 rounded-md bg-indigo-500/15 px-1.5 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-indigo-400/40"
     >
-      <Layers size={11} aria-hidden /> Stacked
+      <Layers size={11} aria-hidden /> Linked
     </span>
   );
 }
@@ -68,7 +68,7 @@ export function ReminderChip({ task }: { task: Pick<TaskDTO, "reminderAt" | "due
 }
 
 /**
- * One card in a phase: a single task, or two stacked tasks drawn as sections of the same card
+ * One card in a phase: a single task, or two linked tasks drawn as sections of the same card
  * (one above the other, with the edge of a second card behind it). It drags as one card; each
  * section keeps its own title, owner, status, tags and sub-tasks, and a section the filters
  * don't match is dimmed.
@@ -138,7 +138,7 @@ function TaskSection({
   subtasks = [],
 }: {
   task: TaskDTO;
-  /** 0 or 1 within a stacked card, null for an ordinary card. */
+  /** 0 or 1 within a linked sub-tasks card, null for an ordinary card. */
   section: number | null;
   dimmed: boolean;
   index: number;
@@ -183,9 +183,9 @@ function TaskSection({
     ...(c.canEdit
       ? [
           { label: "Duplicate", icon: <Copy size={14} />, onSelect: () => c.duplicateTask(task) },
-          task.stackId === null
-            ? { label: "Stack duplicate", icon: <Layers size={14} />, onSelect: () => c.stackTask(task) }
-            : { label: "Unstack", icon: <Layers2 size={14} />, onSelect: () => c.unstackTask(task) },
+          task.linkedId === null
+            ? { label: "Linked sub-tasks", icon: <Layers size={14} />, onSelect: () => c.linkSubtasks(task) }
+            : { label: "Unlink sub-tasks", icon: <Layers2 size={14} />, onSelect: () => c.unlinkSubtasks(task) },
           moveEntry(c.personal, task, c),
         ]
       : []),
@@ -254,7 +254,7 @@ function TaskSection({
         <div className="flex flex-wrap items-center gap-1.5">
           <QuadrantBadge quadrant={task.quadrant} />
           <DueBadge task={task} />
-          {section === null ? null : <StackBadge task={task} c={c} />}
+          {section === null ? null : <LinkedBadge task={task} c={c} />}
         </div>
         {tags.length > 0 && (
           <ul aria-label="Tags" className="mt-1.5 flex flex-wrap gap-1">

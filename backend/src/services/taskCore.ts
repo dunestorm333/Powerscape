@@ -22,27 +22,27 @@ export function insertAuditedTask(db: DB, userId: number, batchId: string, row: 
   return created;
 }
 
-/** The other top-level task of a stacked card, if any. */
-export function stackPartner(db: DB, task: Pick<TaskRow, "id" | "stack_id" | "parent_id">): TaskRow | undefined {
-  if (task.stack_id === null || task.parent_id !== null) return undefined;
-  return db.prepare("SELECT * FROM tasks WHERE stack_id = ? AND id <> ? AND parent_id IS NULL").get(task.stack_id, task.id) as
+/** The other top-level task of a linked sub-tasks card, if any. */
+export function linkedPartner(db: DB, task: Pick<TaskRow, "id" | "linked_id" | "parent_id">): TaskRow | undefined {
+  if (task.linked_id === null || task.parent_id !== null) return undefined;
+  return db.prepare("SELECT * FROM tasks WHERE linked_id = ? AND id <> ? AND parent_id IS NULL").get(task.linked_id, task.id) as
     | TaskRow
     | undefined;
 }
 
-/** A sub-task's mirror in the other section of a stack, if it has one. */
+/** A sub-task's mirror in the other section of linked sub-tasks, if it has one. */
 export function twinOf(db: DB, task: Pick<TaskRow, "twin_id">): TaskRow | undefined {
   if (task.twin_id === null) return undefined;
   return db.prepare("SELECT * FROM tasks WHERE id = ?").get(task.twin_id) as TaskRow | undefined;
 }
 
 /**
- * Ends a task's stacked card inside the caller's audit batch: both tasks lose their stack id and
+ * Ends a task's linked sub-tasks card inside the caller's audit batch: both tasks lose their linked id and
  * their sub-tasks lose their mirrors, so each is an ordinary card with ordinary sub-tasks. Used by
- * Unstack, and when one section is deleted or moved away. A sub-task given as `task` just loses
+ * Unlink sub-tasks, and when one section is deleted or moved away. A sub-task given as `task` just loses
  * its mirror. Returns the phases whose tasks changed.
  */
-export function leaveStack(db: DB, userId: number, batchId: string, task: TaskRow): Set<number> {
+export function leaveLinked(db: DB, userId: number, batchId: string, task: TaskRow): Set<number> {
   const touched = new Set<number>();
   if (task.parent_id !== null) {
     const twin = twinOf(db, task);
@@ -50,13 +50,13 @@ export function leaveStack(db: DB, userId: number, batchId: string, task: TaskRo
     if (task.twin_id !== null) saveTask(db, userId, batchId, getTaskRow(db, task.id), { twin_id: null });
     return touched;
   }
-  if (task.stack_id === null) return touched;
-  const partner = stackPartner(db, task);
+  if (task.linked_id === null) return touched;
+  const partner = linkedPartner(db, task);
   for (const card of partner ? [task, partner] : [task]) {
     touched.add(card.phase_id);
     const kids = db.prepare("SELECT * FROM tasks WHERE parent_id = ? AND twin_id IS NOT NULL").all(card.id) as TaskRow[];
     for (const kid of kids) saveTask(db, userId, batchId, kid, { twin_id: null });
-    saveTask(db, userId, batchId, getTaskRow(db, card.id), { stack_id: null });
+    saveTask(db, userId, batchId, getTaskRow(db, card.id), { linked_id: null });
   }
   return touched;
 }
@@ -64,9 +64,9 @@ export function leaveStack(db: DB, userId: number, batchId: string, task: TaskRo
 /**
  * Where `movingId` lands among its siblings (append when `index` is omitted), and the sibling
  * updates that keep order_index contiguous. Siblings are the phase's top-level tasks, or the
- * sub-tasks of one parent when `parentId` is given. `partnerId` is the other half of a stacked
+ * sub-tasks of one parent when `parentId` is given. `partnerId` is the other half of a linked sub-tasks
  * card that moves with it: both are lifted out and land side by side (`movingId` first), and an
- * index that would split someone else's stacked card is moved to after it.
+ * index that would split someone else's linked sub-tasks card is moved to after it.
  */
 export function planOrder(
   db: DB,
@@ -79,14 +79,14 @@ export function planOrder(
   const excluded = [movingId, partnerId].filter((id): id is number => id !== null);
   const siblings = db
     .prepare(
-      `SELECT id, order_index, stack_id FROM tasks WHERE phase_id = ? AND parent_id IS ?
+      `SELECT id, order_index, linked_id FROM tasks WHERE phase_id = ? AND parent_id IS ?
        ${excluded.length ? `AND id NOT IN (${excluded.map(() => "?").join(",")})` : ""} ORDER BY order_index, id`,
     )
-    .all(phaseId, parentId, ...excluded) as { id: number; order_index: number; stack_id: number | null }[];
+    .all(phaseId, parentId, ...excluded) as { id: number; order_index: number; linked_id: number | null }[];
   let at = Math.min(index ?? siblings.length, siblings.length);
   const before = siblings[at - 1];
   const after = siblings[at];
-  if (parentId === null && before && after && before.stack_id !== null && before.stack_id === after.stack_id) at++;
+  if (parentId === null && before && after && before.linked_id !== null && before.linked_id === after.linked_id) at++;
   const width = movingId === null ? 0 : partnerId === null ? 1 : 2;
   const moves = new Map<number, number>();
   siblings.forEach((s, i) => {

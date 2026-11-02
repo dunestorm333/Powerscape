@@ -66,7 +66,7 @@ describe("splitHidden and toFullIndex", () => {
     expect(toFullIndex(all, [], 0)).toBe(4);
   });
 
-  describe("stacked cards", () => {
+  describe("linked sub-tasks cards", () => {
     const stacked = card(t(10, "todo", [1]), t(11, "done", [2]));
     const cards = [card(t(1, "todo", [3])), stacked, card(t(20, "done", [2]))];
 
@@ -76,7 +76,7 @@ describe("splitHidden and toFullIndex", () => {
       expect(splitHidden(cards, { ...NO_FILTERS, completion: "done" }).visible.map((x) => x.id)).toEqual([10, 20]);
     });
 
-    it("hides a stacked card only when neither section matches", () => {
+    it("hides a linked sub-tasks card only when neither section matches", () => {
       const split = splitHidden(cards, { ...NO_FILTERS, tagIds: [3] });
       expect(split.visible.map((x) => x.id)).toEqual([1]);
       expect(split.hidden).toBe(2);

@@ -124,7 +124,7 @@
   }
 }
 
-/* A stacked card (two tasks in one card): the edges of the card behind peek out below it. */
+/* A linked sub-tasks card (two tasks in one card): the edges of the card behind peek out below it. */
 .stack-edge {
   margin-bottom: 8px;
   box-shadow:
