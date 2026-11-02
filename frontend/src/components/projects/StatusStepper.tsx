@@ -102,12 +102,12 @@ export function StatusStepper({
               disabled={disabled || isLocked}
               onClick={() => s !== status && onChange(s)}
               className={`relative z-10 flex items-center justify-center rounded-full transition-colors disabled:cursor-default ${
-                lg ? "h-11 w-16" : "h-6 w-7"
+                lg ? "h-8 w-11" : "h-6 w-7"
               } ${
                 s === status ? "" : doneBlocked(s) ? "text-rose-500" : isLocked ? "text-zinc-700" : "text-zinc-500 hover:text-zinc-200"
               }`}
             >
-              <Icon size={lg ? 22 : 14} strokeWidth={s === "done" ? 2.5 : 2} aria-hidden />
+              <Icon size={lg ? 16 : 14} strokeWidth={s === "done" ? 2.5 : 2} aria-hidden />
             </button>
           );
         })}

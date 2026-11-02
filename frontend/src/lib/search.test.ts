@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SearchResultsDTO } from "@powerscape/shared";
-import { debounce, flattenGroups, groupResults, limitToScope, moveIndex, scopeForPath, SEARCH_SCOPES, targetFor } from "./search";
+import { debounce, flattenGroups, groupResults, limitToScope, moveIndex, scopeForPath, SEARCH_SCOPES, isEditableTarget, isSearchShortcut, parseSearch, targetFor, toggleMember } from "./search";
 
 const results: SearchResultsDTO = {
   tasks: [
@@ -10,6 +10,7 @@ const results: SearchResultsDTO = {
   tags: [],
   projects: [{ id: 7, name: "Alpha", colorTag: "#fff", status: "active" }],
   phases: [{ id: 3, name: "Design", projectId: 7, projectName: "Alpha" }],
+  members: [{ id: 4, displayName: "Carol Chen" }],
 };
 
 describe("search helpers", () => {
@@ -33,12 +34,12 @@ describe("search helpers", () => {
   });
 
   it("groups in order and drops empty groups", () => {
-    expect(groupResults(results).map((g) => g.key)).toEqual(["tasks", "projects", "phases"]);
+    expect(groupResults(results).map((g) => g.key)).toEqual(["tasks", "members", "projects", "phases"]);
     expect(groupResults(undefined)).toEqual([]);
   });
 
   it("flattens in display order", () => {
-    expect(flattenGroups(groupResults(results)).map((i) => i.key)).toEqual(["tasks-1", "tasks-2", "projects-7", "phases-3"]);
+    expect(flattenGroups(groupResults(results)).map((i) => i.key)).toEqual(["tasks-1", "tasks-2", "members-4", "projects-7", "phases-3"]);
   });
 
   it("moves the index with wrap-around", () => {
@@ -93,5 +94,37 @@ describe("search scope", () => {
     expect(board.projects).toEqual([]);
     expect(board.phases).toEqual([]);
     expect(board.tags).toEqual(mixed.tags);
+  });
+
+  it("lists members as a result group that filters instead of navigating, and drops them on the board", () => {
+    const group = groupResults(results).find((g) => g.key === "members");
+    expect(group?.items.map((i) => i.label)).toEqual(["Carol Chen"]);
+    expect(targetFor(group!.items[0]!, "roadmap")).toEqual({ to: "member-filter", memberId: 4 });
+    expect(limitToScope(results, "board").members).toEqual([]);
+  });
+
+  it("toggles a member in the filter", () => {
+    expect(toggleMember([], 4)).toEqual([4]);
+    expect(toggleMember([4, 5], 4)).toEqual([5]);
+  });
+
+  it("splits a leading @ # % ! prefix off the query", () => {
+    expect(parseSearch("@ann")).toEqual({ term: "ann", kind: "members", prefix: "@" });
+    expect(parseSearch("  #urgent ")).toEqual({ term: "urgent", kind: "tags", prefix: "#" });
+    expect(parseSearch("%alpha")).toEqual({ term: "alpha", kind: "projects", prefix: "%" });
+    expect(parseSearch("!spec")).toEqual({ term: "spec", kind: "tasks", prefix: "!" });
+    expect(parseSearch("@")).toEqual({ term: "", kind: "members", prefix: "@" });
+    expect(parseSearch("plain @ann")).toEqual({ term: "plain @ann", kind: null, prefix: "" });
+  });
+
+  it("recognises Ctrl+X alone as the search shortcut", () => {
+    const key = { key: "x", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false };
+    expect(isSearchShortcut(key)).toBe(true);
+    expect(isSearchShortcut({ ...key, key: "X" })).toBe(true);
+    expect(isSearchShortcut({ ...key, ctrlKey: false })).toBe(false);
+    expect(isSearchShortcut({ ...key, metaKey: true })).toBe(false);
+    expect(isSearchShortcut({ ...key, shiftKey: true })).toBe(false);
+    expect(isSearchShortcut({ ...key, key: "c" })).toBe(false);
+    expect(isEditableTarget(null)).toBe(false);
   });
 });

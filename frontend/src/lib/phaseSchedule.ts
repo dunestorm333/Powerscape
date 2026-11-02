@@ -35,7 +35,6 @@ export function rowErrors(rows: readonly ScheduleRow[], project: { startDate: IS
     if (r.startDate === "" || r.endDate === "") errors.set(r.id, "Pick a start and an end date.");
     else if (r.endDate < r.startDate) errors.set(r.id, "The end is before the start.");
     else if (r.startDate < project.startDate) errors.set(r.id, "Starts before the project does.");
-    else if (r.endDate > project.predictedEndDate) errors.set(r.id, "Ends after the project does.");
   }
   return errors;
 }
@@ -67,14 +66,21 @@ export function pinDay(row: ScheduleRow, mode: PinMode, day: ISODate): { row: Sc
   return { row: { ...row, endDate: day, startDate: row.startDate > day ? day : row.startDate }, next: "end" };
 }
 
-/** The months (first day of each) a calendar of the rows and the project spans, in order. */
-export function calendarMonths(rows: readonly ScheduleRow[], project: { startDate: ISODate; predictedEndDate: ISODate }): ISODate[] {
+/** The end the project needs to hold every row, when a row ends after the project's current end (saving extends the project to it). */
+export function neededProjectEnd(rows: readonly ScheduleRow[], project: { predictedEndDate: ISODate }): ISODate | null {
+  const latest = rows.reduce((d, r) => (r.endDate > d ? r.endDate : d), project.predictedEndDate);
+  return latest > project.predictedEndDate ? latest : null;
+}
+
+/** The months (first day of each) a calendar of the rows and the project spans, in order, plus `extraMonths` after the last so a later end can be pinned. */
+export function calendarMonths(rows: readonly ScheduleRow[], project: { startDate: ISODate; predictedEndDate: ISODate }, extraMonths = 0): ISODate[] {
   const first = rows.reduce((d, r) => (r.startDate < d ? r.startDate : d), project.startDate).slice(0, 7);
   const last = rows.reduce((d, r) => (r.endDate > d ? r.endDate : d), project.predictedEndDate).slice(0, 7);
   const months: ISODate[] = [];
   let year = Number(first.slice(0, 4));
   let month = Number(first.slice(5, 7));
-  while (`${year}-${String(month).padStart(2, "0")}` <= last) {
+  let remaining = extraMonths;
+  while (`${year}-${String(month).padStart(2, "0")}` <= last || remaining-- > 0) {
     months.push(`${year}-${String(month).padStart(2, "0")}-01`);
     if (++month > 12) {
       month = 1;

@@ -540,6 +540,45 @@ describe("search scope", () => {
     expect(res.tags.map((t) => t.id)).toEqual([s.roadTag]);
   });
 
+  it("finds members by name on the roadmap and narrows tasks to chosen owners, never on the board", async () => {
+    const s = await seed();
+    const named = await find(ann.cookie, "ann", "roadmap");
+    expect(named.members.map((m) => m.id)).toContain(ann.id);
+    expect((await find(ann.cookie, "ann", "board")).members).toEqual([]);
+    const mine = await json<SearchResultsDTO>(ann.cookie, "GET", `/api/search?q=zebra&scope=roadmap&owners=${ann.id}`);
+    expect(mine.body.tasks.map((t) => t.id)).toEqual([s.r.id]);
+    const other = await json<SearchResultsDTO>(ann.cookie, "GET", `/api/search?q=zebra&scope=roadmap&owners=${bob.id}`);
+    expect(other.body.tasks).toEqual([]);
+    const ownersOnly = await json<SearchResultsDTO>(ann.cookie, "GET", `/api/search?q=&scope=roadmap&owners=${ann.id}`);
+    expect(ownersOnly.body.tasks.map((t) => t.id)).toContain(s.r.id);
+    expect(ownersOnly.body.tags).toEqual([]);
+    const board = await json<SearchResultsDTO>(ann.cookie, "GET", `/api/search?q=zebra&scope=board&owners=${bob.id}`);
+    expect(board.body.tasks.map((t) => t.id)).toEqual([s.p.id]);
+  });
+
+  it("limits a search to the kinds asked for, listing them when the query is empty", async () => {
+    const s = await seed();
+    const get = async (qs: string) => (await json<SearchResultsDTO>(ann.cookie, "GET", `/api/search?${qs}`)).body;
+    const tagsOnly = await get("q=zebra&scope=roadmap&kinds=tags");
+    expect(tagsOnly.tags.map((t) => t.id)).toEqual([s.roadTag]);
+    expect([tagsOnly.tasks, tagsOnly.projects, tagsOnly.phases, tagsOnly.members]).toEqual([[], [], [], []]);
+    const allMembers = await get("q=&scope=roadmap&kinds=members");
+    expect(allMembers.members.map((m) => m.id)).toContain(ann.id);
+    expect(allMembers.tasks).toEqual([]);
+    const projects = await get("q=&scope=roadmap&kinds=projects");
+    expect(projects.projects.map((p) => p.id)).toContain(s.zebra);
+    expect((await get("q=&scope=roadmap")).projects).toEqual([]);
+    expect((await get("q=zebra&scope=roadmap&kinds=bogus")).tasks.map((t) => t.id)).toEqual([s.r.id]);
+  });
+
+  it("lists the roadmap tasks carrying a tag, never board tasks", async () => {
+    const s = await seed();
+    const road = await json<SearchResultsDTO["tasks"]>(ann.cookie, "GET", `/api/tags/${s.roadTag}/tasks`);
+    expect(road.body.map((t) => t.id)).toEqual([s.r.id]);
+    const board = await json<SearchResultsDTO["tasks"]>(ann.cookie, "GET", `/api/tags/${s.boardTag}/tasks`);
+    expect(board.body).toEqual([]);
+  });
+
   it("board scope returns only the user's own board tasks and their tags, never roadmap results", async () => {
     const s = await seed();
     const res = await find(ann.cookie, "zebra", "board");

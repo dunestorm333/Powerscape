@@ -1,6 +1,6 @@
 import { defaultCalendar as cal } from "@powerscape/shared";
 import { describe, expect, it } from "vitest";
-import { calendarMonths, changedRows, compactRows, phasesOnDay, pinDay, rowErrors, workingDaysOf, type ScheduleRow } from "./phaseSchedule";
+import { calendarMonths, changedRows, compactRows, neededProjectEnd, phasesOnDay, pinDay, rowErrors, workingDaysOf, type ScheduleRow } from "./phaseSchedule";
 
 // 2026-11-02 is a Monday.
 const rows: ScheduleRow[] = [
@@ -30,9 +30,16 @@ describe("schedule rows", () => {
       { id: 4, name: "d", startDate: "2026-11-02", endDate: "2026-12-31" },
     ];
     const errors = rowErrors(bad, project);
-    expect([...errors.keys()]).toEqual([1, 2, 3]);
+    expect([...errors.keys()]).toEqual([1, 2]);
     expect(errors.get(2)).toMatch(/before the project/);
-    expect(errors.get(3)).toMatch(/after the project/);
+    expect(errors.has(3)).toBe(false); // ending after the project is allowed: saving extends it
+  });
+
+  it("reports the end the project needs only when a phase ends after it, and adds trailing months", () => {
+    const late: ScheduleRow[] = [{ id: 1, name: "a", startDate: "2026-11-10", endDate: "2027-01-05" }];
+    expect(neededProjectEnd(late, project)).toBe("2027-01-05");
+    expect(neededProjectEnd(rows, project)).toBeNull();
+    expect(calendarMonths(rows, { startDate: "2026-11-02", predictedEndDate: "2026-11-30" }, 2)).toEqual(["2026-11-01", "2026-12-01", "2027-01-01"]);
   });
 
   it("pinning a start past the end drags the end along, and moves on to the end", () => {

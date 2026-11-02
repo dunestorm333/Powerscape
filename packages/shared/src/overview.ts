@@ -50,6 +50,14 @@ export interface SearchTagHit {
   color: string;
 }
 
+export interface SearchMemberHit {
+  id: number;
+  displayName: string;
+}
+
+/** The kinds of result a search returns; a search can be limited to some of them. */
+export type SearchKind = "tasks" | "members" | "tags" | "projects" | "phases";
+
 /** Where a search runs: the shared roadmap, or the user's own private board. */
 export type SearchScope = "roadmap" | "board";
 
@@ -59,4 +67,6 @@ export interface SearchResultsDTO {
   tags: SearchTagHit[];
   projects: SearchProjectHit[];
   phases: SearchPhaseHit[];
+  /** Active members whose name matches; only searched on the roadmap, where tasks have owners others can see. */
+  members: SearchMemberHit[];
 }

@@ -184,7 +184,7 @@ function TaskSection({
       ? [
           { label: "Duplicate", icon: <Copy size={14} />, onSelect: () => c.duplicateTask(task) },
           task.linkedId === null
-            ? { label: "Linked sub-tasks", icon: <Layers size={14} />, onSelect: () => c.linkSubtasks(task) }
+            ? { label: "Create linked sub-tasks", icon: <Layers size={14} />, onSelect: () => c.linkSubtasks(task) }
             : { label: "Unlink sub-tasks", icon: <Layers2 size={14} />, onSelect: () => c.unlinkSubtasks(task) },
           moveEntry(c.personal, task, c),
         ]

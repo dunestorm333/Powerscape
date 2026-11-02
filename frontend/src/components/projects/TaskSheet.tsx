@@ -209,6 +209,19 @@ function TaskSheetBody({
           <h2 id={`task-sheet-${task.id}-title`} className="mt-0.5 text-lg leading-snug font-semibold break-words">
             {task.title}
           </h2>
+          <div className="mt-3">
+            {/* The status: a big stepped slider (a sub-task has only To do and Done), under the title. */}
+            <StatusStepper
+              size="lg"
+              steps={task.parentId === null ? undefined : SUBTASK_STEPS}
+              status={form.status}
+              disabled={!c.canEdit}
+              onChange={(status) => set("status", status)}
+              lockedReason={phase?.isBlocked && task.status === "todo" ? "This phase is waiting on another phase" : undefined}
+              doneBlockedReason={c.tasks.some((t) => t.parentId === task.id && t.status !== "done") ? "Complete all sub-tasks first" : undefined}
+              showLabel={false}
+            />
+          </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
             <QuadrantBadge quadrant={task.quadrant} />
             <DueBadge task={task} />
@@ -321,18 +334,7 @@ function TaskSheetBody({
       <footer className="space-y-3 border-t border-zinc-800 px-6 py-3">
         <ErrorText error={error} />
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          {/* The status: a big stepped slider (a sub-task has only To do and Done), on the same row as Save. */}
-          <StatusStepper
-            size="lg"
-            steps={task.parentId === null ? undefined : SUBTASK_STEPS}
-            status={form.status}
-            disabled={!c.canEdit}
-            onChange={(status) => set("status", status)}
-            lockedReason={phase?.isBlocked && task.status === "todo" ? "This phase is waiting on another phase" : undefined}
-            doneBlockedReason={c.tasks.some((t) => t.parentId === task.id && t.status !== "done") ? "Complete all sub-tasks first" : undefined}
-            showLabel={false}
-          />
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto grid grid-flow-col auto-cols-fr items-stretch gap-2 text-center">
           {c.canEdit && (
             <Button onClick={() => c.duplicateTask(task)} disabled={busy}>
               <Copy size={14} aria-hidden /> Duplicate
@@ -340,7 +342,7 @@ function TaskSheetBody({
           )}
           {c.canEdit && task.parentId === null && task.linkedId === null && (
             <Button onClick={() => c.linkSubtasks(task)} disabled={busy}>
-              <Layers size={14} aria-hidden /> Linked sub-tasks
+              <Layers size={14} aria-hidden /> Create linked sub-tasks
             </Button>
           )}
           {c.canEdit && task.linkedId !== null && (

@@ -54,6 +54,23 @@ describe("expanded roadmap rows", () => {
     s().loadExpanded(1);
     expect([...s().expandedProjects]).toEqual([6]);
   });
+
+  it("expands or collapses every row at once and remembers it", () => {
+    const data = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => data.set(k, v) });
+    useUiStore.setState({ expandedFor: null, expandedProjects: new Set() });
+    const s = () => useUiStore.getState();
+
+    s().loadExpanded(1);
+    s().setExpandedProjects([5, 6, 7]);
+    expect([...s().expandedProjects]).toEqual([5, 6, 7]);
+    s().setExpandedProjects([]);
+    expect(s().expandedProjects.size).toBe(0);
+    s().setExpandedProjects([5]);
+    useUiStore.setState({ expandedFor: null, expandedProjects: new Set() });
+    s().loadExpanded(1);
+    expect([...s().expandedProjects]).toEqual([5]);
+  });
 });
 
 describe("roadmap move lock", () => {

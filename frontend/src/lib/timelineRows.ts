@@ -10,8 +10,8 @@ import type { ISODate } from "@powerscape/shared";
 export const ROW_H = 96;
 export const BAR_H = 44;
 export const BAR_Y = (ROW_H - BAR_H) / 2;
-export const PHASE_ROW_H = 30;
-export const PHASE_BAR_H = 16;
+export const PHASE_ROW_H = 48;
+export const PHASE_BAR_H = 34;
 export const PHASE_BAR_Y = (PHASE_ROW_H - PHASE_BAR_H) / 2;
 /** Space below the last phase line of an expanded row. */
 export const PHASES_PAD = 10;

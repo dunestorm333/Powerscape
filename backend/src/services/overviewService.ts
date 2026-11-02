@@ -1,4 +1,4 @@
-import type { SearchResultsDTO, SearchScope, TeamOverviewDTO, TeamOverviewUserDTO } from "@powerscape/shared";
+import type { SearchKind, SearchResultsDTO, SearchTaskHit, SearchScope, TeamOverviewDTO, TeamOverviewUserDTO } from "@powerscape/shared";
 import type { DB } from "../db/sqlite.js";
 import type { UserRow } from "./authService.js";
 import { workspaceNow } from "./workspaceTime.js";
@@ -79,10 +79,16 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
  * and the tags in use on them; "board" covers only the user's own personal board (its tasks and the
  * tags on them). Without a scope, both are searched.
  */
-export function search(db: DB, user: UserRow, rawQuery: string, scope?: SearchScope): SearchResultsDTO {
+export function search(db: DB, user: UserRow, rawQuery: string, scope?: SearchScope, owners: readonly number[] = [], kinds?: readonly SearchKind[]): SearchResultsDTO {
   const q = rawQuery.trim();
-  const empty: SearchResultsDTO = { tasks: [], tags: [], projects: [], phases: [] };
-  if (!q) return empty;
+  const empty: SearchResultsDTO = { tasks: [], tags: [], projects: [], phases: [], members: [] };
+  // Owners narrow the roadmap's tasks; the board only ever holds the user's own.
+  const ownerIds = scope === "board" ? [] : [...new Set(owners)].filter((id) => Number.isInteger(id) && id > 0);
+  // An empty query lists only when kinds were asked for (the "@", "#", "%" and "!" prefixes) or owners narrow the tasks.
+  const wanted = kinds && kinds.length > 0 ? new Set<SearchKind>(kinds) : null;
+  const include = (kind: SearchKind) =>
+    (wanted === null || wanted.has(kind)) && (q !== "" || (wanted?.has(kind) ?? false) || (kind === "tasks" && ownerIds.length > 0));
+  if (!q && ownerIds.length === 0 && wanted === null) return empty;
   const escaped = escapeLike(q);
   const contains = `%${escaped}%`;
   const prefix = `${escaped}%`;
@@ -92,7 +98,7 @@ export function search(db: DB, user: UserRow, rawQuery: string, scope?: SearchSc
   // Prefix matches first, then alphabetical (case-insensitive), then id for stability.
   const order = (col: string) => `ORDER BY ${col} NOT LIKE ? ESCAPE '\\', ${col} COLLATE NOCASE, id LIMIT ${SEARCH_LIMIT}`;
 
-  const tasks = db
+  const tasks = !include("tasks") ? ([] as Record<string, never>[]) : db
     .prepare(
       `SELECT t.id, t.title, t.status, t.reminder_at, t.project_id, p.name AS project_name,
               t.phase_id, ph.name AS phase_name, (p.personal_owner_id IS NOT NULL) AS is_personal
@@ -101,11 +107,12 @@ export function search(db: DB, user: UserRow, rawQuery: string, scope?: SearchSc
        JOIN project_phases ph ON ph.id = t.phase_id
        WHERE t.title LIKE ? ESCAPE '\\'
          AND ((? = 1 AND t.project_id IN (${ACCESSIBLE_PROJECTS})) OR (? = 1 AND p.personal_owner_id = ?))
+         ${ownerIds.length > 0 ? `AND t.owner_id IN (${ownerIds.map(() => "?").join(",")})` : ""}
        ORDER BY t.title NOT LIKE ? ESCAPE '\\', t.title COLLATE NOCASE, t.id LIMIT ${SEARCH_LIMIT}`,
     )
-    .all(contains, roadmap, ...access, board, user.id, prefix) as Record<string, never>[];
+    .all(contains, roadmap, ...access, board, user.id, ...ownerIds, prefix) as Record<string, never>[];
 
-  const tags = db
+  const tags = !include("tags") ? [] : db
     .prepare(
       `SELECT id, name, color FROM tags
        WHERE name LIKE ? ESCAPE '\\'
@@ -117,14 +124,14 @@ export function search(db: DB, user: UserRow, rawQuery: string, scope?: SearchSc
     )
     .all(contains, scope ? 1 : 0, roadmap, ...access, board, user.id, prefix) as { id: number; name: string; color: string }[];
 
-  const projects = db
+  const projects = !include("projects") ? [] : db
     .prepare(
       `SELECT id, name, color_tag, status FROM projects
        WHERE name LIKE ? ESCAPE '\\' AND ? = 1 AND id IN (${ACCESSIBLE_PROJECTS}) ${order("name")}`,
     )
     .all(contains, roadmap, ...access, prefix) as { id: number; name: string; color_tag: string; status: string }[];
 
-  const phases = db
+  const phases = !include("phases") ? [] : db
     .prepare(
       `SELECT ph.id, ph.name, ph.project_id, p.name AS project_name
        FROM project_phases ph JOIN projects p ON p.id = ph.project_id
@@ -133,7 +140,19 @@ export function search(db: DB, user: UserRow, rawQuery: string, scope?: SearchSc
     )
     .all(contains, roadmap, ...access, prefix) as { id: number; name: string; project_id: number; project_name: string }[];
 
+  // Roadmap tasks have owners everyone on the roadmap can see (as in the Team Overview).
+  const members = !include("members") || scope === "board"
+    ? []
+    : (db
+        .prepare(
+          `SELECT id, display_name FROM users
+           WHERE is_active = 1 AND display_name LIKE ? ESCAPE '\\'
+           ORDER BY display_name NOT LIKE ? ESCAPE '\\', display_name COLLATE NOCASE, id LIMIT ${SEARCH_LIMIT}`,
+        )
+        .all(contains, prefix) as { id: number; display_name: string }[]);
+
   return {
+    members: members.map((m) => ({ id: m.id, displayName: m.display_name })),
     tasks: tasks.map((r: any) => ({
       id: r.id,
       title: r.title,
@@ -149,4 +168,31 @@ export function search(db: DB, user: UserRow, rawQuery: string, scope?: SearchSc
     projects: projects.map((r) => ({ id: r.id, name: r.name, colorTag: r.color_tag, status: r.status })),
     phases: phases.map((r) => ({ id: r.id, name: r.name, projectId: r.project_id, projectName: r.project_name })),
   };
+}
+
+/** The roadmap tasks carrying a tag, in projects the user can see (never anyone's personal board). */
+export function tasksWithTag(db: DB, user: UserRow, tagId: number): SearchTaskHit[] {
+  const rows = db
+    .prepare(
+      `SELECT t.id, t.title, t.status, t.reminder_at, t.project_id, p.name AS project_name,
+              t.phase_id, ph.name AS phase_name
+       FROM task_tags tt
+       JOIN tasks t ON t.id = tt.task_id
+       JOIN projects p ON p.id = t.project_id
+       JOIN project_phases ph ON ph.id = t.phase_id
+       WHERE tt.tag_id = ? AND t.project_id IN (${ACCESSIBLE_PROJECTS})
+       ORDER BY p.name COLLATE NOCASE, ph.order_index, t.id`,
+    )
+    .all(tagId, ...accessArgs(user)) as Record<string, any>[];
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    status: r.status,
+    reminderAt: r.reminder_at,
+    projectId: r.project_id,
+    projectName: r.project_name,
+    phaseId: r.phase_id,
+    phaseName: r.phase_name,
+    isPersonal: false,
+  }));
 }

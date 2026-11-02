@@ -1,6 +1,6 @@
-import type { SearchResultsDTO, SearchScope } from "@powerscape/shared";
+import type { SearchKind, SearchResultsDTO, SearchScope } from "@powerscape/shared";
 
-export type SearchGroupKey = "tasks" | "tags" | "projects" | "phases";
+export type SearchGroupKey = "tasks" | "members" | "tags" | "projects" | "phases";
 
 export interface SearchItem {
   /** Unique across groups, used as the option element id suffix. */
@@ -23,6 +23,7 @@ export interface SearchGroup {
 
 export const SEARCH_GROUP_LABEL: Record<SearchGroupKey, string> = {
   tasks: "Tasks",
+  members: "Members",
   tags: "Tags",
   projects: "Projects",
   phases: "Phases",
@@ -34,7 +35,9 @@ export type SearchTarget =
   | { to: "/projects/$projectId"; params: { projectId: string }; phaseId?: number }
   | { to: "/board"; search?: { tag: number } | { task: number } }
   /** A tag opened from the Roadmap scope: filters the roadmap, or the open project's focus view. */
-  | { to: "roadmap-tag"; tagId: number };
+  | { to: "roadmap-tag"; tagId: number }
+  /** A member picked in the search panel: narrows the task results to their tasks. */
+  | { to: "member-filter"; memberId: number };
 
 export const SEARCH_SCOPES: { scope: SearchScope; label: string }[] = [
   { scope: "roadmap", label: "Roadmap" },
@@ -51,7 +54,7 @@ export function scopeForPath(pathname: string): SearchScope {
  * cached response for the other scope from ever showing (the personal board is private).
  */
 export function limitToScope(r: SearchResultsDTO, scope: SearchScope): SearchResultsDTO {
-  if (scope === "board") return { tasks: r.tasks.filter((t) => t.isPersonal), tags: r.tags, projects: [], phases: [] };
+  if (scope === "board") return { tasks: r.tasks.filter((t) => t.isPersonal), tags: r.tags, projects: [], phases: [], members: [] };
   return { ...r, tasks: r.tasks.filter((t) => !t.isPersonal) };
 }
 
@@ -88,6 +91,11 @@ export function groupResults(r: SearchResultsDTO | undefined): SearchGroup[] {
         projectId: t.projectId,
         isPersonal: t.isPersonal,
       })),
+    },
+    {
+      key: "members",
+      label: SEARCH_GROUP_LABEL.members,
+      items: r.members.map((m) => ({ key: `members-${m.id}`, group: "members", id: m.id, label: m.displayName })),
     },
     {
       key: "tags",
@@ -128,7 +136,45 @@ export function targetFor(item: SearchItem, scope: SearchScope = "roadmap"): Sea
       return { to: "/projects/$projectId", params: { projectId: String(item.projectId) }, phaseId: item.id };
     case "projects":
       return { to: "/projects/$projectId", params: { projectId: String(item.id) } };
+    case "members":
+      return { to: "member-filter", memberId: item.id };
     case "tags":
       return scope === "board" ? { to: "/board", search: { tag: item.id } } : { to: "roadmap-tag", tagId: item.id };
   }
+}
+
+/** The members after toggling `id` in the filter: added when absent, removed when present. */
+export function toggleMember(ids: readonly number[], id: number): number[] {
+  return ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
+}
+
+/** The prefixes that limit a search to one kind of result: "@" members, "#" tags, "%" projects, "!" tasks. */
+export const SEARCH_PREFIXES: Record<string, SearchKind> = { "@": "members", "#": "tags", "%": "projects", "!": "tasks" };
+
+export interface ParsedSearch {
+  /** What to search for, without the prefix. */
+  term: string;
+  /** The kind the prefix limits the search to, if there is one. */
+  kind: SearchKind | null;
+  /** The prefix itself ("" when there is none), so a pick can put it back. */
+  prefix: string;
+}
+
+/** Splits a leading "@", "#", "%" or "!" off the input; it limits the results to that kind. */
+export function parseSearch(input: string): ParsedSearch {
+  const text = input.trimStart();
+  const kind = SEARCH_PREFIXES[text.charAt(0)];
+  if (kind === undefined) return { term: input.trim(), kind: null, prefix: "" };
+  return { term: text.slice(1).trim(), kind, prefix: text.charAt(0) };
+}
+
+/** Ctrl+X, with no other modifier (on macOS this is the Control key, not Command). */
+export function isSearchShortcut(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): boolean {
+  return e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "x";
+}
+
+/** A text field (or anything editable), where Ctrl+X keeps its usual meaning. */
+export function isEditableTarget(target: EventTarget | null): boolean {
+  if (typeof HTMLElement === "undefined" || !(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }

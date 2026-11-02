@@ -1,9 +1,9 @@
 import { addDays, defaultCalendar, todayISO, type ISODate, type PhaseDateEdit, type PhaseDTO, type ProjectDTO } from "@powerscape/shared";
-import { CalendarRange, Flag, Play, Rows3 } from "lucide-react";
+import { CalendarRange, Flag, Play, Rows3, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
 import { monthGrid, monthLabel, rangeLabel } from "../../lib/dateRange";
-import { calendarMonths, changedRows, compactRows, phasesOnDay, pinDay, rowErrors, workingDaysOf, type PinMode, type ScheduleRow } from "../../lib/phaseSchedule";
+import { calendarMonths, changedRows, compactRows, neededProjectEnd, phasesOnDay, pinDay, rowErrors, workingDaysOf, type PinMode, type ScheduleRow } from "../../lib/phaseSchedule";
 import { Button, ErrorText, formatDate, Modal } from "../shared/ui";
 
 const cal = defaultCalendar;
@@ -63,12 +63,14 @@ function ScheduleForm({
   const [mode, setMode] = useState<PinMode>("start");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [laterMonths, setLaterMonths] = useState(3);
   const scroller = useRef<HTMLDivElement>(null);
 
   const selected = draft.find((r) => r.id === selectedId) ?? null;
   const edits = changedRows(saved, draft);
   const errors = rowErrors(draft, project);
-  const months = calendarMonths(draft, project);
+  const months = calendarMonths(draft, project, laterMonths);
+  const extendTo = neededProjectEnd(draft, project);
   const today = todayISO();
 
   // Bring the selected phase's start month into view when it is picked.
@@ -180,7 +182,20 @@ function ScheduleForm({
               <MonthBlock key={month} month={month} rows={draft} selected={selected} project={project} today={today} onPin={pin} />
             ))}
           </div>
-          <p className="text-xs text-zinc-500">Days outside the project ({rangeLabel({ start: project.startDate, end: project.predictedEndDate })}) can't be pinned. Weekends are shaded.</p>
+          <Button onClick={() => setLaterMonths((n) => n + 3)} className="w-full">
+            Show 3 more months
+          </Button>
+          {extendTo && (
+            <p role="status" className="flex items-start gap-1.5 rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+              <TriangleAlert size={13} className="mt-0.5 shrink-0" aria-hidden />
+              <span>
+                A phase ends after the project ({formatDate(project.predictedEndDate)}). Saving will extend the project to {formatDate(extendTo)}.
+              </span>
+            </p>
+          )}
+          <p className="text-xs text-zinc-500">
+            Days before the project starts ({formatDate(project.startDate)}) can't be pinned. Days after it ends ({formatDate(project.predictedEndDate)}) can, which extends the project. Weekends are shaded.
+          </p>
         </div>
       </div>
 
@@ -243,13 +258,14 @@ function MonthBlock({
             {week.map((day) => {
               if (day.slice(0, 7) !== month.slice(0, 7)) return <span key={day} />;
               const covering = phasesOnDay(rows, day);
-              const outside = day < project.startDate || day > project.predictedEndDate;
+              const outside = day < project.startDate;
+              const afterEnd = day > project.predictedEndDate;
               const weekend = !cal.isWorkingDay(day);
               const isStart = selected?.startDate === day;
               const isEnd = selected?.endDate === day;
               const inSelected = selected !== null && selected.startDate <= day && day <= selected.endDate;
               const label = [
-                formatDate(day),
+                formatDate(day) + (afterEnd ? " (after the project's end)" : ""),
                 ...covering.map((r) => r.name + (r.startDate === day ? " starts" : "") + (r.endDate === day ? " ends" : "")),
               ].join(", ");
               return (
@@ -268,7 +284,7 @@ function MonthBlock({
                   onKeyDown={(e) => onKeyDown(e, day)}
                   className={`relative flex h-11 flex-col items-center justify-start rounded-md pt-0.5 text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 disabled:cursor-not-allowed ${
                     outside ? "opacity-25" : "hover:bg-zinc-700/60"
-                  } ${weekend ? "bg-zinc-800/50" : ""} ${inSelected ? "bg-indigo-500/20" : ""} ${day === today ? "ring-1 ring-inset ring-zinc-500" : ""}`}
+                  } ${weekend ? "bg-zinc-800/50" : ""} ${afterEnd ? "border border-dashed border-amber-400/30" : ""} ${inSelected ? "bg-indigo-500/20" : ""} ${day === today ? "ring-1 ring-inset ring-zinc-500" : ""}`}
                 >
                   <span className={isStart || isEnd ? "font-bold text-white" : "text-zinc-200"}>{Number(day.slice(8, 10))}</span>
                   <span className="mt-auto mb-0.5 flex w-full flex-col gap-px px-0.5" aria-hidden>

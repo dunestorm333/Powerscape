@@ -182,7 +182,7 @@ function PhaseSubBar({
           </g>
         ),
       )}
-      <text x={cursor} y={PHASE_ROW_H / 2 + 4} className="pointer-events-none fill-zinc-300 text-[11px]">
+      <text x={cursor} y={PHASE_ROW_H / 2 + 5} className="pointer-events-none fill-zinc-300 text-[13px]">
         <tspan className="font-medium">{phase.name}</tspan>
         <tspan className="fill-zinc-500 tabular-nums">{` · ${phase.progress.percent === null ? "No tasks" : `${phase.progress.percent}%`}`}</tspan>
       </text>

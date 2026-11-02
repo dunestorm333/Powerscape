@@ -53,6 +53,8 @@ interface UiState {
   /** Loads the user's expanded rows from this browser (no-op if already loaded for them). */
   loadExpanded: (userId: number) => void;
   toggleExpanded: (projectId: number) => void;
+  /** Expands exactly these projects (none collapses them all) and remembers it. */
+  setExpandedProjects: (projectIds: readonly number[]) => void;
   /** Roadmap move lock for `moveLockFor` (the signed-in user): bars can't be dragged or nudged. */
   moveLocked: boolean;
   moveLockFor: number | null;
@@ -105,6 +107,12 @@ export const useUiStore = create<UiState>((set, get) => ({
   loadExpanded: (userId) => {
     if (get().expandedFor === userId) return;
     set({ expandedFor: userId, expandedProjects: new Set(readExpanded(browserStorage(), userId)) });
+  },
+  setExpandedProjects: (projectIds) => {
+    const next = new Set(projectIds);
+    set({ expandedProjects: next });
+    const userId = get().expandedFor;
+    if (userId !== null) writeExpanded(browserStorage(), userId, next);
   },
   toggleExpanded: (projectId) => {
     const next = new Set(get().expandedProjects);

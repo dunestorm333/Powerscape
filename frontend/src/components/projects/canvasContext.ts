@@ -52,7 +52,7 @@ export interface CanvasApi {
   moveToRoadmap: (task: TaskDTO) => void;
   /** Duplicates a task with its sub-tasks, placed after it; shows an Undo toast. */
   duplicateTask: (task: TaskDTO) => void;
-  /** Copies a top-level task into a second section of the same card ("Linked sub-tasks"); shows an Undo toast. */
+  /** Copies a top-level task into a second section of the same card ("Create linked sub-tasks"); shows an Undo toast. */
   linkSubtasks: (task: TaskDTO) => void;
   /** Unlinks sub-tasks: splits a linked sub-tasks card into two adjacent cards; shows an Undo toast. */
   unlinkSubtasks: (task: TaskDTO) => void;

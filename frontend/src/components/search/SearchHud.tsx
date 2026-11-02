@@ -2,8 +2,9 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import type { SearchScope } from "@powerscape/shared";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Search } from "lucide-react";
-import { flattenGroups, groupResults, limitToScope, moveIndex, scopeForPath, SEARCH_SCOPES, targetFor, type SearchItem } from "../../lib/search";
+import { Search, X } from "lucide-react";
+import { flattenGroups, groupResults, isEditableTarget, isSearchShortcut, parseSearch, limitToScope, moveIndex, scopeForPath, SEARCH_SCOPES, targetFor, toggleMember, type SearchItem } from "../../lib/search";
+import { useUsers } from "../../queries/useTeam";
 import { useSearch } from "../../queries/useSearch";
 import { useUiStore } from "../../stores/uiStore";
 
@@ -27,11 +28,16 @@ export function SearchHud() {
   // The scope follows the current view each time the box opens; the crumbs change it for this search.
   const [scope, setScope] = useState<SearchScope>(viewScope);
 
-  const { data, isFetching, error, q, pending } = useSearch(input, scope);
+  // Members whose tasks the roadmap results are narrowed to (not offered on the private board).
+  const [memberIds, setMemberIds] = useState<number[]>([]);
+  const owners = scope === "roadmap" ? memberIds : [];
+  const { data: users = [] } = useUsers();
+  const { data, isFetching, error, q, pending } = useSearch(input, scope, owners);
   const groups = useMemo(() => groupResults(q && data ? limitToScope(data, scope) : undefined), [data, q, scope]);
   const flat = useMemo(() => flattenGroups(groups), [groups]);
+  const parsed = parseSearch(input);
   const hasQuery = input.trim().length > 0;
-  const expanded = open && hasQuery;
+  const expanded = open && (hasQuery || owners.length > 0);
 
   function show() {
     if (!open) setScope(viewScope);
@@ -40,6 +46,18 @@ export function SearchHud() {
   const busy = pending || isFetching;
 
   useEffect(() => setActive(-1), [flat, scope]);
+
+  // Ctrl+X focuses the search box from anywhere. Not while typing in a field, where it still cuts.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isSearchShortcut(e) || isEditableTarget(e.target)) return;
+      e.preventDefault();
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -57,6 +75,13 @@ export function SearchHud() {
 
   function choose(item: SearchItem) {
     const t = targetFor(item, scope);
+    if (t.to === "member-filter") {
+      setMemberIds((ids) => toggleMember(ids, t.memberId));
+      // Typed with "@": keep the prefix so another member can be added straight away.
+      setInput(parsed.kind === "members" ? "@" : "");
+      inputRef.current?.focus();
+      return;
+    }
     setOpen(false);
     setInput("");
     inputRef.current?.blur();
@@ -105,6 +130,7 @@ export function SearchHud() {
           aria-activedescendant={expanded && flat[active] ? `${uid}-opt-${flat[active]!.key}` : undefined}
           autoComplete="off"
           placeholder="Search tasks, tags, projects, phases"
+          title="Ctrl+X to search. Start with @ for members, # for tags, % for projects, ! for tasks"
           value={input}
           onChange={(e) => {
             setInput(e.target.value);
@@ -143,6 +169,25 @@ export function SearchHud() {
                 </span>
               ))}
             </nav>
+            <p className="px-2 pb-1 text-[11px] text-zinc-400">
+              <kbd>@</kbd> members · <kbd>#</kbd> tags · <kbd>%</kbd> projects · <kbd>!</kbd> tasks
+            </p>
+            {owners.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1 px-2 pb-1.5 text-xs text-zinc-400">
+                <span>Tasks owned by</span>
+                {owners.map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setMemberIds((ids) => toggleMember(ids, id))}
+                    aria-label={`Remove ${users.find((u) => u.id === id)?.displayName ?? "member"} from the filter`}
+                    className="flex items-center gap-1 rounded-full bg-zinc-800 px-2 py-0.5 text-zinc-100 hover:bg-zinc-700"
+                  >
+                    {users.find((u) => u.id === id)?.displayName ?? `#${id}`} <X size={11} aria-hidden />
+                  </button>
+                ))}
+              </div>
+            )}
             {expanded && (
               <>
             <div role="status" className="sr-only">

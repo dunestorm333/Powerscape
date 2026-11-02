@@ -128,7 +128,7 @@ describe("team overview", () => {
 describe("search", () => {
   it("returns empty groups for blank queries", async () => {
     addTask(alpha, alphaPhase, ann.id, "Alpha thing", "todo", FUTURE);
-    const empty = { tasks: [], tags: [], projects: [], phases: [] };
+    const empty = { tasks: [], tags: [], projects: [], phases: [], members: [] };
     expect(await find(ctx.admin, "")).toEqual(empty);
     expect(await find(ctx.admin, "   ")).toEqual(empty);
     expect((await ctx.app.inject({ method: "GET", url: "/api/search", headers: { cookie: ctx.admin } })).json()).toEqual(empty);

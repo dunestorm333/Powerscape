@@ -9,12 +9,11 @@ import {
   type ProjectListItemDTO,
   type ShiftResult,
 } from "@powerscape/shared";
-import { CalendarDays, Lock, LockOpen, Plus } from "lucide-react";
+import { CalendarDays, ChevronsDownUp, ChevronsUpDown, Lock, LockOpen, Plus } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { useMoveProject } from "../../hooks/useMoveProject";
 import { barSpring, instant } from "../../lib/animations";
-import { filterProjectsByTag } from "../../lib/kanbanFilters";
 import { canMoveBar } from "../../lib/moveLock";
 import { scheduleStatus, type ScheduleStatus } from "../../lib/timelineProgress";
 import { canLinkProject, chainedTo, projectChainTargets } from "../../lib/projectChain";
@@ -31,6 +30,7 @@ import { useTags } from "../../queries/useTags";
 import { useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText } from "../shared/ui";
 import { TagChip } from "../tags/TagChip";
+import { TaggedTaskList } from "./TaggedTaskList";
 import { centreOf, ChainBreak, ChainDrag, idUnder, type ChainTargeting } from "../projects/chain";
 import { curveFor, DependencyChain } from "./DependencyChain";
 import { ChainLinkGlyph, ProjectChainHandle, ProjectChainTarget } from "./ProjectChains";
@@ -85,7 +85,7 @@ export function TimelineView() {
   const setRoadmapTagId = useUiStore((s) => s.setRoadmapTagId);
   const { data: tags = [] } = useTags();
   const allProjects = useMemo(() => data?.projects ?? [], [data]);
-  const projects = useMemo(() => filterProjectsByTag(allProjects, roadmapTagId), [allProjects, roadmapTagId]);
+  const projects = allProjects;
   const filterTag = tags.find((t) => t.id === roadmapTagId);
   const dependencies = useMemo(() => data?.dependencies ?? [], [data]);
   const range = useMemo(
@@ -108,20 +108,19 @@ export function TimelineView() {
       <TimelineControls
         onToday={() => scrollRef.current?.scrollTo({ left: Math.max(0, scale.x(today) - 160), behavior: "smooth" })}
         onCreate={() => setCreateOpen(true)}
+        projectIds={allProjects.map((p) => p.id)}
       />
       {roadmapTagId !== null && (
         <div className="flex items-center gap-2 border-b border-zinc-800 px-6 py-2 text-xs text-zinc-400">
-          <span>Showing projects with tasks tagged</span>
+          <span>Showing tasks tagged</span>
           {filterTag ? <TagChip tag={filterTag} /> : <span>(unknown tag)</span>}
           <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => setRoadmapTagId(null)}>
             Clear filter
           </Button>
         </div>
       )}
-      {projects.length === 0 && allProjects.length > 0 ? (
-        <div className="flex flex-1 items-center justify-center p-8">
-          <p className="text-zinc-400">No projects have tasks with this tag.</p>
-        </div>
+      {roadmapTagId !== null ? (
+        <TaggedTaskList tagId={roadmapTagId} />
       ) : projects.length === 0 ? (
         <div className="flex flex-1 items-center justify-center p-8">
           <div className="card max-w-sm text-center">
@@ -149,11 +148,15 @@ export function TimelineView() {
   );
 }
 
-function TimelineControls({ onToday, onCreate }: { onToday: () => void; onCreate: () => void }) {
+function TimelineControls({ onToday, onCreate, projectIds }: { onToday: () => void; onCreate: () => void; projectIds: readonly number[] }) {
   const zoom = useUiStore((s) => s.zoom);
   const setZoom = useUiStore((s) => s.setZoom);
   const locked = useUiStore((s) => s.moveLocked);
   const toggleMoveLock = useUiStore((s) => s.toggleMoveLock);
+  const expanded = useUiStore((s) => s.expandedProjects);
+  const setExpandedProjects = useUiStore((s) => s.setExpandedProjects);
+  // Collapse all while any project shows its phases, otherwise expand all.
+  const anyExpanded = projectIds.some((id) => expanded.has(id));
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 px-6 py-3">
       <div>
@@ -194,6 +197,10 @@ function TimelineControls({ onToday, onCreate }: { onToday: () => void; onCreate
           {locked ? <Lock size={14} aria-hidden /> : <LockOpen size={14} aria-hidden />}
           {locked ? "Locked" : "Lock moves"}
         </button>
+        <Button onClick={() => setExpandedProjects(anyExpanded ? [] : projectIds)} disabled={projectIds.length === 0}>
+          {anyExpanded ? <ChevronsDownUp size={14} aria-hidden /> : <ChevronsUpDown size={14} aria-hidden />}
+          {anyExpanded ? "Collapse all" : "Expand all"}
+        </Button>
         <Button onClick={onToday}>Today</Button>
         <Button variant="primary" onClick={onCreate}>
           <Plus size={14} /> New project
