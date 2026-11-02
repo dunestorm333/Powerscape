@@ -46,18 +46,25 @@ function PinnedLink({ task, children }: { task: PinnedTaskDTO; children: ReactNo
   );
 }
 
-/** The user's tasks in Do, across all projects, soonest due first; a click opens the task in its project. */
+/**
+ * The user's tasks in Do, across all projects, soonest due first; a click opens the task in its
+ * project. Anchored at the bottom of the sidebar, with one slowly pulsing red glow around the whole
+ * group (not each task) while anything is pinned.
+ */
 function PinnedList() {
   const { data: pinned = [] } = usePinnedTasks();
   return (
-    <section aria-labelledby="pinned-heading" className="max-h-[40%] min-h-0 shrink-0 overflow-y-auto px-2 pb-3">
+    <section
+      aria-labelledby="pinned-heading"
+      className={`mx-2 mb-2 flex max-h-[40%] min-h-0 shrink-0 flex-col rounded-xl border p-1.5 ${pinned.length > 0 ? "pinned-glow" : "border-zinc-800"}`}
+    >
       <h2 id="pinned-heading" className="flex items-center gap-1.5 px-2.5 pb-1 text-xs font-semibold tracking-wide text-zinc-500 uppercase">
         <Pin size={12} aria-hidden /> Pinned
       </h2>
       {pinned.length === 0 ? (
         <p className="px-2.5 text-xs text-zinc-500">Tasks you move into Do show up here.</p>
       ) : (
-        <ul className="space-y-0.5">
+        <ul className="min-h-0 space-y-0.5 overflow-y-auto">
           {pinned.map((t) => (
             <li key={t.id}>
               <PinnedLink task={t}>
@@ -88,8 +95,6 @@ function Sidebar() {
         <NotificationBell />
       </div>
 
-      <PinnedList />
-
       <div className="space-y-0.5 px-2">
         <Link to="/" className={navLink} activeProps={{ className: navActive }} activeOptions={{ exact: true }}>
           <GanttChart size={16} /> Roadmap
@@ -107,6 +112,8 @@ function Sidebar() {
 
       {/* Reserved for a team / roadmap switcher; projects are opened from the roadmap itself. */}
       <div className="min-h-0 flex-1" />
+
+      <PinnedList />
 
       <div className="flex items-center gap-2 border-t border-zinc-800 p-3">
         <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-indigo-500/20 text-xs font-semibold text-indigo-200">

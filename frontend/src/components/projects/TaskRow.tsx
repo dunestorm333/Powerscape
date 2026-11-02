@@ -1,9 +1,10 @@
 import { QUADRANT_LABELS, QUADRANTS, type TaskDTO } from "@powerscape/shared";
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, Copy, Ellipsis, GripVertical, KanbanSquare, Layers, Layers2, Milestone, Pencil, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, Copy, Ellipsis, GripVertical, KanbanSquare, Layers, Layers2, Milestone, Pencil, Pin, Trash2 } from "lucide-react";
 import { dimmedSections } from "../../lib/kanbanFilters";
 import { formatReminder } from "../../lib/reminder";
 import type { Card } from "../../lib/phaseCanvas";
 import { resolveTags } from "../../lib/tags";
+import { useMe } from "../../queries/useAuth";
 import { useTags } from "../../queries/useTags";
 import { Menu, type MenuEntry } from "../shared/Menu";
 import { TagChip } from "../tags/TagChip";
@@ -152,6 +153,9 @@ function TaskSection({
   const tags = resolveTags(task.tagIds, allTags);
   const done = task.status === "done";
   const owner = c.ownerName(task.ownerId);
+  const me = useMe();
+  // Pinned for you: in Do and yours (the sidebar's Pinned list).
+  const pinnedForMe = task.quadrant === "do" && task.ownerId === me.id;
   const otherPhases = c.phases.filter((p) => p.id !== task.phaseId);
 
   const items: MenuEntry[] = [
@@ -239,6 +243,21 @@ function TaskSection({
             className="shrink-0 rounded p-0.5 text-zinc-400 hover:bg-zinc-700 hover:text-zinc-100"
           >
             {folded ? <ChevronsUpDown size={16} aria-hidden /> : <ChevronsDownUp size={16} aria-hidden />}
+          </button>
+        )}
+        {c.canEdit && (
+          <button
+            type="button"
+            aria-pressed={pinnedForMe}
+            aria-label={pinnedForMe ? `${task.title} is pinned for you` : `Pin ${task.title} for you`}
+            title={pinnedForMe ? "Pinned for you" : "Pin for you: takes the task over and moves it to Do"}
+            disabled={pinnedForMe}
+            onClick={() => c.reclassify(task, "do")}
+            className={`shrink-0 rounded p-0.5 hover:bg-zinc-800 disabled:cursor-default ${
+              pinnedForMe ? "text-red-400" : "text-zinc-500 opacity-70 hover:text-zinc-200 group-hover:opacity-100 focus-visible:opacity-100"
+            }`}
+          >
+            <Pin size={16} aria-hidden fill={pinnedForMe ? "currentColor" : "none"} />
           </button>
         )}
         {c.canEdit && (

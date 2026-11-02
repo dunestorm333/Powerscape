@@ -1770,10 +1770,11 @@ can collapse or expand every project at once.
 **Deliverable**: Expanded projects on the roadmap show their phases as larger, easier to read bars,
 and one button collapses or expands them all.
 
-### Phase 4.12: Pick Up and a Roadmap target in the dock (short, between Phases 4.11 and 5)
+### Phase 4.12: Pick Up, a Roadmap target and the pinned group (short, between Phases 4.11 and 5)
 
-The floating dock's first target is renamed Pick Up and takes the task over, and the personal
-board's dock gets a Roadmap target that mirrors My board.
+The floating dock's first target is renamed Pick Up and takes the task over, the personal
+board's dock gets a Roadmap target that mirrors My board, and the sidebar's pinned tasks get a
+more prominent home.
 
 - [x] Pick Up: the dock's "Do" target (and "Do First" in the card menu's Reclassify, the badge and
       the toast) is renamed **Pick Up**. Dropping a task on it, or choosing it from the menu, sets
@@ -1788,11 +1789,24 @@ board's dock gets a Roadmap target that mirrors My board.
       the same project-and-phase picker as "Move to roadmap…" in the card menu and task sheet,
       and the move is one undoable step. Sub-tasks can't be dropped on it. It is a drop target
       like My board, so the menu route stays the keyboard alternative
+- [x] Pinned group: the sidebar's Pinned list moves to the bottom of the sidebar, just above the
+      account row, and the whole group (heading and all pinned tasks) sits inside one red border
+      that glows and pulses slowly (a 4 second cycle), not each task. With nothing pinned the
+      group keeps a plain border and doesn't glow. With reduced motion the pulse stops and the
+      glow stays steady. A long list scrolls inside the group, which takes at most 40% of the
+      sidebar
+- [x] Pin button: every top-level task on the roadmap and the personal board has a pin icon just
+      left of its "..." menu (for editors). One click is Pick Up: the task moves to Do and its
+      owner becomes the signed-in user, in one undoable step with the usual toast, and it appears
+      in the sidebar's Pinned group. A task that is already pinned for you (in Do and yours) shows
+      a filled red pin and the button is disabled. On a linked sub-tasks card each section has its
+      own pin and pins only that task. Sub-tasks have no pin
 - [x] Tests: picking a task up sets the quadrant and the owner in one patch and undo restores
       both; the shared quadrant labels
 
-**Deliverable**: Dropping a task on Pick Up takes it over and pins it, and the personal board's
-dock moves a task to the roadmap through the project and phase picker.
+**Deliverable**: Dropping a task on Pick Up takes it over and pins it, the personal board's
+dock moves a task to the roadmap through the project and phase picker, and the pinned tasks sit
+in a glowing red group at the bottom of the sidebar, with a pin button on each task to put it there.
 
 ### Phase 5: Microsoft Entra SSO
 
