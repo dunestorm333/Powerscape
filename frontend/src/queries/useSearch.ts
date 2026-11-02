@@ -1,3 +1,4 @@
+import type { SearchScope } from "@powerscape/shared";
 import { useEffect, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { endpoints } from "../api/endpoints";
@@ -17,11 +18,11 @@ export function useDebouncedValue<T>(value: T, ms: number): T {
 }
 
 /** Searches as you type; an empty query does not hit the server. */
-export function useSearch(input: string) {
+export function useSearch(input: string, scope: SearchScope) {
   const q = useDebouncedValue(input.trim(), SEARCH_DEBOUNCE_MS);
   const query = useQuery({
-    queryKey: ["search", q],
-    queryFn: () => endpoints.search(q),
+    queryKey: ["search", scope, q],
+    queryFn: () => endpoints.search(q, scope),
     enabled: q.length > 0,
     placeholderData: keepPreviousData,
     staleTime: 15_000,

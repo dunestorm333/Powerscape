@@ -109,9 +109,20 @@ export function listProjects(db: DB, user: UserRow, includeArchived: boolean): P
         .all() as { project_id: number; total: number; done: number }[]
     ).map((c) => [c.project_id, { ...c }]),
   );
+  // Tags in use on each project's tasks, so the roadmap can filter its project list by tag.
+  const tagsByProject = new Map<number, number[]>();
+  for (const r of db
+    .prepare("SELECT DISTINCT t.project_id, tt.tag_id FROM task_tags tt JOIN tasks t ON t.id = tt.task_id ORDER BY tt.tag_id")
+    .all() as { project_id: number; tag_id: number }[]) {
+    tagsByProject.set(r.project_id, [...(tagsByProject.get(r.project_id) ?? []), r.tag_id]);
+  }
   const projects: ProjectListItemDTO[] = rows.map((r) => {
     const c = counts.get(r.id);
-    return { ...toProjectDTO(r, r.my_role), progress: progressOf(c?.done ?? 0, c?.total ?? 0) };
+    return {
+      ...toProjectDTO(r, r.my_role),
+      progress: progressOf(c?.done ?? 0, c?.total ?? 0),
+      tagIds: tagsByProject.get(r.id) ?? [],
+    };
   });
   return { projects, dependencies };
 }

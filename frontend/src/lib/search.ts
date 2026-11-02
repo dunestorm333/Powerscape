@@ -1,4 +1,4 @@
-import type { SearchResultsDTO } from "@powerscape/shared";
+import type { SearchResultsDTO, SearchScope } from "@powerscape/shared";
 
 export type SearchGroupKey = "tasks" | "tags" | "projects" | "phases";
 
@@ -32,7 +32,28 @@ export const SEARCH_GROUP_LABEL: Record<SearchGroupKey, string> = {
 export type SearchTarget =
   | { to: "/projects/$projectId/tasks/$taskId"; params: { projectId: string; taskId: string } }
   | { to: "/projects/$projectId"; params: { projectId: string }; phaseId?: number }
-  | { to: "/board"; search?: { tag: number } | { task: number } };
+  | { to: "/board"; search?: { tag: number } | { task: number } }
+  /** A tag opened from the Roadmap scope: filters the roadmap, or the open project's focus view. */
+  | { to: "roadmap-tag"; tagId: number };
+
+export const SEARCH_SCOPES: { scope: SearchScope; label: string }[] = [
+  { scope: "roadmap", label: "Roadmap" },
+  { scope: "board", label: "My board" },
+];
+
+/** The scope a search starts in: My board on the personal board, the Roadmap everywhere else. */
+export function scopeForPath(pathname: string): SearchScope {
+  return pathname === "/board" || pathname.startsWith("/board/") ? "board" : "roadmap";
+}
+
+/**
+ * Drops anything outside `scope`. The server already limits results; this keeps a stale or
+ * cached response for the other scope from ever showing (the personal board is private).
+ */
+export function limitToScope(r: SearchResultsDTO, scope: SearchScope): SearchResultsDTO {
+  if (scope === "board") return { tasks: r.tasks.filter((t) => t.isPersonal), tags: r.tags, projects: [], phases: [] };
+  return { ...r, tasks: r.tasks.filter((t) => !t.isPersonal) };
+}
 
 /** Trailing-edge debounce with cancel. */
 export function debounce<A extends unknown[]>(fn: (...args: A) => void, ms: number) {
@@ -98,7 +119,7 @@ export function moveIndex(current: number, delta: 1 | -1, count: number): number
   return (current + delta + count) % count;
 }
 
-export function targetFor(item: SearchItem): SearchTarget {
+export function targetFor(item: SearchItem, scope: SearchScope = "roadmap"): SearchTarget {
   switch (item.group) {
     case "tasks":
       if (item.isPersonal) return { to: "/board", search: { task: item.id } };
@@ -108,6 +129,6 @@ export function targetFor(item: SearchItem): SearchTarget {
     case "projects":
       return { to: "/projects/$projectId", params: { projectId: String(item.id) } };
     case "tags":
-      return { to: "/board", search: { tag: item.id } };
+      return scope === "board" ? { to: "/board", search: { tag: item.id } } : { to: "roadmap-tag", tagId: item.id };
   }
 }

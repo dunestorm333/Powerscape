@@ -1,8 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
+import type { SearchScope } from "@powerscape/shared";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Search } from "lucide-react";
-import { flattenGroups, groupResults, moveIndex, targetFor, type SearchItem } from "../../lib/search";
+import { flattenGroups, groupResults, limitToScope, moveIndex, scopeForPath, SEARCH_SCOPES, targetFor, type SearchItem } from "../../lib/search";
 import { useSearch } from "../../queries/useSearch";
 import { useUiStore } from "../../stores/uiStore";
 
@@ -18,15 +19,27 @@ export function SearchHud() {
   const reduce = useReducedMotion();
   const navigate = useNavigate();
   const setPhaseToFocus = useUiStore((s) => s.setPhaseToFocus);
+  const setRoadmapTagId = useUiStore((s) => s.setRoadmapTagId);
+  const setFocusTagId = useUiStore((s) => s.setFocusTagId);
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const { projectId: focusedProject } = useParams({ strict: false }) as { projectId?: string };
+  const viewScope = scopeForPath(pathname);
+  // The scope follows the current view each time the box opens; the crumbs change it for this search.
+  const [scope, setScope] = useState<SearchScope>(viewScope);
 
-  const { data, isFetching, error, q, pending } = useSearch(input);
-  const groups = useMemo(() => groupResults(q ? data : undefined), [data, q]);
+  const { data, isFetching, error, q, pending } = useSearch(input, scope);
+  const groups = useMemo(() => groupResults(q && data ? limitToScope(data, scope) : undefined), [data, q, scope]);
   const flat = useMemo(() => flattenGroups(groups), [groups]);
   const hasQuery = input.trim().length > 0;
   const expanded = open && hasQuery;
+
+  function show() {
+    if (!open) setScope(viewScope);
+    setOpen(true);
+  }
   const busy = pending || isFetching;
 
-  useEffect(() => setActive(-1), [flat]);
+  useEffect(() => setActive(-1), [flat, scope]);
 
   useEffect(() => {
     if (!open) return;
@@ -43,12 +56,19 @@ export function SearchHud() {
   }, [active, flat, uid]);
 
   function choose(item: SearchItem) {
-    const t = targetFor(item);
+    const t = targetFor(item, scope);
     setOpen(false);
     setInput("");
     inputRef.current?.blur();
     if (t.to === "/projects/$projectId" && t.phaseId !== undefined) setPhaseToFocus(t.phaseId);
-    if (t.to === "/board") void navigate({ to: "/board", search: t.search ?? {} });
+    if (t.to === "roadmap-tag") {
+      // On the Roadmap the tag filters the roadmap, or the open project's focus view; never the board.
+      if (focusedProject !== undefined) setFocusTagId(t.tagId);
+      else {
+        setRoadmapTagId(t.tagId);
+        if (pathname !== "/") void navigate({ to: "/" });
+      }
+    } else if (t.to === "/board") void navigate({ to: "/board", search: t.search ?? {} });
     else if (t.to === "/projects/$projectId") void navigate({ to: t.to, params: t.params });
     else void navigate({ to: t.to, params: t.params });
   }
@@ -61,7 +81,7 @@ export function SearchHud() {
       }
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      setOpen(true);
+      show();
       setActive((a) => moveIndex(a, e.key === "ArrowDown" ? 1 : -1, flat.length));
     } else if (e.key === "Enter" && expanded && flat[active]) {
       e.preventDefault();
@@ -73,7 +93,7 @@ export function SearchHud() {
   return (
     <div ref={rootRef} className="relative w-full max-w-md">
       <div className="relative">
-        <Search size={15} aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-zinc-500" />
+        <Search size={15} aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-zinc-400" />
         <input
           ref={inputRef}
           type="text"
@@ -88,22 +108,43 @@ export function SearchHud() {
           value={input}
           onChange={(e) => {
             setInput(e.target.value);
-            setOpen(true);
+            show();
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={show}
           onKeyDown={onKeyDown}
-          className="w-full rounded-md border border-zinc-800 bg-zinc-900 py-1.5 pr-3 pl-8 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-500 focus:outline-none"
+          className="w-full rounded-md border border-zinc-700 bg-zinc-900 py-1.5 pr-3 pl-8 text-sm text-zinc-100 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
         />
       </div>
       <AnimatePresence>
-        {expanded && (
+        {open && (
           <motion.div
             initial={reduce ? false : { opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
             transition={{ duration: reduce ? 0 : 0.12 }}
-            className="card absolute inset-x-0 top-full z-30 mt-1 max-h-96 overflow-y-auto p-1 shadow-xl"
+            className="search-panel absolute inset-x-0 top-full z-30 mt-1 max-h-96 overflow-y-auto p-1"
           >
+            <nav aria-label="Search scope" className="flex items-center gap-1 px-2 py-1.5 text-xs text-zinc-400">
+              <span>Search in</span>
+              {SEARCH_SCOPES.map((s, i) => (
+                <span key={s.scope} className="flex items-center gap-1">
+                  {i > 0 && <span aria-hidden>/</span>}
+                  <button
+                    type="button"
+                    aria-current={scope === s.scope ? "true" : undefined}
+                    onClick={() => {
+                      setScope(s.scope);
+                      inputRef.current?.focus();
+                    }}
+                    className={`rounded px-1.5 py-0.5 font-medium ${scope === s.scope ? "bg-zinc-800 text-zinc-50" : "text-zinc-300 underline-offset-2 hover:underline"}`}
+                  >
+                    {s.label}
+                  </button>
+                </span>
+              ))}
+            </nav>
+            {expanded && (
+              <>
             <div role="status" className="sr-only">
               {busy ? "Searching" : error ? "Search failed" : `${flat.length} results`}
             </div>
@@ -113,7 +154,7 @@ export function SearchHud() {
                 offset += g.items.length;
                 return (
                   <li key={g.key} role="presentation">
-                    <div role="presentation" className="px-2 pt-2 pb-1 text-xs font-semibold tracking-wide text-zinc-500 uppercase">
+                    <div role="presentation" className="px-2 pt-2 pb-1 text-xs font-semibold tracking-wide text-zinc-400 uppercase">
                       {g.label}
                     </div>
                     <ul role="group" aria-label={g.label}>
@@ -127,11 +168,11 @@ export function SearchHud() {
                             aria-selected={idx === active}
                             onPointerMove={() => idx !== active && setActive(idx)}
                             onClick={() => choose(item)}
-                            className={`flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm ${idx === active ? "bg-zinc-800 text-zinc-50" : "text-zinc-300"}`}
+                            className={`flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm ${idx === active ? "bg-zinc-700 text-zinc-50" : "text-zinc-200"}`}
                           >
                             {item.color && <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />}
                             <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                            {item.detail && <span className="max-w-[45%] shrink-0 truncate text-xs text-zinc-500">{item.detail}</span>}
+                            {item.detail && <span className="max-w-[45%] shrink-0 truncate text-xs text-zinc-400">{item.detail}</span>}
                           </li>
                         );
                       })}
@@ -141,9 +182,11 @@ export function SearchHud() {
               })}
             </ul>
             {flat.length === 0 && (
-              <p className="px-2 py-3 text-sm text-zinc-500">
+              <p className="px-2 py-3 text-sm text-zinc-400">
                 {error ? "Search failed. Try again." : busy ? "Searching..." : "No results."}
               </p>
+            )}
+              </>
             )}
           </motion.div>
         )}

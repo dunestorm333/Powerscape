@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dimmedSections, filterTasks, hasActiveFilters, matchesFilters, initialFilters, matchesCompletion, NO_FILTERS, splitHidden, toFullIndex, toggleId, type KanbanFilterable } from "./kanbanFilters";
+import { dimmedSections, filterProjectsByTag, filterTasks, hasActiveFilters, matchesFilters, initialFilters, matchesCompletion, NO_FILTERS, splitHidden, toFullIndex, toggleId, type KanbanFilterable } from "./kanbanFilters";
 
 const t = (status: KanbanFilterable["status"], tagIds: number[], ownerId?: number): KanbanFilterable => ({ status, tagIds, ownerId });
 const a = t("todo", [1], 10);
@@ -93,5 +93,17 @@ describe("splitHidden and toFullIndex", () => {
       expect(matchesFilters(t(1, "todo", [1]), { tagIds: [1], completion: "open", memberIds: [1] })).toBe(true);
       expect(matchesFilters(t(1, "todo", [1]), { tagIds: [1], completion: "done", memberIds: [1] })).toBe(false);
     });
+  });
+});
+
+describe("filterProjectsByTag", () => {
+  const projects = [{ id: 1, tagIds: [5] }, { id: 2, tagIds: [] }, { id: 3, tagIds: [5, 6] }];
+  it("keeps projects with a task carrying the tag", () => {
+    expect(filterProjectsByTag(projects, 5).map((p) => p.id)).toEqual([1, 3]);
+    expect(filterProjectsByTag(projects, 6).map((p) => p.id)).toEqual([3]);
+    expect(filterProjectsByTag(projects, 99)).toEqual([]);
+  });
+  it("shows every project with no tag selected", () => {
+    expect(filterProjectsByTag(projects, null)).toEqual(projects);
   });
 });

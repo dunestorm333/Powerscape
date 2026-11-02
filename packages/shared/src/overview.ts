@@ -50,6 +50,9 @@ export interface SearchTagHit {
   color: string;
 }
 
+/** Where a search runs: the shared roadmap, or the user's own private board. */
+export type SearchScope = "roadmap" | "board";
+
 /** Results of GET /api/search?q=, limited to what the signed-in user can access. */
 export interface SearchResultsDTO {
   tasks: SearchTaskHit[];

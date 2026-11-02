@@ -7,7 +7,12 @@ import { search, teamOverview } from "../services/overviewService.js";
 export function overviewRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   app.get("/api/overview/team", async (req) => teamOverview(db, requireUser(req)));
 
-  app.get<{ Querystring: { q?: string } }>("/api/search", async (req) =>
-    search(db, requireUser(req), typeof req.query.q === "string" ? req.query.q : ""),
+  app.get<{ Querystring: { q?: string; scope?: string } }>("/api/search", async (req) =>
+    search(
+      db,
+      requireUser(req),
+      typeof req.query.q === "string" ? req.query.q : "",
+      req.query.scope === "roadmap" || req.query.scope === "board" ? req.query.scope : undefined,
+    ),
   );
 }
