@@ -1810,24 +1810,71 @@ more prominent home.
 - [x] Delete Task target: the dock's last target is renamed **Delete Task** (it was Eliminate)
       and loses its burning effect. Dropping a task on it asks for the usual confirmation, then
       deletes the task with the Undo toast, and it shows no count. The Eliminate quadrant itself
-      is unchanged: it can still be chosen in a task's Reclassify menu, where it is not a delete
+      is unchanged: it can still be chosen in a task's Reclassify menu and the task sheet's
+      Quadrant field, where it is not a delete
 - [x] Task sheet has every card-menu action: besides Duplicate, Create linked sub-tasks, Move to
-      my board, the pin and the Phase field it already had, the sheet gets Move up,
+      my board, the pin and the Quadrant and Phase fields it already had, the sheet gets Move up,
       Move down (top-level tasks, among the cards shown in the phase) and Delete task, which asks
       to confirm and closes the sheet once deleted
-- [x] No Quadrant field in the task sheet: the Eisenhower "Quadrant" dropdown (and its "Delegate
-      hands the task to another owner" hint) is removed from the sheet. The quadrant is still
-      set by the pin (Pick Up, and unpin back to Backlog), the dock and the card menu's
-      Reclassify; handing a task to someone else is done with the sheet's Owner field. The
-      quadrant badge in the sheet's header stays. Reclassify's Delegate and Eliminate entries
-      therefore have no sheet equivalent apart from the Owner field, a known exception to the
-      "same actions in both places" rule in §5.2
 - [x] Tests: picking a task up sets the quadrant and the owner in one patch and undo restores
       both; the shared quadrant labels
 
 **Deliverable**: Dropping a task on Pick Up takes it over and pins it, the personal board's
 dock moves a task to the roadmap through the project and phase picker, and the pinned tasks sit
 in a glowing red group at the bottom of the sidebar, with a pin button on each task to put it there.
+
+### Phase 4.13: Task panel, titlebar and pinning refinements (short, between Phases 4.12 and 5)
+
+A round of interface changes on top of the earlier phases: the task panel sits beside the phase
+canvas instead of over it, search lives in a full-width titlebar and stays usable above a project's
+focus view, the dock's first target is renamed, and a few leftovers are removed.
+
+- [x] Pin, not Pick Up: the dock's "Pick Up" target (Phase 4.12) is renamed **Pin**, as is its entry
+      in the card menu's Reclassify and the toast ("Pinned “title”"; the drag label reads "Pin").
+      Dropping on it still pins the task and reassigns its owner to the signed-in user in one
+      undoable step (internally it is still the Do quadrant). A pinned task shows **no label**:
+      the quadrant badge is not drawn for it on the card or in the task sheet. The sidebar's empty
+      Pinned message reads "Tasks you pin show up here."
+- [x] No Quadrant field in the task sheet: the Eisenhower "Quadrant" dropdown (and its "Delegate
+      hands the task to another owner" hint) is removed from the sheet. The quadrant is still
+      set by the pin (and unpin back to Backlog), the dock and the card menu's Reclassify;
+      handing a task to someone else is done with the sheet's Owner field. Reclassify's Delegate
+      and Eliminate entries therefore have no sheet equivalent apart from the Owner field, a
+      known exception to the "same actions in both places" rule in §5.2
+- [x] Beside, not over: opening a task puts the panel on the right of the phase canvas and the
+      canvas narrows to the space left of it. The columns keep their size and scroll sideways
+      within that space, the filter bar and ruler fit it, and the floating dock is centred in the
+      free area so the panel never covers it. The panel no longer dims or locks the canvas and
+      has no click-away backdrop: the canvas stays usable beside it, clicking another task opens
+      that task in the panel, and Esc or the close button closes it. On narrow screens (under
+      640 px) it still covers the whole view. Its left corners are rounded
+- [x] Switching tasks: picking another task while the panel is open keeps the panel in place at
+      its width, so the canvas doesn't resize or jump; only the panel's content changes, sliding
+      out to the left and the next task sliding in from the right (a quick fade with reduced
+      motion)
+- [x] Shade beside the panel: while a task is open, the area beside the panel (the canvas, its
+      dock and the focus view's tab strip) is darkened slightly (about 7%) with a short fade, so
+      the panel reads as the front of the two. It doesn't dim the columns' colours or block clicks
+- [x] Resizable: dragging the panel's left edge (or the arrow keys when it has focus) changes
+      its width, from 384 px up to what leaves the canvas 320 px. The width starts at 576 px and
+      is remembered in this browser
+- [x] Titlebar: the header runs across the whole window, above the sidebar: the Powerscape logo
+      and name on the left, the search box in the middle and the notification bell at the top
+      right (its list opens right-aligned beneath it). The sidebar starts below it with the
+      navigation. The My board page's heading gets a divider line below it, like the roadmap's
+- [x] Search above the focus view: the header stays on top, undimmed and usable, while a project's
+      focus view is open. The focus view starts below the header, and using the search box
+      doesn't close it. For that the focus view is no longer modal: it doesn't trap focus or lock
+      the page behind it, but clicking the dimmed area still closes it, and Esc works as before
+- [x] Darker backdrop: the area around a project's focus view (between the header and the window
+      edges) is darkened with a 15% black shade, about twice the 7% beside the task panel,
+      instead of the former dim and desaturation. The backdrop is a plain element: the dialog
+      library only draws its own overlay for modal dialogs, and the focus view isn't modal
+- [x] Tests: the task panel's width limits and its remembering (including unavailable storage)
+
+**Deliverable**: The task panel sits next to the phase canvas, which shifts left to make room, and
+can be resized; search sits in a full-width titlebar that stays usable over a project's focus
+view; the pin target is named Pin and pinned tasks carry no label.
 
 ### Phase 5: Microsoft Entra SSO
 
@@ -1933,160 +1980,6 @@ in a glowing red group at the bottom of the sidebar, with a pin button on each t
   - whether the working calendar and invitations are per roadmap or workspace-wide;
   - how the personal board and Team Overview views scope: current roadmap or all of mine;
   - how the switcher looks, and whether the roadmap URL carries the roadmap.
-
-## 14. Decisions
-
-- **2026-11-02 — "Stacked duplicate" is renamed "linked sub-tasks" (Phase 4.10).** Only the name
-  changes. Assumed: "Unstack" becomes "Unlink sub-tasks", the card keeps its stacked-edge look,
-  old activity entries keep their text, and Phase 4.5 is left as written since it is finished.
-  The name echoes the retired "linked duplicates" (Phase 4.5), which shared sub-task rows with
-  per-card status; these cards still hold two separate tasks with mirrored sub-tasks.
-
-- **2026-11-02 — Search bar improvements get their own phase (Phase 4.9).** Phase 4 is fully
-  ticked, so the scope breadcrumb, panel legibility and tag-search fix sit in a new intermediate
-  phase. Assumed: the breadcrumb both shows and switches the scope (Roadmap or My board), and
-  the scope resets to the current view when the box is opened.
-
-- **2026-11-02 — Phases unlock only when the whole chain before them is done (Phase 4.8).** Read
-  "chained more than once" as a chain through other phases (3 after 2 after 1), which also
-  covers a phase linked directly to both. Assumed: an empty middle phase doesn't unlock
-  its successors until it is unblocked itself, and only direct links are drawn, but the lock
-  names every incomplete upstream phase.
-
-- **2026-10-30 — Reopening a sub-task sends a Done task back to Review (Phase 4.7).** Assumed:
-  the revert also fires when an open sub-task is added to a Done task, and it is one undoable step
-  with the sub-task change.
-- **2026-10-30 — One Schedule calendar replaces per-phase date fields (Phase 4.6).** A project's
-  phase dates are pinned together on one scrolling calendar of the whole project, opened from the
-  project header and saved as one undoable step; the per-phase dates dialog and the new-phase
-  date picker are removed, and phases can no longer be dragged on the roadmap. Dates are applied
-  as pinned, with the existing shift-on-violation summary for dependents, and pins that break a
-  dependency among themselves are refused. Bulk shift and project dates were considered and left out; a Compact button packs phases back-to-back. A moved reminder that would land on a weekend goes to the nearest Monday or Friday.
-
-- **2026-10-30 — Reminders replace task dates, and stacked cards replace linked duplicates
-  (Phase 4.5).** Tasks no longer have start or due dates; a top-level task has an optional
-  reminder (date and time) that notifies its owner once, and drives Due today and Overdue in place
-  of the due date and the daily overdue job. Phases get their own start and end dates, set
-  directly (General spans the project; a new phase starts after the previous one and lasts 10
-  working days), and a shifted phase moves its tasks' reminders with it. Personal board phases
-  have no dates. Linked duplicates are removed and every existing group is unlinked into
-  independent duplicates. A stacked card holds exactly two full tasks in one phase that drag
-  together; their sub-task list is mirrored but each section ticks its own. This supersedes the
-  derived phase dates (§2.4) and the linked duplicates decision below.
-
-- **2026-10-30 — Linked duplicates.** A linked duplicate is a Duplicate whose two cards share
-  their sub-tasks and tags; everything else (title, description, dates, quadrant, status, owner)
-  is an independent copy. Cards are linked in a group of two or more within one project (on the
-  personal board, within the board), never across projects; sub-tasks themselves can't be linked.
-  A group has a holder, the card whose id the shared sub-task rows keep as their parent, so each
-  sub-task exists once (list, titles and descriptions are shared) but each card keeps its own
-  status of it, and progress counts every card and shared sub-task pair with that card's status;
-  the row's own status is the holder's and other cards' are in `subtask_card_status`, starting at
-  To do for a new card or sub-task, carried by unlink and moves, and handed over with the holder
-  role. A card's entries (itself and each shared sub-task) count only in the phase the card is in,
-  so a duplicate in another phase leaves the original's phase with the original's own entries.
-  Those rows live in the holder's phase with the
-  holder's dates, even when other cards sit in other phases. Defaults: the new card is titled
-  "<title> (copy)", starts at To do, and goes right after the original in the same phase, otherwise
-  at the end of the chosen phase; if the chosen phase already has tasks and the dates fall outside
-  its range the card is shifted to start at the phase start, keeping its duration. Deleting a card
-  never deletes the shared sub-tasks (the survivor keeps them, the holder role passes on), a group
-  left with one card dissolves, and "Unlink" (also done implicitly when moving a card to the board
-  or the roadmap) gives the leaving card its own copies of the sub-tasks. Setting tags on any
-  member sets them on all. A plain Duplicate of a linked card is an independent card with its own
-  copies of the sub-tasks. On the canvas, linked cards are joined by a visible chain between them,
-  in the style of the phase dependency chain; hidden cards drop their chains and hovering a linked
-  card highlights its chains. Every step is one audit batch and undoable.
-- **2026-10-30 — Duplicating a task.** The copy is titled "<title> (copy)" (the original title is
-  cut short if needed to fit) and sits directly after the original, a copied sub-task directly
-  after its original under the same parent. It keeps the description, owner, dates, quadrant
-  (stamped as set now) and tags, and starts again at To do with no completion date, as do its
-  copied sub-tasks. Subscriber overrides and audit history are not copied. It is one audit batch,
-  so one undo removes the copy and its sub-tasks.
-- **2026-10-30 — The personal board is a hidden personal project.** Each user has a private
-  project, never on the roadmap and not even visible to admins, and `/board` shows it with the
-  same phase lanes and task rows as the roadmap detail (no phase links). Personal tasks are
-  ordinary tasks, so they have dates, quadrants, sub-tasks and tags, and moving a task between the
-  roadmap and the board is one undoable step. Moving to the board reassigns the task to you and
-  takes its sub-tasks along. The earlier status-column board and its `personal_tasks` table were
-  dropped (migration 012 converts existing personal tasks). Filters (Tags, Completion, Members)
-  also appear on the roadmap detail.
-- **2026-10-30 — Phase 4 is re-scoped to a personal Kanban board, tags, filters and search.**
-  Phase 4 now holds a per-user Kanban board in the sidebar (separate from the Roadmap, tasks can
-  move between them), the Team Overview, coloured task tags, Kanban filters (members, tags,
-  completion) and a Search HUD. The shared task board moved to §12. Week ranges were removed
-  from every phase heading.
-- **2026-10-30 — Project pausing, the Eisenhower overview and SLA compliance are cancelled.**
-  Pausing (§2.7), the cross-project Eisenhower matrix view, the SLA presets editor and SLA
-  compliance in the Team Overview will not be built. "On hold" stays as an ordinary status that
-  moves nothing. The Eisenhower grid inside the project focus view is unaffected.
-- **2026-10-30 — A sub-task can be promoted to a task.** It stays in its phase, sits right after
-  its former parent, keeps its fields and takes the parent's dates so no phase date moves. Added
-  to Phase 3.8, which was otherwise built, so it now has an open item.
-- **2026-10-29 — SLAs are removed; quadrants get actions.** Tasks show only Due today or Overdue
-  from their own due date, and the owner is notified once when a task becomes overdue. Do pins a
-  task in its owner's sidebar, Schedule is renamed Backlog (the default, reserved for personal
-  tasks later), Delegate always reassigns to another member, and Eliminate burns and deletes.
-  The quadrant dock floats at the bottom centre of the focus view. Added as Phase 3.7.
-- **2026-10-29 — Phase dependencies can be linked by dragging a chain.** In the focus view an
-  editor drags a chain from a phase's handle onto another phase. The phase it starts from is the
-  predecessor, and the existing confirmation and undo apply. A connected link collapses to a
-  hairline with a small chain glyph to keep the canvas compact. The picker stays as the
-  accessible route. The roadmap doesn't draw phase links. Added as Phase 3.6.
-- **2026-10-29 — Projects are chained on the roadmap, one chain each.** Editors drag a chain
-  from a bar's handle to link projects and unchain them from the chain's menu. Each project leads
-  on to at most one project and waits on at most one, enforced by the server; phases keep
-  allowing several links. Added to Phase 3.6.
-- **2026-10-29 — Dependencies look like chains everywhere.** Removing a phase link breaks its
-  chain apart, and the roadmap's project dependency arrows become small chains. Added to
-  Phase 3.6.
-- **2026-10-29 — Dropping a task on Eliminate burns and deletes it.** In the project view's
-  quadrant dock, the dropped task's card catches fire and crumbles to ash, then is deleted with
-  an Undo toast and no confirmation (the menu's Reclassify still sets Eliminate). Reduced motion
-  skips the animation.
-- **2026-10-29 — Phase links in the focus view use a finer chain.** They match the roadmap's
-  chain style but thinner, keep the focus view's colours, and sit in wider gaps between
-  columns. Added to Phase 3.6.
-
-- **2026-10-29 — Roadmap project bars grow into blocks that contain their phases.** Expanding
-  a project makes its bar taller, with phases drawn inside it on the same lines as their labels
-  (stacked lanes); collapsing shrinks it back. The left label column keeps its phase rows. Added
-  to Phase 3.5.
-- **2026-10-28 — The sidebar no longer lists projects.** Projects are opened from the
-  roadmap, and the space below Roadmap and Settings is reserved for a team / roadmap
-  switcher (§13).
-- **2026-10-27 — Timeline rows are taller and show the project description.** The label column now shows the description below the title, wrapping over several lines — longer text fades with an ellipsis, with the full description in the focus panel (§2.1).
-- **2026-10-26 — Eisenhower quadrants replace task priority.** Quadrants live on tasks
-  (not checklist items), and the separate `priority` field is dropped, so there is one
-  prioritisation system. ~~Each quadrant has a preset SLA: Do 1, Delegate 3,
-  Schedule 10, Eliminate 20 working days, editable by admins.~~ Superseded 2026-10-29 (SLAs removed).
-- **2026-10-26 — ~~Projects can be paused.~~** ~~Pausing reuses the On hold status and slips the
-  project one working day per working day paused, shifting dependents through auto-shift.~~
-  Cancelled 2026-10-30 (above).
-- **2026-10-26 — Tasks live in project phases (first called groups), and phases can depend on each other.** Each project's
-  tasks are organised into phases that act as separate checklists; per-task checklists are
-  dropped. Phases can depend on other phases in the same project (finish → start): blocked
-  phases can't start their tasks, and their dates shift with the
-  shared scheduler (§2.4). Phase 3 grows by a week; the timeline is now 20 weeks.
-- **2026-10-26 — Dates live on phases; tasks measure progress.** ~~Only projects and project
-  phases have start/end dates; tasks have none.~~ Superseded 2026-10-28 (below). A phase's
-  progress is still the share of its tasks that are done (8/10 → 80%), and project progress
-  rolls up across its phases. Tasks still have no estimates.
-- **2026-10-28 — Tasks get dates; the last task sets the phase end.** Each task has a start and
-  a due date. A phase's end date is the latest due date among its tasks and can't be set or
-  edited directly on the phase (an empty phase has none), and its start date is still set by
-  the user. Editing a task's due date can
-  therefore move the phase end, which prompts to shift dependent phases or extend the project.
-  Moving a whole phase shifts its tasks with it.
-- **2026-10-26 — Projects open as a focus view over the roadmap.** Opening a project zooms its
-  bar into a large panel in the project's colour, with tasks laid out by phase, while the roadmap
-  dims and desaturates behind it (§5.5). This replaces a separate project page.
-- **2026-10-26 — "Groups" are renamed "project phases", and phases escalate in priority.** A
-  phase's priority rises as its end date approaches and the more tasks remain open. The
-  mechanism is still to be decided (§13).
-- **2026-10-29 — Phase 3 built, with two gaps.** Phase escalation is not built (approach still
-  open, §13). Moving a project does not yet move its phases and tasks (open product question:
-  carry them along for pure translations).
 
 ---
 
