@@ -1,21 +1,21 @@
 import { QUADRANT_ACTIONS, QUADRANT_LABELS, QUADRANTS, type Quadrant, type TaskDTO } from "@powerscape/shared";
-import { KanbanSquare } from "lucide-react";
+import { CalendarRange, KanbanSquare } from "lucide-react";
 import { useCallback, useState } from "react";
 import { quadrantCounts } from "../../lib/phaseCanvas";
 import { useCanvas } from "./canvasContext";
 import { QUADRANT_STYLE } from "./TaskBadges";
 import { TaskBurn } from "./TaskBurn";
 
-/** Left to right: Do, Backlog, Delegate, My board, a divider, then Eliminate (the destructive one) last. */
+/** Left to right: Pick Up, Backlog, Delegate, My board (Roadmap on the personal board), a divider, then Eliminate (the destructive one) last. */
 const DOCK_ORDER = [...QUADRANTS.filter((q) => q !== "eliminate"), "board", "divider", "eliminate"] as const;
 
 /**
  * The project's open tasks per Eisenhower quadrant, as a bar floating at the bottom centre of
  * the focus view (it stays put while the canvas scrolls). While a task is dragged the bar lifts
- * and each quadrant becomes a larger drop target showing its action: Do pins the task, Backlog
+ * and each quadrant becomes a larger drop target showing its action: Pick Up takes the task over and pins it, Backlog
  * files it, Delegate asks who takes it over, Eliminate burns it. The keyboard route is the
  * task's menu (Reclassify, which applies to that task only; a drop applies to both sections of a linked sub-tasks card). A fifth target, My board, takes the task off the roadmap onto the
- * user's personal board after a confirmation (the menu's "Move to my board…" is the keyboard route). It sits above the canvas but below the task sheet, menus and dialogs.
+ * user's personal board after a confirmation (the menu's "Move to my board…" is the keyboard route); on the personal board the fifth target is Roadmap, which opens the project and phase picker (the menu's "Move to roadmap…"). It sits above the canvas but below the task sheet, menus and dialogs.
  */
 export function QuadrantDock({ tasks }: { tasks: TaskDTO[] }) {
   const c = useCanvas();
@@ -28,10 +28,14 @@ export function QuadrantDock({ tasks }: { tasks: TaskDTO[] }) {
   const counts = quadrantCounts(tasks);
   const dragging = c.drag?.kind === "task" && c.canEdit;
 
-  const boardTarget = c.personal ? null : (
+  // The fifth target: My board on the roadmap, Roadmap on the personal board (a project and phase picker).
+  const move = c.personal
+    ? { label: "Roadmap", Icon: CalendarRange, title: "Roadmap: pick a project and phase to move the task into", attr: { "data-roadmap-target": true }, run: c.moveToRoadmap }
+    : { label: "My board", Icon: KanbanSquare, title: "My board: move the task to your personal board", attr: { "data-board-target": true }, run: c.moveToBoard };
+  const boardTarget = (
     <div
       key="board"
-      data-board-target
+      {...move.attr}
       onDragOver={(e) => {
         if (!dragging) return;
         e.preventDefault();
@@ -46,16 +50,16 @@ export function QuadrantDock({ tasks }: { tasks: TaskDTO[] }) {
         const task = c.findTask(c.drag.taskId);
         setOver(null);
         c.endDrag();
-        if (task) c.moveToBoard(task);
+        if (task && !(c.personal && task.parentId !== null)) move.run(task);
       }}
-      title="My board: move the task to your personal board"
+      title={move.title}
       className={`flex flex-col items-center justify-center rounded-xl border border-indigo-500/40 bg-indigo-500/10 text-xs font-medium text-indigo-300 transition-all duration-200 motion-reduce:transition-none ${
         dragging ? "min-w-24 border-dashed px-4 py-3 max-sm:min-w-14 max-sm:px-2" : "px-3 py-1.5"
       } ${over === "board" ? "scale-105 ring-2 ring-current" : ""}`}
     >
       <span className="inline-flex items-center gap-1.5">
-        <KanbanSquare size={dragging ? 16 : 13} aria-hidden />
-        <span className="max-sm:sr-only">My board</span>
+        <move.Icon size={dragging ? 16 : 13} aria-hidden />
+        <span className="max-sm:sr-only">{move.label}</span>
       </span>
       {dragging && <span className="mt-0.5 text-[11px] font-semibold tracking-wide uppercase opacity-90 max-sm:hidden">Move</span>}
     </div>

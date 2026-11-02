@@ -1770,6 +1770,30 @@ can collapse or expand every project at once.
 **Deliverable**: Expanded projects on the roadmap show their phases as larger, easier to read bars,
 and one button collapses or expands them all.
 
+### Phase 4.12: Pick Up and a Roadmap target in the dock (short, between Phases 4.11 and 5)
+
+The floating dock's first target is renamed Pick Up and takes the task over, and the personal
+board's dock gets a Roadmap target that mirrors My board.
+
+- [x] Pick Up: the dock's "Do" target (and "Do First" in the card menu's Reclassify, the badge and
+      the toast) is renamed **Pick Up**. Dropping a task on it, or choosing it from the menu, sets
+      the quadrant to Do and reassigns the task's owner to the signed-in user in the same
+      undoable step, so the task is pinned for them. It applies to both tasks of a linked
+      sub-tasks card. A task that is already in Do but owned by someone else is still taken
+      over. The dock's action label reads "Pick up" while dragging and the toast "Picked up
+      “title”". The former owner isn't notified, and the new owner (you) gets no notification
+      for your own action. Moving a task to My board already reassigns it to you, as before
+- [x] Roadmap target: on the personal board the dock's fifth target is **Roadmap**, in the place
+      of My board (which is only offered on the roadmap). Dropping a top-level task on it opens
+      the same project-and-phase picker as "Move to roadmap…" in the card menu and task sheet,
+      and the move is one undoable step. Sub-tasks can't be dropped on it. It is a drop target
+      like My board, so the menu route stays the keyboard alternative
+- [x] Tests: picking a task up sets the quadrant and the owner in one patch and undo restores
+      both; the shared quadrant labels
+
+**Deliverable**: Dropping a task on Pick Up takes it over and pins it, and the personal board's
+dock moves a task to the roadmap through the project and phase picker.
+
 ### Phase 5: Microsoft Entra SSO
 
 - [ ] Register app in Entra (client ID, tenant ID, redirect URI)

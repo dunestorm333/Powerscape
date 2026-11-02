@@ -6,7 +6,7 @@ export type Quadrant = (typeof QUADRANTS)[number];
 export const DEFAULT_QUADRANT: Quadrant = "backlog";
 
 export const QUADRANT_LABELS: Readonly<Record<Quadrant, string>> = {
-  do: "Do First",
+  do: "Pick Up",
   backlog: "Backlog",
   delegate: "Delegate",
   eliminate: "Eliminate",
@@ -14,7 +14,7 @@ export const QUADRANT_LABELS: Readonly<Record<Quadrant, string>> = {
 
 /** What dropping a task on each quadrant does, shown on the dock while a task is dragged. */
 export const QUADRANT_ACTIONS: Readonly<Record<Quadrant, string>> = {
-  do: "Pin",
+  do: "Pick up",
   backlog: "Backlog",
   delegate: "Reassign",
   eliminate: "Burn",

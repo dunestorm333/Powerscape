@@ -280,12 +280,17 @@ export function PhaseCanvas({
       }
     },
     reclassify: (task, quadrant: Quadrant, opts) => {
-      if (quadrant === task.quadrant && !(opts?.linked && task.linkedId !== null)) return;
+      // Pick Up also hands the task to you, so it isn't a no-op for a task that is already in Do but someone else's.
+      const takeOver = quadrant === "do" && task.ownerId !== me.id;
+      if (quadrant === task.quadrant && !takeOver && !(opts?.linked && task.linkedId !== null)) return;
       const both = opts?.linked === true && task.linkedId !== null;
       const linkedInput = both ? { applyToLinked: true } : {};
       const also = both ? " and its linked task" : "";
       if (quadrant === "delegate") setDelegating({ task, linked: both });
-      else if (quadrant === "do") patch(task, { quadrant, ...linkedInput }, `Pinned “${task.title}”${also}`);
+      else if (quadrant === "do") {
+        // Pick Up: the task goes to you and is pinned.
+        patch(task, { quadrant, ownerId: me.id, ...linkedInput }, `Picked up “${task.title}”${also}`);
+      }
       else patch(task, { quadrant, ...linkedInput }, `“${task.title}”${also} ${both ? "are" : "is"} now ${QUADRANT_LABELS[quadrant]}`);
     },
     openTask,

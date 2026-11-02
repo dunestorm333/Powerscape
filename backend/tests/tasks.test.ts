@@ -242,6 +242,20 @@ describe("tasks", () => {
     expect(promoted.quadrantSetAt > "2026-01-06").toBe(true);
   });
 
+  it("picks a task up for a member: quadrant do and the owner in one patch, undone together", async () => {
+    const bob = await createUser(ctx, "bob@example.com");
+    await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/members`, payload: { userId: bob.id, role: "editor" } });
+    const t = (await mkTask(general)).task;
+    const res = await as(ctx, bob.cookie, { method: "PATCH", url: `/api/tasks/${t.id}`, payload: { quadrant: "do", ownerId: bob.id } });
+    expect(res.statusCode).toBe(200);
+    const picked = (res.json() as TaskResultDTO & { batchId: string }).task;
+    expect(picked).toMatchObject({ quadrant: "do", ownerId: bob.id });
+    const batchId = (res.json() as { batchId: string }).batchId;
+    await as(ctx, bob.cookie, { method: "POST", url: `/api/audit/batches/${batchId}/undo` });
+    const back = ctx.db.prepare("SELECT owner_id, eisenhower_quadrant AS q FROM tasks WHERE id = ?").get(t.id);
+    expect(back).toEqual({ owner_id: 1, q: "backlog" });
+  });
+
   it("records completion when a task is done and clears it on reopen", async () => {
     const t = (await mkTask(general)).task;
     const done = ((await (await patch(t.id, { status: "done" })).json()) as TaskResultDTO).task;
