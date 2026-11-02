@@ -656,3 +656,190 @@ describe("undo access for phase dependency changes", () => {
     expect((await undo(added2.batchId, eve.cookie)).statusCode).toBe(404);
   });
 });
+
+describe("whole-chain blocking (Phase 4.8)", () => {
+  const blocked = async (id: number) => (await phase(id)).isBlocked;
+
+  it("blocks a phase on every incomplete phase upstream, through a chain of three or more", async () => {
+    const B = await mkPhase("B", "2030-01-14");
+    const C = await mkPhase("C", "2030-01-21");
+    const D = await mkPhase("D", "2030-01-28");
+    const a1 = (await mkTask(A)).task;
+    await mkTask(B, { status: "done" });
+    const c1 = (await mkTask(C)).task;
+    const d1 = (await mkTask(D)).task;
+    await link(B, A);
+    await link(C, B);
+    await link(D, C);
+
+    expect(await phase(B)).toMatchObject({ isBlocked: true, waitingOn: ["General"] });
+    expect(await phase(C)).toMatchObject({ isBlocked: true, waitingOn: ["General"] });
+    expect(await phase(D)).toMatchObject({ isBlocked: true, waitingOn: ["C", "General"] });
+
+    // A finished middle phase does not unlock anything while the first is still open.
+    expect(await phase(B)).toMatchObject({ isBlocked: true, progress: { done: 1, total: 1 } });
+    expect((await patch(c1.id, { status: "in_progress" })).statusCode).toBe(409);
+    await patch(a1.id, { status: "done" });
+    expect(await blocked(B)).toBe(false);
+    expect(await blocked(C)).toBe(false);
+    expect(await phase(D)).toMatchObject({ isBlocked: true, waitingOn: ["C"] });
+    expect((await patch(d1.id, { status: "in_progress" })).statusCode).toBe(409);
+  });
+
+  it("lists direct phases before indirect ones, and marks which are indirect", async () => {
+    const B = await mkPhase("B", "2030-01-14");
+    const C = await mkPhase("C", "2030-01-21");
+    await mkTask(A);
+    await mkTask(B);
+    await link(B, A);
+    await link(C, B);
+    const c = await phase(C);
+    expect(c.waitingOn).toEqual(["B", "General"]);
+    expect(c.waitingOnIds).toEqual([B, A]);
+    expect(c.waitingOnIndirectIds).toEqual([A]);
+    // Stored links are unchanged: only the direct ones exist.
+    expect(pairs(await list())).toEqual([
+      [A, B],
+      [B, C],
+    ]);
+  });
+
+  it("waits on all chains that converge, and unlocks only when the last one completes", async () => {
+    const B = await mkPhase("B", "2030-01-14");
+    const X = await mkPhase("X", "2030-01-14");
+    const Y = await mkPhase("Y", "2030-01-21");
+    const C = await mkPhase("C", "2030-01-28");
+    const a1 = (await mkTask(A)).task;
+    await mkTask(B, { status: "done" });
+    const x1 = (await mkTask(X)).task;
+    await mkTask(Y, { status: "done" });
+    const c1 = (await mkTask(C)).task;
+    await link(B, A); // chain 1: A -> B -> C
+    await link(C, B);
+    await link(Y, X); // chain 2: X -> Y -> C
+    await link(C, Y);
+    expect((await phase(C)).waitingOn.sort()).toEqual(["General", "X"]);
+
+    unblockCalls.length = 0;
+    await patch(a1.id, { status: "done" });
+    expect(await phase(C)).toMatchObject({ isBlocked: true, waitingOn: ["X"], unblockedAt: null });
+    expect(unblockCalls.filter((c) => c[1].includes(C))).toEqual([]);
+
+    const last = (await (await patch(x1.id, { status: "done" })).json()) as TaskResultDTO;
+    expect(last.phases.find((p) => p.id === C)).toMatchObject({ isBlocked: false, unblockedAt: expect.any(String) });
+    expect(unblockCalls.filter((c) => c[1].includes(C))).toHaveLength(1);
+    expect((await patch(c1.id, { status: "in_progress" })).statusCode).toBe(200);
+  });
+
+  it("an empty middle phase does not let a phase skip the chain", async () => {
+    const B = await mkPhase("B", "2030-01-14");
+    const C = await mkPhase("C", "2030-01-21");
+    const a1 = (await mkTask(A)).task;
+    const c1 = (await mkTask(C)).task;
+    await link(B, A);
+    await link(C, B);
+    // B is empty but blocked by A, so it is not complete for C.
+    expect(await phase(B)).toMatchObject({ isBlocked: true, waitingOn: ["General"] });
+    expect(await phase(C)).toMatchObject({ isBlocked: true, waitingOn: ["General"] });
+    expect((await patch(c1.id, { status: "in_progress" })).statusCode).toBe(409);
+
+    await patch(a1.id, { status: "done" });
+    expect(await blocked(B)).toBe(false);
+    expect(await blocked(C)).toBe(false);
+
+    // Unblocked and empty, it counts as complete for its successors.
+    const D = await mkPhase("D", "2030-01-28");
+    const E = await mkPhase("E", "2030-02-04");
+    await link(E, D);
+    expect(await blocked(E)).toBe(false);
+  });
+
+  it("handles a diamond: the join waits on the root through both arms, and unlocks once", async () => {
+    const L = await mkPhase("L", "2030-01-14");
+    const R = await mkPhase("R", "2030-01-14");
+    const J = await mkPhase("J", "2030-01-21");
+    const a1 = (await mkTask(A)).task;
+    await mkTask(L, { status: "done" });
+    await mkTask(R, { status: "done" });
+    await mkTask(J);
+    await link(L, A);
+    await link(R, A);
+    await link(J, L);
+    await link(J, R);
+    const j = await phase(J);
+    // The finished arms don't block; the open root does, and is listed once despite two paths.
+    expect(j.waitingOn).toEqual(["General"]);
+    expect(j.waitingOnIndirectIds).toEqual([A]);
+
+    unblockCalls.length = 0;
+    expect(await phase(J)).toMatchObject({ isBlocked: true, waitingOn: ["General"] });
+    await patch(a1.id, { status: "done" });
+    expect(await phase(J)).toMatchObject({ isBlocked: false, unblockedAt: expect.any(String) });
+    expect(unblockCalls.flatMap((c) => c[1]).filter((id) => id === J)).toHaveLength(1);
+  });
+
+  it("re-blocks every downstream phase when an upstream task is reopened or added; started work stays", async () => {
+    const B = await mkPhase("B", "2030-01-14");
+    const C = await mkPhase("C", "2030-01-21");
+    const a1 = (await mkTask(A, { status: "done" })).task;
+    await mkTask(B, { status: "done" });
+    await link(B, A);
+    await link(C, B);
+    const waiting = (await mkTask(C)).task;
+    const working = (await mkTask(C, { status: "in_progress" })).task;
+    expect(await blocked(C)).toBe(false);
+
+    const reopened = (await (await patch(a1.id, { status: "todo" })).json()) as TaskResultDTO;
+    expect(reopened.phases.find((p) => p.id === C)).toMatchObject({ isBlocked: true, waitingOn: ["General"], unblockedAt: null });
+    expect(await task(waiting.id)).toMatchObject({ status: "todo" });
+    expect(await task(working.id)).toMatchObject({ status: "in_progress" });
+    expect((await patch(waiting.id, { status: "in_progress" })).statusCode).toBe(409);
+    expect((await patch(working.id, { status: "review" })).statusCode).toBe(200);
+
+    await patch(a1.id, { status: "done" });
+    expect(await blocked(C)).toBe(false);
+    const added = await mkTask(A);
+    expect(added.phases.find((p) => p.id === C)).toMatchObject({ isBlocked: true });
+    expect(await blocked(B)).toBe(true);
+  });
+
+  it("re-blocks from a reopened sub-task, including the Done to Review revert of its parent", async () => {
+    const B = await mkPhase("B", "2030-01-14");
+    const C = await mkPhase("C", "2030-01-21");
+    const parent = (await mkTask(A)).task;
+    const sub = (await mkTask(A, { parentId: parent.id })).task;
+    await patch(sub.id, { status: "done" });
+    await patch(parent.id, { status: "done" });
+    await mkTask(B, { status: "done" });
+    await link(B, A);
+    await link(C, B);
+    await mkTask(C);
+    expect(await blocked(C)).toBe(false);
+
+    await patch(sub.id, { status: "todo" });
+    expect(await task(parent.id)).toMatchObject({ status: "review" });
+    expect(await phase(C)).toMatchObject({ isBlocked: true, waitingOn: ["General"] });
+  });
+
+  it("undo of the unlocking step blocks the whole chain again", async () => {
+    const B = await mkPhase("B", "2030-01-14");
+    const C = await mkPhase("C", "2030-01-21");
+    const a1 = (await mkTask(A)).task;
+    await mkTask(C);
+    await link(B, A);
+    await link(C, B);
+    const done = (await (await patch(a1.id, { status: "done" })).json()) as TaskResultDTO;
+    expect(await blocked(C)).toBe(false);
+    expect((await undo(done.batchId)).statusCode).toBe(200);
+    expect(await phase(C)).toMatchObject({ isBlocked: true, unblockedAt: null });
+  });
+
+  it("does not affect the personal board, which has no phase dependencies", async () => {
+    const board = (await as(ctx, ctx.admin, { method: "GET", url: "/api/personal-project" })).json() as { id: number };
+    const phases = (await list(board.id)).phases;
+    expect(phases.length).toBeGreaterThan(0);
+    for (const p of phases) expect(p).toMatchObject({ isBlocked: false, waitingOn: [], waitingOnIds: [] });
+    const t = (await mkTask(phases[0]!.id, { status: "in_progress" }, board.id)).task;
+    expect(t.status).toBe("in_progress");
+  });
+});

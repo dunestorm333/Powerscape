@@ -28,7 +28,10 @@ function PhaseLink({ phase, className = "" }: { phase: PhaseDTO; className?: str
 export function PhaseDependencies({ phase }: { phase: PhaseDTO }) {
   const c = useCanvas();
   const { predecessors, successors } = phaseLinks(phase.id, c.phases, c.dependencies);
-  const waiting = predecessors.filter((p) => !p.complete);
+  // Every incomplete upstream phase, direct ones first (the server's order), indirect ones marked.
+  const waiting = phase.waitingOnIds
+    .map((id) => ({ id, phase: c.phases.find((p) => p.id === id), indirect: phase.waitingOnIndirectIds.includes(id) }))
+    .filter((w): w is { id: number; phase: PhaseDTO; indirect: boolean } => w.phase !== undefined);
   const allOptions = c.canEdit ? predecessorOptions(phase.id, c.phases, c.dependencies) : [];
   // Offered only when one can be chosen; unavailable ones are listed disabled with the reason.
   const options = allOptions.some((o) => o.disabledReason === null) ? allOptions : [];
@@ -42,11 +45,12 @@ export function PhaseDependencies({ phase }: { phase: PhaseDTO }) {
           <Lock size={12} className="mt-0.5 shrink-0" aria-hidden />
           <span className="min-w-0">
             <span className="font-semibold">Waiting on</span>{" "}
-            {waiting.length > 0
+            {waiting.length === phase.waitingOnIds.length
               ? waiting.map((w, i) => (
-                  <span key={w.dependencyId}>
+                  <span key={w.id}>
                     {i > 0 && ", "}
                     <PhaseLink phase={w.phase} />
+                    {w.indirect && <span className="text-amber-300/70"> (indirect)</span>}
                   </span>
                 ))
               : phase.waitingOn.join(", ")}

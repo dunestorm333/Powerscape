@@ -26,10 +26,14 @@ export interface PhaseDTO {
   endDate: ISODate | null;
   unblockedAt: string | null;
   progress: Progress;
-  /** True while any predecessor phase is incomplete. */
+  /** True while any phase upstream of this one (directly or through other phases) is incomplete. */
   isBlocked: boolean;
-  /** Names of the incomplete predecessor phases ("Waiting on: ..."). */
+  /** Names of the incomplete upstream phases ("Waiting on: ..."), direct predecessors first. */
   waitingOn: string[];
+  /** Ids of the same phases, in the same order. */
+  waitingOnIds: number[];
+  /** Which of `waitingOnIds` are indirect (upstream of a predecessor, not linked directly). */
+  waitingOnIndirectIds: number[];
   isBehind: boolean;
   createdAt: string;
   updatedAt: string;

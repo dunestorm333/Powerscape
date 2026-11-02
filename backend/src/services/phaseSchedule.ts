@@ -1,5 +1,6 @@
 import {
   defaultCalendar,
+  incompleteUpstream,
   shiftDependentPhases,
   type PhaseDTO,
   type PhaseDateChange,
@@ -62,15 +63,17 @@ export function loadPhaseDependencies(db: DB, projectId: number): (PhaseDependen
   ).map((d) => ({ id: d.id, sourcePhaseId: d.source_phase_id, targetPhaseId: d.target_phase_id }));
 }
 
-/** Phase id -> blocked (some finish -> start predecessor still has an open task). */
+/** Phase id -> blocked (some phase upstream, through any number of links, still has an open task). */
 export function blockedPhases(db: DB, projectId: number): Map<number, boolean> {
   const incomplete = new Set(
     db.prepare("SELECT DISTINCT phase_id FROM tasks WHERE project_id = ? AND status <> 'done'").pluck().all(projectId) as number[],
   );
   const ids = db.prepare("SELECT id FROM project_phases WHERE project_id = ?").pluck().all(projectId) as number[];
   const blocked = new Map(ids.map((id) => [id, false]));
-  for (const d of loadPhaseDependencies(db, projectId)) {
-    if (incomplete.has(d.sourcePhaseId)) blocked.set(d.targetPhaseId, true);
+  const complete = new Map(ids.map((id) => [id, !incomplete.has(id)]));
+  const deps = loadPhaseDependencies(db, projectId);
+  for (const id of new Set(deps.map((d) => d.targetPhaseId))) {
+    if (incompleteUpstream(id, deps, complete).length > 0) blocked.set(id, true);
   }
   return blocked;
 }

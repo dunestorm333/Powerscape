@@ -38,6 +38,8 @@ function phase(id: number, overrides: Partial<PhaseDTO> = {}): PhaseDTO {
     progress: { done: 0, total: 0, percent: null },
     isBlocked: false,
     waitingOn: [],
+    waitingOnIds: [],
+    waitingOnIndirectIds: [],
     isBehind: false,
     createdAt: "",
     updatedAt: "",

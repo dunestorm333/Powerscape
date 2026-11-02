@@ -4,6 +4,7 @@ import {
   DEFAULT_PHASE_WORKING_DAYS,
   defaultPhaseDates,
   isPhaseBehind,
+  incompleteUpstream,
   isPhaseComplete,
   phaseCreateSchema,
   phaseProgress,
@@ -165,17 +166,18 @@ function loadDependencies(db: DB, projectId: number): PhaseDependencyDTO[] {
   ).map((d) => ({ id: d.id, sourcePhaseId: d.source_phase_id, targetPhaseId: d.target_phase_id }));
 }
 
-/** Names of the incomplete predecessor phases of `phaseId`. */
+/** The incomplete phases upstream of `phaseId` (whole chain, direct ones first), for "Waiting on". */
 export function waitingOn(
   phaseId: number,
   dependencies: readonly PhaseDependencyDTO[],
   phases: ReadonlyMap<number, { name: string; complete: boolean }>,
-): string[] {
-  return dependencies
-    .filter((d) => d.targetPhaseId === phaseId)
-    .map((d) => phases.get(d.sourcePhaseId))
-    .filter((p): p is { name: string; complete: boolean } => p !== undefined && !p.complete)
-    .map((p) => p.name);
+): { ids: number[]; names: string[]; indirectIds: number[] } {
+  const up = incompleteUpstream(phaseId, dependencies, new Map([...phases].map(([id, p]) => [id, p.complete])));
+  return {
+    ids: up.map((u) => u.phaseId),
+    names: up.map((u) => phases.get(u.phaseId)!.name),
+    indirectIds: up.filter((u) => !u.direct).map((u) => u.phaseId),
+  };
 }
 
 /** Tag ids per task, sorted, in one query (no entry for untagged tasks). */
@@ -275,8 +277,10 @@ export function loadPhaseList(db: DB, projectId: number): PhaseListDTO {
       endDate: personal ? null : p.end_date,
       unblockedAt: p.unblocked_at,
       progress,
-      isBlocked: waiting.length > 0,
-      waitingOn: waiting,
+      isBlocked: waiting.ids.length > 0,
+      waitingOn: waiting.names,
+      waitingOnIds: waiting.ids,
+      waitingOnIndirectIds: waiting.indirectIds,
       isBehind: personal ? false : isPhaseBehind({ startDate: p.start_date, endDate: p.end_date }, progress, today, cal),
       createdAt: p.created_at,
       updatedAt: p.updated_at,

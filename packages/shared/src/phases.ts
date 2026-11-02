@@ -34,6 +34,35 @@ export function isPhaseComplete(progress: Pick<Progress, "done" | "total">): boo
   return progress.done === progress.total;
 }
 
+/**
+ * The incomplete phases upstream of `phaseId`, following dependencies all the way back
+ * (whole-chain blocking, Phase 4.8). Direct predecessors come first, then indirect ones, each
+ * group in nearest-first order. A phase is "incomplete" when it has an open task, so an empty
+ * phase never blocks by itself, and it blocks the phases after it only through its own upstream
+ * (an empty phase can't be used to skip the chain).
+ */
+export function incompleteUpstream(
+  phaseId: PhaseId,
+  dependencies: readonly { sourcePhaseId: PhaseId; targetPhaseId: PhaseId }[],
+  complete: ReadonlyMap<PhaseId, boolean>,
+): { phaseId: PhaseId; direct: boolean }[] {
+  const direct = new Set(dependencies.filter((d) => d.targetPhaseId === phaseId).map((d) => d.sourcePhaseId));
+  const seen = new Set<PhaseId>([phaseId]);
+  const out: { phaseId: PhaseId; direct: boolean }[] = [];
+  let frontier = [...direct];
+  while (frontier.length > 0) {
+    const next: PhaseId[] = [];
+    for (const id of frontier) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (complete.get(id) === false) out.push({ phaseId: id, direct: direct.has(id) });
+      for (const d of dependencies) if (d.targetPhaseId === id) next.push(d.sourcePhaseId);
+    }
+    frontier = next;
+  }
+  return out.sort((a, b) => Number(b.direct) - Number(a.direct));
+}
+
 /** A new phase lasts this many working days unless given an end date. */
 export const DEFAULT_PHASE_WORKING_DAYS = 10;
 

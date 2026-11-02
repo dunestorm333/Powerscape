@@ -4,6 +4,7 @@ import {
   defaultPhaseDates,
   isPhaseBehind,
   earliestPhaseStart,
+  incompleteUpstream,
   isPhaseComplete,
   phaseProgress,
   previewPhaseMove,
@@ -363,5 +364,23 @@ describe("previewPhaseSchedule", () => {
     expect(phaseScheduleSchema.safeParse({ phases: [{ ...ok, endDate: "2026-01-04" }] }).success).toBe(false);
     expect(phaseScheduleSchema.safeParse({ phases: [ok, ok] }).success).toBe(false);
     expect(phaseScheduleSchema.safeParse({ phases: [{ ...ok, name: "x" }] }).success).toBe(false);
+  });
+});
+
+describe("incompleteUpstream (whole-chain blocking)", () => {
+  const dep = (s: number, t: number) => ({ sourcePhaseId: s, targetPhaseId: t });
+  const done = (...ids: number[]) => new Map([1, 2, 3, 4].map((id) => [id, ids.includes(id)]));
+  it("lists direct predecessors before indirect ones, each once", () => {
+    // 1 -> 2 -> 4 and 1 -> 3 -> 4 (a diamond): 1 is reached twice but listed once, after 2 and 3.
+    const deps = [dep(1, 2), dep(2, 4), dep(1, 3), dep(3, 4)];
+    expect(incompleteUpstream(4, deps, done())).toEqual([
+      { phaseId: 2, direct: true },
+      { phaseId: 3, direct: true },
+      { phaseId: 1, direct: false },
+    ]);
+  });
+  it("passes through complete phases to the open ones behind them", () => {
+    expect(incompleteUpstream(3, [dep(1, 2), dep(2, 3)], done(2))).toEqual([{ phaseId: 1, direct: false }]);
+    expect(incompleteUpstream(3, [dep(1, 2), dep(2, 3)], done(1, 2))).toEqual([]);
   });
 });
