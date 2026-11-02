@@ -5,7 +5,7 @@ import {
   type TaskDTO,
   type TaskUpdateInput,
 } from "@powerscape/shared";
-import { Copy, Layers, Layers2, Lock, Pin, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Layers, Layers2, Lock, Pin, Trash2, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useWriteToast } from "../../queries/usePhases";
@@ -171,6 +171,7 @@ function TaskSheetBody({
   const parent = task.parentId === null ? undefined : c.findTask(task.parentId);
   const owner = c.ownerName(task.ownerId);
   // Pinned for you: in Do and yours (the sidebar's Pinned list).
+  const position = c.cardPosition(task);
   const pinnedForMe = task.quadrant === "do" && task.ownerId === me.id;
 
   async function submit(e: FormEvent) {
@@ -343,6 +344,24 @@ function TaskSheetBody({
             <ErrorText error={setTags.error} />
           </div>
         </fieldset>
+
+        {c.canEdit && (
+          <section aria-label="Task actions" className="flex flex-wrap items-center gap-2 border-t border-zinc-800 pt-4">
+            {task.parentId === null && (
+              <>
+                <Button onClick={() => c.moveTask(task, task.phaseId, position.index - 1)} disabled={position.index <= 0}>
+                  <ArrowUp size={14} aria-hidden /> Move up
+                </Button>
+                <Button onClick={() => c.moveTask(task, task.phaseId, position.index + 1)} disabled={position.index < 0 || position.index >= position.count - 1}>
+                  <ArrowDown size={14} aria-hidden /> Move down
+                </Button>
+              </>
+            )}
+            <Button variant="danger" className="ml-auto" onClick={() => c.deleteTask(task, { onDeleted: onClose })} disabled={busy}>
+              <Trash2 size={14} aria-hidden /> Delete task
+            </Button>
+          </section>
+        )}
 
         {!c.personal && <TaskSubscribers task={task} canEdit={c.canEdit} people={c.owners} projectOwnerId={projectOwnerId} />}
       </div>

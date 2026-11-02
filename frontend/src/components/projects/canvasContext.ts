@@ -44,6 +44,8 @@ export interface CanvasApi {
   setStatus: (task: TaskDTO, status: TaskStatus) => void;
   /** Moves a task (its whole card) to `index` among the other cards on screen in `phaseId`. */
   moveTask: (task: TaskDTO, phaseId: number, index: number) => void;
+  /** Where the task's card sits among the cards shown in its phase (index -1 when filtered out), for Move up / Move down. */
+  cardPosition: (task: TaskDTO) => { index: number; count: number };
   /** Reclassifies a task; `linked` (a dock drop) applies the quadrant to both sections of a linked sub-tasks card. */
   reclassify: (task: TaskDTO, quadrant: Quadrant, opts?: { linked?: boolean }) => void;
   /** Opens the "Move to your board?" confirmation for a task. */
@@ -63,7 +65,7 @@ export interface CanvasApi {
   /** Opens the task detail sheet. */
   openTask: (task: TaskDTO) => void;
   /** Deletes after a confirmation, unless `confirmed`; `onFailed` runs if it could not be deleted. */
-  deleteTask: (task: TaskDTO, opts?: { confirmed?: boolean; onFailed?: () => void }) => void;
+  deleteTask: (task: TaskDTO, opts?: { confirmed?: boolean; onFailed?: () => void; onDeleted?: () => void }) => void;
   /** Resolves "cancelled" when the user backs out of the shift confirmation. */
   createTask: (input: TaskCreateInput) => Promise<ShiftOutcome>;
   renamePhase: (phase: PhaseDTO, name: string) => void;

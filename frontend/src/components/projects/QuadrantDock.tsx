@@ -1,30 +1,24 @@
 import { QUADRANT_ACTIONS, QUADRANT_LABELS, QUADRANTS, type Quadrant, type TaskDTO } from "@powerscape/shared";
-import { CalendarRange, KanbanSquare } from "lucide-react";
-import { useCallback, useState } from "react";
+import { CalendarRange, KanbanSquare, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { quadrantCounts } from "../../lib/phaseCanvas";
 import { useCanvas } from "./canvasContext";
 import { QUADRANT_STYLE } from "./TaskBadges";
-import { TaskBurn } from "./TaskBurn";
 
-/** Left to right: Pick Up, Backlog, Delegate, My board (Roadmap on the personal board), a divider, then Eliminate (the destructive one) last. */
-const DOCK_ORDER = [...QUADRANTS.filter((q) => q !== "eliminate"), "board", "divider", "eliminate"] as const;
+/** Left to right: Pick Up, Backlog, Delegate, My board (Roadmap on the personal board), a divider, then Delete Task (the destructive one) last. */
+const DOCK_ORDER = [...QUADRANTS.filter((q) => q !== "eliminate"), "board", "divider", "delete"] as const;
 
 /**
  * The project's open tasks per Eisenhower quadrant, as a bar floating at the bottom centre of
  * the focus view (it stays put while the canvas scrolls). While a task is dragged the bar lifts
  * and each quadrant becomes a larger drop target showing its action: Pick Up takes the task over and pins it, Backlog
- * files it, Delegate asks who takes it over, Eliminate burns it. The keyboard route is the
+ * files it, Delegate asks who takes it over, Delete Task deletes it (after a confirmation, with an Undo toast). The keyboard route is the
  * task's menu (Reclassify, which applies to that task only; a drop applies to both sections of a linked sub-tasks card). A fifth target, My board, takes the task off the roadmap onto the
  * user's personal board after a confirmation (the menu's "Move to my board…" is the keyboard route); on the personal board the fifth target is Roadmap, which opens the project and phase picker (the menu's "Move to roadmap…"). It sits above the canvas but below the task sheet, menus and dialogs.
  */
 export function QuadrantDock({ tasks }: { tasks: TaskDTO[] }) {
   const c = useCanvas();
-  const [over, setOver] = useState<Quadrant | "board" | null>(null);
-  const [burn, setBurn] = useState<{ task: TaskDTO; row: HTMLElement; card: DOMRect; chipEl: Element } | null>(null);
-  const burned = useCallback(() => {
-    if (burn) c.deleteTask(burn.task, { confirmed: true, onFailed: () => (burn.row.style.visibility = "") });
-    setBurn(null);
-  }, [burn, c]);
+  const [over, setOver] = useState<Quadrant | "board" | "delete" | null>(null);
   const counts = quadrantCounts(tasks);
   const dragging = c.drag?.kind === "task" && c.canEdit;
 
@@ -65,6 +59,39 @@ export function QuadrantDock({ tasks }: { tasks: TaskDTO[] }) {
     </div>
   );
 
+  const deleteTarget = (
+    <div
+      key="delete"
+      data-delete-target
+      onDragOver={(e) => {
+        if (!dragging) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        if (over !== "delete") setOver("delete");
+        if (c.drop) c.setDrop(null);
+      }}
+      onDragLeave={() => setOver((o) => (o === "delete" ? null : o))}
+      onDrop={(e) => {
+        if (c.drag?.kind !== "task") return;
+        e.preventDefault();
+        const task = c.findTask(c.drag.taskId);
+        setOver(null);
+        c.endDrag();
+        if (task) c.deleteTask(task);
+      }}
+      title="Delete Task: drop a task here to delete it"
+      className={`flex flex-col items-center justify-center rounded-xl border border-zinc-500/40 bg-zinc-500/10 text-xs font-medium text-zinc-300 transition-all duration-200 motion-reduce:transition-none ${
+        dragging ? "min-w-24 border-dashed px-4 py-3 max-sm:min-w-14 max-sm:px-2" : "px-3 py-1.5"
+      } ${over === "delete" ? "scale-105 ring-2 ring-current" : ""}`}
+    >
+      <span className="inline-flex items-center gap-1.5">
+        <Trash2 size={dragging ? 16 : 13} aria-hidden />
+        <span className="max-sm:sr-only">Delete Task</span>
+      </span>
+      {dragging && <span className="mt-0.5 text-[11px] font-semibold tracking-wide uppercase opacity-90 max-sm:hidden">Delete</span>}
+    </div>
+  );
+
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-4 z-[15] flex justify-center px-3">
       <div
@@ -76,6 +103,7 @@ export function QuadrantDock({ tasks }: { tasks: TaskDTO[] }) {
       >
         {DOCK_ORDER.map((entry) => {
           if (entry === "board") return boardTarget;
+          if (entry === "delete") return deleteTarget;
           if (entry === "divider") return <div key="divider" role="separator" aria-orientation="vertical" className="mx-0.5 w-px self-stretch bg-zinc-700" />;
           const q = entry;
           const style = QUADRANT_STYLE[q];
@@ -96,17 +124,6 @@ export function QuadrantDock({ tasks }: { tasks: TaskDTO[] }) {
                 if (c.drag?.kind !== "task") return;
                 e.preventDefault();
                 const task = c.findTask(c.drag.taskId);
-                // Eliminating a task sets it alight, from where its card sits. A linked sub-tasks card is
-                // reclassified as a whole instead: burning deletes one task only.
-                const row = document.querySelector<HTMLElement>(`[data-task-row="${c.drag.taskId}"]`);
-                if (q === "eliminate" && task && row && task.linkedId === null) {
-                  // The row stands in the fire's place, hidden until the task is deleted.
-                  setBurn({ task, row, card: row.getBoundingClientRect(), chipEl: e.currentTarget });
-                  row.style.visibility = "hidden";
-                  setOver(null);
-                  c.endDrag();
-                  return;
-                }
                 setOver(null);
                 c.endDrag();
                 // A card dropped on a target applies it to both sections of a linked sub-tasks card.
@@ -127,7 +144,6 @@ export function QuadrantDock({ tasks }: { tasks: TaskDTO[] }) {
           );
         })}
       </div>
-      {burn && <TaskBurn card={burn.card} chipEl={burn.chipEl} onDone={burned} />}
     </div>
   );
 }

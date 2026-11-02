@@ -564,6 +564,10 @@ migrations in the same folder, applied automatically at startup.
 
 ### 5.2 Interaction Design
 
+**Rule: task actions in both places.** Every action in a task card's context menu ("..." on the
+card) must also exist in the task's focus view, the task sheet (apart from "Open…" itself), and
+a new action is added to both together. This is also written in `CLAUDE.md`.
+
 #### Opening a Project (focus view, detailed in §5.5)
 
 ```
@@ -1803,6 +1807,15 @@ more prominent home.
       clicking it unpins: the task goes back to Backlog and keeps its owner. On a linked
       sub-tasks card each section has its own pin and acts only on that task. Sub-tasks have no
       pin
+- [x] Delete Task target: the dock's last target is renamed **Delete Task** (it was Eliminate)
+      and loses its burning effect. Dropping a task on it asks for the usual confirmation, then
+      deletes the task with the Undo toast, and it shows no count. The Eliminate quadrant itself
+      is unchanged: it can still be chosen in a task's Reclassify menu and the task sheet's
+      Quadrant field, where it is not a delete
+- [x] Task sheet has every card-menu action: besides Duplicate, Create linked sub-tasks, Move to
+      my board, the pin and the Quadrant and Phase fields it already had, the sheet gets Move up,
+      Move down (top-level tasks, among the cards shown in the phase) and Delete task, which asks
+      to confirm and closes the sheet once deleted
 - [x] Tests: picking a task up sets the quadrant and the owner in one patch and undo restores
       both; the shared quadrant labels
 

@@ -263,6 +263,10 @@ export function PhaseCanvas({
     setStatus: (task, status) => {
       if (status !== task.status) patch(task, { status }, null);
     },
+    cardPosition: (task) => {
+      const cards = shown.visible.get(task.phaseId) ?? [];
+      return { index: cards.findIndex((card) => card.tasks.some((t) => t.id === task.id)), count: cards.length };
+    },
     moveTask: (task, phaseId, index) => {
       // `index` counts the cards on screen; with filters on, translate it to the full card order,
       // then to the API's index among the phase's tasks (a linked sub-tasks card holds two).
@@ -318,6 +322,7 @@ export function PhaseCanvas({
       deleteTask.mutate(task.id, {
         onSuccess: (result) => {
           writeToast(`Deleted “${task.title}”`, result);
+          opts?.onDeleted?.();
           // The row (and its focused menu button) is gone: keep focus in its phase, not on the panel.
           if (!document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected ||
             document.activeElement.getAttribute("role") === "dialog") {
