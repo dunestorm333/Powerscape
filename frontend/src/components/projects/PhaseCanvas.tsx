@@ -432,45 +432,50 @@ export function PhaseCanvas({
       <div className="flex h-full min-h-0">
       <div className="relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col">
         <div data-filter-bounds className="shrink-0 space-y-3 px-6 pt-4 pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
+          {/* One row: the filters take the room the buttons leave (chips overflow into lists); the buttons sit at the right and drop their labels when the canvas is narrow. */}
+          <div className="@container">
+            <div className="flex items-start gap-3">
               <KanbanFilters
                 value={filters}
                 onChange={onFiltersChange}
                 members={personal ? undefined : owners}
                 addMember={!personal && project.myRole === "admin" && project.status !== "archived" ? { projectId, memberIds: detail.members.map((m) => m.userId) } : undefined}
               />
-              {parentIds.length > 0 && (
-                <Button
-                  variant="ghost"
-                  aria-pressed={allCollapsed}
-                  onClick={() => setCollapsedSubtasks(allCollapsed ? new Set() : new Set(parentIds))}
-                >
-                  {allCollapsed ? <ChevronsUpDown size={14} aria-hidden /> : <ChevronsDownUp size={14} aria-hidden />}
-                  {allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}
-                </Button>
-              )}
-            </div>
-            {canEdit && (
-              <div className="flex items-center gap-2">
-                {!personal && (
-                  <Button variant="ghost" onClick={() => setScheduling(true)}>
-                    <CalendarRange size={14} aria-hidden /> Schedule
+              <div className="flex h-[34px] shrink-0 items-center gap-1">
+                {parentIds.length > 0 && (
+                  <Button
+                    variant="ghost"
+                    aria-pressed={allCollapsed}
+                    aria-label={allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}
+                    title={allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}
+                    onClick={() => setCollapsedSubtasks(allCollapsed ? new Set() : new Set(parentIds))}
+                  >
+                    {allCollapsed ? <ChevronsUpDown size={14} aria-hidden /> : <ChevronsDownUp size={14} aria-hidden />}
+                    <span className="hidden @min-[1100px]:inline">{allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}</span>
                   </Button>
                 )}
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setAddingPhase(true);
-                  requestAnimationFrame(() =>
-                    scrollRef.current?.scrollTo({ left: scrollRef.current.scrollWidth, behavior: "smooth" }),
-                  );
-                }}
-              >
-                <Plus size={14} /> Add phase
-              </Button>
+                {canEdit && !personal && (
+                  <Button variant="ghost" aria-label="Schedule" title="Schedule" onClick={() => setScheduling(true)}>
+                    <CalendarRange size={14} aria-hidden />
+                    <span className="hidden @min-[900px]:inline">Schedule</span>
+                  </Button>
+                )}
+                {canEdit && (
+                  <Button
+                    variant="ghost"
+                    aria-label="Add phase"
+                    title="Add phase"
+                    onClick={() => {
+                      setAddingPhase(true);
+                      requestAnimationFrame(() => scrollRef.current?.scrollTo({ left: scrollRef.current.scrollWidth, behavior: "smooth" }));
+                    }}
+                  >
+                    <Plus size={14} aria-hidden />
+                    <span className="hidden @min-[900px]:inline">Add phase</span>
+                  </Button>
+                )}
               </div>
-            )}
+            </div>
           </div>
           {!personal && (
             <PhaseRuler
@@ -609,3 +614,4 @@ export function PhaseCanvas({
     </CanvasContext.Provider>
   );
 }
+

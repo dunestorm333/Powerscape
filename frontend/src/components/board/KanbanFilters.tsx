@@ -88,7 +88,7 @@ function ChipSection({ label, chips, hidden, draggable, action }: { label: strin
   if (chips.length === 0 && !action) return null;
   return (
     <div role="group" aria-label={label} className="flex items-center whitespace-nowrap">
-      <span className="px-2 text-xs text-zinc-500">{label}</span>
+      <span className="px-2 text-xs text-zinc-500 @max-[640px]:hidden">{label}</span>
       {shown.map((c) => (
         <ChipButton key={c.id} chip={c} draggable={draggable} />
       ))}
@@ -185,19 +185,19 @@ export function KanbanFilters({
   const completionRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(NONE);
-  const layoutKey = [...tagChips, ...memberChips].map((c) => `${c.key}:${c.name}:${c.on ? 1 : 0}`).join("|");
+  const layoutKey = `${hasActiveFilters(value)}|` + [...tagChips, ...memberChips].map((c) => `${c.key}:${c.name}:${c.on ? 1 : 0}`).join("|");
   useLayoutEffect(() => {
     const root = rootRef.current;
     const measure = measureRef.current;
     const completion = completionRef.current;
-    const bounds = root?.closest<HTMLElement>("[data-filter-bounds]") ?? root?.parentElement;
-    if (!root || !measure || !completion || !bounds) return;
+    if (!root || !measure || !completion) return;
     const fit = () => {
       const pill = measure.firstElementChild as HTMLElement | null;
       if (!pill) return;
-      const style = getComputedStyle(bounds);
-      // The pill wraps onto its own row when it doesn't fit beside the completion toggle, so the whole row is what it may fill.
-      const avail = bounds.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      // The bar is one row: the pill gets what the completion toggle and the clear button leave.
+      const gap = parseFloat(getComputedStyle(root).columnGap) || 0;
+      const clear = root.querySelector<HTMLElement>("[data-clear-filters]");
+      const avail = root.clientWidth - completion.offsetWidth - gap - (clear ? clear.offsetWidth + gap : 0);
       const widths = new Map<string, number>();
       measure.querySelectorAll<HTMLElement>("[data-chip]").forEach((el) => widths.set(el.dataset.chip!, el.offsetWidth + 4));
       const sections = [tagChips, memberChips].map((chips) => chips.map((c) => c.key));
@@ -207,22 +207,28 @@ export function KanbanFilters({
         [...widths.values()].reduce((a, b) => a + b, 0) +
         shown.flat().reduce((a, k) => a + (widths.get(k) ?? 0), 0) +
         shown.filter((k, i) => k.length < sections[i]!.length).length * OVERFLOW_BUTTON;
-      const shown = sections.map((keys) => [...keys]);
-      while (cost(shown) > avail) {
-        // Take a chip from the end of the section with the most that can go.
-        const removable = shown.map((keys) => keys.filter((k) => !on.has(k)));
-        const i = removable.reduce((best, r, j) => (r.length > removable[best]!.length ? j : best), 0);
-        const last = removable[i]!.at(-1);
-        if (last === undefined) break;
-        shown[i] = shown[i]!.filter((k) => k !== last);
-      }
+      // Drops chips from the end of the section with the most that can go, until the pill fits `room`.
+      const reduce = (room: number) => {
+        const shown = sections.map((keys) => [...keys]);
+        while (cost(shown) > room) {
+          const removable = shown.map((keys) => keys.filter((k) => !on.has(k)));
+          const i = removable.reduce((best, r, j) => (r.length > removable[best]!.length ? j : best), 0);
+          const last = removable[i]!.at(-1);
+          if (last === undefined) break;
+          shown[i] = shown[i]!.filter((k) => k !== last);
+        }
+        return { shown, fits: cost(shown) <= room };
+      };
+      // Beside the completion toggle if it can; on a row of its own (the whole bar's width) only when even the emptiest pill won't fit there.
+      let { shown, fits } = reduce(avail);
+      if (!fits) ({ shown } = reduce(root.clientWidth - (clear ? clear.offsetWidth + gap : 0)));
       const keep = new Set(shown.flat());
       const next = new Set(sections.flat().filter((k) => !keep.has(k)));
       setHidden((prev) => (prev.size === next.size && [...next].every((k) => prev.has(k)) ? prev : next));
     };
     fit();
     const observer = new ResizeObserver(fit);
-    observer.observe(bounds);
+    observer.observe(root);
     observer.observe(completion);
     return () => observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -243,8 +249,8 @@ export function KanbanFilters({
   );
 
   return (
-    <div ref={rootRef} role="search" aria-label="Filter tasks" className="relative flex flex-wrap items-center gap-x-6 gap-y-2">
-      <div ref={completionRef} role="group" aria-label="Completion" className="inline-flex rounded-full border border-zinc-700 bg-zinc-950/60 p-1">
+    <div ref={rootRef} role="search" aria-label="Filter tasks" className="relative flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
+      <div ref={completionRef} role="group" aria-label="Completion" className="inline-flex shrink-0 rounded-full border border-zinc-700 bg-zinc-950/60 p-1">
         {COMPLETION.map((c) => (
           <button
             key={c.value}
@@ -265,7 +271,7 @@ export function KanbanFilters({
 
       {(tags.length > 0 || canvas?.canEdit || (members && members.length > 0)) && (
         <>
-          <div role="group" aria-label="Tags and members" className="inline-flex max-w-full items-center rounded-2xl border border-zinc-700 bg-zinc-950/60 p-1">
+          <div role="group" aria-label="Tags and members" className="inline-flex min-w-0 items-center rounded-2xl border border-zinc-700 bg-zinc-950/60 p-1">
             {pillContent(hidden)}
           </div>
           {/* An invisible copy with every chip, measured to see how many fit. */}
@@ -276,7 +282,7 @@ export function KanbanFilters({
       )}
 
       {hasActiveFilters(value) && (
-        <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => onChange(NO_FILTERS)}>
+        <Button variant="ghost" data-clear-filters className="shrink-0 !px-2 !py-1 text-xs" onClick={() => onChange(NO_FILTERS)}>
           Clear filters
         </Button>
       )}
