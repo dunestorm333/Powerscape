@@ -1557,7 +1557,7 @@ holds two tasks.
       and reminder, and counts toward progress like any task. The two stay together in one phase
       and drag as one card. Their sub-task list is replicated: adding, renaming, reordering or
       deleting a sub-task in one section does the same in the other, but each section ticks its
-      own. Defaults: the new section is titled "<title> (copy)" and starts at To do with its
+      own. Defaults: the new section is titled "\<title\> (copy)" and starts at To do with its
       sub-tasks at To do; filters show the card if either section matches, dimming the other;
       dropping the card on a dock target applies it to both sections; deleting one section leaves
       the other as an ordinary card; moving the card to the board or the roadmap moves both
