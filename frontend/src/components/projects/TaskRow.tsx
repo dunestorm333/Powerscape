@@ -48,7 +48,7 @@ export function LinkedBadge({ task, c }: { task: TaskDTO; c: CanvasApi }) {
       aria-label={label}
       title={label}
       data-linked-badge
-      className="inline-flex items-center gap-1 rounded-md bg-indigo-500/15 px-1.5 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-indigo-400/40"
+      className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-1.5 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-inset ring-indigo-500/30"
     >
       <Layers size={11} aria-hidden /> Linked
     </span>

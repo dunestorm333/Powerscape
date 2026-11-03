@@ -127,13 +127,13 @@ export function ErrorText({ error }: { error: unknown }) {
 
 export function Badge({ children, tone = "zinc" }: { children: ReactNode; tone?: "zinc" | "indigo" | "amber" | "emerald" | "rose" }) {
   const tones = {
-    zinc: "bg-zinc-800 text-zinc-300",
-    indigo: "bg-indigo-500/15 text-indigo-300",
-    amber: "bg-amber-500/15 text-amber-300",
-    emerald: "bg-emerald-500/15 text-emerald-300",
-    rose: "bg-rose-500/15 text-rose-300",
+    zinc: "bg-zinc-800 text-zinc-300 ring-zinc-500/30",
+    indigo: "bg-indigo-500/15 text-indigo-300 ring-indigo-500/30",
+    amber: "bg-amber-500/15 text-amber-300 ring-amber-500/30",
+    emerald: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30",
+    rose: "bg-rose-500/15 text-rose-300 ring-rose-500/30",
   };
-  return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${tones[tone]}`}>{children}</span>;
+  return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${tones[tone]}`}>{children}</span>;
 }
 
 /**

@@ -1,4 +1,7 @@
 import type { TaskStatus } from "@powerscape/shared";
+import { motion } from "motion/react";
+import { useId } from "react";
+import { barSpring } from "../../lib/animations";
 import { useTags } from "../../queries/useTags";
 import { hasActiveFilters, NO_FILTERS, toggleId, type CompletionFilter, type KanbanFilterState } from "../../lib/kanbanFilters";
 import { Button } from "../shared/ui";
@@ -26,20 +29,24 @@ export function KanbanFilters({
   members?: { id: number; name: string }[];
 }) {
   const { data: tags = [] } = useTags();
+  const pillId = useId();
   return (
     <div role="search" aria-label="Filter tasks" className="flex flex-wrap items-center gap-x-6 gap-y-2">
-      <div role="group" aria-label="Completion" className="inline-flex rounded-md border border-zinc-700 p-0.5">
+      <div role="group" aria-label="Completion" className="inline-flex rounded-full border border-zinc-700 bg-zinc-950/60 p-1">
         {COMPLETION.map((c) => (
           <button
             key={c.value}
             type="button"
             aria-pressed={value.completion === c.value}
             onClick={() => onChange({ ...value, completion: c.value })}
-            className={`rounded px-2.5 py-1 text-xs font-medium ${
-              value.completion === c.value ? "bg-indigo-500 text-white" : "text-zinc-300 hover:bg-zinc-800"
+            className={`relative rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+              value.completion === c.value ? "text-zinc-100" : "text-zinc-500 hover:text-zinc-200"
             }`}
           >
-            {c.label}
+            {value.completion === c.value && (
+              <motion.span layoutId={`${pillId}-completion-pill`} className="absolute inset-0 rounded-full bg-zinc-800" transition={barSpring} />
+            )}
+            <span className="relative">{c.label}</span>
           </button>
         ))}
       </div>
@@ -54,7 +61,9 @@ export function KanbanFilters({
                 key={tag.id}
                 type="button"
                 aria-pressed={on}
-                title={on ? `Stop filtering by ${tag.name}` : `Show only tasks tagged ${tag.name}`}
+                title={
+                  on ? `Stop filtering by ${tag.name}` : `Show only tasks tagged ${tag.name}`
+                }
                 onClick={() => onChange({ ...value, tagIds: toggleId(value.tagIds, tag.id) })}
                 className={`rounded-full outline-offset-2 focus-visible:outline-2 focus-visible:outline-indigo-400 ${on ? "ring-2 ring-indigo-400" : "opacity-70 hover:opacity-100"}`}
               >

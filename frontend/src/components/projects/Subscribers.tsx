@@ -31,16 +31,16 @@ import { Button, ErrorText } from "../shared/ui";
  */
 
 const ROLE_STYLE: Record<SubscriberRole, { icon: LucideIcon; className: string }> = {
-  approver: { icon: BadgeCheck, className: "bg-emerald-500/15 text-emerald-300" },
-  reviewer: { icon: Eye, className: "bg-sky-500/15 text-sky-300" },
-  notify: { icon: Bell, className: "bg-amber-500/15 text-amber-300" },
-  cc: { icon: Mail, className: "bg-zinc-500/15 text-zinc-300" },
+  approver: { icon: BadgeCheck, className: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30" },
+  reviewer: { icon: Eye, className: "bg-sky-500/15 text-sky-300 ring-sky-500/30" },
+  notify: { icon: Bell, className: "bg-amber-500/15 text-amber-300 ring-amber-500/30" },
+  cc: { icon: Mail, className: "bg-zinc-500/15 text-zinc-300 ring-zinc-500/30" },
 };
 
 export function RoleBadge({ role }: { role: SubscriberRole }) {
   const { icon: Icon, className } = ROLE_STYLE[role];
   return (
-    <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${className}`}>
+    <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${className}`}>
       <Icon size={11} aria-hidden />
       {SUBSCRIBER_ROLE_LABEL[role]}
     </span>

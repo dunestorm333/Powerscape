@@ -52,8 +52,8 @@ export function QuadrantBadge({ quadrant }: { quadrant: Quadrant }) {
 }
 
 const DUE_STYLE: Record<NonNullable<DueStatus>, { label: string; icon: LucideIcon; className: string }> = {
-  due_today: { label: "Due today", icon: CalendarClock, className: "text-amber-300 bg-amber-500/15" },
-  overdue: { label: "Overdue", icon: OctagonAlert, className: "text-rose-300 bg-rose-500/15" },
+  due_today: { label: "Due today", icon: CalendarClock, className: "text-amber-300 bg-amber-500/15 ring-amber-500/30" },
+  overdue: { label: "Overdue", icon: OctagonAlert, className: "text-rose-300 bg-rose-500/15 ring-rose-500/30" },
 };
 
 export const DUE_LABEL: Record<NonNullable<DueStatus>, string> = {
@@ -67,7 +67,7 @@ export function DueBadge({ task }: { task: Pick<TaskDTO, "dueStatus"> }) {
   const style = DUE_STYLE[task.dueStatus];
   const Icon = style.icon;
   return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium ${style.className}`}>
+    <span className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium ring-1 ring-inset ${style.className}`}>
       <Icon size={11} aria-hidden />
       {style.label}
     </span>

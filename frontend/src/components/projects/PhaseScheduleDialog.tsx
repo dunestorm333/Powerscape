@@ -1,6 +1,8 @@
 import { addDays, defaultCalendar, todayISO, type ISODate, type PhaseDateEdit, type PhaseDTO, type ProjectDTO } from "@powerscape/shared";
 import { CalendarRange, Flag, Play, Rows3, TriangleAlert } from "lucide-react";
+import { motion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { barSpring } from "../../lib/animations";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
 import { monthGrid, monthLabel, rangeLabel } from "../../lib/dateRange";
 import { calendarMonths, changedRows, compactRows, neededProjectEnd, phasesOnDay, pinDay, rowErrors, workingDaysOf, type PinMode, type ScheduleRow } from "../../lib/phaseSchedule";
@@ -170,9 +172,12 @@ function ScheduleForm({
                   aria-pressed={mode === m}
                   disabled={!selected}
                   onClick={() => setMode(m)}
-                  className={`flex items-center gap-1 px-2.5 py-1 capitalize disabled:opacity-50 ${mode === m ? "bg-indigo-500 text-white" : "text-zinc-300 hover:bg-zinc-800"}`}
+                  className={`relative flex items-center gap-1 px-2.5 py-1 capitalize disabled:opacity-50 ${mode === m ? "text-white" : "text-zinc-300 hover:bg-zinc-800"}`}
                 >
-                  {m === "start" ? <Play size={11} aria-hidden /> : <Flag size={11} aria-hidden />} {m}
+                  {mode === m && <motion.span layoutId="pin-mode-pill" className="absolute inset-0 bg-indigo-500" transition={barSpring} />}
+                  <span className="relative flex items-center gap-1">
+                    {m === "start" ? <Play size={11} aria-hidden /> : <Flag size={11} aria-hidden />} {m}
+                  </span>
                 </button>
               ))}
             </div>
