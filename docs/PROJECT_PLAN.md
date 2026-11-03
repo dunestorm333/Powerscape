@@ -1881,17 +1881,6 @@ focus view, the dock's first target is renamed, and a few leftovers are removed.
 can be resized; search sits in a full-width titlebar that stays usable over a project's focus
 view; the pin target is named Pin and pinned tasks carry no label.
 
-### Phase 5: Microsoft Entra SSO
-
-- [ ] Register app in Entra (client ID, tenant ID, redirect URI)
-- [ ] OIDC authorize + callback with PKCE, `state` and `nonce`
-- [ ] Identity lookup by (`tid`, `oid`); invitation-gated first sign-in
-- [ ] Explicit account linking from Settings
-- [ ] SSO button on login page
-- [ ] Tests: callback validation, rejected tenants, no email-based linking
-
-**Deliverable**: Users can sign in via Microsoft Entra SSO.
-
 ### Phase 6: Polish & Animations
 
 - [x] Motion.dev spring animations on timeline
@@ -1915,6 +1904,17 @@ view; the pin target is named Pin and pinned tasks carry no label.
 - [ ] Documentation (README, API docs, deployment guide, user guide)
 
 **Deliverable**: Production-ready app with tests, docs, and a single `docker compose up` command that runs everything.
+
+### Phase 8: Microsoft Entra SSO (post-launch)
+
+- [ ] Register app in Entra (client ID, tenant ID, redirect URI)
+- [ ] OIDC authorize + callback with PKCE, `state` and `nonce`
+- [ ] Identity lookup by (`tid`, `oid`); invitation-gated first sign-in
+- [ ] Explicit account linking from Settings
+- [ ] SSO button on login page
+- [ ] Tests: callback validation, rejected tenants, no email-based linking
+
+**Deliverable**: Users can sign in via Microsoft Entra SSO.
 
 ---
 
