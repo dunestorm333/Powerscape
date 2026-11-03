@@ -21,6 +21,7 @@ import {
   listProjectTasks,
   listPinnedTasks,
   listTasks,
+  promoteTask,
   updateTask,
 } from "../services/taskService.js";
 import { linkSubtasks, unlinkSubtasks } from "../services/linkedSubtasksService.js";
@@ -134,6 +135,10 @@ export function phaseRoutes(app: FastifyInstance, { db }: { db: DB }): void {
 
   app.post<{ Params: { id: string } }>("/api/tasks/:id/unlink", async (req) =>
     unlinkSubtasks(db, requireUser(req), parseId(req.params.id)),
+  );
+
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/promote", async (req) =>
+    promoteTask(db, requireUser(req), parseId(req.params.id)),
   );
 
   app.delete<{ Params: { id: string } }>("/api/tasks/:id", async (req) =>

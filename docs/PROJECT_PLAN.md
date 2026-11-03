@@ -1419,13 +1419,17 @@ a clearer card, roadmap blocks get borders, and a seed script builds a sample da
       and can't be given others. So it never moves a phase's start or end, shows no due status and
       never triggers an overdue notification. It does count toward the phase's progress
 - [x] Simple status: a sub-task is only To do or Done, not the four-step status of a task
-- [ ] Promote a sub-task: a sub-task can be moved out of its parent to become a top-level task, from
+- [x] Promote a sub-task: a sub-task can be moved out of its parent to become a top-level task, from
       its actions menu ("Make this a task") and from its sheet. It stays in the same phase and is
       placed directly after its former parent. It keeps its title, description, owner, quadrant
       and To do / Done status, takes its former parent's dates (now editable like any task's), and
       from then on has the full four-step status, a due status and overdue notifications. Because
       its dates already match, the phase's start and end don't move. It is one undo step, which
       returns it under its parent
+      *(implemented in `POST /api/tasks/:id/promote`; since Phase 4.5 tasks have no dates and no
+      overdue job, so a promoted sub-task simply becomes an ordinary top-level task — its reminder
+      field becomes available, and phase dates were never touched. A sub-task mirrored by a linked
+      sub-tasks card can't be promoted until the card is unlinked, and the action is hidden there)*
 - [x] Single owner: a project has exactly one owner, `projects.owner_id`; the per-member owner
       flag from migration 006 is dropped (migration 008) and "is the owner" is derived. Members
       are added with a role only; the owner can't be demoted below admin. Ownership changes
@@ -1449,9 +1453,12 @@ a clearer card, roadmap blocks get borders, and a seed script builds a sample da
 - [x] Tests: one level deep, same phase and project, moves and deletes with the parent (undo
       restores all), shared dates, only To do or Done, no due status or overdue notification,
       progress counts them; one owner, ownership transfer moves the flag, `isOwner` is rejected
-- [ ] Tests for promoting: the sub-task becomes top-level in the same phase right after its former
+- [x] Tests for promoting: the sub-task becomes top-level in the same phase right after its former
       parent, keeps its fields, gains its own dates and due status, leaves the phase dates
       unchanged, can then have sub-tasks of its own, and one undo puts it back under its parent
+      *(in `backend/tests/promoteTask.test.ts`, 11 tests, adapted to Phase 4.5: "own dates and due
+      status" means the reminder field becomes available; phase dates must stay unchanged; undo
+      and redo are covered, as are the refusals for top-level and mirrored sub-tasks)*
 
 **Deliverable**: Tasks can be broken into one level of dateless sub-tasks (and a sub-task promoted
 back to a task), projects have a single owner, status is a stepped slider on a clearer card, and a

@@ -180,6 +180,15 @@ export function useDuplicateTask(projectId: number) {
   });
 }
 
+/** Promotes a sub-task to a top-level task, placed after its parent (POST /api/tasks/:id/promote); one undoable batch. */
+export function usePromoteTask(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => endpoints.promoteTask(id),
+    onSettled: () => invalidateProject(qc, projectId),
+  });
+}
+
 /** Creates linked sub-tasks: a duplicate of a task in the same card (POST /api/tasks/:id/linked-sub-tasks); one undoable batch. */
 export function useLinkSubtasks(projectId: number) {
   const qc = useQueryClient();

@@ -144,6 +144,8 @@ export const endpoints = {
   createTask: (projectId: number, body: TaskCreateInput) =>
     api<TaskWriteResultDTO>(`/api/projects/${projectId}/tasks`, { method: "POST", body }),
   duplicateTask: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/duplicate`, { method: "POST" }),
+  /** Promotes a sub-task to a top-level task, placed after its parent; the backend refuses a top-level task or a mirrored one. */
+  promoteTask: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/promote`, { method: "POST" }),
   /** Copies the task into a second section of the same card (one undoable batch). */
   linkSubtasks: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/linked-sub-tasks`, { method: "POST" }),
   /** Unlinks sub-tasks: splits a linked sub-tasks card into two adjacent cards with their own sub-tasks. */

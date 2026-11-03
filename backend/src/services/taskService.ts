@@ -187,6 +187,38 @@ export function duplicateTask(db: DB, user: UserRow, taskId: number): TaskResult
   })();
 }
 
+/**
+ * Promotes a sub-task to a top-level task, directly after its former parent among the phase's
+ * top-level tasks. It keeps its title, description, owner, quadrant (and quadrant_set_at), status
+ * and completed_at, tags and subscriber overrides; its simple To do / Done status maps directly
+ * onto the full four-step one, and it can be set to in_progress / review like any task from then
+ * on. Sub-tasks have no reminder, so it keeps having none. Phases own their dates now, so the
+ * phase's dates are untouched. A mirrored sub-task of a linked sub-tasks card has to be unlinked
+ * on the card first. One audit batch, so one undo puts it back under its parent.
+ */
+export function promoteTask(db: DB, user: UserRow, taskId: number): TaskResultDTO {
+  const sub = getTaskRow(db, taskId);
+  requireProjectRole(db, user, sub.project_id, "editor");
+  if (sub.parent_id === null) throw badRequest("Only a sub-task can be promoted");
+  const parent = getTaskRow(db, sub.parent_id);
+  // Any sub-task of a linked sub-tasks card has a twin; the parent check covers a card whose
+  // mirrors were somehow left behind.
+  if (twinOf(db, sub) || linkedPartner(db, parent)) {
+    throw badRequest("This sub-task is mirrored by a linked sub-tasks card — use 'Unlink sub-tasks' on the card first");
+  }
+  return db.transaction(() => {
+    const batchId = randomUUID();
+    const w = beginPhaseWrite(db, user.id, batchId, sub.project_id);
+    // Land directly after the former parent among the phase's top-level tasks: planOrder with the
+    // task as the mover shifts the later siblings down.
+    const { at, moves } = planOrder(db, sub.phase_id, taskId, parent.order_index + 1, null);
+    saveTask(db, user.id, batchId, sub, { parent_id: null, order_index: at });
+    applySiblingOrder(db, user.id, batchId, moves);
+    const result = completePhaseWrite(w, { touched: [sub.phase_id] });
+    return { task: toTaskDTOs(db, [getTaskRow(db, taskId)])[0]!, ...result, batchId };
+  })();
+}
+
 export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown): TaskResultDTO {
   const data = taskUpdateSchema.parse(input);
   const before = getTaskRow(db, taskId);

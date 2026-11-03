@@ -24,6 +24,7 @@ import {
   useDeletePhase,
   useDeleteTask,
   useDuplicateTask,
+  usePromoteTask,
   useLinkSubtasks,
   useUnlinkSubtasks,
   usePhaseList,
@@ -92,6 +93,7 @@ export function PhaseCanvas({
   const createTask = useCreateTask(projectId);
   const deleteTask = useDeleteTask(projectId);
   const duplicateTask = useDuplicateTask(projectId);
+  const promote = usePromoteTask(projectId);
   const link = useLinkSubtasks(projectId);
   const unlink = useUnlinkSubtasks(projectId);
   const createPhase = useCreatePhase(projectId);
@@ -328,6 +330,11 @@ export function PhaseCanvas({
     duplicateTask: (task) =>
       duplicateTask.mutate(task.id, {
         onSuccess: (result) => writeToast(`Duplicated “${task.title}”`, result),
+        onError: fail,
+      }),
+    promoteTask: (task) =>
+      promote.mutate(task.id, {
+        onSuccess: (result) => writeToast(`“${task.title}” promoted to a task`, result),
         onError: fail,
       }),
     linkSubtasks: (task) =>

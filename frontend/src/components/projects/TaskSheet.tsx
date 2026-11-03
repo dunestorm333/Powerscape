@@ -1,5 +1,5 @@
 import { type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
-import { ArrowDown, ArrowUp, Copy, Layers, Layers2, Lock, Pin, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, CornerUpRight, Copy, Layers, Layers2, Lock, Pin, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { clampSheetWidth } from "../../lib/sheetWidth";
@@ -395,6 +395,11 @@ function TaskSheetBody({
         <ErrorText error={error} />
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div className="ml-auto grid grid-flow-col auto-cols-fr items-stretch gap-2 text-center">
+          {c.canEdit && task.parentId !== null && (c.findTask(task.parentId)?.linkedId ?? null) === null && (
+            <Button onClick={() => c.promoteTask(task)} disabled={busy}>
+              <CornerUpRight size={14} aria-hidden /> Make this a task
+            </Button>
+          )}
           {c.canEdit && (
             <Button onClick={() => c.duplicateTask(task)} disabled={busy}>
               <Copy size={14} aria-hidden /> Duplicate

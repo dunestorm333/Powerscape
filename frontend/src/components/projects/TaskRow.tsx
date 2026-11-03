@@ -1,6 +1,6 @@
 import { useState, type DragEvent } from "react";
 import { QUADRANT_LABELS, QUADRANTS, type TaskDTO } from "@powerscape/shared";
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, Copy, Ellipsis, GripVertical, KanbanSquare, Layers, Layers2, Milestone, Pencil, Pin, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerUpRight, Copy, Ellipsis, GripVertical, KanbanSquare, Layers, Layers2, Milestone, Pencil, Pin, Trash2, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { dimmedSections, isSubtaskDimmed } from "../../lib/kanbanFilters";
 import { contrastText } from "../../lib/color";
@@ -405,6 +405,10 @@ function SubtaskRow({ task, blocked, dimmed = false }: { task: TaskDTO; blocked:
     { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
     "separator",
     ...(c.canEdit ? [{ label: "Duplicate", icon: <Copy size={14} />, onSelect: () => c.duplicateTask(task) }] : []),
+    // Promoting resets a mirrored sub-task (its parent is a linked sub-tasks card), so it isn't offered there.
+    ...(c.canEdit && task.parentId !== null && c.findTask(task.parentId)?.linkedId == null
+      ? [{ label: "Make this a task", icon: <CornerUpRight size={14} />, onSelect: () => c.promoteTask(task) }]
+      : []),
     // A sub-task goes to the roadmap with its parent, never alone.
     ...(c.canEdit && !c.personal ? [moveEntry(false, task, c)] : []),
     { label: "Delete sub-task", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.deleteTask(task) },
