@@ -1,6 +1,7 @@
 import { useState, type DragEvent } from "react";
 import { QUADRANT_LABELS, QUADRANTS, type TaskDTO } from "@powerscape/shared";
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, Copy, Ellipsis, GripVertical, KanbanSquare, Layers, Layers2, Milestone, Pencil, Pin, Trash2, X } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { dimmedSections, isSubtaskDimmed } from "../../lib/kanbanFilters";
 import { contrastText } from "../../lib/color";
 import { formatReminder } from "../../lib/reminder";
@@ -91,26 +92,35 @@ export function TaskRow({
   subtasks: ReadonlyMap<number, TaskDTO[]>;
 }) {
   const c = useCanvas();
+  const reduced = useReducedMotion() ?? false;
   const top = card.tasks[0]!;
   const stacked = card.tasks.length > 1;
   const dimmed = dimmedSections(card, c.filters, subtasks);
   const dragging = c.drag?.kind === "task" && c.drag.taskId === top.id;
 
+  const hover = !reduced && c.canEdit
+    ? { whileHover: { y: -2, scale: 1.005, boxShadow: "0 6px 16px rgb(0 0 0 / 0.25)" }, whileTap: { scale: 0.99 } }
+    : {};
+
   return (
-    <li
+    <motion.li
       data-task-row={top.id}
       data-card-id={top.id}
       data-stacked={stacked ? "" : undefined}
       draggable={c.canEdit}
       onDragStart={(e) => {
-        e.stopPropagation();
-        e.dataTransfer.effectAllowed = "move";
-        e.dataTransfer.setData(TASK_DRAG_TYPE, String(top.id));
-        e.dataTransfer.setData("text/plain", card.tasks.map((t) => t.title).join(" + "));
+        // motion.li types `onDragStart` as its drag-gesture handler, but it forwards the native
+        // `dragstart` event to the DOM when `draggable` is set; recover the real event here.
+        const ev = e as unknown as DragEvent<HTMLLIElement>;
+        ev.stopPropagation();
+        ev.dataTransfer.effectAllowed = "move";
+        ev.dataTransfer.setData(TASK_DRAG_TYPE, String(top.id));
+        ev.dataTransfer.setData("text/plain", card.tasks.map((t) => t.title).join(" + "));
         c.setDrag({ kind: "task", taskId: top.id, phaseId: top.phaseId });
       }}
       onDragEnd={c.endDrag}
-      className={`group overflow-hidden rounded-lg border-2 border-zinc-600 bg-zinc-900 transition-[opacity,box-shadow] hover:border-zinc-500 ${
+      {...hover}
+      className={`group overflow-hidden rounded-lg border-2 border-zinc-600 bg-zinc-900 transition-opacity hover:border-zinc-500 ${
         stacked ? "stack-edge" : ""
       } ${dragging ? "opacity-40" : ""} ${c.canEdit ? "cursor-grab active:cursor-grabbing" : ""}`}
     >
@@ -126,7 +136,7 @@ export function TaskRow({
           subtasks={subtasks.get(task.id)}
         />
       ))}
-    </li>
+    </motion.li>
   );
 }
 

@@ -9,6 +9,7 @@ import { CreateProjectDialog } from "../projects/CreateProjectDialog";
 import { DueBadge } from "../projects/TaskBadges";
 import { SearchHud } from "../search/SearchHud";
 import { Toaster } from "../shared/ui";
+import { KeyboardShortcuts } from "./KeyboardShortcuts";
 
 const navLink =
   "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100";
@@ -41,6 +42,7 @@ export function AppShell() {
       </div>
       <CreateProjectDialog />
       <Toaster />
+      <KeyboardShortcuts />
     </div>
   );
 }

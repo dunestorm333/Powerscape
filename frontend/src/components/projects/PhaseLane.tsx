@@ -29,7 +29,6 @@ export function PhaseLane({
   cards,
   position,
   phaseDropEdge,
-  index,
 }: {
   phase: PhaseDTO;
   /** The phase's cards the filters show (a linked sub-tasks card holds two tasks). */
@@ -38,8 +37,6 @@ export function PhaseLane({
   position: { index: number; count: number };
   /** Where a dragged phase would land relative to this column. */
   phaseDropEdge: "before" | "after" | null;
-  /** Order on screen, for the entrance stagger. */
-  index: number;
 }) {
   const c = useCanvas();
   const subtasks = useMemo(() => subtasksByParent(c.tasks), [c.tasks]);
@@ -135,7 +132,7 @@ export function PhaseLane({
   const dates = phase.startDate && phase.endDate ? `${shortDate(phase.startDate)} – ${shortDate(phase.endDate)}` : null;
 
   return (
-    <motion.section
+    <section
       ref={sectionRef}
       data-phase-col={phase.id}
       aria-label={`Phase ${phase.name}`}
@@ -146,8 +143,6 @@ export function PhaseLane({
         if (dropIndex !== null || c.drop?.kind === "phase") c.setDrop(null);
       }}
       onDrop={onDrop}
-      initial={reduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0, transition: { delay: reduced ? 0 : 0.32 + index * 0.06, duration: 0.3 } }}
       className={`relative flex max-h-full w-[min(320px,calc(100vw-5rem))] shrink-0 flex-col rounded-xl border bg-zinc-900/70 ${
         complete ? "border-emerald-500/30" : phase.isBlocked ? "border-zinc-700 border-dashed" : "border-zinc-800"
       } ${c.drag?.kind === "phase" && c.drag.phaseId === phase.id ? "opacity-40" : ""} ${
@@ -352,6 +347,6 @@ export function PhaseLane({
       <div className="border-t border-zinc-800 p-2">
         <AddTaskRow phase={phase} />
       </div>
-    </motion.section>
+    </section>
   );
 }

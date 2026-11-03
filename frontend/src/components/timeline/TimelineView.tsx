@@ -1,4 +1,4 @@
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import {
   addDays,
   defaultCalendar,
@@ -28,6 +28,7 @@ import { useLinkProjects, useProjectOwnerIds, useProjects, useUndo, useUnlinkPro
 import { errorMessage } from "../../api/client";
 import { useTags } from "../../queries/useTags";
 import { useUiStore } from "../../stores/uiStore";
+import { useIsMobile } from "../../lib/responsive";
 import { Button, ErrorText } from "../shared/ui";
 import { TagChip } from "../tags/TagChip";
 import { TaggedTaskList } from "./TaggedTaskList";
@@ -72,6 +73,7 @@ export function TimelineView() {
   const loadMoveLock = useUiStore((s) => s.loadMoveLock);
   const me = useMe();
   const move = useMoveProject();
+  const isMobile = useIsMobile();
   const scrollRef = useRef<HTMLDivElement>(null);
   const today = todayISO();
 
@@ -109,6 +111,7 @@ export function TimelineView() {
         onToday={() => scrollRef.current?.scrollTo({ left: Math.max(0, scale.x(today) - 160), behavior: "smooth" })}
         onCreate={() => setCreateOpen(true)}
         projectIds={allProjects.map((p) => p.id)}
+        isMobile={isMobile}
       />
       {roadmapTagId !== null && (
         <div className="flex items-center gap-2 border-b border-zinc-800 px-6 py-2 text-xs text-zinc-400">
@@ -148,7 +151,7 @@ export function TimelineView() {
   );
 }
 
-function TimelineControls({ onToday, onCreate, projectIds }: { onToday: () => void; onCreate: () => void; projectIds: readonly number[] }) {
+function TimelineControls({ onToday, onCreate, projectIds, isMobile }: { onToday: () => void; onCreate: () => void; projectIds: readonly number[]; isMobile: boolean }) {
   const zoom = useUiStore((s) => s.zoom);
   const setZoom = useUiStore((s) => s.setZoom);
   const locked = useUiStore((s) => s.moveLocked);
@@ -162,9 +165,11 @@ function TimelineControls({ onToday, onCreate, projectIds }: { onToday: () => vo
       <div>
         <h1 className="text-lg font-semibold">Roadmap</h1>
         <p className="text-xs text-zinc-500">
-          {locked
-            ? "Roadmap locked. Unlock it to move projects."
-            : "Drag a project to reschedule it. Dependent projects follow."}
+          {isMobile
+            ? "Projects are read-only on mobile."
+            : locked
+              ? "Roadmap locked. Unlock it to move projects."
+              : "Drag a project to reschedule it. Dependent projects follow."}
         </p>
       </div>
       <div className="flex items-center gap-2">
@@ -234,6 +239,11 @@ function TimelineCanvas({
 }) {
   const navigate = useNavigate();
   const reduced = useReducedMotion() ?? false;
+  const isMobile = useIsMobile();
+  const { projectId } = useParams({ strict: false }) as { projectId?: string };
+  // A focused project overlays the roadmap (§5.5); while it does, the timeline stops animating.
+  const defocused = projectId !== undefined;
+  const paused = reduced || defocused;
   const shiftOrder = useUiStore((s) => s.shiftOrder);
   const expanded = useUiStore((s) => s.expandedProjects);
   const toggleExpanded = useUiStore((s) => s.toggleExpanded);
@@ -453,8 +463,8 @@ function TimelineCanvas({
 
   // Handlers are created once per project and read the latest state through a ref, so memoised
   // rows don't re-render on every hover or pointer move.
-  const latest = useRef({ drag, scale, move, byId, navigate, locked });
-  latest.current = { drag, scale, move, byId, navigate, locked };
+  const latest = useRef({ drag, scale, move, byId, navigate, locked, isMobile });
+  latest.current = { drag, scale, move, byId, navigate, locked, isMobile };
 
   const openProject = useCallback((projectId: number) => {
     void latest.current.navigate({ to: "/projects/$projectId", params: { projectId: String(projectId) } });
@@ -475,7 +485,7 @@ function TimelineCanvas({
     h = {
       onPointerDown: (e: PointerEvent<SVGGElement>) => {
         const p = project();
-        if (!canMoveBar(canEdit(p), latest.current.locked) || latest.current.move.busy || e.button !== 0) return;
+        if (latest.current.isMobile || !canMoveBar(canEdit(p), latest.current.locked) || latest.current.move.busy || e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         setDrag({ projectId: id, originX: e.clientX, deltaDays: 0, moved: false });
       },
@@ -510,7 +520,7 @@ function TimelineCanvas({
         const p = project();
         const { move, locked } = latest.current;
         if (e.key === "Enter") openProject(id);
-        if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && canMoveBar(canEdit(p), locked) && !move.busy) {
+        if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !latest.current.isMobile && canMoveBar(canEdit(p), locked) && !move.busy) {
           e.preventDefault();
           const step = (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 7 : 1);
           void move.requestMove(p, addDays(p.startDate, step), addDays(p.predictedEndDate, step));
@@ -525,7 +535,7 @@ function TimelineCanvas({
     return h;
   };
 
-  const rowTransition = reduced ? instant : barSpring;
+  const rowTransition = paused ? instant : barSpring;
   const { major, minor } = ticks(scale, zoom);
   const periodBands = bands(major, scale.width);
   const bodyHeight = layout.height;
@@ -692,7 +702,7 @@ function TimelineCanvas({
                   succWidth={b.width}
                   y1={layout.byId.get(pred.id)!.barCenter}
                   y2={layout.byId.get(succ.id)!.barCenter}
-                  instantly={drag !== null || reduced}
+                  instantly={drag !== null || paused}
                   onHover={(on) => hoverChain(d.id, on)}
                 />
               );
@@ -718,9 +728,9 @@ function TimelineCanvas({
                     dragging={isDragging && drag.moved}
                     following={isDragging}
                     shiftOrder={shiftOrder.get(p.id)}
-                    reduced={reduced}
+                    reduced={paused}
                     editable={canEdit(p)}
-                    locked={locked}
+                    locked={locked || isMobile}
                     blockHeight={blockHeight(row)}
                     status={statuses.get(p.id)!}
                     handlers={handlersFor(p.id)}

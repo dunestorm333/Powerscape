@@ -121,6 +121,7 @@ export function SearchHud() {
         <Search size={15} aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-zinc-400" />
         <input
           ref={inputRef}
+          data-search-input
           type="text"
           role="combobox"
           aria-label="Search tasks, tags, projects and phases"

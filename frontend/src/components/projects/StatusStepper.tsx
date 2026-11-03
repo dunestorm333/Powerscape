@@ -1,7 +1,8 @@
 import { TASK_STATUSES, type TaskStatus } from "@powerscape/shared";
 import { Circle, CircleCheck, Eye, Play, type LucideIcon } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotion, type Variants } from "motion/react";
 import { useRef, type KeyboardEvent } from "react";
+import { completionPop } from "../../lib/microInteractions";
 import { TASK_STATUS_LABEL } from "./TaskForm";
 
 /** Sub-tasks are only To do or Done. */
@@ -82,8 +83,16 @@ export function StatusStepper({
           animate={{ left: lg ? `calc(0.25rem + (100% - 0.5rem) * ${index} / ${n})` : `calc(0.125rem + (100% - 0.25rem) * ${index} / ${n})` }}
           transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 500, damping: 36 }}
           style={{ width: lg ? `calc((100% - 0.5rem) / ${n})` : `calc((100% - 0.25rem) / ${n})` }}
-          className={`absolute rounded-full ${lg ? "top-1 bottom-1" : "top-0.5 bottom-0.5"} ${STEP[status].active}`}
-        />
+          className={`absolute rounded-full ${lg ? "top-1 bottom-1" : "top-0.5 bottom-0.5"}`}
+        >
+          <motion.span
+            aria-hidden
+            initial={reduced ? "rest" : status === "done" ? "pop" : "rest"}
+            animate={reduced ? "rest" : status === "done" ? "pop" : "rest"}
+            variants={completionPop as unknown as Variants}
+            className={`block h-full w-full rounded-full ${STEP[status].active}`}
+          />
+        </motion.span>
         {steps.map((s, i) => {
           const { icon: Icon } = STEP[s];
           const isLocked = locked(s);

@@ -242,6 +242,8 @@ export const ProjectBar = memo(function ProjectBar({
           initial={false}
           animate={{ scale: dragging ? 1.03 : 1 }}
           transition={transition}
+          whileHover={!reduced && !dragging ? { filter: "drop-shadow(0 4px 10px rgb(0 0 0 / 0.35)) brightness(1.06)" } : undefined}
+          whileTap={!reduced && !dragging ? { filter: "brightness(1.12)" } : undefined}
           style={{ filter: dragging ? "drop-shadow(0 6px 12px rgb(0 0 0 / 0.5))" : undefined, transformOrigin: "center" }}
         >
           <defs>

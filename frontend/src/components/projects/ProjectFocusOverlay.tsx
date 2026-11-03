@@ -1,10 +1,11 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { Pin, X } from "lucide-react";
-import { motion, useReducedMotion, type Transition, type Variants } from "motion/react";
+import { motion, type Transition, type Variants } from "motion/react";
 import { useEffect, useLayoutEffect, useState, type CSSProperties } from "react";
 import { contrastText } from "../../lib/color";
 import { initialFilters, NO_FILTERS, type KanbanFilterState } from "../../lib/kanbanFilters";
+import { detectDroppedFrames, rememberDroppedFrames, useLowPower } from "../../lib/lowPower";
 import { progressLabel } from "../../lib/phaseCanvas";
 import { usePersonalProject } from "../../queries/usePersonalBoard";
 import { usePhaseList } from "../../queries/usePhases";
@@ -27,6 +28,9 @@ import { ArchiveButton, ProjectSections } from "./ProjectDetail";
 const INSET = 24;
 const MAX_WIDTH = 1600;
 const FALLBACK_COLOR = "#6366f1";
+
+/** Dropped-frame sampling runs once per module load, on the first time the focus view opens. */
+let measured = false;
 
 interface Rect {
   left: number;
@@ -93,7 +97,21 @@ const panelVariants: Variants = {
 
 export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
   const navigate = useNavigate();
-  const reduced = useReducedMotion() ?? false;
+  const lowPower = useLowPower();
+  // Measure dropped frames once on the first open and remember the result, so a single hiccup
+  // keeps the focus view on the light cross-fade for the rest of the session.
+  const [measuredDropped, setMeasuredDropped] = useState(false);
+  useEffect(() => {
+    if (measured || typeof window === "undefined") return;
+    measured = true;
+    void detectDroppedFrames().then((dropped) => {
+      if (dropped) {
+        rememberDroppedFrames(true);
+        setMeasuredDropped(true);
+      }
+    });
+  }, []);
+  const reduced = lowPower || measuredDropped;
   const [rect, setRect] = useState(panelRect);
   const { data: list } = useProjects();
   const { data: detail, error, isLoading } = useProject(projectId);

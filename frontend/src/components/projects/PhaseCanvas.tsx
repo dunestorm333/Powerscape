@@ -9,6 +9,7 @@ import { usePhaseShift, type ShiftOutcome } from "../../hooks/usePhaseShift";
 import { splitHidden, toFullIndex, type KanbanFilterState } from "../../lib/kanbanFilters";
 import { cardsOf, datedPhases, type Card, defaultOwnerId, moveIdTo, ownerOptions, subtasksByParent, taskIndexOfCard, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
 import { chainTargets, previewDependencyAdd } from "../../lib/phaseDependencies";
+import { useIsMobile } from "../../lib/responsive";
 import { useMe } from "../../queries/useAuth";
 import { browserStorage } from "../../lib/expandedProjects";
 import { readSheetWidth, writeSheetWidth } from "../../lib/sheetWidth";
@@ -73,6 +74,7 @@ export function PhaseCanvas({
   const { project } = detail;
   const projectId = project.id;
   const me = useMe();
+  const isMobile = useIsMobile();
   // The task panel's width, dragged by the user and kept in this browser.
   const [sheetWidth, setSheetWidth] = useState(() => readSheetWidth(browserStorage()));
   const changeSheetWidth = (width: number) => {
@@ -126,7 +128,7 @@ export function PhaseCanvas({
   const sheetTaskId = personal ? (taskSearch ?? null) : taskParam ? Number(taskParam) : null;
   const opener = useRef<HTMLElement | null>(null);
 
-  const canEdit = project.myRole !== "viewer" && project.status !== "archived";
+  const canEdit = !isMobile && project.myRole !== "viewer" && project.status !== "archived";
   const phases = useMemo(() => list?.phases ?? [], [list]);
   const tasks = useMemo(() => list?.tasks ?? [], [list]);
   // Each phase's top-level tasks as cards: a linked sub-tasks card holds two tasks and moves as one.
@@ -511,7 +513,6 @@ export function PhaseCanvas({
                 cards={shown.visible.get(phase.id) ?? []}
                 position={{ index: i, count: phases.length }}
                 phaseDropEdge={edge}
-                index={i}
               />
             );
           })}

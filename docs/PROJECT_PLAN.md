@@ -1885,14 +1885,25 @@ view; the pin target is named Pin and pinned tasks carry no label.
 
 - [x] Motion.dev spring animations on timeline
 - [x] Staggered dependent project shifts
-- [ ] Micro-interactions (hover, click, completion)
-- [ ] Focus transitions (§5.5): shared-element zoom from the bar, colour flood, roadmap
+- [x] Micro-interactions (hover, click, completion)
+- [x] Focus transitions (§5.5): shared-element zoom from the bar, colour flood, roadmap
       desaturate / dim / recede, staggered content, task-level zoom, reduced-motion and low-power fallbacks
 - [x] Light, dark and device (follow OS) themes, saved per user
-- [ ] Responsive layout: full editing on desktop and tablet; read-only timeline and task views on mobile
-- [ ] Keyboard shortcuts
+- [x] Responsive layout: full editing on desktop and tablet; read-only timeline and task views on mobile
+- [x] Keyboard shortcuts
 
 **Deliverable**: A polished, delightful user experience.
+
+*Notes on this phase.* The focus view's shared-element zoom, colour flood, dark backdrop and
+staggered content were already in place (the backdrop became a plain 15% shade in Phase 4.13, and
+the task-level "zoom" is the task panel's spring slide beside the canvas, also from Phase 4.13).
+Phase 6 added: a low-power fallback that swaps the zoom for a short cross-fade when the user
+prefers reduced motion, the OS asks to reduce transparency, or the first transition is measured to
+drop frames (the flag is remembered for the session — `frontend/src/lib/lowPower.ts`); the roadmap
+stops animating while a project is focused; micro-interactions (bar/card/column hover lifts and a
+completion "pop" on the status stepper); a mobile (< 640px) read-only mode for the timeline, board
+and task views; and global keyboard shortcuts (`/` search, `n` new project, `?` help,
+`g` then `r`/`b`/`t`/`s` navigation). See `frontend/src/lib/{responsive,shortcuts,microInteractions}.ts`.
 
 ### Phase 7: Launch Prep
 
