@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dimmedSections, filterProjectsByTag, filterTasks, hasActiveFilters, matchesFilters, initialFilters, matchesCompletion, NO_FILTERS, splitHidden, toFullIndex, toggleId, type KanbanFilterable } from "./kanbanFilters";
+import { dimmedSections, isSubtaskDimmed, filterProjectsByTag, filterTasks, hasActiveFilters, matchesFilters, initialFilters, matchesCompletion, NO_FILTERS, splitHidden, toFullIndex, toggleId, type KanbanFilterable } from "./kanbanFilters";
 
 const t = (status: KanbanFilterable["status"], tagIds: number[], ownerId?: number): KanbanFilterable => ({ status, tagIds, ownerId });
 const a = t("todo", [1], 10);
@@ -105,5 +105,28 @@ describe("filterProjectsByTag", () => {
   });
   it("shows every project with no tag selected", () => {
     expect(filterProjectsByTag(projects, null)).toEqual(projects);
+  });
+});
+
+describe("filters and sub-tasks", () => {
+  const task = (id: number, tagIds: number[], ownerId = 10) => ({ id, status: "todo" as const, tagIds, ownerId });
+  const parent = task(1, []);
+  const other = task(2, [5]);
+  const child = task(3, [7], 11);
+  const subtasks = new Map([[1, [child]]]);
+  const cards = [{ id: 1, tasks: [parent] }, { id: 2, tasks: [other] }];
+
+  it("shows a parent whose sub-task matches the tag or member filter", () => {
+    expect(splitHidden(cards, { ...NO_FILTERS, tagIds: [7] }, subtasks).visible.map((x) => x.id)).toEqual([1]);
+    expect(splitHidden(cards, { ...NO_FILTERS, memberIds: [11] }, subtasks).visible.map((x) => x.id)).toEqual([1]);
+    expect(splitHidden(cards, { ...NO_FILTERS, tagIds: [7] }).visible).toEqual([]);
+  });
+
+  it("dims only the sub-tasks that don't match, and none when the parent matches", () => {
+    const sibling = task(4, []);
+    expect(isSubtaskDimmed(parent, child, { ...NO_FILTERS, tagIds: [7] })).toBe(false);
+    expect(isSubtaskDimmed(parent, sibling, { ...NO_FILTERS, tagIds: [7] })).toBe(true);
+    expect(isSubtaskDimmed(other, sibling, { ...NO_FILTERS, tagIds: [5] })).toBe(false);
+    expect(isSubtaskDimmed(parent, sibling, NO_FILTERS)).toBe(false);
   });
 });

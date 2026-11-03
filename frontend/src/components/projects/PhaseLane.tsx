@@ -185,7 +185,7 @@ export function PhaseLane({
         </div>
       )}
 
-      <header className="space-y-2 border-b border-zinc-800 p-3">
+      <header className="border-b border-zinc-800 p-3">
         <div className="flex items-start gap-1.5">
           {c.canEdit && (
             <span
@@ -234,20 +234,6 @@ export function PhaseLane({
                 {phase.name}
               </h3>
             )}
-            {!c.personal && dates && (
-              c.canEdit ? (
-                <button
-                  type="button"
-                  onClick={c.openSchedule}
-                  className="mt-0.5 flex items-center gap-1 rounded text-xs text-zinc-400 tabular-nums hover:text-indigo-300"
-                  title="Open the project's schedule to set phase dates"
-                >
-                  <CalendarRange size={11} aria-hidden /> {dates}
-                </button>
-              ) : (
-                <div className="mt-0.5 text-xs text-zinc-400 tabular-nums">{dates}</div>
-              )
-            )}
           </div>
           {!c.personal && <ChainHandle phaseId={phase.id} />}
           {c.canEdit && (
@@ -283,48 +269,64 @@ export function PhaseLane({
             />
           )}
         </div>
-
-        <div>
-          <div
-            className="h-1.5 overflow-hidden rounded-full bg-zinc-800"
-            role="progressbar"
-            aria-label={`${phase.name} progress`}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={progress.percent ?? undefined}
-            aria-valuetext={progressLabel(progress)}
-          >
-            <motion.div
-              className={`h-full rounded-full ${complete ? "bg-emerald-500" : "bg-indigo-500"}`}
-              initial={false}
-              animate={{ width: `${progress.percent ?? 0}%` }}
-              transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 200, damping: 30 }}
-            />
-          </div>
-          <div className="mt-1 flex items-center justify-between gap-2 text-xs">
-            <span className="text-zinc-400 tabular-nums">
-              {progressLabel(progress)}
-              {hidden > 0 && <span className="text-zinc-500"> · {hidden} hidden</span>}
-            </span>
-            <span className="flex items-center gap-1.5">
-              {complete && (
-                <span className="inline-flex items-center gap-1 font-medium text-emerald-300">
-                  <CircleCheck size={12} /> Complete
-                </span>
-              )}
-              {phase.isBehind && !complete && (
-                <span className="inline-flex items-center gap-1 font-medium text-amber-300">
-                  <TriangleAlert size={12} /> Behind
-                </span>
-              )}
-            </span>
-          </div>
-        </div>
-
-        {!c.personal && <PhaseDependencies phase={phase} />}
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
+        {/* Under the title and scrolling with the tasks: dates, progress and dependencies. */}
+        <div className="space-y-2 px-1 pt-1 pb-3">
+        {!c.personal && dates && (
+          c.canEdit ? (
+            <button
+              type="button"
+              onClick={c.openSchedule}
+              className="flex items-center gap-1 rounded text-xs text-zinc-400 tabular-nums hover:text-indigo-300"
+              title="Open the project's schedule to set phase dates"
+            >
+              <CalendarRange size={11} aria-hidden /> {dates}
+            </button>
+          ) : (
+            <div className="text-xs text-zinc-400 tabular-nums">{dates}</div>
+          )
+        )}
+      <div>
+        <div
+          className="h-1.5 overflow-hidden rounded-full bg-zinc-800"
+          role="progressbar"
+          aria-label={`${phase.name} progress`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progress.percent ?? undefined}
+          aria-valuetext={progressLabel(progress)}
+        >
+          <motion.div
+            className={`h-full rounded-full ${complete ? "bg-emerald-500" : "bg-indigo-500"}`}
+            initial={false}
+            animate={{ width: `${progress.percent ?? 0}%` }}
+            transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 200, damping: 30 }}
+          />
+        </div>
+        <div className="mt-1 flex items-center justify-between gap-2 text-xs">
+          <span className="text-zinc-400 tabular-nums">
+            {progressLabel(progress)}
+            {hidden > 0 && <span className="text-zinc-500"> · {hidden} hidden</span>}
+          </span>
+          <span className="flex items-center gap-1.5">
+            {complete && (
+              <span className="inline-flex items-center gap-1 font-medium text-emerald-300">
+                <CircleCheck size={12} /> Complete
+              </span>
+            )}
+            {phase.isBehind && !complete && (
+              <span className="inline-flex items-center gap-1 font-medium text-amber-300">
+                <TriangleAlert size={12} /> Behind
+              </span>
+            )}
+          </span>
+        </div>
+      </div>
+
+      {!c.personal && <PhaseDependencies phase={phase} />}
+        </div>
         <ul
           ref={listRef}
           className={`flex min-h-10 flex-col gap-1.5 rounded-lg ${draggingTask && dropIndex !== null ? "bg-indigo-500/5" : ""}`}

@@ -58,19 +58,37 @@ export interface FilterableCard<T extends KanbanFilterable> {
   tasks: readonly T[];
 }
 
+/** A task matches when it does, or when any of its sub-tasks does (so filtering by a sub-task's tag or owner shows its parent). */
+export function sectionMatches<T extends KanbanFilterable & { id: number }>(task: T, f: KanbanFilterState, subtasks?: ReadonlyMap<number, readonly KanbanFilterable[]>): boolean {
+  return matchesFilters(task, f) || (subtasks?.get(task.id) ?? []).some((s) => matchesFilters(s, f));
+}
+
 /**
  * A phase's cards split by the filters: a card shows when any of its sections matches (the
  * other section is dimmed, see `dimmedSections`); `hidden` counts the cards left out.
  */
-export function splitHidden<C extends FilterableCard<KanbanFilterable>>(cards: readonly C[], f: KanbanFilterState): { visible: C[]; hidden: number } {
-  const visible = cards.filter((c) => c.tasks.some((t) => matchesFilters(t, f)));
+export function splitHidden<C extends FilterableCard<KanbanFilterable & { id: number }>>(
+  cards: readonly C[],
+  f: KanbanFilterState,
+  subtasks?: ReadonlyMap<number, readonly KanbanFilterable[]>,
+): { visible: C[]; hidden: number } {
+  const visible = cards.filter((c) => c.tasks.some((t) => sectionMatches(t, f, subtasks)));
   return { visible, hidden: cards.length - visible.length };
 }
 
 /** For a visible linked sub-tasks card: which sections do not match the filters (shown dimmed). Nothing is dimmed without filters or on a single card. */
-export function dimmedSections<T extends KanbanFilterable>(card: FilterableCard<T>, f: KanbanFilterState): boolean[] {
+export function dimmedSections<T extends KanbanFilterable & { id: number }>(
+  card: FilterableCard<T>,
+  f: KanbanFilterState,
+  subtasks?: ReadonlyMap<number, readonly KanbanFilterable[]>,
+): boolean[] {
   if (card.tasks.length < 2 || !hasActiveFilters(f)) return card.tasks.map(() => false);
-  return card.tasks.map((t) => !matchesFilters(t, f));
+  return card.tasks.map((t) => !sectionMatches(t, f, subtasks));
+}
+
+/** A sub-task is dimmed under a visible parent when filters are on, it doesn't match, and neither does its parent (a matching parent keeps all its sub-tasks normal). */
+export function isSubtaskDimmed(parent: KanbanFilterable, sub: KanbanFilterable, f: KanbanFilterState): boolean {
+  return hasActiveFilters(f) && !matchesFilters(parent, f) && !matchesFilters(sub, f);
 }
 
 /**

@@ -1,12 +1,14 @@
 import type { TaskStatus } from "@powerscape/shared";
 import { motion } from "motion/react";
-import { useContext, useId } from "react";
+import { ChevronDown } from "lucide-react";
+import type { ReactNode } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { barSpring } from "../../lib/animations";
 import { useTags } from "../../queries/useTags";
 import { hasActiveFilters, NO_FILTERS, toggleId, type CompletionFilter, type KanbanFilterState } from "../../lib/kanbanFilters";
 import { Button } from "../shared/ui";
+import { AddMemberButton, AddTagButton } from "./FilterAdders";
 import { ASSIGN_DRAG_TYPE, CanvasContext } from "../projects/canvasContext";
-import { TagChip } from "../tags/TagChip";
 
 export type { TaskStatus };
 
@@ -16,6 +18,114 @@ const COMPLETION: { value: CompletionFilter; label: string }[] = [
   { value: "done", label: "Done" },
 ];
 
+// Each chip has its own border (and a grab cursor on the canvas) to show it can be dragged onto a task.
+const chipClass = (on: boolean, draggable: boolean) =>
+  `relative mx-0.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors ${draggable ? "cursor-grab active:cursor-grabbing" : ""} ${
+    on ? "border-zinc-500 text-zinc-100" : "border-zinc-700 text-zinc-500 hover:border-zinc-600 hover:text-zinc-200"
+  }`;
+
+/** The toggle's highlight, behind a selected chip. */
+function SelectedBackdrop() {
+  return <motion.span aria-hidden initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={barSpring} className="absolute inset-0 rounded-full bg-zinc-800" />;
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+/** Width reserved for a section's overflow button ("+3 ▾"). */
+const OVERFLOW_BUTTON = 52;
+
+interface Chip {
+  /** Unique across sections, e.g. "tag-3". */
+  key: string;
+  id: number;
+  name: string;
+  /** A tag's colour, drawn as a dot. */
+  color?: string;
+  on: boolean;
+  title: (on: boolean) => string;
+  toggle: () => void;
+  drag: object;
+}
+
+function ChipButton({ chip, draggable }: { chip: Chip; draggable: boolean }) {
+  return (
+    <button type="button" data-chip={chip.key} aria-pressed={chip.on} title={chip.title(chip.on)} {...chip.drag} onClick={chip.toggle} className={chipClass(chip.on, draggable)}>
+      {chip.on && <SelectedBackdrop />}
+      <span className="relative inline-flex items-center gap-1.5">
+        {chip.color && <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: chip.color }} />}
+        {chip.name}
+      </span>
+    </button>
+  );
+}
+
+/** A labelled run of chips; the `hidden` ones (those that don't fit the bar) sit in a list behind a small arrow button. */
+function ChipSection({ label, chips, hidden, draggable, action }: { label: string; chips: Chip[]; hidden: ReadonlySet<string>; draggable: boolean; action?: ReactNode }) {
+  const canvas = useContext(CanvasContext);
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const shown = chips.filter((c) => !hidden.has(c.key));
+  const rest = chips.filter((c) => hidden.has(c.key));
+  // While a chip from the list is dragged, the list is hidden (not unmounted, which would end the drag) so tasks beneath it can be dropped on.
+  const dragging = canvas?.drag?.kind === "assign";
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  if (chips.length === 0 && !action) return null;
+  return (
+    <div role="group" aria-label={label} className="flex items-center whitespace-nowrap">
+      <span className="px-2 text-xs text-zinc-500">{label}</span>
+      {shown.map((c) => (
+        <ChipButton key={c.id} chip={c} draggable={draggable} />
+      ))}
+      {rest.length > 0 && (
+        <div ref={wrapRef} className="relative">
+          <button
+            type="button"
+            aria-haspopup="true"
+            aria-expanded={open}
+            aria-label={`${rest.length} more ${label.toLowerCase()}`}
+            title={`${rest.length} more ${label.toLowerCase()}`}
+            onClick={() => setOpen((o) => !o)}
+            className="mx-0.5 inline-flex items-center gap-0.5 rounded-full border border-zinc-700 px-1.5 py-0.5 text-xs text-zinc-500 transition-colors hover:border-zinc-600 hover:text-zinc-200"
+          >
+            +{rest.length}
+            <ChevronDown size={12} aria-hidden className={`transition-transform ${open ? "rotate-180" : ""}`} />
+          </button>
+          {open && (
+            <div
+              role="group"
+              aria-label={`More ${label.toLowerCase()}`}
+              className={`absolute top-full left-0 z-50 mt-1.5 flex max-h-72 w-max max-w-64 flex-col items-start gap-1 overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-900 p-1.5 shadow-xl ${
+                dragging ? "invisible" : ""
+              }`}
+            >
+              {rest.map((c) => (
+                <ChipButton key={c.id} chip={c} draggable={draggable} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {action}
+    </div>
+  );
+}
+
 /**
  * Filter bar for Kanban boards: Tags (any of the selected), Completion status and, when `members`
  * is given, Members. The personal board omits `members`.
@@ -24,10 +134,13 @@ export function KanbanFilters({
   value,
   onChange,
   members,
+  addMember,
 }: {
   value: KanbanFilterState;
   onChange: (next: KanbanFilterState) => void;
   members?: { id: number; name: string }[];
+  /** Shows a + after the members that adds a workspace user to this project; omit when the user can't. */
+  addMember?: { projectId: number; memberIds: readonly number[] };
 }) {
   const { data: tags = [] } = useTags();
   const pillId = useId();
@@ -46,9 +159,92 @@ export function KanbanFilters({
           onDragEnd: canvas.endDrag,
         }
       : {};
+
+  const tagChips: Chip[] = tags.map((tag) => ({
+    key: `tag-${tag.id}`,
+    id: tag.id,
+    name: tag.name,
+    color: tag.color,
+    on: value.tagIds.includes(tag.id),
+    title: (on) => (on ? `Stop filtering by ${tag.name}` : `Show only tasks tagged ${tag.name}. Drag onto a task to tag it`),
+    toggle: () => onChange({ ...value, tagIds: toggleId(value.tagIds, tag.id) }),
+    drag: dragProps("tag", tag.id, tag.name),
+  }));
+  const memberChips: Chip[] = (members ?? []).map((m) => ({
+    key: `member-${m.id}`,
+    id: m.id,
+    name: m.name,
+    on: value.memberIds.includes(m.id),
+    title: (on) => (on ? `Stop filtering by ${m.name}` : `Show only ${m.name}'s tasks. Drag onto a task to assign it`),
+    toggle: () => onChange({ ...value, memberIds: toggleId(value.memberIds, m.id) }),
+    drag: dragProps("member", m.id, m.name),
+  }));
+
+  // Chips that don't fit the bar's width move into each section's overflow list (selected ones never do).
+  const rootRef = useRef<HTMLDivElement>(null);
+  const completionRef = useRef<HTMLDivElement>(null);
+  const measureRef = useRef<HTMLDivElement>(null);
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(NONE);
+  const layoutKey = [...tagChips, ...memberChips].map((c) => `${c.key}:${c.name}:${c.on ? 1 : 0}`).join("|");
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const measure = measureRef.current;
+    const completion = completionRef.current;
+    const bounds = root?.closest<HTMLElement>("[data-filter-bounds]") ?? root?.parentElement;
+    if (!root || !measure || !completion || !bounds) return;
+    const fit = () => {
+      const pill = measure.firstElementChild as HTMLElement | null;
+      if (!pill) return;
+      const style = getComputedStyle(bounds);
+      // The pill wraps onto its own row when it doesn't fit beside the completion toggle, so the whole row is what it may fill.
+      const avail = bounds.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const widths = new Map<string, number>();
+      measure.querySelectorAll<HTMLElement>("[data-chip]").forEach((el) => widths.set(el.dataset.chip!, el.offsetWidth + 4));
+      const sections = [tagChips, memberChips].map((chips) => chips.map((c) => c.key));
+      const on = new Set([...tagChips, ...memberChips].filter((c) => c.on).map((c) => c.key));
+      const cost = (shown: string[][]) =>
+        pill.offsetWidth -
+        [...widths.values()].reduce((a, b) => a + b, 0) +
+        shown.flat().reduce((a, k) => a + (widths.get(k) ?? 0), 0) +
+        shown.filter((k, i) => k.length < sections[i]!.length).length * OVERFLOW_BUTTON;
+      const shown = sections.map((keys) => [...keys]);
+      while (cost(shown) > avail) {
+        // Take a chip from the end of the section with the most that can go.
+        const removable = shown.map((keys) => keys.filter((k) => !on.has(k)));
+        const i = removable.reduce((best, r, j) => (r.length > removable[best]!.length ? j : best), 0);
+        const last = removable[i]!.at(-1);
+        if (last === undefined) break;
+        shown[i] = shown[i]!.filter((k) => k !== last);
+      }
+      const keep = new Set(shown.flat());
+      const next = new Set(sections.flat().filter((k) => !keep.has(k)));
+      setHidden((prev) => (prev.size === next.size && [...next].every((k) => prev.has(k)) ? prev : next));
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(bounds);
+    observer.observe(completion);
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layoutKey]);
+
+  const pillContent = (hide: ReadonlySet<string>) => (
+    <>
+      <ChipSection label="Tags" chips={tagChips} hidden={hide} draggable={canvas?.canEdit === true} action={canvas?.canEdit ? <AddTagButton /> : undefined} />
+      {(tagChips.length > 0 || canvas?.canEdit) && (memberChips.length > 0 || addMember) && <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />}
+      <ChipSection
+        label="Members"
+        chips={memberChips}
+        hidden={hide}
+        draggable={canvas?.canEdit === true}
+        action={addMember ? <AddMemberButton projectId={addMember.projectId} memberIds={addMember.memberIds} /> : undefined}
+      />
+    </>
+  );
+
   return (
-    <div role="search" aria-label="Filter tasks" className="flex flex-wrap items-center gap-x-6 gap-y-2">
-      <div role="group" aria-label="Completion" className="inline-flex rounded-full border border-zinc-700 bg-zinc-950/60 p-1">
+    <div ref={rootRef} role="search" aria-label="Filter tasks" className="relative flex flex-wrap items-center gap-x-6 gap-y-2">
+      <div ref={completionRef} role="group" aria-label="Completion" className="inline-flex rounded-full border border-zinc-700 bg-zinc-950/60 p-1">
         {COMPLETION.map((c) => (
           <button
             key={c.value}
@@ -67,49 +263,16 @@ export function KanbanFilters({
         ))}
       </div>
 
-      {tags.length > 0 && (
-        <div role="group" aria-label="Tags" className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs text-zinc-500">Tags</span>
-          {tags.map((tag) => {
-            const on = value.tagIds.includes(tag.id);
-            return (
-              <button
-                key={tag.id}
-                type="button"
-                {...dragProps("tag", tag.id, tag.name)}
-                aria-pressed={on}
-                title={
-                  on ? `Stop filtering by ${tag.name}` : `Show only tasks tagged ${tag.name}. Drag onto a task to tag it`
-                }
-                onClick={() => onChange({ ...value, tagIds: toggleId(value.tagIds, tag.id) })}
-                className={`rounded-full outline-offset-2 focus-visible:outline-2 focus-visible:outline-indigo-400 ${on ? "ring-2 ring-indigo-400" : "opacity-70 hover:opacity-100"}`}
-              >
-                <TagChip tag={tag} />
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {members && members.length > 0 && (
-        <div role="group" aria-label="Members" className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs text-zinc-500">Members</span>
-          {members.map((m) => {
-            const on = value.memberIds.includes(m.id);
-            return (
-              <button
-                key={m.id}
-                type="button"
-                {...dragProps("member", m.id, m.name)}
-                aria-pressed={on}
-                onClick={() => onChange({ ...value, memberIds: toggleId(value.memberIds, m.id) })}
-                className={`rounded-full px-2 py-0.5 text-xs ${on ? "bg-indigo-500 text-white" : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700"}`}
-              >
-                {m.name}
-              </button>
-            );
-          })}
-        </div>
+      {(tags.length > 0 || canvas?.canEdit || (members && members.length > 0)) && (
+        <>
+          <div role="group" aria-label="Tags and members" className="inline-flex max-w-full items-center rounded-2xl border border-zinc-700 bg-zinc-950/60 p-1">
+            {pillContent(hidden)}
+          </div>
+          {/* An invisible copy with every chip, measured to see how many fit. */}
+          <div ref={measureRef} aria-hidden inert className="pointer-events-none invisible absolute h-0 w-max overflow-hidden">
+            <div className="inline-flex items-center rounded-2xl border border-zinc-700 p-1">{pillContent(NONE)}</div>
+          </div>
+        </>
       )}
 
       {hasActiveFilters(value) && (

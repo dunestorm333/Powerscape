@@ -7,7 +7,7 @@ import { errorMessage } from "../../api/client";
 import { endpoints } from "../../api/endpoints";
 import { usePhaseShift, type ShiftOutcome } from "../../hooks/usePhaseShift";
 import { splitHidden, toFullIndex, type KanbanFilterState } from "../../lib/kanbanFilters";
-import { cardsOf, datedPhases, type Card, defaultOwnerId, moveIdTo, ownerOptions, taskIndexOfCard, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
+import { cardsOf, datedPhases, type Card, defaultOwnerId, moveIdTo, ownerOptions, subtasksByParent, taskIndexOfCard, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
 import { chainTargets, previewDependencyAdd } from "../../lib/phaseDependencies";
 import { useMe } from "../../queries/useAuth";
 import { browserStorage } from "../../lib/expandedProjects";
@@ -132,16 +132,17 @@ export function PhaseCanvas({
   // Each phase's top-level tasks as cards: a linked sub-tasks card holds two tasks and moves as one.
   const groups = useMemo(() => new Map([...tasksByPhase(phases, tasks)].map(([phaseId, list]) => [phaseId, cardsOf(list)])), [phases, tasks]);
   // The filters hide cards (with their sub-tasks) when no section matches; phases stay and count what is hidden.
+  const subtaskMap = useMemo(() => subtasksByParent(tasks), [tasks]);
   const shown = useMemo(() => {
     const visible = new Map<number, Card[]>();
     const hidden = new Map<number, number>();
     for (const [phaseId, list] of groups) {
-      const split = splitHidden(list, filters);
+      const split = splitHidden(list, filters, subtaskMap);
       visible.set(phaseId, split.visible);
       hidden.set(phaseId, split.hidden);
     }
     return { visible, hidden };
-  }, [groups, filters]);
+  }, [groups, filters, subtaskMap]);
   const parentIds = useMemo(() => [...new Set(tasks.filter((t) => t.parentId !== null).map((t) => t.parentId!))], [tasks]);
   const allCollapsed = parentIds.length > 0 && parentIds.every((id) => collapsedSubtasks.has(id));
   const owners = useMemo(() => {
@@ -430,10 +431,15 @@ export function PhaseCanvas({
       {/* The canvas and, beside it, the task panel: the canvas narrows to the space left of the panel. */}
       <div className="flex h-full min-h-0">
       <div className="relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col">
-        <div className="shrink-0 space-y-3 px-6 pt-4 pb-3">
+        <div data-filter-bounds className="shrink-0 space-y-3 px-6 pt-4 pb-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <KanbanFilters value={filters} onChange={onFiltersChange} members={personal ? undefined : owners} />
+              <KanbanFilters
+                value={filters}
+                onChange={onFiltersChange}
+                members={personal ? undefined : owners}
+                addMember={!personal && project.myRole === "admin" && project.status !== "archived" ? { projectId, memberIds: detail.members.map((m) => m.userId) } : undefined}
+              />
               {parentIds.length > 0 && (
                 <Button
                   variant="ghost"

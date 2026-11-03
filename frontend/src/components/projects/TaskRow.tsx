@@ -1,7 +1,8 @@
 import { useState, type DragEvent } from "react";
 import { QUADRANT_LABELS, QUADRANTS, type TaskDTO } from "@powerscape/shared";
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, Copy, Ellipsis, GripVertical, KanbanSquare, Layers, Layers2, Milestone, Pencil, Pin, Trash2 } from "lucide-react";
-import { dimmedSections } from "../../lib/kanbanFilters";
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, Copy, Ellipsis, GripVertical, KanbanSquare, Layers, Layers2, Milestone, Pencil, Pin, Trash2, X } from "lucide-react";
+import { dimmedSections, isSubtaskDimmed } from "../../lib/kanbanFilters";
+import { contrastText } from "../../lib/color";
 import { formatReminder } from "../../lib/reminder";
 import type { Card } from "../../lib/phaseCanvas";
 import { resolveTags } from "../../lib/tags";
@@ -92,7 +93,7 @@ export function TaskRow({
   const c = useCanvas();
   const top = card.tasks[0]!;
   const stacked = card.tasks.length > 1;
-  const dimmed = dimmedSections(card, c.filters);
+  const dimmed = dimmedSections(card, c.filters, subtasks);
   const dragging = c.drag?.kind === "task" && c.drag.taskId === top.id;
 
   return (
@@ -343,7 +344,7 @@ function TaskSection({
           {subtasks.length > 0 && !folded && (
             <ul aria-label={`Sub-tasks of ${task.title}`} className="space-y-0.5">
               {subtasks.map((sub) => (
-                <SubtaskRow key={sub.id} task={sub} blocked={blocked} />
+                <SubtaskRow key={sub.id} task={sub} blocked={blocked} dimmed={isSubtaskDimmed(task, sub, c.filters)} />
               ))}
             </ul>
           )}
@@ -354,8 +355,38 @@ function TaskSection({
   );
 }
 
+/** A sub-task's tags as small colour dots; hovering one grows it into an X that removes the tag. */
+function SubtaskTags({ task }: { task: TaskDTO }) {
+  const c = useCanvas();
+  const { data: allTags = [] } = useTags();
+  const tags = resolveTags(task.tagIds, allTags);
+  if (tags.length === 0) return null;
+  return (
+    <ul aria-label={`Tags of ${task.title}`} className="flex shrink-0 items-center gap-1">
+      {tags.map((t) => (
+        <li key={t.id} className="flex size-4 items-center justify-center">
+          {c.canEdit ? (
+            <button
+              type="button"
+              aria-label={`Remove tag ${t.name} from ${task.title}`}
+              title={`${t.name} (click to remove)`}
+              onClick={() => c.removeTag(task, t.id)}
+              style={{ backgroundColor: t.color, color: contrastText(t.color) }}
+              className="group/dot flex size-2.5 items-center justify-center rounded-full transition-[width,height] duration-150 hover:size-4 focus-visible:size-4 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-400 motion-reduce:transition-none"
+            >
+              <X size={10} aria-hidden className="scale-0 opacity-0 transition group-hover/dot:scale-100 group-hover/dot:opacity-100 group-focus-visible/dot:scale-100 group-focus-visible/dot:opacity-100 motion-reduce:transition-none" />
+            </button>
+          ) : (
+            <span role="img" aria-label={t.name} title={t.name} className="size-2.5 rounded-full" style={{ backgroundColor: t.color }} />
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** A sub-task under its parent: the To do / Done stepper, title, owner and a short menu. Not draggable. */
-function SubtaskRow({ task, blocked }: { task: TaskDTO; blocked: boolean }) {
+function SubtaskRow({ task, blocked, dimmed = false }: { task: TaskDTO; blocked: boolean; dimmed?: boolean }) {
   const c = useCanvas();
   const done = task.status === "done";
   const owner = c.ownerName(task.ownerId);
@@ -370,7 +401,7 @@ function SubtaskRow({ task, blocked }: { task: TaskDTO; blocked: boolean }) {
   ];
   return (
     <li data-task-row={task.id} {...assignTarget.handlers}
-      className={`group/sub flex items-center gap-1.5 rounded-md py-0.5 pr-0.5 hover:bg-zinc-800/60 ${
+      className={`group/sub flex items-center gap-1.5 rounded-md py-0.5 pr-0.5 hover:bg-zinc-800/60 ${dimmed ? "opacity-45" : ""} ${
         assignTarget.over ? "bg-indigo-500/15 outline-2 -outline-offset-2 outline-indigo-400" : ""
       }`}
     >
@@ -394,6 +425,7 @@ function SubtaskRow({ task, blocked }: { task: TaskDTO; blocked: boolean }) {
       >
         {task.title}
       </button>
+      <SubtaskTags task={task} />
       <span title={`Owner: ${owner}`}>
         <Avatar name={owner} />
       </span>
