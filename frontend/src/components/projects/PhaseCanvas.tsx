@@ -13,6 +13,7 @@ import { useMe } from "../../queries/useAuth";
 import { browserStorage } from "../../lib/expandedProjects";
 import { readSheetWidth, writeSheetWidth } from "../../lib/sheetWidth";
 import { MoveToBoardDialog } from "../board/MoveToBoardButton";
+import { useSetTaskTags } from "../../queries/useTags";
 import { KanbanFilters } from "../board/KanbanFilters";
 import { MoveToRoadmapDialog } from "../board/MoveToRoadmapDialog";
 import {
@@ -85,6 +86,7 @@ export function PhaseCanvas({
   const writeToast = useWriteToast(projectId);
 
   const updateTask = useUpdateTask(projectId);
+  const setTags = useSetTaskTags(projectId);
   const createTask = useCreateTask(projectId);
   const deleteTask = useDeleteTask(projectId);
   const duplicateTask = useDuplicateTask(projectId);
@@ -266,6 +268,18 @@ export function PhaseCanvas({
       setChainRun({ key: Date.now(), sourceId: phaseId, start: pointer });
     },
     scroller: () => scrollRef.current,
+    removeTag: (task, tagId) =>
+      setTags.mutate(
+        { taskId: task.id, tagIds: task.tagIds.filter((t) => t !== tagId) },
+        { onSuccess: (r) => r.batchId && writeToast("Tags updated", { batchId: r.batchId }), onError: fail },
+      ),
+    assign: (task, what, id) => {
+      if (what === "member") {
+        if (id !== task.ownerId) patch(task, { ownerId: id }, `Assigned “${task.title}” to ${names.get(id) ?? owners.find((o) => o.id === id)?.name ?? "Unknown"}`);
+      } else if (!task.tagIds.includes(id)) {
+        setTags.mutate({ taskId: task.id, tagIds: [...task.tagIds, id] }, { onSuccess: (r) => r.batchId && writeToast("Tags updated", { batchId: r.batchId }), onError: fail });
+      }
+    },
     // The To-do gate is the server's: a blocked phase's task comes back as a 409, shown as a toast.
     tick: (task) => patch(task, { status: toggledStatus(task.status) }, null),
     setStatus: (task, status) => {

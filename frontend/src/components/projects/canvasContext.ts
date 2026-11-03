@@ -5,7 +5,11 @@ import type { KanbanFilterState } from "../../lib/kanbanFilters";
 import type { OwnerOption } from "../../lib/phaseCanvas";
 
 /** What is being dragged on the phase canvas (HTML5 drag and drop). */
-export type DragItem = { kind: "task"; taskId: number; phaseId: number } | { kind: "phase"; phaseId: number };
+export type DragItem =
+  | { kind: "task"; taskId: number; phaseId: number }
+  | { kind: "phase"; phaseId: number }
+  /** A tag or member chip from the filter bar, dropped on a task to add the tag or make that member the owner. */
+  | { kind: "assign"; what: "tag" | "member"; id: number };
 
 /** Where the dragged item would land: a task slot in a phase, or a phase slot in the order. */
 export type DropTarget = { kind: "task"; phaseId: number; index: number } | { kind: "phase"; index: number } | null;
@@ -62,6 +66,10 @@ export interface CanvasApi {
   collapsedSubtasks: ReadonlySet<number>;
   /** Folds or unfolds one task's sub-tasks. */
   toggleSubtasks: (taskId: number) => void;
+  /** Gives a task a tag (kept alongside its others) or a new owner, as when a filter chip is dropped on it. */
+  assign: (task: TaskDTO, what: "tag" | "member", id: number) => void;
+  /** Removes one tag from a task, keeping its others. */
+  removeTag: (task: TaskDTO, tagId: number) => void;
   /** Opens the task detail sheet. */
   openTask: (task: TaskDTO) => void;
   /** Deletes after a confirmation, unless `confirmed`; `onFailed` runs if it could not be deleted. */
@@ -103,3 +111,4 @@ export function useCanvas(): CanvasApi {
 
 export const TASK_DRAG_TYPE = "application/x-powerscape-task";
 export const PHASE_DRAG_TYPE = "application/x-powerscape-phase";
+export const ASSIGN_DRAG_TYPE = "application/x-powerscape-assign";

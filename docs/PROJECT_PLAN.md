@@ -1871,6 +1871,11 @@ focus view, the dock's first target is renamed, and a few leftovers are removed.
       instead of the former dim and desaturation. The backdrop is a plain element: the dialog
       library only draws its own overlay for modal dialogs, and the focus view isn't modal
 - [x] Tests: the task panel's width limits and its remembering (including unavailable storage)
+- [x] Drag a filter chip onto a task: the tag and member chips in the filter bar can be dragged
+      onto any task card section or sub-task row (the target highlights). A tag is added to the
+      task's tags; a member becomes its owner (an undoable save, with a toast). This is a shortcut
+      for the task sheet's Tags picker and Owner field, which already offer both, so the sheet
+      needs no new action
 
 **Deliverable**: The task panel sits next to the phase canvas, which shifts left to make room, and
 can be resized; search sits in a full-width titlebar that stays usable over a project's focus

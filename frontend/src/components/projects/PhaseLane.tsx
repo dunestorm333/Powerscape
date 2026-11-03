@@ -86,7 +86,7 @@ export function PhaseLane({
 
   function onDragOver(e: DragEvent) {
     const drag = c.drag;
-    if (!c.canEdit || !drag) return;
+    if (!c.canEdit || !drag || drag.kind === "assign") return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
     if (drag.kind === "task") {
@@ -113,7 +113,7 @@ export function PhaseLane({
   }
 
   function onDrop(e: DragEvent) {
-    if (!c.drag) return;
+    if (!c.drag || c.drag.kind === "assign") return;
     e.preventDefault();
     const drop = c.drop;
     if (c.drag.kind === "task" && drop?.kind === "task") {

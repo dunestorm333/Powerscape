@@ -1,3 +1,4 @@
+import { useState, type DragEvent } from "react";
 import { QUADRANT_LABELS, QUADRANTS, type TaskDTO } from "@powerscape/shared";
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, Copy, Ellipsis, GripVertical, KanbanSquare, Layers, Layers2, Milestone, Pencil, Pin, Trash2 } from "lucide-react";
 import { dimmedSections } from "../../lib/kanbanFilters";
@@ -128,6 +129,37 @@ export function TaskRow({
   );
 }
 
+/** Makes an element take a filter chip dragged from the filter bar: it highlights while the chip is over it, and a drop assigns it to `task`. */
+function useAssignTarget(task: TaskDTO) {
+  const c = useCanvas();
+  const [over, setOver] = useState(false);
+  const active = c.canEdit && c.drag?.kind === "assign";
+  return {
+    over: over && active,
+    handlers: {
+      onDragOver: (e: DragEvent) => {
+        if (!active) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "copy";
+        setOver(true);
+      },
+      onDragLeave: (e: DragEvent) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+      },
+      onDrop: (e: DragEvent) => {
+        if (!active || c.drag?.kind !== "assign") return;
+        e.preventDefault();
+        e.stopPropagation();
+        const { what, id } = c.drag;
+        setOver(false);
+        c.endDrag();
+        c.assign(task, what, id);
+      },
+    },
+  };
+}
+
 /** One task of a card: header band (title, status, menu), details, and its sub-tasks. */
 function TaskSection({
   task,
@@ -157,6 +189,7 @@ function TaskSection({
   // Pinned for you: in Do and yours (the sidebar's Pinned list).
   const pinnedForMe = task.quadrant === "do" && task.ownerId === me.id;
   const otherPhases = c.phases.filter((p) => p.id !== task.phaseId);
+  const assignTarget = useAssignTarget(task);
 
   const items: MenuEntry[] = [
     { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
@@ -200,7 +233,10 @@ function TaskSection({
     <div
       data-task-section={task.id}
       data-dimmed={dimmed ? "" : undefined}
-      className={`${section === 1 ? "border-t-[3px] border-zinc-600" : ""} ${dimmed ? "opacity-45" : ""}`}
+      {...assignTarget.handlers}
+      className={`${section === 1 ? "border-t-[3px] border-zinc-600" : ""} ${dimmed ? "opacity-45" : ""} ${
+        assignTarget.over ? "bg-indigo-500/15 outline-2 -outline-offset-2 outline-indigo-400" : ""
+      }`}
     >
       {/* The header: title and status on a tinted band, set off from the details below. */}
       <div className="flex items-start gap-2 border-b-2 border-zinc-600 bg-zinc-800 px-2 py-2">
@@ -278,7 +314,7 @@ function TaskSection({
           <ul aria-label="Tags" className="mt-1.5 flex flex-wrap gap-1">
             {tags.map((t) => (
               <li key={t.id}>
-                <TagChip tag={t} />
+                <TagChip tag={t} onRemove={c.canEdit ? () => c.removeTag(task, t.id) : undefined} />
               </li>
             ))}
           </ul>
@@ -323,6 +359,7 @@ function SubtaskRow({ task, blocked }: { task: TaskDTO; blocked: boolean }) {
   const c = useCanvas();
   const done = task.status === "done";
   const owner = c.ownerName(task.ownerId);
+  const assignTarget = useAssignTarget(task);
   const items: MenuEntry[] = [
     { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
     "separator",
@@ -332,7 +369,11 @@ function SubtaskRow({ task, blocked }: { task: TaskDTO; blocked: boolean }) {
     { label: "Delete sub-task", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.deleteTask(task) },
   ];
   return (
-    <li data-task-row={task.id} className="group/sub flex items-center gap-1.5 rounded-md py-0.5 pr-0.5 hover:bg-zinc-800/60">
+    <li data-task-row={task.id} {...assignTarget.handlers}
+      className={`group/sub flex items-center gap-1.5 rounded-md py-0.5 pr-0.5 hover:bg-zinc-800/60 ${
+        assignTarget.over ? "bg-indigo-500/15 outline-2 -outline-offset-2 outline-indigo-400" : ""
+      }`}
+    >
       <SubtaskArrow />
             <StatusStepper
         steps={SUBTASK_STEPS}
