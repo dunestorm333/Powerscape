@@ -16,6 +16,9 @@ interface UiState {
   setZoom: (zoom: Zoom) => void;
   createProjectOpen: boolean;
   setCreateProjectOpen: (open: boolean) => void;
+  /** True while a `g` chord waits for its second key; the task dock slides off screen and the go-to hint shows. */
+  goMode: boolean;
+  setGoMode: (goMode: boolean) => void;
   /** Animation delay order for projects shifted by the last move. */
   shiftOrder: Map<number, number>;
   setShiftOrder: (ids: number[]) => void;
@@ -70,6 +73,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   setZoom: (zoom) => set({ zoom }),
   createProjectOpen: false,
   setCreateProjectOpen: (createProjectOpen) => set({ createProjectOpen }),
+  goMode: false,
+  setGoMode: (goMode) => set({ goMode }),
   shiftOrder: new Map(),
   setShiftOrder: (ids) => {
     set({ shiftOrder: new Map(ids.map((id, i) => [id, i])) });

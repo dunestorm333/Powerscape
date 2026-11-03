@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import { GanttChart, Inbox, KanbanSquare, Settings, Users, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { CHORD_TIMEOUT_MS, createShortcutMatcher, type ShortcutAction } from "../../lib/shortcuts";
 import { useUiStore } from "../../stores/uiStore";
@@ -11,35 +12,46 @@ function Kbd({ children }: { children: ReactNode }) {
   return <kbd className={KEY}>{children}</kbd>;
 }
 
-/** One key of the go-mode hint: a keycap and its destination. */
-function GoOption({ k, label }: { k: string; label: string }) {
-  return (
-    <span className="flex items-center gap-1 text-zinc-300">
-      <Kbd>{k}</Kbd>
-      {label}
-    </span>
-  );
+interface Destination {
+  /** The key pressed after `g`. */
+  k: string;
+  label: string;
+  icon: LucideIcon;
 }
+
+/** Every page the `g` chord can reach; both the go-mode hint and the help dialog list these. */
+const DESTINATIONS: Destination[] = [
+  { k: "r", label: "Roadmap", icon: GanttChart },
+  { k: "b", label: "Board", icon: KanbanSquare },
+  { k: "l", label: "Backlog", icon: Inbox },
+  { k: "t", label: "Team", icon: Users },
+  { k: "s", label: "Settings", icon: Settings },
+];
+
+const GO_ARIA_LABEL = `Go mode: press ${DESTINATIONS.map((d) => `${d.k} for ${d.label}`).join(", ")}`;
 
 /**
  * Global keyboard shortcuts (PROJECT_PLAN.md §9 Phase 6). One `keydown` listener on the document
  * routes actions from the shared matcher: focus search, open the new-project dialog, jump between
- * the four sections, and toggle this help dialog. While a `g` chord is armed it shows an on-screen
- * "go mode" hint. The matcher already ignores events while typing and any key with a modifier, so
- * it never fights the Ctrl+X search shortcut in SearchHud.
+ * the five sections, and toggle this help dialog. While a `g` chord is armed it shows an on-screen
+ * "go mode" hint for five seconds, styled like the task dock and swapping places with it (the dock
+ * slides off screen while the hint is up). The matcher already ignores events while typing and any
+ * key with a modifier, so it never fights the Ctrl+X search shortcut in SearchHud.
  */
 export function KeyboardShortcuts() {
   const navigate = useNavigate();
   const setCreateProjectOpen = useUiStore((s) => s.setCreateProjectOpen);
+  const goMode = useUiStore((s) => s.goMode);
+  const setGoMode = useUiStore((s) => s.setGoMode);
   const reduced = useReducedMotion() ?? false;
   const [helpOpen, setHelpOpen] = useState(false);
   const [matcher] = useState(() => createShortcutMatcher());
-  const [goMode, setGoMode] = useState(false);
   const goTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const armGoMode = () => {
     setGoMode(true);
     if (goTimer.current !== null) clearTimeout(goTimer.current);
+    // The hint stays up (and the chord stays armed) for the full window.
     goTimer.current = setTimeout(() => setGoMode(false), CHORD_TIMEOUT_MS);
   };
   const disarmGoMode = () => {
@@ -85,6 +97,9 @@ export function KeyboardShortcuts() {
         case "board":
           void navigate({ to: "/board" });
           break;
+        case "backlog":
+          void navigate({ to: "/backlog" });
+          break;
         case "team":
           void navigate({ to: "/team" });
           break;
@@ -103,67 +118,58 @@ export function KeyboardShortcuts() {
         <dl className="divide-y divide-zinc-800">
           <Shortcut keys={<Kbd>/</Kbd>} label="Focus search" />
           <Shortcut keys={<Kbd>n</Kbd>} label="New project" />
-          <Shortcut
-            keys={
-              <>
-                <Kbd>g</Kbd> then <Kbd>r</Kbd>
-              </>
-            }
-            label="Roadmap"
-          />
-          <Shortcut
-            keys={
-              <>
-                <Kbd>g</Kbd> then <Kbd>b</Kbd>
-              </>
-            }
-            label="Board"
-          />
-          <Shortcut
-            keys={
-              <>
-                <Kbd>g</Kbd> then <Kbd>t</Kbd>
-              </>
-            }
-            label="Team"
-          />
-          <Shortcut
-            keys={
-              <>
-                <Kbd>g</Kbd> then <Kbd>s</Kbd>
-              </>
-            }
-            label="Settings"
-          />
+          {DESTINATIONS.map((d) => (
+            <Shortcut
+              key={d.k}
+              keys={
+                <>
+                  <Kbd>g</Kbd> then <Kbd>{d.k}</Kbd>
+                </>
+              }
+              label={d.label}
+            />
+          ))}
           <Shortcut keys={<Kbd>?</Kbd>} label="Shortcuts help" />
           <Shortcut keys={<Kbd>Esc</Kbd>} label="Close" />
         </dl>
       </Modal>
 
-      {/* Go mode: shown while a `g` chord waits for its second key. */}
+      {/* Go mode: the task dock slides off screen and this takes its place, in the dock's style. */}
       <AnimatePresence>
         {goMode && (
           <motion.div
             role="status"
-            aria-label="Go mode: press r for Roadmap, b for Board, t for Team, s for Settings"
-            className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center"
-            initial={reduced ? { opacity: 0 } : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 8 }}
-            transition={{ duration: reduced ? 0 : 0.15 }}
+            aria-label={GO_ARIA_LABEL}
+            className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-3"
+            initial={reduced ? { opacity: 0 } : { opacity: 0, y: 16 }}
+            animate={
+              reduced
+                ? { opacity: 1 }
+                : { opacity: 1, y: 0, transition: { duration: 0.2, ease: "easeOut", delay: 0.15 } }
+            }
+            exit={reduced ? { opacity: 0 } : { opacity: 0, y: 16, transition: { duration: 0.2, ease: "easeIn" } }}
+            transition={{ duration: reduced ? 0 : 0.2 }}
           >
-            <div className="flex items-center gap-3 rounded-full border border-zinc-700 bg-zinc-900/95 py-2 pl-3 pr-4 text-xs shadow-xl">
-              <span className="flex items-center gap-1.5">
+            <div className="flex max-w-full flex-wrap items-stretch justify-center gap-1.5 rounded-2xl border border-zinc-700 bg-zinc-900/95 p-1.5 shadow-lg shadow-black/40 backdrop-blur">
+              <span className="flex flex-col items-center justify-center px-2 text-xs font-medium text-zinc-500">
                 <Kbd>g</Kbd>
-                <span className="text-zinc-500">then</span>
+                <span className="mt-0.5 text-[11px]">then</span>
               </span>
-              <span className="h-4 w-px bg-zinc-700" aria-hidden />
-              <span className="flex items-center gap-2.5">
-                <GoOption k="r" label="Roadmap" />
-                <GoOption k="b" label="Board" />
-                <GoOption k="t" label="Team" />
-                <GoOption k="s" label="Settings" />
-              </span>
+              <div role="separator" aria-orientation="vertical" className="mx-0.5 w-px self-stretch bg-zinc-700" />
+              {DESTINATIONS.map(({ k, label, icon: Icon }) => (
+                <span
+                  key={k}
+                  className="flex flex-col items-center justify-center rounded-xl border border-zinc-700 bg-zinc-800/60 px-3 py-1.5 text-xs font-medium text-zinc-200"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Icon size={13} aria-hidden />
+                    {label}
+                  </span>
+                  <span className="mt-0.5">
+                    <Kbd>{k}</Kbd>
+                  </span>
+                </span>
+              ))}
             </div>
           </motion.div>
         )}

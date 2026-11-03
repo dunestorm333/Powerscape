@@ -566,7 +566,7 @@ migrations in the same folder, applied automatically at startup.
 
 **Rule: task actions in both places.** Every action in a task card's context menu ("..." on the
 card) must also exist in the task's focus view, the task sheet (apart from "Open…" itself), and
-a new action is added to both together. This is also written in `CLAUDE.md`.
+a new action is added to both together. This is also written in `AGENTS.md`.
 
 #### Opening a Project (focus view, detailed in §5.5)
 
@@ -1917,7 +1917,9 @@ drop frames (the flag is remembered for the session — `frontend/src/lib/lowPow
 stops animating while a project is focused; micro-interactions (bar/card/column hover lifts and a
 completion "pop" on the status stepper); a mobile (< 640px) read-only mode for the timeline, board
 and task views; and global keyboard shortcuts (`/` search, `n` new project, `?` help,
-`g` then `r`/`b`/`t`/`s` navigation). See `frontend/src/lib/{responsive,shortcuts,microInteractions}.ts`.
+`g` then `r`/`b`/`l`/`t`/`s` navigation; its hint sits where the task dock does, in the dock's
+style, slides the dock off screen for the five seconds it is up, then swaps back). See
+`frontend/src/lib/{responsive,shortcuts,microInteractions}.ts`.
 
 ### Phase 6.4: Shared backlog replaces the quadrants (between Phases 6 and 6.5)
 

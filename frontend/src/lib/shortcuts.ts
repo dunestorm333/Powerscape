@@ -1,14 +1,22 @@
 /**
  * Keyboard shortcuts (PROJECT_PLAN.md §9 Phase 6). Global, so they only fire while focus is not
  * in an editable element and no modifier is held. Single keys are `/` (search), `n` (new project)
- * and `?` (shortcuts help); Gmail-style chords are `g` then `r`/`b`/`t`/`s` for the four sections.
+ * and `?` (shortcuts help); Gmail-style chords are `g` then `r`/`b`/`l`/`t`/`s` for the five sections.
  *
  * The matcher is a small state machine so the `g` chord can be tested with an injectable clock. It
  * also reports whether a chord is currently armed (`pending`), which the caller uses to show an
  * on-screen "go mode" hint while it waits for the second key.
  */
 
-export type ShortcutAction = "search" | "new-project" | "help" | "roadmap" | "board" | "team" | "settings";
+export type ShortcutAction =
+  | "search"
+  | "new-project"
+  | "help"
+  | "roadmap"
+  | "board"
+  | "backlog"
+  | "team"
+  | "settings";
 
 export interface KeyLike {
   key: string;
@@ -27,12 +35,13 @@ const SINGLE: Record<string, ShortcutAction> = {
 const CHORD: Record<string, ShortcutAction> = {
   r: "roadmap",
   b: "board",
+  l: "backlog",
   t: "team",
   s: "settings",
 };
 
-/** How long a `g` chord stays armed before it is forgotten. */
-export const CHORD_TIMEOUT_MS = 1000;
+/** How long a `g` chord stays armed (and its on-screen hint stays up) before it is forgotten. */
+export const CHORD_TIMEOUT_MS = 5000;
 
 /** The result of feeding one key event to the matcher. */
 export interface ShortcutResult {

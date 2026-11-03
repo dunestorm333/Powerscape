@@ -1,6 +1,7 @@
 import type { TaskDTO } from "@powerscape/shared";
 import { CalendarRange, Forward, Inbox, KanbanSquare, Pin, Trash2, type LucideIcon } from "lucide-react";
 import { useState } from "react";
+import { useUiStore } from "../../stores/uiStore";
 import { useCanvas, type CanvasApi } from "./canvasContext";
 
 type Target = "pin" | "backlog" | "delegate" | "mine" | "roadmap" | "eliminate";
@@ -99,15 +100,22 @@ function orderFor(c: CanvasApi): Entry[] {
  * are actions, not quadrants. The same component and config drive every surface: the CanvasApi
  * flags `personal` and `backlog` pick the target order, and each target's drop behaviour lives in
  * one place (`TARGETS`). A drop applies to both sections of a linked sub-tasks card; the card menu
- * is the keyboard route.
+ * is the keyboard route. While the `g` chord's go-to hint is up (`uiStore.goMode`) the dock slides
+ * off screen to make room for it, and slides back once the hint is gone.
  */
 export function TaskDock() {
   const c = useCanvas();
+  const goMode = useUiStore((s) => s.goMode);
   const [over, setOver] = useState<Target | null>(null);
   const dragging = c.drag?.kind === "task" && c.canEdit;
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-[15] flex justify-center px-3">
+    <div
+      aria-hidden={goMode || undefined}
+      className={`pointer-events-none absolute inset-x-0 bottom-4 z-[15] flex justify-center px-3 transition-transform duration-300 ease-out motion-reduce:transition-none ${
+        goMode ? "translate-y-[calc(100%+1.5rem)] delay-0" : "delay-150"
+      }`}
+    >
       <div
         role="group"
         aria-label="Task actions"
