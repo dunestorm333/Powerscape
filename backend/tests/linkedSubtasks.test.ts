@@ -51,7 +51,8 @@ async function link(id: number, cookie = ctx.admin) {
 }
 /** A linked sub-tasks card of "Top" with sub-tasks A and B, and its copy "Top (copy)". */
 async function linked() {
-  const top1 = await mk({ title: "Top", quadrant: "do", reminderAt: "2030-01-10T09:00" });
+  const top1 = await mk({ title: "Top", reminderAt: "2030-01-10T09:00" });
+  await req("PATCH", `/api/tasks/${top1.id}`, { isPinned: true });
   const a = await mk({ title: "A", parentId: top1.id });
   const b = await mk({ title: "B", parentId: top1.id });
   const res = (await (await link(top1.id)).json()) as TaskResultDTO;
@@ -61,7 +62,8 @@ async function linked() {
 describe("POST /api/tasks/:id/linked-sub-tasks", () => {
   it("copies the task into a second section right after it, with its tags, reminder and To do sub-tasks", async () => {
     const tag = (await req("POST", "/api/tags", { name: "bug", color: "#112233" })).json() as { id: number };
-    const t = await mk({ title: "Write spec", description: "d", ownerId: editor.id, quadrant: "do", reminderAt: "2030-01-10T09:00" });
+    const t = await mk({ title: "Write spec", description: "d", ownerId: editor.id, reminderAt: "2030-01-10T09:00" });
+    await req("PATCH", `/api/tasks/${t.id}`, { isPinned: true });
     await req("PUT", `/api/tasks/${t.id}/tags`, { tagIds: [tag.id] });
     const a = await mk({ title: "A", parentId: t.id });
     await req("PATCH", `/api/tasks/${a.id}`, { status: "done" });
@@ -76,7 +78,7 @@ describe("POST /api/tasks/:id/linked-sub-tasks", () => {
       title: "Write spec (copy)",
       description: "d",
       ownerId: editor.id,
-      quadrant: "do",
+      isPinned: true,
       reminderAt: "2030-01-10T09:00",
       status: "todo",
       completedAt: null,
@@ -233,29 +235,29 @@ describe("a linked sub-tasks card moves as one", () => {
     expect(final.map((x) => x.orderIndex)).toEqual(final.map((_, i) => i));
   });
 
-  it("applies a dock drop (quadrant and owner) to both sections in one undoable batch", async () => {
+  it("applies a dock drop (pin and owner) to both sections in one undoable batch", async () => {
     const { top: t, copy } = await linked();
-    const res = await req("PATCH", `/api/tasks/${t.id}`, { quadrant: "eliminate", applyToLinked: true });
+    const res = await req("PATCH", `/api/tasks/${t.id}`, { isPinned: false, applyToLinked: true });
     expect(res.statusCode).toBe(200);
-    expect(await get(t.id)).toMatchObject({ quadrant: "eliminate" });
-    expect(await get(copy.id)).toMatchObject({ quadrant: "eliminate" });
+    expect(await get(t.id)).toMatchObject({ isPinned: false });
+    expect(await get(copy.id)).toMatchObject({ isPinned: false });
     expect((await undo((res.json() as TaskResultDTO).batchId)).statusCode).toBe(200);
-    expect((await get(copy.id)).quadrant).toBe("do");
-    expect((await get(t.id)).quadrant).toBe("do");
+    expect((await get(copy.id)).isPinned).toBe(true);
+    expect((await get(t.id)).isPinned).toBe(true);
 
     // Without the flag only that section changes.
-    await req("PATCH", `/api/tasks/${t.id}`, { quadrant: "backlog" });
-    expect(await get(copy.id)).toMatchObject({ quadrant: "do" });
+    await req("PATCH", `/api/tasks/${t.id}`, { isPinned: false });
+    expect(await get(copy.id)).toMatchObject({ isPinned: true });
 
     // Delegate hands both over and notifies the new owner of each.
-    const handed = await req("PATCH", `/api/tasks/${t.id}`, { quadrant: "delegate", ownerId: editor.id, applyToLinked: true });
+    const handed = await req("PATCH", `/api/tasks/${t.id}`, { ownerId: editor.id, applyToLinked: true });
     expect(handed.statusCode).toBe(200);
-    expect(await get(copy.id)).toMatchObject({ quadrant: "delegate", ownerId: editor.id });
+    expect(await get(copy.id)).toMatchObject({ ownerId: editor.id });
     const inbox = (await req("GET", "/api/notifications", undefined, editor.cookie)).json() as NotificationListDTO;
     expect(inbox.notifications.filter((n) => n.type === "task_delegated").map((n) => n.entityId).sort()).toEqual([t.id, copy.id].sort());
     // The flag only makes sense on a linked sub-tasks card.
     const plain = await mk({ title: "plain" });
-    expect((await req("PATCH", `/api/tasks/${plain.id}`, { quadrant: "do", applyToLinked: true })).statusCode).toBe(400);
+    expect((await req("PATCH", `/api/tasks/${plain.id}`, { isPinned: true, applyToLinked: true })).statusCode).toBe(400);
   });
 
   it("keeps sections independent otherwise: status, tags, owner and reminder", async () => {

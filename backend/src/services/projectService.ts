@@ -32,6 +32,7 @@ export interface ProjectRow {
   predicted_end_date: string;
   actual_end_date: string | null;
   personal_owner_id: number | null;
+  is_backlog: number;
   is_pinned: number;
   created_at: string;
   updated_at: string;
@@ -88,7 +89,7 @@ export function listProjects(db: DB, user: UserRow, includeArchived: boolean): P
        FROM projects p
        LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = ?
        LEFT JOIN subscribers s ON s.project_id = p.id AND s.user_id = ?
-       WHERE p.personal_owner_id IS NULL
+       WHERE p.personal_owner_id IS NULL AND p.is_backlog = 0
          AND (? = 1 OR m.role IS NOT NULL OR s.id IS NOT NULL)
          AND (? = 1 OR p.status <> 'archived')
        ORDER BY p.start_date, p.id`,

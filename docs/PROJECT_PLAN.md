@@ -1930,62 +1930,62 @@ The backlog is a sidebar section that holds unscheduled tasks for the whole work
 any project phase, so it has no lanes or dates. Tasks reach it from the roadmap or the board and
 lose their reminder.
 
-- [ ] Quadrants removed: the Eisenhower quadrant field, quadrant badges, quadrant drag and the
+- [x] Quadrants removed: the Eisenhower quadrant field, quadrant badges, quadrant drag and the
       Eisenhower matrix view are removed from the app and the API. Nothing else is keyed on the
       quadrant after this change
-- [ ] Dock kept: the floating dock at the bottom of the focus view and on the board stays, with the
+- [x] Dock kept: the floating dock at the bottom of the focus view and on the board stays, with the
       targets Pin, Backlog, Delegate, My board and Eliminate (My board only on the roadmap, as
       now). Its targets are labelled by action, not by quadrant name, so the Do label is gone.
       Dropping a task on Backlog moves it to the shared backlog; dropping on Pin, Delegate or
       Eliminate does the same as their menu entries
-- [ ] Pin is a flag: a task has a stored pinned flag instead of a quadrant. Pin sets the flag and
+- [x] Pin is a flag: a task has a stored pinned flag instead of a quadrant. Pin sets the flag and
       assigns the task to the signed-in user. The owner's Pinned sidebar list shows their flagged
       tasks, ordered by reminder (none last) as now. Unpin clears the flag and keeps the owner
-- [ ] Delegate reassigns: Delegate in the card menu and dock opens the owner picker to hand the task
+- [x] Delegate reassigns: Delegate in the card menu and dock opens the owner picker to hand the task
       to someone else. It does the same as the task sheet's Owner field, as one undoable step
-- [ ] Eliminate deletes: Eliminate in the card menu and dock deletes the task after a confirmation
+- [x] Eliminate deletes: Eliminate in the card menu and dock deletes the task after a confirmation
       that names it and its sub-tasks. It is undoable (default chosen here: an undo window, like
       the other undoable actions)
-- [ ] Migration: existing tasks lose their quadrant. Tasks in the Backlog quadrant move into the
+- [x] Migration: existing tasks lose their quadrant. Tasks in the Backlog quadrant move into the
       shared backlog with their reminder cleared and disabled and their owner kept. Tasks in Do
       get the pinned flag. Tasks in Delegate or Eliminate keep their place and owner, and only lose
       the quadrant
-- [ ] Backlog view: a new sidebar section, placed next to My board. It shows every backlog task in
+- [x] Backlog view: a new sidebar section, placed next to My board. It shows every backlog task in
       the workspace as a grid of cards that wraps across rows (horizontal) and down the page
       (vertical), with no phase lanes, no phase headers and no dates. Cards look like board task
       cards (title, owner, tags, sub-task progress, status). Cards can be dragged to reorder within
       the grid; the order is saved for the workspace, so everyone sees the same order
-- [ ] Backlog is global: there is one backlog for the workspace, not a personal one and not inside
+- [x] Backlog is global: there is one backlog for the workspace, not a personal one and not inside
       any personal project. Every signed-in user can see it and its tasks follow the normal access
       rules for tasks. Backlog tasks appear in search like roadmap tasks and in the team overview
       under their owners
-- [ ] Creating in the backlog: a "New task" action in the backlog view adds a task straight into
+- [x] Creating in the backlog: a "New task" action in the backlog view adds a task straight into
       it. Its owner is optional and defaults to none
-- [ ] Unowned tasks: a backlog task may have no owner. An unowned task never notifies, as today
-- [ ] Moving to the backlog: "Move to backlog" in the card menu (roadmap and board cards) and in the
+- [x] Unowned tasks: a backlog task may have no owner. An unowned task never notifies, as today
+- [x] Moving to the backlog: "Move to backlog" in the card menu (roadmap and board cards) and in the
       task sheet, plus a Backlog target in the floating dock on the roadmap and the board. It works
       for any task the user can edit, whoever owns it. It shows the same confirmation as "Move to my
       board…" but says the task leaves its phase or board, and its sub-tasks go with it. The
       owner is kept (no reassignment), since the backlog is shared. This is one undoable step, like
       the board moves
-- [ ] Reminder cleared and disabled: moving a task to the backlog clears its reminder and turns
+- [x] Reminder cleared and disabled: moving a task to the backlog clears its reminder and turns
       reminders off for it. The reminder field in the task sheet is shown disabled, with the text
       "Backlog tasks have no reminder", and no notification is sent for it. Moving the task out
       of the backlog leaves the reminder off until it is set again. Undo restores the old reminder
       and its state
-- [ ] Leaving the backlog: "Move to my board…" and "Move to roadmap…" (which picks a project and
+- [x] Leaving the backlog: "Move to my board…" and "Move to roadmap…" (which picks a project and
       phase, as on the board) are offered on backlog cards and in the task sheet. Moving out
       keeps the task's tags and sub-tasks, and it stays without a reminder. "Move to my board…"
       reassigns the task to the user, as on the board; "Move to roadmap…" keeps the owner
-- [ ] Pin from the backlog: pinning a backlog task assigns it to the signed-in user and sets the
+- [x] Pin from the backlog: pinning a backlog task assigns it to the signed-in user and sets the
       pinned flag, in one undoable step. The task stays in the backlog and keeps its reminder off,
       and it appears in the user's Pinned list. It is not moved to their board
-- [ ] Same actions in both places: Pin, Delegate, Eliminate, Backlog, Move to my board and Move to
+- [x] Same actions in both places: Pin, Delegate, Eliminate, Backlog, Move to my board and Move to
       roadmap are offered on the card menu and in the task sheet. This removes the Delegate and
       Eliminate exception noted in Phase 4.13
-- [ ] Filters: the tag, member and completion filters work in the backlog. Unlike the board, the
+- [x] Filters: the tag, member and completion filters work in the backlog. Unlike the board, the
       member filter is shown, since the backlog holds everyone's tasks
-- [ ] Tests: migration maps Backlog to the backlog (reminder cleared), Do to pinned, and drops
+- [x] Tests: migration maps Backlog to the backlog (reminder cleared), Do to pinned, and drops
       Delegate and Eliminate quadrants; Pin, Delegate and Eliminate each as one undoable step;
       moving from the roadmap and from the board clears and disables the reminder; a backlog task
       never notifies, including unowned ones; the reminder field is disabled in the sheet; undo
@@ -1997,6 +1997,15 @@ lose their reminder.
 **Deliverable**: The quadrants are gone. The workspace has one shared backlog in the sidebar, a
 grid of unscheduled tasks that can be created in or moved into from the roadmap or the board.
 Tasks in it lose their reminder, and any user can move them back out.
+
+*Implementation notes.* Migration `017_backlog_pin.sql` rebuilds `tasks` without the quadrant
+columns, adds `is_pinned` and makes `owner_id` nullable; it creates the workspace's hidden backlog
+project (one per database, enforced by a partial unique index) and moves former Backlog-quadrant
+tasks into it with their reminders cleared. The backlog reuses the hidden-project pattern from the
+personal board: `backend/src/services/backlogService.ts` serves `GET /api/backlog`,
+`POST /api/backlog/tasks`, `POST /api/backlog/reorder` and `POST /api/tasks/:id/move-to-backlog`,
+and the frontend adds `BacklogPage` at `/backlog` with a wrapping card grid, shared order, filters
+and the same task sheet and card-menu actions.
 
 *Plan sections that need updating when this phase is built (not edited here):* §2.4 (quadrant
 rules and Pin), §2.6 (Eisenhower matrix; the dock's targets stay and move under the action names),

@@ -7,7 +7,7 @@ import {
 } from "@powerscape/shared";
 import type { DB } from "../db/sqlite.js";
 import { badRequest } from "../errors.js";
-import { isPersonalProject, requireProjectRole } from "./accessService.js";
+import { isBacklogProject, isPersonalProject, requireProjectRole } from "./accessService.js";
 import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite, requireUnblocked } from "./phaseSchedule.js";
 import { PERSONAL_PHASE_START, getPhaseRow, getTaskRow, toTaskDTOs, type TaskRow } from "./phaseService.js";
@@ -104,22 +104,28 @@ export function moveToBoard(db: DB, user: UserRow, taskId: number, input: unknow
 }
 
 /**
- * Moves a top-level task of the caller's personal board into a phase of a project they can edit,
- * under the rules of creating a task there. It stays theirs; sub-tasks go with it. One undoable batch.
+ * Moves a top-level task of the caller's personal board or the shared backlog into a phase of a
+ * project they can edit, under the rules of creating a task there. It stays theirs (the backlog
+ * keeps its owner), sub-tasks go with it, and a backlog task keeps its reminder off. One undoable batch.
  */
 export function moveToRoadmap(db: DB, user: UserRow, taskId: number, input: unknown): TaskDTO & { batchId: string } {
   const data = taskMoveToRoadmapSchema.parse(input);
   const first = getTaskRow(db, taskId);
   const before0 = first;
   requireProjectRole(db, user, first.project_id, "editor");
-  if (!isPersonalProject(db, first.project_id)) throw badRequest("Only tasks on your board can be moved to the roadmap");
+  if (!isPersonalProject(db, first.project_id) && !isBacklogProject(db, first.project_id)) {
+    throw badRequest("Only tasks on your board or in the backlog can be moved to the roadmap");
+  }
   if (first.parent_id !== null) throw badRequest("Move the parent task; sub-tasks go with it");
   requireProjectRole(db, user, data.projectId, "editor");
   if (isPersonalProject(db, data.projectId)) throw badRequest("Choose a roadmap project");
   return db.transaction(() => {
     const phase = getPhaseRow(db, data.phaseId);
     if (phase.project_id !== data.projectId) throw badRequest("That phase belongs to a different project");
-    ownerOk(db, data.projectId, user.id);
+    // A backlog task keeps its owner, who may not be a member of the target project; a board task
+    // is always the caller's own. An unowned backlog task goes to the caller, so no roadmap task
+    // is left without an owner.
+    if (isPersonalProject(db, first.project_id) || first.owner_id === null) ownerOk(db, data.projectId, user.id);
     const batchId = randomUUID();
     const w = beginPhaseWrite(db, user.id, batchId, data.projectId);
     // A linked sub-tasks card moves whole, both sections together.
@@ -131,9 +137,14 @@ export function moveToRoadmap(db: DB, user: UserRow, taskId: number, input: unkn
     const { at } = planOrder(db, phase.id, null, undefined);
     // The reminder (if any) comes along unchanged.
     cards.forEach((card, i) => {
-      saveTask(db, user.id, batchId, card, { project_id: data.projectId, phase_id: phase.id, order_index: at + i });
+      const owner = card.owner_id === null ? { owner_id: user.id } : {};
+      saveTask(db, user.id, batchId, card, { project_id: data.projectId, phase_id: phase.id, order_index: at + i, ...owner });
       for (const child of kids[i]!) {
-        saveTask(db, user.id, batchId, child, { project_id: data.projectId, phase_id: phase.id });
+        saveTask(db, user.id, batchId, child, {
+          project_id: data.projectId,
+          phase_id: phase.id,
+          ...(child.owner_id === null ? { owner_id: user.id } : {}),
+        });
       }
     });
     applySiblingOrder(db, user.id, batchId, planOrder(db, first.phase_id, null, undefined).moves);

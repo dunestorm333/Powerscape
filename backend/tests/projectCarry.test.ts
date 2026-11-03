@@ -20,7 +20,6 @@ async function mkTask(pid: number, phaseId: number, extra: Record<string, unknow
     phaseId,
     title: "T",
     reminderAt: "2030-01-11T16:30", // Fri 11
-    quadrant: "do",
     ...extra,
   });
   if (res.statusCode !== 201) throw new Error(res.body);

@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { isValidDate, isValidDateTime } from "./calendar.js";
-import { DEFAULT_QUADRANT, QUADRANTS } from "./eisenhower.js";
 import { TASK_STATUSES } from "./phases.js";
 
 export const isoDate = z.string().refine(isValidDate, "Must be a date in YYYY-MM-DD format");
@@ -119,7 +118,6 @@ export type MemberAddInput = z.input<typeof memberAddSchema>;
 
 // ---- Phase 3: tasks, project phases, subscribers, notifications ----
 
-export const quadrant = z.enum(QUADRANTS);
 export const taskStatus = z.enum(TASK_STATUSES);
 export const subscriberRole = z.enum(["reviewer", "approver", "notify", "cc"]);
 export const notificationType = z.enum([
@@ -205,7 +203,6 @@ export const taskCreateSchema = z
     description: z.string().max(10_000).default(""),
     ownerId: positiveId.optional(),
     status: taskStatus.default("todo"),
-    quadrant: quadrant.default(DEFAULT_QUADRANT),
     reminderAt: localDateTime.nullable().optional(),
   })
   .strict();
@@ -214,9 +211,10 @@ export const taskUpdateSchema = z
   .object({
     title: z.string().trim().min(1).max(300),
     description: z.string().max(10_000),
-    ownerId: positiveId,
+    ownerId: positiveId.nullable(),
     status: taskStatus,
-    quadrant,
+    /** Pins/unpins the task for its owner; Pin also sets the owner in the same request. */
+    isPinned: z.boolean(),
     /** Date and time in the workspace's time zone; null clears it. Top-level tasks only. */
     reminderAt: localDateTime.nullable(),
     /** Moves the task (its whole linked sub-tasks card) to another phase of the same project. */
@@ -224,7 +222,7 @@ export const taskUpdateSchema = z
     /** Position among the phase's top-level tasks once the task (and its linked partner) are lifted out. */
     orderIndex: z.number().int().min(0),
     /**
-     * On a linked task: also apply `quadrant` and `ownerId` to the other section, in the same
+     * On a linked task: also apply `ownerId` and `isPinned` to the other section, in the same
      * undoable batch (dropping a card on a dock target).
      */
     applyToLinked: z.boolean(),

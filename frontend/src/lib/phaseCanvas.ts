@@ -6,13 +6,11 @@
 import {
   daysBetween,
   progressOf,
-  QUADRANTS,
   type ISODate,
   type MemberDTO,
   type PhaseDTO,
   type PhaseListDTO,
   type Progress,
-  type Quadrant,
   type SubscriberDTO,
   type TaskDTO,
   type TaskStatus,
@@ -217,13 +215,6 @@ export function ownerOptions(members: readonly MemberDTO[], subscribers: readonl
 export function defaultOwnerId(options: readonly OwnerOption[], meId: number, projectOwnerId: number): number {
   if (options.some((o) => o.id === meId)) return meId;
   return projectOwnerId;
-}
-
-export function quadrantCounts(tasks: readonly Pick<TaskDTO, "quadrant" | "status">[]): Record<Quadrant, number> {
-  const counts = Object.fromEntries(QUADRANTS.map((q) => [q, 0])) as Record<Quadrant, number>;
-  // Each open task counts, both sections of a linked sub-tasks card included.
-  for (const t of tasks) if (t.status !== "done") counts[t.quadrant]++;
-  return counts;
 }
 
 export interface RulerBar {

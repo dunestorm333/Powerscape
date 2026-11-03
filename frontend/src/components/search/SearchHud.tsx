@@ -94,6 +94,7 @@ export function SearchHud() {
         if (pathname !== "/") void navigate({ to: "/" });
       }
     } else if (t.to === "/board") void navigate({ to: "/board", search: t.search ?? {} });
+    else if (t.to === "/backlog") void navigate({ to: "/backlog", search: t.search ?? {} });
     else if (t.to === "/projects/$projectId") void navigate({ to: t.to, params: t.params });
     else void navigate({ to: t.to, params: t.params });
   }

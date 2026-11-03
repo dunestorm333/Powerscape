@@ -20,7 +20,7 @@ export function taskMembers(
   ownerIds: readonly number[] = [],
 ): TaskMember[] {
   const counts = new Map<number, number>();
-  for (const t of tasks) counts.set(t.ownerId, (counts.get(t.ownerId) ?? 0) + 1);
+  for (const t of tasks) if (t.ownerId !== null) counts.set(t.ownerId, (counts.get(t.ownerId) ?? 0) + 1);
   for (const id of ownerIds) if (!counts.has(id)) counts.set(id, 0);
   const owners = new Set(ownerIds);
   const byId = new Map(users.map((u) => [u.id, u]));

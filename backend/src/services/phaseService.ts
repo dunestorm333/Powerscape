@@ -16,7 +16,6 @@ import {
   type PhaseDTO,
   type PhaseDependencyDTO,
   type PhaseListDTO,
-  type Quadrant,
   type TaskDTO,
   type TaskStatus,
 } from "@powerscape/shared";
@@ -57,12 +56,12 @@ export interface TaskRow {
   phase_id: number;
   parent_id: number | null;
   order_index: number;
-  owner_id: number;
+  /** Null only in the shared backlog. */
+  owner_id: number | null;
   title: string;
   description: string;
   status: TaskStatus;
-  eisenhower_quadrant: Quadrant;
-  quadrant_set_at: string;
+  is_pinned: number;
   /** "YYYY-MM-DDTHH:mm" in the workspace's time zone; top-level tasks only. */
   reminder_at: string | null;
   /** The reminder_at value that already notified the owner; a different reminder arms it again. */
@@ -86,8 +85,7 @@ export const TASK_COLUMNS = [
   "title",
   "description",
   "status",
-  "eisenhower_quadrant",
-  "quadrant_set_at",
+  "is_pinned",
   "reminder_at",
   "reminder_sent_for",
   "linked_id",
@@ -134,11 +132,13 @@ export function writePhaseRow(db: DB, row: PhaseRow): void {
   db.prepare(`UPDATE project_phases SET ${PHASE_COLUMNS.map((c) => `${c} = @${c}`).join(", ")} WHERE id = @id`).run(row);
 }
 
-// Audit snapshots written before migrations 009 and 015 lack parent_id, reminder and linked columns;
-// undo restores them as top-level tasks without a reminder or linked sub-tasks.
+// Audit snapshots written before migrations 009, 015 and 017 lack parent_id, reminder, linked and
+// pinned columns; undo restores them as top-level, unpinned tasks without a reminder or links.
 const withParent = (row: TaskRow): TaskRow => ({
   ...row,
   parent_id: row.parent_id ?? null,
+  owner_id: row.owner_id ?? null,
+  is_pinned: row.is_pinned ?? 0,
   reminder_at: row.reminder_at ?? null,
   reminder_sent_for: row.reminder_sent_for ?? null,
   linked_id: row.linked_id ?? null,
@@ -215,15 +215,38 @@ export function loadLinkedPartners(db: DB, rows: readonly Pick<TaskRow, "id" | "
   return partners;
 }
 
-/** DTOs for many tasks with their tags and linked partners batch-loaded. */
+/** DTOs for many tasks with their tags, linked partners and backlog placement batch-loaded. */
 export function toTaskDTOs(db: DB, rows: readonly TaskRow[]): TaskDTO[] {
   const tags = loadTaskTagIds(db, rows.map((r) => r.id));
   const partners = loadLinkedPartners(db, rows);
+  const backlog = backlogProjects(db, rows.map((r) => r.project_id));
   const now = workspaceNow();
-  return rows.map((r) => toTaskDTO(r, tags.get(r.id) ?? [], now, partners.get(r.id) ?? null));
+  return rows.map((r) => toTaskDTO(r, tags.get(r.id) ?? [], now, partners.get(r.id) ?? null, backlog.has(r.project_id)));
 }
 
-export function toTaskDTO(row: TaskRow, tagIds: number[], now: string = workspaceNow(), linkedPartnerId: number | null = null): TaskDTO {
+/** Ids of the projects that are the shared backlog, among `projectIds`. */
+export function backlogProjects(db: DB, projectIds: readonly number[]): Set<number> {
+  const ids = [...new Set(projectIds)];
+  const found = new Set<number>();
+  for (let i = 0; i < ids.length; i += 500) {
+    const chunk = ids.slice(i, i + 500);
+    for (const id of db
+      .prepare(`SELECT id FROM projects WHERE is_backlog = 1 AND id IN (${chunk.map(() => "?").join(",")})`)
+      .pluck()
+      .all(...chunk) as number[]) {
+      found.add(id);
+    }
+  }
+  return found;
+}
+
+export function toTaskDTO(
+  row: TaskRow,
+  tagIds: number[],
+  now: string = workspaceNow(),
+  linkedPartnerId: number | null = null,
+  isBacklog = false,
+): TaskDTO {
   return {
     id: row.id,
     projectId: row.project_id,
@@ -234,11 +257,11 @@ export function toTaskDTO(row: TaskRow, tagIds: number[], now: string = workspac
     title: row.title,
     description: row.description,
     status: row.status,
-    quadrant: row.eisenhower_quadrant,
-    quadrantSetAt: row.quadrant_set_at,
+    isPinned: row.is_pinned === 1,
     reminderAt: row.reminder_at,
     // Sub-tasks have no reminder, so no due status.
     dueStatus: row.parent_id === null ? dueStatus({ reminderAt: row.reminder_at, done: row.status === "done", now }) : null,
+    isBacklog,
     completedAt: row.completed_at,
     tagIds,
     linkedId: linkedPartnerId === null ? null : row.linked_id,
@@ -326,6 +349,7 @@ export function createPhase(db: DB, user: UserRow, projectId: number, input: unk
   requireProjectRole(db, user, projectId, "editor");
   return db.transaction(() => {
     const project = getProjectRow(db, projectId);
+    if (project.is_backlog === 1) throw badRequest("The shared backlog has no phases to add");
     const personal = isPersonalProject(db, projectId);
     if (personal && (data.startDate !== undefined || data.endDate !== undefined)) {
       throw badRequest("Phases on your board have no dates");

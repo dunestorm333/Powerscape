@@ -12,7 +12,7 @@ import { insertCopy, type TaskResultDTO } from "./taskService.js";
 /**
  * Linked sub-tasks: copies a top-level task into a second task drawn in the same card. The copy is
  * titled "<title> (copy)", starts at To do with To do sub-tasks, keeps the description, owner,
- * quadrant, tags and reminder, and sits right after the original in the same phase. Each of its
+ * pin, tags and reminder, and sits right after the original in the same phase. Each of its
  * sub-tasks is mirrored by the original's (they point at each other through `twin_id`). A card
  * holds at most two tasks. One audit batch, so one undo removes the copy and the link.
  */

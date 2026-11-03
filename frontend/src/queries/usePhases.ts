@@ -213,7 +213,7 @@ function optimisticTaskEdit(taskId: number, input: TaskUpdateInput) {
     const current = list.tasks.find((t) => t.id === taskId);
     if (!current) return list;
     const { phaseId, orderIndex, applyToLinked, ...fields } = input;
-    // Reminder edits and the like only touch the task; a dock drop's quadrant and owner reach both sections.
+    // Reminder edits and the like only touch the task; a dock drop's pin and owner reach both sections.
     const patch: Partial<TaskDTO> = { ...fields };
     let next = applyToLinked ? patchLinked(list, taskId, patch) : patchTask(list, taskId, patch);
     // Reopening a sub-task sends a Done parent back to Review.

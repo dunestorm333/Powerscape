@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { pageTab } from "./pageTab";
 
 describe("pageTab", () => {
-  it("maps the four sidebar tabs", () => {
+  it("maps the sidebar tabs", () => {
     expect(pageTab("/")).toBe("roadmap");
     expect(pageTab("/board")).toBe("board");
+    expect(pageTab("/backlog")).toBe("backlog");
     expect(pageTab("/team")).toBe("team");
     expect(pageTab("/settings")).toBe("settings");
   });

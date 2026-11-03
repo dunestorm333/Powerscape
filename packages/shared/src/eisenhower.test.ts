@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { nowInZone, todayInZone } from "./calendar.js";
-import { DEFAULT_QUADRANT, QUADRANTS, dueStatus } from "./eisenhower.js";
-
-describe("quadrants", () => {
-  it("has Backlog instead of Schedule, and Backlog is the default", () => {
-    expect(QUADRANTS).toEqual(["do", "backlog", "delegate", "eliminate"]);
-    expect(DEFAULT_QUADRANT).toBe("backlog");
-  });
-});
+import { dueStatus } from "./eisenhower.js";
 
 describe("dueStatus", () => {
   const base = { reminderAt: "2026-01-10T09:00", done: false };

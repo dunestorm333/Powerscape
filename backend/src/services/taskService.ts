@@ -4,7 +4,6 @@ import {
   taskUpdateSchema,
   copyTitle,
   type PinnedTaskDTO,
-  type Quadrant,
   type TaskDTO,
   type TaskStatus,
 } from "@powerscape/shared";
@@ -28,6 +27,7 @@ import {
   twinOf,
 } from "./taskCore.js";
 import {
+  backlogProjects,
   completionPatch,
   getPhaseRow,
   getTaskRow,
@@ -98,8 +98,7 @@ export function createTask(db: DB, user: UserRow, projectId: number, input: unkn
       title: data.title,
       description: data.description,
       status: data.status,
-      eisenhower_quadrant: data.quadrant as Quadrant,
-      quadrant_set_at: now,
+      is_pinned: 0,
       reminder_at: data.reminderAt ?? null,
       reminder_sent_for: null,
       linked_id: null,
@@ -129,7 +128,7 @@ export function createTask(db: DB, user: UserRow, projectId: number, input: unkn
 }
 
 /**
- * Inserts a copy of a task (keeping description, owner, quadrant, reminder and tags; fresh status,
+ * Inserts a copy of a task (keeping description, owner, pin, reminder and tags; fresh status,
  * no linked sub-tasks) and returns it. The copies start again at To do, not completed.
  */
 export function insertCopy(db: DB, userId: number, batchId: string, src: TaskRow, patch: Partial<TaskRow>): TaskRow {
@@ -142,7 +141,6 @@ export function insertCopy(db: DB, userId: number, batchId: string, src: TaskRow
     reminder_sent_for: null,
     status: "todo",
     completed_at: null,
-    quadrant_set_at: now,
     created_at: now,
     updated_at: now,
   });
@@ -189,7 +187,7 @@ export function duplicateTask(db: DB, user: UserRow, taskId: number): TaskResult
 
 /**
  * Promotes a sub-task to a top-level task, directly after its former parent among the phase's
- * top-level tasks. It keeps its title, description, owner, quadrant (and quadrant_set_at), status
+ * top-level tasks. It keeps its title, description, owner, pin, status
  * and completed_at, tags and subscriber overrides; its simple To do / Done status maps directly
  * onto the full four-step one, and it can be set to in_progress / review like any task from then
  * on. Sub-tasks have no reminder, so it keeps having none. Phases own their dates now, so the
@@ -227,7 +225,11 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
     const isSub = before.parent_id !== null;
     const partner = isSub ? undefined : linkedPartner(db, before);
     const twin = isSub ? twinOf(db, before) : undefined;
+    const isBacklog = backlogProjects(db, [before.project_id]).has(before.project_id);
     if (isSub && data.reminderAt !== undefined && data.reminderAt !== null) throw badRequest("Sub-tasks don't have a reminder");
+    if (isSub && data.isPinned !== undefined) throw badRequest("Sub-tasks have no pin");
+    if (isBacklog && data.reminderAt !== undefined && data.reminderAt !== null) throw badRequest("Backlog tasks have no reminder");
+    if (data.ownerId === null && !isBacklog) throw badRequest("Only backlog tasks can be unowned");
     if (isSub && data.applyToLinked !== undefined) throw badRequest("applyToLinked only applies to a linked sub-tasks card");
     if (data.applyToLinked && !partner) throw badRequest("This task has no linked sub-tasks");
 
@@ -237,11 +239,8 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
     if (phase.project_id !== before.project_id) throw badRequest("That phase belongs to a different project");
     touched.add(phase.id);
 
-    if (data.ownerId !== undefined && data.ownerId !== before.owner_id) ownerOk(db, before.project_id, data.ownerId);
-    // Delegate always hands the task to someone else: the move needs a new owner in the same request.
-    const toDelegate = data.quadrant === "delegate" && before.eisenhower_quadrant !== "delegate";
-    if (toDelegate && (data.ownerId === undefined || data.ownerId === before.owner_id)) {
-      throw badRequest("Choose another member to delegate this task to");
+    if (data.ownerId !== undefined && data.ownerId !== null && data.ownerId !== before.owner_id) {
+      ownerOk(db, before.project_id, data.ownerId);
     }
     if (isSub && phaseChanged) throw badRequest("A sub-task stays in its parent's phase");
     if (isSub && data.status !== undefined && data.status !== "todo" && data.status !== "done") {
@@ -273,11 +272,7 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
     if (data.description !== undefined) patch.description = data.description;
     if (data.ownerId !== undefined) patch.owner_id = data.ownerId;
     if (data.status !== undefined) patch.status = data.status;
-    const quadrantChanged = data.quadrant !== undefined && data.quadrant !== before.eisenhower_quadrant;
-    if (quadrantChanged) {
-      patch.eisenhower_quadrant = data.quadrant!;
-      patch.quadrant_set_at = nowISO();
-    }
+    if (data.isPinned !== undefined) patch.is_pinned = data.isPinned ? 1 : 0;
     if (data.reminderAt !== undefined && data.reminderAt !== before.reminder_at) {
       patch.reminder_at = data.reminderAt;
       // A changed reminder (or none) arms the notification again.
@@ -311,10 +306,7 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
       if (data.title !== undefined) mirrored.title = data.title;
       if (data.description !== undefined) mirrored.description = data.description;
       if (data.ownerId !== undefined) mirrored.owner_id = data.ownerId;
-      if (quadrantChanged) {
-        mirrored.eisenhower_quadrant = data.quadrant!;
-        mirrored.quadrant_set_at = patch.quadrant_set_at!;
-      }
+      if (data.isPinned !== undefined) mirrored.is_pinned = data.isPinned ? 1 : 0;
       if (Object.keys(mirrored).length > 0) saveTask(db, user.id, batchId, twin, mirrored);
       if (data.orderIndex !== undefined) {
         const mirror = planOrder(db, twin.phase_id, twin.id, data.orderIndex, twin.parent_id);
@@ -324,17 +316,16 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
     }
 
     // Dropping a linked sub-tasks card on a dock target applies it to both sections.
-    const delegated: { task: TaskRow; fromUserId: number }[] = [];
+    const delegated: { task: TaskRow; fromUserId: number | null }[] = [];
     if (data.ownerId !== undefined && data.ownerId !== before.owner_id) delegated.push({ task: after, fromUserId: before.owner_id });
     if (data.applyToLinked && partner) {
       const current = getTaskRow(db, partner.id);
       const mirrored: Partial<TaskRow> = {};
-      if (data.quadrant !== undefined && data.quadrant !== current.eisenhower_quadrant) {
-        mirrored.eisenhower_quadrant = data.quadrant;
-        mirrored.quadrant_set_at = patch.quadrant_set_at ?? nowISO();
+      if (data.isPinned !== undefined && data.isPinned !== (current.is_pinned === 1)) {
+        mirrored.is_pinned = data.isPinned ? 1 : 0;
       }
       if (data.ownerId !== undefined && data.ownerId !== current.owner_id) {
-        ownerOk(db, current.project_id, data.ownerId);
+        if (data.ownerId !== null) ownerOk(db, current.project_id, data.ownerId);
         mirrored.owner_id = data.ownerId;
       }
       if (Object.keys(mirrored).length > 0) {
@@ -345,6 +336,7 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
     if (delegated.length > 0) {
       const project = db.prepare("SELECT id, name FROM projects WHERE id = ?").get(before.project_id) as { id: number; name: string };
       for (const { task, fromUserId } of delegated) {
+        if (task.owner_id === null) continue;
         notify(
           db,
           [task.owner_id],
@@ -357,7 +349,7 @@ export function updateTask(db: DB, user: UserRow, taskId: number, input: unknown
               projectName: project.name,
               taskId: task.id,
               taskTitle: task.title,
-              quadrant: task.eisenhower_quadrant,
+              isBacklog,
               fromUserId,
             },
           },
@@ -418,23 +410,22 @@ export function listProjectTasks(db: DB, user: UserRow, projectId: number): Task
 }
 
 export interface TaskFilter {
-  quadrant?: Quadrant;
   projectId?: number;
   ownerId?: number;
   due?: "due_today" | "overdue";
 }
 
-/** Cross-project list for the Eisenhower overview: only projects the user can see. */
+/** Cross-project task list: only projects the user can see (and the shared backlog). */
 export function listTasks(db: DB, user: UserRow, filter: TaskFilter): TaskDTO[] {
   if (filter.projectId !== undefined) requireProjectRole(db, user, filter.projectId, "viewer");
   const isAdmin = user.system_role === "admin";
   const rows = db
     .prepare(
-      `SELECT t.* FROM tasks t
-       WHERE (@admin = 1 OR t.project_id IN (SELECT project_id FROM project_members WHERE user_id = @user)
+      `SELECT t.* FROM tasks t JOIN projects p ON p.id = t.project_id
+       WHERE (@admin = 1 OR p.is_backlog = 1
+                         OR t.project_id IN (SELECT project_id FROM project_members WHERE user_id = @user)
                          OR t.project_id IN (SELECT project_id FROM subscribers WHERE user_id = @user)
                          OR t.project_id IN (SELECT id FROM projects WHERE personal_owner_id = @user))
-         AND (@quadrant IS NULL OR t.eisenhower_quadrant = @quadrant)
          AND (@project IS NULL OR t.project_id = @project)
          AND (@owner IS NULL OR t.owner_id = @owner)
          AND (@project IS NOT NULL OR t.project_id NOT IN (SELECT id FROM projects WHERE personal_owner_id IS NOT NULL))
@@ -443,7 +434,6 @@ export function listTasks(db: DB, user: UserRow, filter: TaskFilter): TaskDTO[] 
     .all({
       admin: isAdmin ? 1 : 0,
       user: user.id,
-      quadrant: filter.quadrant ?? null,
       project: filter.projectId ?? null,
       owner: filter.ownerId ?? null,
     }) as TaskRow[];
@@ -452,30 +442,30 @@ export function listTasks(db: DB, user: UserRow, filter: TaskFilter): TaskDTO[] 
 }
 
 /**
- * The caller's Pinned list: their open tasks in Do, across every project they can still see,
- * ordered by reminder (earliest first, tasks without one last). Pinning follows from the quadrant
- * and owner alone, so a task leaves the list when it is done, moved out of Do, deleted or
- * reassigned, with nothing to keep in sync.
+ * The caller's Pinned list: their open tasks flagged as pinned, across every project they can
+ * still see (the shared backlog included), ordered by reminder (earliest first, tasks without
+ * one last). A task leaves the list when it is done, unpinned, deleted or reassigned.
  */
 export function listPinnedTasks(db: DB, user: UserRow): PinnedTaskDTO[] {
   const isAdmin = user.system_role === "admin";
   const rows = db
     .prepare(
-      `SELECT t.*, p.name AS project_name, (p.personal_owner_id IS NOT NULL) AS is_personal
+      `SELECT t.*, p.name AS project_name, (p.personal_owner_id IS NOT NULL) AS is_personal,
+              (p.is_backlog = 1) AS is_backlog
        FROM tasks t JOIN projects p ON p.id = t.project_id
-       WHERE t.owner_id = @user AND t.eisenhower_quadrant = 'do' AND t.status <> 'done'
-         AND (p.personal_owner_id = @user
+       WHERE t.owner_id = @user AND t.is_pinned = 1 AND t.status <> 'done' AND t.parent_id IS NULL
+         AND (p.personal_owner_id = @user OR p.is_backlog = 1
               OR (p.personal_owner_id IS NULL
                   AND (@admin = 1 OR t.project_id IN (SELECT project_id FROM project_members WHERE user_id = @user)
                                     OR t.project_id IN (SELECT project_id FROM subscribers WHERE user_id = @user))))
        ORDER BY t.reminder_at IS NULL, t.reminder_at, t.id`,
     )
-    .all({ user: user.id, admin: isAdmin ? 1 : 0 }) as (TaskRow & { project_name: string; is_personal: number })[];
+    .all({ user: user.id, admin: isAdmin ? 1 : 0 }) as (TaskRow & { project_name: string; is_personal: number; is_backlog: number })[];
   const tags = loadTaskTagIds(db, rows.map((r) => r.id));
   const partners = loadLinkedPartners(db, rows);
   const now = workspaceNow();
-  return rows.map(({ project_name, is_personal, ...row }) => ({
-    ...toTaskDTO(row, tags.get(row.id) ?? [], now, partners.get(row.id) ?? null),
+  return rows.map(({ project_name, is_personal, is_backlog, ...row }) => ({
+    ...toTaskDTO(row, tags.get(row.id) ?? [], now, partners.get(row.id) ?? null, is_backlog === 1),
     projectName: project_name,
     isPersonal: is_personal === 1,
   }));

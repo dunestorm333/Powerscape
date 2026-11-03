@@ -21,9 +21,9 @@ Phases 1–3 of the plan (except phase escalation):
   roll-up; drag tasks within and between phases
 - Phase dependencies (finish→start) with blocked state, a To-do gate, and confirmed shifting
   of dependent phases and the project end
-- Eisenhower quadrant per task with drag-to-reclassify from a floating dock (Do pins the task in
-  its owner's sidebar, Backlog, Delegate always reassigns, Eliminate burns it), a Due today /
-  Overdue status from the task's own dates, and a daily job that notifies owners of overdue tasks
+- A floating action dock on the roadmap and board: Pin takes a task over and pins it in its
+  owner's sidebar, Backlog moves it to a workspace-wide shared backlog, Delegate reassigns it, and
+  Eliminate deletes it; a Due today / Overdue status from each task's reminder
 - Project subscribers with task-level add/exclude overrides
 - In-app notifications (bell with unread count) for milestones, unblocked phases and overdue tasks
 - Timeline bars filled to progress, expandable phase sub-bars and "behind" markers
@@ -31,8 +31,9 @@ Phases 1–3 of the plan (except phase escalation):
 - Light, dark and device themes saved per user
 - Admin settings: invitations, roles, deactivation
 - A personal board (a private project shown like the roadmap detail, minus phase links) with
-  undoable moves to and from the roadmap; coloured task tags; roadmap-detail filters by tags,
-  completion and member; a Team Overview of per-user workload; and a header Search HUD
+  undoable moves to and from the roadmap; a shared backlog grid with its own workspace order and
+  move actions; coloured task tags; filters by tags, completion and member; a Team Overview of
+  per-user workload; and a header Search HUD
 
 Phase escalation and Microsoft Entra SSO are still to come.
 
@@ -40,7 +41,7 @@ Phase escalation and Microsoft Entra SSO are still to come.
 
 ```
 packages/shared   Types, Zod schemas, working calendar, the auto-shift scheduler, and phase,
-                  Eisenhower, due status and subscriber rules
+                  due-status and subscriber rules
 backend           Fastify + better-sqlite3 API (also serves the built frontend in production)
 frontend          React 19 + Vite SPA
 ```

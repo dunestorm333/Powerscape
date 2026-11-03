@@ -1,5 +1,5 @@
-import { type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
-import { ArrowDown, ArrowUp, CornerUpRight, Copy, Layers, Layers2, Lock, Pin, Trash2, X } from "lucide-react";
+import { BACKLOG_REMINDER_NOTE, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
+import { ArrowDown, ArrowUp, CornerUpRight, Copy, Forward, Inbox, Layers, Layers2, Lock, Pin, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { clampSheetWidth } from "../../lib/sheetWidth";
@@ -14,7 +14,7 @@ import { TagPicker } from "../tags/TagPicker";
 import { formatReminder, fromInputValue, toInputValue } from "../../lib/reminder";
 import { useCanvas } from "./canvasContext";
 import { TaskSubscribers } from "./Subscribers";
-import { DueBadge, QuadrantBadge } from "./TaskBadges";
+import { DueBadge } from "./TaskBadges";
 import { ReminderChip, LinkedBadge } from "./TaskRow";
 import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
 import { TASK_STATUS_LABEL } from "./TaskForm";
@@ -209,8 +209,8 @@ function TaskSheetBody({
   const parent = task.parentId === null ? undefined : c.findTask(task.parentId);
   const owner = c.ownerName(task.ownerId);
   const position = c.cardPosition(task);
-  // Pinned for you: in Do and yours (the sidebar's Pinned list).
-  const pinnedForMe = task.quadrant === "do" && task.ownerId === me.id;
+  // Pinned for you: flagged and yours (the sidebar's Pinned list).
+  const pinnedForMe = task.isPinned && task.ownerId === me.id;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -260,7 +260,6 @@ function TaskSheetBody({
             />
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
-            <QuadrantBadge quadrant={task.quadrant} />
             <DueBadge task={task} />
             <LinkedBadge task={task} c={c} />
             <ReminderChip task={task} />
@@ -275,8 +274,8 @@ function TaskSheetBody({
               type="button"
               aria-pressed={pinnedForMe}
               aria-label={pinnedForMe ? `Unpin ${task.title}` : `Pin ${task.title} for you`}
-              title={pinnedForMe ? "Pinned for you. Click to unpin (back to Backlog)" : "Pin for you: takes the task over and moves it to Do"}
-              onClick={() => c.reclassify(task, pinnedForMe ? "backlog" : "do")}
+              title={pinnedForMe ? "Pinned for you. Click to unpin" : "Pin for you: takes the task over and pins it"}
+              onClick={() => c.setPinned(task, !pinnedForMe)}
               className={`rounded p-1.5 hover:bg-zinc-800 ${pinnedForMe ? "text-red-400 hover:text-red-300" : "text-zinc-400 hover:text-zinc-100"}`}
             >
               <Pin size={18} aria-hidden fill={pinnedForMe ? "currentColor" : "none"} />
@@ -317,8 +316,15 @@ function TaskSheetBody({
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Owner">
-              <select className="input" value={form.ownerId} onChange={(e) => set("ownerId", Number(e.target.value))}>
-                {!c.owners.some((o) => o.id === form.ownerId) && <option value={form.ownerId}>{c.ownerName(form.ownerId)}</option>}
+              <select
+                className="input"
+                value={form.ownerId ?? ""}
+                onChange={(e) => set("ownerId", e.target.value === "" ? null : Number(e.target.value))}
+              >
+                {task.isBacklog && <option value="">Unassigned</option>}
+                {form.ownerId !== null && !c.owners.some((o) => o.id === form.ownerId) && (
+                  <option value={form.ownerId}>{c.ownerName(form.ownerId)}</option>
+                )}
                 {c.owners.map((o) => (
                   <option key={o.id} value={o.id}>
                     {o.name}
@@ -330,8 +336,14 @@ function TaskSheetBody({
               <select
                 className="input"
                 value={form.phaseId}
-                disabled={task.parentId !== null}
-                title={task.parentId !== null ? "A sub-task stays in its parent's phase" : undefined}
+                disabled={task.parentId !== null || task.isBacklog}
+                title={
+                  task.isBacklog
+                    ? "Backlog tasks are not in a project phase"
+                    : task.parentId !== null
+                      ? "A sub-task stays in its parent's phase"
+                      : undefined
+                }
                 onChange={(e) => set("phaseId", Number(e.target.value))}
               >
                 {c.phases.map((p) => (
@@ -343,15 +355,24 @@ function TaskSheetBody({
             </Field>
             {task.parentId === null && (
               <div className="col-span-2">
-                <Field label="Reminder" hint="Date and time in the workspace's time zone. The owner is notified once when it is reached.">
+                <Field
+                  label="Reminder"
+                  hint={
+                    task.isBacklog
+                      ? BACKLOG_REMINDER_NOTE
+                      : "Date and time in the workspace's time zone. The owner is notified once when it is reached."
+                  }
+                >
                   <div className="flex items-center gap-2">
                     <input
                       type="datetime-local"
                       className="input"
+                      disabled={task.isBacklog}
+                      title={task.isBacklog ? BACKLOG_REMINDER_NOTE : undefined}
                       value={toInputValue(form.reminderAt)}
                       onChange={(e) => set("reminderAt", fromInputValue(e.target.value))}
                     />
-                    {form.reminderAt !== null && (
+                    {form.reminderAt !== null && !task.isBacklog && (
                       <Button onClick={() => set("reminderAt", null)}>Clear</Button>
                     )}
                   </div>
@@ -382,19 +403,31 @@ function TaskSheetBody({
                 </Button>
               </>
             )}
-            <Button variant="danger" className="ml-auto" onClick={() => c.deleteTask(task, { onDeleted: onClose })} disabled={busy}>
-              <Trash2 size={14} aria-hidden /> Delete task
+            <Button variant="danger" className="ml-auto" onClick={() => c.eliminate(task, { onDeleted: onClose })} disabled={busy}>
+              <Trash2 size={14} aria-hidden /> Eliminate task…
             </Button>
           </section>
         )}
 
-        {!c.personal && <TaskSubscribers task={task} canEdit={c.canEdit} people={c.owners} projectOwnerId={projectOwnerId} />}
+        {!c.personal && !c.backlog && <TaskSubscribers task={task} canEdit={c.canEdit} people={c.owners} projectOwnerId={projectOwnerId} />}
       </div>
 
       <footer className="space-y-3 border-t border-zinc-800 px-6 py-3">
         <ErrorText error={error} />
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <div className="ml-auto grid grid-flow-col auto-cols-fr items-stretch gap-2 text-center">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2 text-center">
+          {c.canEdit && task.parentId === null && (
+            <>
+              <Button onClick={() => c.delegate(task)} disabled={busy}>
+                <Forward size={14} aria-hidden /> Delegate…
+              </Button>
+              {!task.isBacklog && (
+                <Button onClick={() => c.moveToBacklog(task)} disabled={busy}>
+                  <Inbox size={14} aria-hidden /> Move to backlog…
+                </Button>
+              )}
+            </>
+          )}
           {c.canEdit && task.parentId !== null && (c.findTask(task.parentId)?.linkedId ?? null) === null && (
             <Button onClick={() => c.promoteTask(task)} disabled={busy}>
               <CornerUpRight size={14} aria-hidden /> Make this a task
@@ -415,8 +448,8 @@ function TaskSheetBody({
               <Layers2 size={14} aria-hidden /> Unlink sub-tasks
             </Button>
           )}
-          {c.canEdit && c.personal && task.parentId === null && <MoveToRoadmapButton task={task} onMoved={onClose} />}
-          {c.canEdit && !c.personal && (
+          {c.canEdit && (c.personal || c.backlog) && task.parentId === null && <MoveToRoadmapButton task={task} onMoved={onClose} />}
+          {c.canEdit && !c.personal && task.parentId === null && (
             <MoveToBoardButton
               task={task}
               ownerName={owner}

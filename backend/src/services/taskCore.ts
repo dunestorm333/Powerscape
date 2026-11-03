@@ -100,7 +100,9 @@ export function applySiblingOrder(db: DB, userId: number, batchId: string, moves
   for (const [id, position] of moves) saveTask(db, userId, batchId, getTaskRow(db, id), { order_index: position });
 }
 
-export function ownerOk(db: DB, projectId: number, ownerId: number): void {
+/** A task owner must be an active user who can access the task's project. Null (unowned) is allowed only in the backlog. */
+export function ownerOk(db: DB, projectId: number, ownerId: number | null): void {
+  if (ownerId === null) return;
   const owner = db.prepare("SELECT * FROM users WHERE id = ? AND is_active = 1").get(ownerId) as UserRow | undefined;
   if (!owner) throw badRequest("Owner must be an active user");
   if (!projectRoleFor(db, owner, projectId)) throw badRequest("Owner must be a member or subscriber of the project");

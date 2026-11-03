@@ -17,7 +17,7 @@ export function phasesUnblocked(db: DB, projectId: number, phaseIds: readonly nu
     const phaseName = db.prepare("SELECT name FROM project_phases WHERE id = ?").pluck().get(phaseId) as string;
     // Owners of the work that can now start; finished tasks have nothing left to start.
     const owners = db
-      .prepare("SELECT DISTINCT owner_id FROM tasks WHERE phase_id = ? AND status <> 'done' ORDER BY 1")
+      .prepare("SELECT DISTINCT owner_id FROM tasks WHERE phase_id = ? AND status <> 'done' AND owner_id IS NOT NULL ORDER BY 1")
       .pluck()
       .all(phaseId) as number[];
     notify(

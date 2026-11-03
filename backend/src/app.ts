@@ -11,6 +11,7 @@ import type { DB } from "./db/sqlite.js";
 import { HttpError } from "./errors.js";
 import { registerAuth } from "./middleware/auth.js";
 import { authRoutes } from "./routes/auth.js";
+import { backlogRoutes } from "./routes/backlog.js";
 import { notificationRoutes } from "./routes/notifications.js";
 import { overviewRoutes } from "./routes/overview.js";
 import { personalBoardRoutes } from "./routes/personalBoard.js";
@@ -77,6 +78,7 @@ export async function buildApp(
   notificationRoutes(app, { db });
   tagRoutes(app, { db });
   personalBoardRoutes(app, { db });
+  backlogRoutes(app, { db });
   overviewRoutes(app, { db });
 
   const staticDir = config.staticDir ? resolve(config.staticDir) : null;

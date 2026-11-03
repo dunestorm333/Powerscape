@@ -1,4 +1,6 @@
 import type {
+  BacklogDTO,
+  BacklogTaskCreateInput,
   DependencyCreateInput,
   DependencyResultDTO,
   InvitationCreatedDTO,
@@ -35,6 +37,7 @@ import type {
   TaskSubscriberListDTO,
   TaskSubscriberSetInput,
   TaskDTO,
+  TaskMoveToBacklogInput,
   TaskMoveToBoardInput,
   TaskMoveToRoadmapInput,
   TaskUpdateInput,
@@ -160,6 +163,14 @@ export const endpoints = {
   deleteTag: (id: number) => api<void>(`/api/tags/${id}`, { method: "DELETE" }),
   setTaskTags: (taskId: number, tagIds: number[]) => api<TaskDTO & { batchId: string | null }>(`/api/tasks/${taskId}/tags`, { method: "PUT", body: { tagIds } }),
   personalProject: () => api<ProjectDetailDTO>("/api/personal-project"),
+  // ---- Phase 6.4: the shared backlog ----
+  backlog: () => api<BacklogDTO>("/api/backlog"),
+  createBacklogTask: (body: BacklogTaskCreateInput) =>
+    api<TaskDTO & { batchId: string }>("/api/backlog/tasks", { method: "POST", body }),
+  reorderBacklog: (taskIds: number[]) =>
+    api<{ tasks: TaskDTO[]; batchId: string }>("/api/backlog/reorder", { method: "POST", body: { taskIds } }),
+  moveTaskToBacklog: (taskId: number, body: TaskMoveToBacklogInput = {}) =>
+    api<TaskDTO & { batchId: string }>(`/api/tasks/${taskId}/move-to-backlog`, { method: "POST", body }),
   moveTaskToBoard: (taskId: number, body: TaskMoveToBoardInput = {}) =>
     api<TaskDTO & { batchId: string | null }>(`/api/tasks/${taskId}/move-to-board`, { method: "POST", body }),
   moveTaskToRoadmap: (taskId: number, body: TaskMoveToRoadmapInput) =>

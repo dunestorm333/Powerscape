@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { PinnedTaskDTO } from "@powerscape/shared";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { GanttChart, KanbanSquare, LogOut, Pin, Settings, Users } from "lucide-react";
+import { GanttChart, Inbox, KanbanSquare, LogOut, Pin, Settings, Users } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { crossFade, pageIn, pageOut } from "../../lib/animations";
 import { pageTab } from "../../lib/pageTab";
@@ -9,6 +9,7 @@ import { useMe, useLogout } from "../../queries/useAuth";
 import { usePinnedTasks } from "../../queries/usePhases";
 import { NotificationBell } from "../notifications/NotificationBell";
 import { PersonalBoardPage } from "../board/PersonalBoardPage";
+import { BacklogPage } from "../backlog/BacklogPage";
 import { TeamOverviewPage } from "../overview/TeamOverviewPage";
 import { SettingsPage } from "../settings/SettingsPage";
 import { CreateProjectDialog } from "../projects/CreateProjectDialog";
@@ -29,6 +30,7 @@ const navActive = "bg-zinc-900 text-zinc-100";
 const PAGES: Record<ReturnType<typeof pageTab>, React.ComponentType> = {
   roadmap: RoadmapPage,
   board: PersonalBoardPage,
+  backlog: BacklogPage,
   team: TeamOverviewPage,
   settings: SettingsPage,
 };
@@ -95,6 +97,12 @@ function MainContent() {
 /** A Pinned item: personal-board tasks open on /board, roadmap tasks in their project. */
 function PinnedLink({ task, children }: { task: PinnedTaskDTO; children: ReactNode }) {
   const className = "block rounded-md px-2.5 py-1.5 hover:bg-zinc-900";
+  if (task.isBacklog)
+    return (
+      <Link to="/backlog" search={{ task: task.id }} className={className}>
+        {children}
+      </Link>
+    );
   return task.isPersonal ? (
     <Link to="/board" search={{ task: task.id }} className={className}>
       {children}
@@ -130,7 +138,7 @@ function PinnedList() {
               <PinnedLink task={t}>
                 <span className="block truncate text-sm text-zinc-100">{t.title}</span>
                 <span className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-500">
-                  <span className="min-w-0 truncate">{t.isPersonal ? "My board" : t.projectName}</span>
+                  <span className="min-w-0 truncate">{t.isBacklog ? "Backlog" : t.isPersonal ? "My board" : t.projectName}</span>
                   <DueBadge task={t} />
                 </span>
               </PinnedLink>
@@ -155,6 +163,9 @@ function Sidebar() {
         </Link>
         <Link to="/board" className={navLink} activeProps={{ className: navActive }}>
           <KanbanSquare size={16} /> My board
+        </Link>
+        <Link to="/backlog" className={navLink} activeProps={{ className: navActive }}>
+          <Inbox size={16} /> Backlog
         </Link>
         <Link to="/team" className={navLink} activeProps={{ className: navActive }}>
           <Users size={16} /> Team

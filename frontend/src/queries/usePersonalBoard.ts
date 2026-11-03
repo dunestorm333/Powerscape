@@ -7,6 +7,7 @@ import { useUiStore } from "../stores/uiStore";
 import { phaseKeys, pinnedKey } from "./usePhases";
 import { projectKeys } from "./useProjects";
 import { overviewKeys } from "./useOverview";
+import { backlogKey } from "./useBacklog";
 
 /** The signed-in user's hidden personal project: the data behind the /board phase canvas. */
 export const personalProjectKey = ["personal-project"] as const;
@@ -24,6 +25,7 @@ function invalidateMoves(qc: QueryClient) {
     qc.invalidateQueries({ queryKey: pinnedKey }),
     qc.invalidateQueries({ queryKey: personalProjectKey }),
     qc.invalidateQueries({ queryKey: overviewKeys.team }),
+    qc.invalidateQueries({ queryKey: backlogKey }),
   ]);
 }
 

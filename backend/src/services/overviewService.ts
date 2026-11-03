@@ -5,13 +5,23 @@ import { workspaceNow } from "./workspaceTime.js";
 
 const SEARCH_LIMIT = 8;
 
-/** Roadmap projects the user can see (admins: all), archived and personal ones excluded. */
+/** Roadmap projects the user can see (admins: all), archived, personal and backlog ones excluded. */
 const ACCESSIBLE_PROJECTS = `
   SELECT p.id FROM projects p
-  WHERE p.status <> 'archived' AND p.personal_owner_id IS NULL
+  WHERE p.status <> 'archived' AND p.personal_owner_id IS NULL AND p.is_backlog = 0
     AND (? = 1
          OR EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id = ?)
          OR EXISTS (SELECT 1 FROM subscribers s WHERE s.project_id = p.id AND s.user_id = ?))`;
+
+/** Projects whose tasks the user can see in search and the team overview: roadmap plus the shared backlog. */
+const TASK_PROJECTS = `
+  SELECT p.id FROM projects p
+  WHERE p.status <> 'archived'
+    AND (p.is_backlog = 1
+         OR (p.personal_owner_id IS NULL
+             AND (? = 1
+                  OR EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id = ?)
+                  OR EXISTS (SELECT 1 FROM subscribers s WHERE s.project_id = p.id AND s.user_id = ?))))`;
 
 function accessArgs(user: UserRow): [number, number, number] {
   return [user.system_role === "admin" ? 1 : 0, user.id, user.id];
@@ -30,7 +40,7 @@ export function teamOverview(db: DB, user: UserRow, now = workspaceNow()): TeamO
               SUM(t.status <> 'done' AND t.parent_id IS NULL AND t.reminder_at <= ?) AS overdue_tasks
        FROM tasks t
        JOIN projects p ON p.id = t.project_id
-       WHERE t.project_id IN (${ACCESSIBLE_PROJECTS})
+       WHERE t.project_id IN (${TASK_PROJECTS})
        GROUP BY t.owner_id, t.project_id`,
     )
     .all(now, ...accessArgs(user)) as {
@@ -101,12 +111,13 @@ export function search(db: DB, user: UserRow, rawQuery: string, scope?: SearchSc
   const tasks = !include("tasks") ? ([] as Record<string, never>[]) : db
     .prepare(
       `SELECT t.id, t.title, t.status, t.reminder_at, t.project_id, p.name AS project_name,
-              t.phase_id, ph.name AS phase_name, (p.personal_owner_id IS NOT NULL) AS is_personal
+              t.phase_id, ph.name AS phase_name, (p.personal_owner_id IS NOT NULL) AS is_personal,
+              (p.is_backlog = 1) AS is_backlog
        FROM tasks t
        JOIN projects p ON p.id = t.project_id
        JOIN project_phases ph ON ph.id = t.phase_id
        WHERE t.title LIKE ? ESCAPE '\\'
-         AND ((? = 1 AND t.project_id IN (${ACCESSIBLE_PROJECTS})) OR (? = 1 AND p.personal_owner_id = ?))
+         AND ((? = 1 AND t.project_id IN (${TASK_PROJECTS})) OR (? = 1 AND p.personal_owner_id = ?))
          ${ownerIds.length > 0 ? `AND t.owner_id IN (${ownerIds.map(() => "?").join(",")})` : ""}
        ORDER BY t.title NOT LIKE ? ESCAPE '\\', t.title COLLATE NOCASE, t.id LIMIT ${SEARCH_LIMIT}`,
     )
@@ -119,7 +130,7 @@ export function search(db: DB, user: UserRow, rawQuery: string, scope?: SearchSc
          AND (? = 0 OR EXISTS (
                SELECT 1 FROM task_tags tt JOIN tasks t ON t.id = tt.task_id JOIN projects p ON p.id = t.project_id
                WHERE tt.tag_id = tags.id
-                 AND ((? = 1 AND t.project_id IN (${ACCESSIBLE_PROJECTS})) OR (? = 1 AND p.personal_owner_id = ?))))
+                 AND ((? = 1 AND t.project_id IN (${TASK_PROJECTS})) OR (? = 1 AND p.personal_owner_id = ?))))
        ${order("name")}`,
     )
     .all(contains, scope ? 1 : 0, roadmap, ...access, board, user.id, prefix) as { id: number; name: string; color: string }[];
@@ -163,6 +174,7 @@ export function search(db: DB, user: UserRow, rawQuery: string, scope?: SearchSc
       phaseId: r.phase_id,
       phaseName: r.phase_name,
       isPersonal: r.is_personal === 1,
+      isBacklog: r.is_backlog === 1,
     })),
     tags,
     projects: projects.map((r) => ({ id: r.id, name: r.name, colorTag: r.color_tag, status: r.status })),
@@ -175,12 +187,12 @@ export function tasksWithTag(db: DB, user: UserRow, tagId: number): SearchTaskHi
   const rows = db
     .prepare(
       `SELECT t.id, t.title, t.status, t.reminder_at, t.project_id, p.name AS project_name,
-              t.phase_id, ph.name AS phase_name
+              t.phase_id, ph.name AS phase_name, (p.is_backlog = 1) AS is_backlog
        FROM task_tags tt
        JOIN tasks t ON t.id = tt.task_id
        JOIN projects p ON p.id = t.project_id
        JOIN project_phases ph ON ph.id = t.phase_id
-       WHERE tt.tag_id = ? AND t.project_id IN (${ACCESSIBLE_PROJECTS})
+       WHERE tt.tag_id = ? AND t.project_id IN (${TASK_PROJECTS})
        ORDER BY p.name COLLATE NOCASE, ph.order_index, t.id`,
     )
     .all(tagId, ...accessArgs(user)) as Record<string, any>[];
@@ -194,5 +206,6 @@ export function tasksWithTag(db: DB, user: UserRow, tagId: number): SearchTaskHi
     phaseId: r.phase_id,
     phaseName: r.phase_name,
     isPersonal: false,
+    isBacklog: r.is_backlog === 1,
   }));
 }

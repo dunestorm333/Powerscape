@@ -21,6 +21,8 @@ export interface NotificationTarget {
   taskId?: number;
   /** The task is on the user's personal board, which opens at /board. */
   personal?: boolean;
+  /** The task is in the shared backlog, which opens at /backlog. */
+  backlog?: boolean;
 }
 
 type Payload = Record<string, unknown>;
@@ -124,7 +126,10 @@ export function notificationTarget(n: Pick<NotificationDTO, "entityType" | "enti
   const projectId = id(p, "projectId") ?? (n.entityType === "project" ? n.entityId : null);
   if (projectId === null) return null;
   const taskId = id(p, "taskId") ?? (n.entityType === "task" ? n.entityId : null);
-  if (taskId !== null) return p.isPersonal === true ? { projectId, taskId, personal: true } : { projectId, taskId };
+  if (taskId !== null) {
+    if (p.isBacklog === true) return { projectId, taskId, backlog: true };
+    return p.isPersonal === true ? { projectId, taskId, personal: true } : { projectId, taskId };
+  }
   const phaseId = id(p, "phaseId") ?? (n.entityType === "phase" ? n.entityId : null);
   if (phaseId !== null) return { projectId, phaseId };
   return { projectId };

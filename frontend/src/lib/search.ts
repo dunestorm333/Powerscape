@@ -12,6 +12,8 @@ export interface SearchItem {
   projectId?: number;
   /** A task on the user's personal board (opens on /board). */
   isPersonal?: boolean;
+  /** A task in the shared backlog (opens on /backlog). */
+  isBacklog?: boolean;
   color?: string;
 }
 
@@ -34,6 +36,7 @@ export type SearchTarget =
   | { to: "/projects/$projectId/tasks/$taskId"; params: { projectId: string; taskId: string } }
   | { to: "/projects/$projectId"; params: { projectId: string }; phaseId?: number }
   | { to: "/board"; search?: { tag: number } | { task: number } }
+  | { to: "/backlog"; search?: { tag: number } | { task: number } }
   /** A tag opened from the Roadmap scope: filters the roadmap, or the open project's focus view. */
   | { to: "roadmap-tag"; tagId: number }
   /** A member picked in the search panel: narrows the task results to their tasks. */
@@ -55,6 +58,7 @@ export function scopeForPath(pathname: string): SearchScope {
  */
 export function limitToScope(r: SearchResultsDTO, scope: SearchScope): SearchResultsDTO {
   if (scope === "board") return { tasks: r.tasks.filter((t) => t.isPersonal), tags: r.tags, projects: [], phases: [], members: [] };
+  // The shared backlog belongs to the Roadmap scope (it is not private to anyone).
   return { ...r, tasks: r.tasks.filter((t) => !t.isPersonal) };
 }
 
@@ -87,9 +91,10 @@ export function groupResults(r: SearchResultsDTO | undefined): SearchGroup[] {
         group: "tasks",
         id: t.id,
         label: t.title,
-        detail: t.isPersonal ? "My board" : `${t.projectName} / ${t.phaseName}`,
+        detail: t.isBacklog ? "Backlog" : t.isPersonal ? "My board" : `${t.projectName} / ${t.phaseName}`,
         projectId: t.projectId,
         isPersonal: t.isPersonal,
+        isBacklog: t.isBacklog,
       })),
     },
     {
@@ -130,6 +135,7 @@ export function moveIndex(current: number, delta: 1 | -1, count: number): number
 export function targetFor(item: SearchItem, scope: SearchScope = "roadmap"): SearchTarget {
   switch (item.group) {
     case "tasks":
+      if (item.isBacklog) return { to: "/backlog", search: { task: item.id } };
       if (item.isPersonal) return { to: "/board", search: { task: item.id } };
       return { to: "/projects/$projectId/tasks/$taskId", params: { projectId: String(item.projectId), taskId: String(item.id) } };
     case "phases":

@@ -30,8 +30,9 @@ export function TaggedTaskList({ tagId }: { tagId: number }) {
             {g.tasks.map((t) => (
               <li key={t.id}>
                 <Link
-                  to="/projects/$projectId/tasks/$taskId"
-                  params={{ projectId: String(t.projectId), taskId: String(t.id) }}
+                  to={t.isBacklog ? "/backlog" : "/projects/$projectId/tasks/$taskId"}
+                  params={t.isBacklog ? undefined : { projectId: String(t.projectId), taskId: String(t.id) }}
+                  search={t.isBacklog ? { task: t.id } : undefined}
                   className="flex items-center justify-between gap-3 px-3 py-2 text-sm hover:bg-zinc-900"
                 >
                   <span className="truncate">{t.title}</span>

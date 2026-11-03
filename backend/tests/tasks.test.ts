@@ -226,34 +226,34 @@ describe("phase dates", () => {
 });
 
 describe("tasks", () => {
-  it("creates a task with defaults: owner is the caller, quadrant backlog", async () => {
+  it("creates a task with defaults: owner is the caller, not pinned, not in the backlog", async () => {
     const r = await mkTask(general);
-    expect(r.task).toMatchObject({ ownerId: 1, status: "todo", quadrant: "backlog", orderIndex: 0, dueStatus: null });
+    expect(r.task).toMatchObject({ ownerId: 1, status: "todo", isPinned: false, isBacklog: false, orderIndex: 0, dueStatus: null });
     expect(r.task).not.toHaveProperty("slaStatus");
   });
 
-  it("restamps quadrantSetAt when the quadrant changes, and only then", async () => {
+  it("pins and unpins a task with the flag, keeping it where it is", async () => {
     const t = (await mkTask(general)).task;
-    ctx.db.prepare("UPDATE tasks SET quadrant_set_at = '2026-01-06T09:00:00.000Z' WHERE id = ?").run(t.id);
-    const same = ((await (await patch(t.id, { quadrant: "backlog", title: "renamed" })).json()) as TaskResultDTO).task;
-    expect(same.quadrantSetAt).toBe("2026-01-06T09:00:00.000Z");
-    const promoted = ((await (await patch(t.id, { quadrant: "do" })).json()) as TaskResultDTO).task;
-    expect(promoted.quadrant).toBe("do");
-    expect(promoted.quadrantSetAt > "2026-01-06").toBe(true);
+    const pinned = ((await (await patch(t.id, { isPinned: true })).json()) as TaskResultDTO).task;
+    expect(pinned.isPinned).toBe(true);
+    const again = ((await (await patch(t.id, { title: "renamed" })).json()) as TaskResultDTO).task;
+    expect(again.isPinned).toBe(true);
+    const unpinned = ((await (await patch(t.id, { isPinned: false })).json()) as TaskResultDTO).task;
+    expect(unpinned.isPinned).toBe(false);
   });
 
-  it("picks a task up for a member: quadrant do and the owner in one patch, undone together", async () => {
+  it("picks a task up for a member: pinned flag and the owner in one patch, undone together", async () => {
     const bob = await createUser(ctx, "bob@example.com");
     await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/members`, payload: { userId: bob.id, role: "editor" } });
     const t = (await mkTask(general)).task;
-    const res = await as(ctx, bob.cookie, { method: "PATCH", url: `/api/tasks/${t.id}`, payload: { quadrant: "do", ownerId: bob.id } });
+    const res = await as(ctx, bob.cookie, { method: "PATCH", url: `/api/tasks/${t.id}`, payload: { isPinned: true, ownerId: bob.id } });
     expect(res.statusCode).toBe(200);
     const picked = (res.json() as TaskResultDTO & { batchId: string }).task;
-    expect(picked).toMatchObject({ quadrant: "do", ownerId: bob.id });
+    expect(picked).toMatchObject({ isPinned: true, ownerId: bob.id });
     const batchId = (res.json() as { batchId: string }).batchId;
     await as(ctx, bob.cookie, { method: "POST", url: `/api/audit/batches/${batchId}/undo` });
-    const back = ctx.db.prepare("SELECT owner_id, eisenhower_quadrant AS q FROM tasks WHERE id = ?").get(t.id);
-    expect(back).toEqual({ owner_id: 1, q: "backlog" });
+    const back = ctx.db.prepare("SELECT owner_id, is_pinned FROM tasks WHERE id = ?").get(t.id);
+    expect(back).toEqual({ owner_id: 1, is_pinned: 0 });
   });
 
   it("records completion when a task is done and clears it on reopen", async () => {
@@ -283,7 +283,7 @@ describe("tasks", () => {
     const p2 = await createProject(ctx, ctx.admin, "Beta", "2030-01-07", "2030-03-29");
     expect((await addTask(general, {}, ctx.admin, p2)).statusCode).toBe(400); // phase of another project
     expect((await addTask(9999)).statusCode).toBe(404);
-    expect((await addTask(general, { priority: "high", quadrant: "bogus" })).statusCode).toBe(400);
+    expect((await addTask(general, { isPinned: "yes" })).statusCode).toBe(400);
 
     const t = (await mkTask(general)).task;
     expect((await patch(t.id, { dueDate: "2030-01-04" })).statusCode).toBe(400);
@@ -346,33 +346,33 @@ describe("tasks", () => {
   });
 
   it("lists tasks per project and across projects with filters", async () => {
-    const t1 = (await mkTask(general, { quadrant: "do" })).task;
+    const t1 = (await mkTask(general)).task;
     await mkTask(general);
     const alice = await createUser(ctx, "alice@example.com");
     const p2 = await createProject(ctx, alice.cookie, "Hers", "2030-01-07", "2030-03-29");
     const g2 = (await phases(p2, alice.cookie)).phases[0]!.id;
-    await addTask(g2, { quadrant: "do" }, alice.cookie, p2);
+    await addTask(g2, {}, alice.cookie, p2);
 
     const mine = (await as(ctx, ctx.admin, { method: "GET", url: `/api/projects/${pid}/tasks` })).json() as TaskDTO[];
     expect(mine).toHaveLength(2);
     const aliceAll = (await as(ctx, alice.cookie, { method: "GET", url: "/api/tasks" })).json() as TaskDTO[];
     expect(aliceAll).toHaveLength(1);
-    const adminDo = (await as(ctx, ctx.admin, { method: "GET", url: "/api/tasks?quadrant=do" })).json() as TaskDTO[];
-    expect(adminDo).toHaveLength(2);
-    const byProject = (await as(ctx, ctx.admin, { method: "GET", url: `/api/tasks?projectId=${pid}&quadrant=do` })).json() as TaskDTO[];
-    expect(byProject.map((t) => t.id)).toEqual([t1.id]);
+    const adminOwned = (await as(ctx, ctx.admin, { method: "GET", url: "/api/tasks?ownerId=1" })).json() as TaskDTO[];
+    expect(adminOwned).toHaveLength(2);
+    const byProject = (await as(ctx, ctx.admin, { method: "GET", url: `/api/tasks?projectId=${pid}&ownerId=1` })).json() as TaskDTO[];
+    expect(byProject.map((t) => t.id)).toEqual([t1.id, mine[1]!.id]);
     expect((await as(ctx, alice.cookie, { method: "GET", url: `/api/tasks?projectId=${pid}` })).statusCode).toBe(404);
     expect((await as(ctx, ctx.admin, { method: "GET", url: "/api/tasks?due=overdue" })).json()).toEqual([]);
-    expect((await as(ctx, ctx.admin, { method: "GET", url: "/api/tasks?quadrant=zzz" })).statusCode).toBe(400);
+    expect((await as(ctx, ctx.admin, { method: "GET", url: "/api/tasks?projectId=0" })).statusCode).toBe(400);
   });
 
   it("audits task changes and undoes an update", async () => {
     const t = (await mkTask(general)).task;
-    const edit = (await (await patch(t.id, { title: "New", quadrant: "do" })).json()) as TaskResultDTO;
+    const edit = (await (await patch(t.id, { title: "New", isPinned: true })).json()) as TaskResultDTO;
     const undo = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${edit.batchId}/undo` });
     expect(undo.statusCode).toBe(200);
     const got = (await as(ctx, ctx.admin, { method: "GET", url: `/api/tasks/${t.id}` })).json() as TaskDTO;
-    expect(got).toMatchObject({ title: "T", quadrant: "backlog", quadrantSetAt: t.quadrantSetAt });
+    expect(got).toMatchObject({ title: "T", isPinned: false });
     // Undoing the undo (redo) reapplies it.
     const redo = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${(undo.json() as { batchId: string }).batchId}/undo` });
     expect(redo.statusCode).toBe(200);

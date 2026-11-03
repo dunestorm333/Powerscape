@@ -36,7 +36,7 @@ describe("migration 016", () => {
     const db = new Database(":memory:");
     db.pragma("foreign_keys = ON");
     migrate(db);
-    expect(db.prepare("SELECT COUNT(*) FROM schema_migrations").pluck().get()).toBe(16);
+    expect(db.prepare("SELECT COUNT(*) FROM schema_migrations").pluck().get()).toBe(17);
   });
 
   it("rewrites the column name in audit snapshots so old entries stay undoable, and leaves actions alone", () => {

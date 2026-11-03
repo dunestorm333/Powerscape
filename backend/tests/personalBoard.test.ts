@@ -172,18 +172,18 @@ describe("core flows inside the personal project", () => {
 
     const a = await mine("A", { reminderAt: "2030-01-20T09:00" });
     const b = await mine("B");
-    expect(a).toMatchObject({ projectId: pid, ownerId: ann.id, quadrant: "backlog", orderIndex: 0 });
+    expect(a).toMatchObject({ projectId: pid, ownerId: ann.id, isBacklog: false, isPinned: false, orderIndex: 0 });
     expect(b.orderIndex).toBe(1);
 
     const sub = await json<{ task: TaskDTO }>(ann.cookie, "POST", `/api/projects/${pid}/tasks`, { phaseId: annPhase, parentId: a.id, title: "sub" });
     expect(sub.status).toBe(201);
     expect(sub.body.task).toMatchObject({ parentId: a.id, reminderAt: null });
 
-    // Reclassify: Do pins it, with the personal flag.
-    expect((await json(ann.cookie, "PATCH", `/api/tasks/${a.id}`, { quadrant: "do" })).status).toBe(200);
+    // Pin: it shows in the personal Pinned list, with the personal flag.
+    expect((await json(ann.cookie, "PATCH", `/api/tasks/${a.id}`, { isPinned: true })).status).toBe(200);
     const pinned = (await json<PinnedTaskDTO[]>(ann.cookie, "GET", "/api/tasks/pinned")).body;
     expect(pinned.map((p) => [p.title, p.isPersonal])).toEqual([["A", true]]);
-    expect((await json(ann.cookie, "PATCH", `/api/tasks/${a.id}`, { quadrant: "eliminate" })).status).toBe(200);
+    expect((await json(ann.cookie, "PATCH", `/api/tasks/${a.id}`, { isPinned: false })).status).toBe(200);
     expect((await json<PinnedTaskDTO[]>(ann.cookie, "GET", "/api/tasks/pinned")).body).toEqual([]);
 
     // Status, tags, ordering, dates.
@@ -215,14 +215,14 @@ describe("core flows inside the personal project", () => {
 
   it("can't delegate to someone else, who can't see the board", async () => {
     const t = await mine("A");
-    const res = await json(ann.cookie, "PATCH", `/api/tasks/${t.id}`, { quadrant: "delegate", ownerId: bob.id });
+    const res = await json(ann.cookie, "PATCH", `/api/tasks/${t.id}`, { ownerId: bob.id });
     expect(res.status).toBe(400);
   });
 
   it("keeps the Pinned list to the owner's own board, with roadmap tasks flagged false", async () => {
     const mineT = await mine("mine", { reminderAt: "2030-01-30T09:00" });
     const roadT = await road("road", { reminderAt: "2030-01-20T09:00" });
-    for (const t of [mineT, roadT]) await json(ann.cookie, "PATCH", `/api/tasks/${t.id}`, { quadrant: "do" });
+    for (const t of [mineT, roadT]) await json(ann.cookie, "PATCH", `/api/tasks/${t.id}`, { isPinned: true });
     const pinned = (await json<PinnedTaskDTO[]>(ann.cookie, "GET", "/api/tasks/pinned")).body;
     expect(pinned.map((p) => [p.title, p.isPersonal])).toEqual([["road", false], ["mine", true]]);
     expect((await json<PinnedTaskDTO[]>(ctx.admin, "GET", "/api/tasks/pinned")).body).toEqual([]);
@@ -297,14 +297,15 @@ describe("exclusions", () => {
 describe("move to board", () => {
   it("moves a roadmap task to the end of the first phase and makes the caller its owner", async () => {
     await mine("existing");
-    const t = await road("from roadmap", { ownerId: bob.id, status: "in_progress", quadrant: "do", reminderAt: "2030-01-12T09:00" });
+    const t = await road("from roadmap", { ownerId: bob.id, status: "in_progress", reminderAt: "2030-01-12T09:00" });
+    await json(ann.cookie, "PATCH", `/api/tasks/${t.id}`, { isPinned: true });
     const tag = await mkTag("x");
     await json(ann.cookie, "PUT", `/api/tasks/${t.id}/tags`, { tagIds: [tag] });
     const res = await toBoard(t.id);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       id: t.id, projectId: annBoard.project.id, phaseId: annPhase, parentId: null, ownerId: ann.id, orderIndex: 1,
-      status: "in_progress", quadrant: "do", tagIds: [tag], reminderAt: "2030-01-12T09:00",
+      status: "in_progress", isPinned: true, tagIds: [tag], reminderAt: "2030-01-12T09:00",
     });
     expect(res.body.batchId).toEqual(expect.any(String));
     expect(await order(annBoard.project.id, annPhase)).toEqual(["existing", "from roadmap"]);
@@ -413,14 +414,15 @@ describe("move to board", () => {
 });
 
 describe("move to roadmap", () => {
-  it("moves a board task into a roadmap phase keeping its reminder, owner, status, tags and quadrant", async () => {
+  it("moves a board task into a roadmap phase keeping its reminder, owner, status, tags and pin", async () => {
     const tag = await mkTag("x");
-    const t = await mine("t", { status: "review", quadrant: "do", description: "d", reminderAt: "2030-02-10T08:00" });
+    const t = await mine("t", { status: "review", description: "d", reminderAt: "2030-02-10T08:00" });
+    await json(ann.cookie, "PATCH", `/api/tasks/${t.id}`, { isPinned: true });
     await json(ann.cookie, "PUT", `/api/tasks/${t.id}/tags`, { tagIds: [tag] });
     const res = await toRoadmap(t.id, dest());
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
-      id: t.id, projectId: alpha, phaseId: general, parentId: null, ownerId: ann.id, status: "review", quadrant: "do",
+      id: t.id, projectId: alpha, phaseId: general, parentId: null, ownerId: ann.id, status: "review", isPinned: true,
       description: "d", tagIds: [tag], reminderAt: "2030-02-10T08:00", orderIndex: 0,
     });
     expect(res.body.batchId).toEqual(expect.any(String));

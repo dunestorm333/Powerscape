@@ -33,7 +33,6 @@ interface ReminderRow {
   owner_id: number | null;
   title: string;
   reminder_at: string;
-  quadrant: string;
   project_id: number;
   project_name: string;
   is_personal: number;
@@ -43,13 +42,14 @@ export function runReminderCheck(db: DB, now: Date = new Date(), onError?: (err:
   const result: ReminderCheckResult = { notified: [], failed: [] };
   const rows = db
     .prepare(
-      `SELECT t.id, t.owner_id, t.title, t.reminder_at, t.eisenhower_quadrant AS quadrant,
+      `SELECT t.id, t.owner_id, t.title, t.reminder_at,
               p.id AS project_id, p.name AS project_name, (p.personal_owner_id IS NOT NULL) AS is_personal
        FROM tasks t JOIN projects p ON p.id = t.project_id
        WHERE t.parent_id IS NULL AND t.status <> 'done' AND t.owner_id IS NOT NULL
          AND t.reminder_at IS NOT NULL AND t.reminder_at <= @now
          AND t.reminder_sent_for IS NOT t.reminder_at
          AND p.status NOT IN ('on_hold', 'archived', 'completed')
+         AND p.is_backlog = 0
        ORDER BY t.reminder_at, t.id`,
     )
     .all({ now: workspaceNow(now) }) as ReminderRow[];
@@ -71,7 +71,6 @@ export function runReminderCheck(db: DB, now: Date = new Date(), onError?: (err:
               isPersonal: t.is_personal === 1,
               taskId: t.id,
               taskTitle: t.title,
-              quadrant: t.quadrant,
               reminderAt: t.reminder_at,
             },
           },

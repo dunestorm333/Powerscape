@@ -109,6 +109,17 @@ const boardRoute = createRoute({
   },
 });
 
+/** The shared backlog: same optional `tag` and `task` search params as the board. */
+const backlogRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/backlog",
+  validateSearch: (search: Record<string, unknown>): { tag?: number; task?: number } => {
+    const tag = Number(search.tag);
+    const task = Number(search.task);
+    return { ...(Number.isInteger(tag) && tag > 0 ? { tag } : {}), ...(Number.isInteger(task) && task > 0 ? { task } : {}) };
+  },
+});
+
 const teamRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/team",
@@ -117,7 +128,13 @@ const teamRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   loginRoute,
   inviteRoute,
-  appRoute.addChildren([roadmapRoute.addChildren([timelineRoute, projectRoute, projectTaskRoute]), boardRoute, teamRoute, settingsRoute]),
+  appRoute.addChildren([
+    roadmapRoute.addChildren([timelineRoute, projectRoute, projectTaskRoute]),
+    boardRoute,
+    backlogRoute,
+    teamRoute,
+    settingsRoute,
+  ]),
 ]);
 
 export function createAppRouter(queryClient: QueryClient) {

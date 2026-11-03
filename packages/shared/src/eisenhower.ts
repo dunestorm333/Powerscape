@@ -1,25 +1,5 @@
 import { datePart, type LocalDateTime } from "./calendar.js";
 
-export const QUADRANTS = ["do", "backlog", "delegate", "eliminate"] as const;
-export type Quadrant = (typeof QUADRANTS)[number];
-
-export const DEFAULT_QUADRANT: Quadrant = "backlog";
-
-export const QUADRANT_LABELS: Readonly<Record<Quadrant, string>> = {
-  do: "Pin",
-  backlog: "Backlog",
-  delegate: "Delegate",
-  eliminate: "Eliminate",
-};
-
-/** What dropping a task on each quadrant does, shown on the dock while a task is dragged. */
-export const QUADRANT_ACTIONS: Readonly<Record<Quadrant, string>> = {
-  do: "Pin",
-  backlog: "Backlog",
-  delegate: "Reassign",
-  eliminate: "Burn",
-};
-
 /** A task's due status (Phase 4.5): nothing extra unless its reminder is today or has passed. */
 export type DueStatus = "due_today" | "overdue" | null;
 

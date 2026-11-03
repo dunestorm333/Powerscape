@@ -252,10 +252,11 @@ describe("phase schemas", () => {
 describe("task schemas", () => {
   const base = { phaseId: 1, title: "Write spec" };
 
-  it("default to the Backlog quadrant and todo, with no priority", () => {
+  it("default to todo, with no priority or quadrant", () => {
     const t = taskCreateSchema.parse(base);
-    expect(t).toMatchObject({ quadrant: "backlog", status: "todo" });
+    expect(t).toMatchObject({ status: "todo" });
     expect(t).not.toHaveProperty("priority");
+    expect(t).not.toHaveProperty("quadrant");
   });
 
   it("reject start and due dates", () => {
@@ -273,7 +274,7 @@ describe("task schemas", () => {
     expect(taskUpdateSchema.safeParse({ reminderAt: "2026-02-30T09:00" }).success).toBe(false);
   });
 
-  it("reject unknown quadrants", () => {
+  it("reject unknown fields, including the removed quadrant", () => {
     expect(taskCreateSchema.safeParse({ ...base, quadrant: "urgent" }).success).toBe(false);
   });
 });

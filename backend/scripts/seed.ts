@@ -1,6 +1,6 @@
 /**
  * Generates a database with sample data: users, projects with phases and dependencies, and
- * tasks across every quadrant and status (some with reminders today or in the past). Every user's password is
+ * tasks across statuses (some with reminders today or in the past) and pinned tasks. Every user's password is
  * "Password123". Dates are relative to today, so the data always looks current.
  *
  *   npm run seed -w @powerscape/backend                   # ./data/sample.db
@@ -13,16 +13,17 @@
  * Run the app against it with: DATABASE_PATH=./data/sample.db npm run dev
  */
 import { existsSync, rmSync } from "node:fs";
-import { defaultCalendar as cal, todayISO, type Quadrant, type TaskStatus } from "@powerscape/shared";
+import { defaultCalendar as cal, todayISO, type TaskStatus } from "@powerscape/shared";
 import { openDatabase, type DB } from "../src/db/sqlite.js";
 import { hashPassword, type UserRow } from "../src/services/authService.js";
 import { addDependency } from "../src/services/moveService.js";
 import { addPhaseDependency } from "../src/services/phaseDependencyService.js";
 import { createPhase } from "../src/services/phaseService.js";
 import { runReminderCheck } from "../src/services/reminderJob.js";
+import { createBacklogTask } from "../src/services/backlogService.js";
 import { addMember, createProject } from "../src/services/projectService.js";
 import { setProjectSubscriber, setTaskSubscriber } from "../src/services/subscriberService.js";
-import { createTask } from "../src/services/taskService.js";
+import { createTask, updateTask } from "../src/services/taskService.js";
 
 const PASSWORD = "Password123";
 
@@ -71,7 +72,8 @@ interface TaskSpec {
   due: number;
   owner: { id: number };
   status?: TaskStatus;
-  quadrant?: Quadrant;
+  /** Pinned for its owner (the sidebar list). */
+  pinned?: boolean;
   description?: string;
   /** Sub-tasks: a title and whether it is done. */
   subtasks?: { title: string; done?: boolean }[];
@@ -124,9 +126,9 @@ function build(spec: ProjectSpec): { projectId: number; phaseIds: number[] } {
         description: t.description ?? "",
         ownerId: t.owner.id,
         status: t.status ?? "todo",
-        quadrant: t.quadrant ?? "backlog",
         reminderAt: t.status === "done" ? null : `${day(t.due)}T09:00`,
       });
+      if (t.pinned) updateTask(db, admin, parent.task.id, { isPinned: true });
       for (const st of t.subtasks ?? []) {
         createTask(db, admin, projectId, {
           phaseId: id,
@@ -167,10 +169,10 @@ const apollo = build({
     {
       name: "Discovery",
       tasks: [
-        { title: "Stakeholder interviews", start: -20, due: -14, owner: ada, status: "done", quadrant: "do" },
+        { title: "Stakeholder interviews", start: -20, due: -14, owner: ada, status: "done", pinned: true },
         { title: "Audit existing content", start: -18, due: -10, owner: bob, status: "done" },
-        { title: "Competitor review", start: -14, due: -6, owner: carol, status: "review", quadrant: "do" },
-        { title: "Write the brief", start: -12, due: -1, owner: ada, status: "in_progress", quadrant: "do", description: "Overdue: still waiting on sign-off." },
+        { title: "Competitor review", start: -14, due: -6, owner: carol, status: "review", pinned: true },
+        { title: "Write the brief", start: -12, due: -1, owner: ada, status: "in_progress", pinned: true, description: "Overdue: still waiting on sign-off." },
       ],
     },
     {
@@ -181,18 +183,18 @@ const apollo = build({
           start: 0,
           due: 4,
           owner: carol,
-          quadrant: "do",
+          pinned: true,
           subtasks: [{ title: "Homepage" }, { title: "Pricing page" }, { title: "Contact page" }],
         },
         { title: "Visual design", start: 3, due: 10, owner: carol },
-        { title: "Design review with stakeholders", start: 8, due: 10, owner: ada, quadrant: "delegate" },
+        { title: "Design review with stakeholders", start: 8, due: 10, owner: ada },
         { title: "Accessibility checklist", start: 5, due: 12, owner: bob },
       ],
     },
     {
       name: "Build",
       tasks: [
-        { title: "Set up the CMS", start: 13, due: 18, owner: bob, quadrant: "do" },
+        { title: "Set up the CMS", start: 13, due: 18, owner: bob, pinned: true },
         { title: "Implement templates", start: 16, due: 28, owner: dave, subtasks: [{ title: "Article layout" }, { title: "Landing layout" }] },
         { title: "Migrate content", start: 20, due: 30, owner: bob },
         { title: "Performance pass", start: 29, due: 34, owner: dave },
@@ -201,8 +203,8 @@ const apollo = build({
     {
       name: "Launch",
       tasks: [
-        { title: "Launch checklist", start: 35, due: 38, owner: ada, quadrant: "do" },
-        { title: "Go live", start: 39, due: 40, owner: ada, quadrant: "do" },
+        { title: "Launch checklist", start: 35, due: 38, owner: ada, pinned: true },
+        { title: "Go live", start: 39, due: 40, owner: ada, pinned: true },
       ],
     },
   ],
@@ -224,17 +226,17 @@ const beacon = build({
     {
       name: "Prototype",
       tasks: [
-        { title: "Clickable prototype", start: -8, due: -2, owner: erin, status: "done", quadrant: "do" },
-        { title: "Usability sessions", start: -3, due: 0, owner: carol, status: "in_progress", quadrant: "do", description: "Due today." },
+        { title: "Clickable prototype", start: -8, due: -2, owner: erin, status: "done", pinned: true },
+        { title: "Usability sessions", start: -3, due: 0, owner: carol, status: "in_progress", pinned: true, description: "Due today." },
         { title: "Summarise feedback", start: -1, due: 3, owner: erin },
       ],
     },
     {
       name: "Core features",
       tasks: [
-        { title: "Sign in and onboarding", start: 4, due: 12, owner: dave, quadrant: "do" },
+        { title: "Sign in and onboarding", start: 4, due: 12, owner: dave, pinned: true },
         { title: "Offline sync", start: 8, due: 24, owner: dave, subtasks: [{ title: "Local cache", done: true }, { title: "Conflict handling" }] },
-        { title: "Push notifications", start: 13, due: 22, owner: erin, quadrant: "delegate" },
+        { title: "Push notifications", start: 13, due: 22, owner: erin },
         { title: "Settings screen", start: 13, due: 18, owner: carol },
       ],
     },
@@ -242,9 +244,9 @@ const beacon = build({
       name: "Beta",
       tasks: [
         { title: "Recruit beta testers", start: 25, due: 30, owner: carol },
-        { title: "Fix beta bugs", start: 31, due: 48, owner: dave, quadrant: "do" },
+        { title: "Fix beta bugs", start: 31, due: 48, owner: dave, pinned: true },
         { title: "Store listing", start: 40, due: 50, owner: erin },
-        { title: "Release candidate", start: 51, due: 55, owner: carol, quadrant: "do" },
+        { title: "Release candidate", start: 51, due: 55, owner: carol, pinned: true },
       ],
     },
   ],
@@ -263,9 +265,9 @@ const helios = build({
     {
       name: "Requirements",
       tasks: [
-        { title: "Collect reporting needs", start: 20, due: 28, owner: bob, quadrant: "do" },
+        { title: "Collect reporting needs", start: 20, due: 28, owner: bob, pinned: true },
         { title: "Choose a warehouse", start: 25, due: 34, owner: erin },
-        { title: "Old idea: build our own ETL", start: 25, due: 30, owner: bob, quadrant: "eliminate" },
+        { title: "Old idea: build our own ETL", start: 25, due: 30, owner: bob },
       ],
     },
     {
@@ -322,6 +324,15 @@ setProjectSubscriber(db, admin, helios.projectId, { userId: ada.id, role: "appro
 // Overrides: Carol must approve the design review, and Erin is dropped from the brief.
 setTaskSubscriber(db, admin, taskId(apollo.projectId, "Design review with stakeholders"), { userId: carol.id, isExcluded: false, role: "approver" });
 setTaskSubscriber(db, admin, taskId(apollo.projectId, "Write the brief"), { userId: erin.id, isExcluded: true });
+
+// ---- Shared backlog ----
+// Unscheduled tasks anyone can pick up; some have no owner.
+for (const task of [
+  { title: "Replace the office printer", ownerId: null },
+  { title: "Write the Q3 retro notes", ownerId: ada.id },
+  { title: "Check the analytics dashboard", ownerId: carol.id },
+  { title: "Small fixes that never made a phase", ownerId: null },
+]) createBacklogTask(db, admin, task);
 
 // ---- Notifications ----
 // Tasks whose reminder has passed (e.g. "Write the brief") notify their owner, as the reminder job would.

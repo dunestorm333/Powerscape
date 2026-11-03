@@ -1,6 +1,5 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { quadrant } from "@powerscape/shared";
 import type { DB } from "../db/sqlite.js";
 import { badRequest } from "../errors.js";
 import { requireUser } from "../middleware/auth.js";
@@ -33,7 +32,6 @@ function parseId(value: string): number {
 }
 
 const taskFilterSchema = z.object({
-  quadrant: quadrant.optional(),
   projectId: z.coerce.number().int().positive().optional(),
   ownerId: z.coerce.number().int().positive().optional(),
   due: z.enum(["due_today", "overdue"]).optional(),

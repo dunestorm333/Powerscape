@@ -4,8 +4,8 @@ import type { TaskStatus } from "@powerscape/shared";
 export interface KanbanFilterable {
   status: TaskStatus;
   tagIds: readonly number[];
-  /** Who the task belongs to; only used by the Members filter. */
-  ownerId?: number;
+  /** Who the task belongs to; only used by the Members filter. Null means unassigned. */
+  ownerId?: number | null;
 }
 
 export type CompletionFilter = "all" | "open" | "done";
@@ -29,7 +29,7 @@ export function matchesCompletion(task: KanbanFilterable, completion: Completion
 
 /** No members selected = no filter; a task without an owner never matches a member filter. */
 export function matchesMembers(task: KanbanFilterable, memberIds: readonly number[]): boolean {
-  return memberIds.length === 0 || (task.ownerId !== undefined && memberIds.includes(task.ownerId));
+  return memberIds.length === 0 || (task.ownerId != null && memberIds.includes(task.ownerId));
 }
 
 export function filterTasks<T extends KanbanFilterable>(tasks: readonly T[], f: KanbanFilterState): T[] {

@@ -165,7 +165,7 @@ describe("blocked phases and the To-do gate", () => {
     expect(gated.json().error).toMatch(/waiting on General, B/);
     expect((await post(`/api/projects/${pid}/tasks`, { phaseId: C, title: "x", status: "done" })).statusCode).toBe(409);
     // Blocked tasks can still be edited and reclassified.
-    expect((await patch(c1.id, { title: "Renamed", quadrant: "do" })).statusCode).toBe(200);
+    expect((await patch(c1.id, { title: "Renamed", isPinned: true })).statusCode).toBe(200);
 
     await patch(a1.id, { status: "done" });
     expect(await phase(C)).toMatchObject({ isBlocked: true, waitingOn: ["B"], unblockedAt: null });
@@ -209,7 +209,7 @@ describe("blocking and unblocking", () => {
   it("unblocks a phase when its predecessor is done", async () => {
     const p1 = (await mkTask(P, {}, past)).task;
     await link(Q, P);
-    const q1 = (await mkTask(Q, { quadrant: "do" }, past)).task;
+    const q1 = (await mkTask(Q, {}, past)).task;
     expect(q1.status).toBe("todo");
 
     const done = (await (await patch(p1.id, { status: "done" })).json()) as TaskResultDTO;

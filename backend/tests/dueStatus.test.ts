@@ -199,21 +199,23 @@ describe("sub-tasks and due status", () => {
   });
 });
 
-describe("Do pins the task for its owner", () => {
-  it("lists open Do tasks by reminder (none last), across projects, and drops them on done, move out and delete", async () => {
+describe("Pin is a flag", () => {
+  it("lists open pinned tasks by reminder (none last), across projects, and drops them on done, unpin and delete", async () => {
     const p2 = await createProject(ctx, ctx.admin, "Beta", "2030-01-07", "2030-03-29");
     const g2 = ((await as(ctx, ctx.admin, { method: "GET", url: `/api/projects/${p2}/phases` })).json() as { phases: { id: number }[] }).phases[0]!.id;
-    const later = await mkTask({ quadrant: "do", reminderAt: "2030-01-20T09:00" });
-    const unscheduled = await mkTask({ quadrant: "do" });
-    const sooner = await mkTask({ quadrant: "do", reminderAt: "2030-01-12T09:00" });
+    const later = await mkTask({ reminderAt: "2030-01-20T09:00" });
+    const unscheduled = await mkTask();
+    const sooner = await mkTask({ reminderAt: "2030-01-12T09:00" });
     const other = (
       await as(ctx, ctx.admin, {
         method: "POST",
         url: `/api/projects/${p2}/tasks`,
-        payload: { phaseId: g2, title: "Other", reminderAt: "2030-01-15T09:00", quadrant: "do" },
+        payload: { phaseId: g2, title: "Other", reminderAt: "2030-01-15T09:00" },
       })
     ).json() as TaskResultDTO;
-    const backlog = await mkTask({ reminderAt: "2030-01-11T09:00" });
+    const notPinned = await mkTask({ reminderAt: "2030-01-11T09:00" });
+    for (const t of [later, unscheduled, sooner]) await patch(t.id, { isPinned: true });
+    await patch(other.task.id, { isPinned: true });
 
     expect((await pinned()).map((t) => [t.id, t.projectName, t.dueStatus])).toEqual([
       [sooner.id, "Alpha", null],
@@ -221,22 +223,23 @@ describe("Do pins the task for its owner", () => {
       [later.id, "Alpha", null],
       [unscheduled.id, "Alpha", null],
     ]);
-    expect((await pinned()).map((t) => t.id)).not.toContain(backlog.id);
+    expect((await pinned()).map((t) => t.id)).not.toContain(notPinned.id);
 
     await patch(sooner.id, { status: "done" });
-    await patch(other.task.id, { quadrant: "backlog" });
+    await patch(other.task.id, { isPinned: false });
     await as(ctx, ctx.admin, { method: "DELETE", url: `/api/tasks/${later.id}` });
-    await patch(unscheduled.id, { quadrant: "eliminate" });
+    await patch(unscheduled.id, { isPinned: false });
     expect(await pinned()).toEqual([]);
 
-    await patch(backlog.id, { quadrant: "do" });
-    expect((await pinned()).map((t) => t.id)).toEqual([backlog.id]);
+    await patch(notPinned.id, { isPinned: true });
+    expect((await pinned()).map((t) => t.id)).toEqual([notPinned.id]);
   });
 
   it("is per owner: reassigning moves the pin to the new owner", async () => {
     const bob = await createUser(ctx, "bob@example.com");
     await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/members`, payload: { userId: bob.id, role: "editor" } });
-    const t = await mkTask({ quadrant: "do" });
+    const t = await mkTask();
+    await patch(t.id, { isPinned: true });
     expect((await pinned()).map((x) => x.id)).toEqual([t.id]);
     expect(await pinned(bob.cookie)).toEqual([]);
     await patch(t.id, { ownerId: bob.id });
@@ -252,36 +255,28 @@ describe("Delegate reassigns", () => {
     await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/members`, payload: { userId: bob.id, role: "editor" } });
   });
 
-  it("needs a different owner in the same request", async () => {
+  it("hands the task over and notifies the new owner", async () => {
     const t = await mkTask();
-    expect((await patch(t.id, { quadrant: "delegate" })).statusCode).toBe(400);
-    expect((await patch(t.id, { quadrant: "delegate", ownerId: t.ownerId })).statusCode).toBe(400);
-    expect(await get(t.id)).toMatchObject({ quadrant: "backlog", ownerId: t.ownerId });
-  });
-
-  it("moves the task, hands it over and notifies the new owner", async () => {
-    const t = await mkTask({ quadrant: "do" });
-    const res = await patch(t.id, { quadrant: "delegate", ownerId: bob.id });
+    const res = await patch(t.id, { ownerId: bob.id });
     expect(res.statusCode).toBe(200);
-    expect(await get(t.id)).toMatchObject({ quadrant: "delegate", ownerId: bob.id });
+    expect(await get(t.id)).toMatchObject({ ownerId: bob.id });
     const n = (await notifications(bob.cookie)).filter((x) => x.type === "task_delegated");
     expect(n).toHaveLength(1);
     expect(n[0]).toMatchObject({ entityId: t.id, payload: { taskTitle: "T", projectName: "Alpha" } });
-    expect(await pinned()).toEqual([]);
   });
 
-  it("is one undo step that restores both quadrant and owner", async () => {
-    const t = await mkTask({ quadrant: "do" });
-    const { batchId } = (await (await patch(t.id, { quadrant: "delegate", ownerId: bob.id })).json()) as TaskResultDTO;
+  it("is one undo step that restores the owner", async () => {
+    const t = await mkTask();
+    const { batchId } = (await (await patch(t.id, { ownerId: bob.id })).json()) as TaskResultDTO;
     const undo = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${batchId}/undo` });
     expect(undo.statusCode).toBe(200);
-    expect(await get(t.id)).toMatchObject({ quadrant: "do", ownerId: t.ownerId });
+    expect(await get(t.id)).toMatchObject({ ownerId: t.ownerId });
   });
 
   it("rejects an owner who is not a project member", async () => {
     const carol = await createUser(ctx, "carol@example.com");
     const t = await mkTask();
-    expect((await patch(t.id, { quadrant: "delegate", ownerId: carol.id })).statusCode).toBe(400);
+    expect((await patch(t.id, { ownerId: carol.id })).statusCode).toBe(400);
   });
 });
 

@@ -1,6 +1,6 @@
 import { useState, type DragEvent } from "react";
-import { QUADRANT_LABELS, QUADRANTS, type TaskDTO } from "@powerscape/shared";
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerUpRight, Copy, Ellipsis, GripVertical, KanbanSquare, Layers, Layers2, Milestone, Pencil, Pin, Trash2, X } from "lucide-react";
+import type { TaskDTO } from "@powerscape/shared";
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerUpRight, Copy, Ellipsis, Forward, GripVertical, Inbox, KanbanSquare, Layers, Layers2, Milestone, Pencil, Pin, Trash2, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { dimmedSections, isSubtaskDimmed } from "../../lib/kanbanFilters";
 import { contrastText } from "../../lib/color";
@@ -15,7 +15,7 @@ import { TASK_DRAG_TYPE, useCanvas, type CanvasApi } from "./canvasContext";
 import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
 import { SubtaskArrow } from "./SubtaskArrow";
 import { AddSubtaskRow } from "./TaskForm";
-import { QUADRANT_STYLE, DueBadge, QuadrantBadge } from "./TaskBadges";
+import { DueBadge } from "./TaskBadges";
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/);
@@ -33,11 +33,12 @@ export function Avatar({ name }: { name: string }) {
   );
 }
 
-/** The menu item that moves a task between the roadmap and the personal board. */
-function moveEntry(personal: boolean, task: TaskDTO, c: CanvasApi): MenuEntry {
-  return personal
-    ? { label: "Move to roadmap…", icon: <Milestone size={14} />, onSelect: () => c.moveToRoadmap(task) }
-    : { label: "Move to my board…", icon: <KanbanSquare size={14} />, onSelect: () => c.moveToBoard(task) };
+/** The menu items that move a task between the roadmap, the personal board and the shared backlog. */
+function moveEntries(task: TaskDTO, c: CanvasApi): MenuEntry[] {
+  const roadmap: MenuEntry = { label: "Move to roadmap…", icon: <Milestone size={14} />, onSelect: () => c.moveToRoadmap(task) };
+  const board: MenuEntry = { label: "Move to my board…", icon: <KanbanSquare size={14} />, onSelect: () => c.moveToBoard(task) };
+  if (c.backlog) return [board, roadmap];
+  return c.personal ? [roadmap] : [board];
 }
 
 /** The badge of a linked sub-tasks card's sections; the tooltip names the task it is linked with. */
@@ -197,36 +198,43 @@ function TaskSection({
   const done = task.status === "done";
   const owner = c.ownerName(task.ownerId);
   const me = useMe();
-  // Pinned for you: in Do and yours (the sidebar's Pinned list).
-  const pinnedForMe = task.quadrant === "do" && task.ownerId === me.id;
+  // Pinned for you: flagged and yours (the sidebar's Pinned list).
+  const pinnedForMe = task.isPinned && task.ownerId === me.id;
   const otherPhases = c.phases.filter((p) => p.id !== task.phaseId);
   const assignTarget = useAssignTarget(task);
 
   const items: MenuEntry[] = [
     { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
-    { heading: "Reclassify" },
-    ...QUADRANTS.map((q) => {
-      const Icon = QUADRANT_STYLE[q].icon;
-      return {
-        label: q === task.quadrant ? `${QUADRANT_LABELS[q]} (current)` : QUADRANT_LABELS[q],
-        icon: <Icon size={14} />,
-        disabled: q === task.quadrant,
-        onSelect: () => c.reclassify(task, q),
-      };
-    }),
-    { heading: "Move" },
-    { label: "Move up", icon: <ArrowUp size={14} />, disabled: index === 0, onSelect: () => c.moveTask(task, task.phaseId, index - 1) },
-    {
-      label: "Move down",
-      icon: <ArrowDown size={14} />,
-      disabled: index >= count - 1,
-      onSelect: () => c.moveTask(task, task.phaseId, index + 1),
-    },
-    ...otherPhases.map((p) => ({
-      label: `To ${p.name}`,
-      icon: <ArrowRight size={14} />,
-      onSelect: () => c.moveTask(task, p.id, Number.MAX_SAFE_INTEGER),
-    })),
+    ...(c.canEdit
+      ? [
+          {
+            label: pinnedForMe ? "Unpin" : "Pin for you",
+            icon: <Pin size={14} />,
+            onSelect: () => c.setPinned(task, !pinnedForMe),
+          },
+          { label: "Delegate…", icon: <Forward size={14} />, onSelect: () => c.delegate(task) },
+          ...(task.isBacklog
+            ? []
+            : [{ label: "Move to backlog…", icon: <Inbox size={14} />, onSelect: () => c.moveToBacklog(task) }]),
+        ]
+      : []),
+    ...(task.isBacklog
+      ? []
+      : [
+          { heading: "Move" },
+          { label: "Move up", icon: <ArrowUp size={14} />, disabled: index === 0, onSelect: () => c.moveTask(task, task.phaseId, index - 1) },
+          {
+            label: "Move down",
+            icon: <ArrowDown size={14} />,
+            disabled: index >= count - 1,
+            onSelect: () => c.moveTask(task, task.phaseId, index + 1),
+          },
+          ...otherPhases.map((p) => ({
+            label: `To ${p.name}`,
+            icon: <ArrowRight size={14} />,
+            onSelect: () => c.moveTask(task, p.id, Number.MAX_SAFE_INTEGER),
+          })),
+        ]),
     "separator",
     ...(c.canEdit
       ? [
@@ -234,10 +242,10 @@ function TaskSection({
           task.linkedId === null
             ? { label: "Create linked sub-tasks", icon: <Layers size={14} />, onSelect: () => c.linkSubtasks(task) }
             : { label: "Unlink sub-tasks", icon: <Layers2 size={14} />, onSelect: () => c.unlinkSubtasks(task) },
-          moveEntry(c.personal, task, c),
+          ...moveEntries(task, c),
         ]
       : []),
-    { label: "Delete task", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.deleteTask(task) },
+    { label: "Eliminate task…", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.eliminate(task) },
   ];
 
   return (
@@ -297,8 +305,8 @@ function TaskSection({
             type="button"
             aria-pressed={pinnedForMe}
             aria-label={pinnedForMe ? `Unpin ${task.title}` : `Pin ${task.title} for you`}
-            title={pinnedForMe ? "Pinned for you. Click to unpin (back to Backlog)" : "Pin for you: takes the task over and moves it to Do"}
-            onClick={() => c.reclassify(task, pinnedForMe ? "backlog" : "do")}
+            title={pinnedForMe ? "Pinned for you. Click to unpin" : "Pin for you: takes the task over and pins it"}
+            onClick={() => c.setPinned(task, !pinnedForMe)}
             className={`shrink-0 rounded p-0.5 hover:bg-zinc-800 ${
               pinnedForMe ? "text-red-400 hover:text-red-300" : "text-zinc-500 opacity-70 hover:text-zinc-200 group-hover:opacity-100 focus-visible:opacity-100"
             }`}
@@ -317,7 +325,6 @@ function TaskSection({
       </div>
       <div className={`py-2 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"}`}>
         <div className="flex flex-wrap items-center gap-1.5">
-          <QuadrantBadge quadrant={task.quadrant} />
           <DueBadge task={task} />
           {section === null ? null : <LinkedBadge task={task} c={c} />}
         </div>
@@ -410,7 +417,7 @@ function SubtaskRow({ task, blocked, dimmed = false }: { task: TaskDTO; blocked:
       ? [{ label: "Make this a task", icon: <CornerUpRight size={14} />, onSelect: () => c.promoteTask(task) }]
       : []),
     // A sub-task goes to the roadmap with its parent, never alone.
-    ...(c.canEdit && !c.personal ? [moveEntry(false, task, c)] : []),
+    ...(c.canEdit && !c.personal && !c.backlog ? [moveEntries(task, c)[0]!] : []),
     { label: "Delete sub-task", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.deleteTask(task) },
   ];
   return (

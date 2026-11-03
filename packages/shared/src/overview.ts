@@ -28,6 +28,15 @@ export interface SearchTaskHit {
   phaseName: string;
   /** On the signed-in user's personal board (project/phase are the hidden personal ones). */
   isPersonal: boolean;
+  /** In the workspace's shared backlog (project/phase are the hidden backlog ones). */
+  isBacklog: boolean;
+}
+
+/** The shared backlog view: the one hidden project's phase and every task in it. */
+export interface BacklogDTO {
+  projectId: number;
+  phase: import("./types.js").PhaseDTO;
+  tasks: import("./types.js").TaskDTO[];
 }
 
 export interface SearchProjectHit {

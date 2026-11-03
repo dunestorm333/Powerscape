@@ -48,9 +48,10 @@ const titles = async (parentId: number | null = null, projectId = pid, cookie = 
 const patch = (id: number, payload: object) => as(ctx, ctx.admin, { method: "PATCH", url: `/api/tasks/${id}`, payload });
 
 describe("POST /api/tasks/:id/duplicate", () => {
-  it("copies fields, tags and quadrant, resets status, and names it (copy)", async () => {
+  it("copies fields, tags and the pin, resets status, and names it (copy)", async () => {
     const tag = (await as(ctx, ctx.admin, { method: "POST", url: "/api/tags", payload: { name: "bug", color: "#112233" } })).json() as { id: number };
-    const t = await mk({ title: "Write spec", description: "details", ownerId: editor.id, quadrant: "do", reminderAt: "2030-01-12T09:30" });
+    const t = await mk({ title: "Write spec", description: "details", ownerId: editor.id, reminderAt: "2030-01-12T09:30" });
+    await patch(t.id, { isPinned: true });
     await as(ctx, ctx.admin, { method: "PUT", url: `/api/tasks/${t.id}/tags`, payload: { tagIds: [tag.id] } });
     await patch(t.id, { status: "done" });
     const res = await dup(t.id);
@@ -63,7 +64,7 @@ describe("POST /api/tasks/:id/duplicate", () => {
       description: "details",
       ownerId: editor.id,
       reminderAt: "2030-01-12T09:30",
-      quadrant: "do",
+      isPinned: true,
       status: "todo",
       completedAt: null,
       phaseId,
@@ -73,13 +74,6 @@ describe("POST /api/tasks/:id/duplicate", () => {
     // The original is untouched.
     const orig = (await phases(pid)).tasks.find((x) => x.id === t.id)!;
     expect(orig).toMatchObject({ title: "Write spec", status: "done" });
-  });
-
-  it("restamps quadrantSetAt", async () => {
-    const t = await mk({ quadrant: "do" });
-    ctx.db.prepare("UPDATE tasks SET quadrant_set_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").run(t.id);
-    const { task } = (await dup(t.id)).json() as Dup;
-    expect(task.quadrantSetAt > "2025").toBe(true);
   });
 
   it("copies sub-tasks with their parent link, reset to To do", async () => {

@@ -110,7 +110,8 @@ describe("task tags", () => {
 
   it("puts tagIds on the phase list, task list, project tasks and the pinned list", async () => {
     const a = await tagOf(ctx.admin, "a");
-    const task = await mkTask({ quadrant: "do" });
+    const task = await mkTask();
+    await as(ctx, ctx.admin, { method: "PATCH", url: `/api/tasks/${task.id}`, payload: { isPinned: true } });
     const plain = await mkTask();
     await setTags(task.id, [a.id]);
     const phases = (await as(ctx, ctx.admin, { method: "GET", url: `/api/projects/${pid}/phases` })).json() as PhaseListDTO;

@@ -1,5 +1,5 @@
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { defaultCalendar, QUADRANT_LABELS, type PhaseDateEdit, type PhaseDTO, type ProjectDetailDTO, type Quadrant, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
+import { defaultCalendar, type PhaseDateEdit, type PhaseDTO, type ProjectDetailDTO, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
 import { CalendarRange, ChevronsDownUp, ChevronsUpDown, Plus } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -14,6 +14,7 @@ import { useMe } from "../../queries/useAuth";
 import { browserStorage } from "../../lib/expandedProjects";
 import { readSheetWidth, writeSheetWidth } from "../../lib/sheetWidth";
 import { MoveToBoardDialog } from "../board/MoveToBoardButton";
+import { MoveToBacklogDialog } from "../board/MoveToBacklogDialog";
 import { useSetTaskTags } from "../../queries/useTags";
 import { KanbanFilters } from "../board/KanbanFilters";
 import { MoveToRoadmapDialog } from "../board/MoveToRoadmapDialog";
@@ -44,7 +45,7 @@ import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog } from "./PhaseDialog
 import { PhaseScheduleDialog } from "./PhaseScheduleDialog";
 import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
-import { QuadrantDock } from "./QuadrantDock";
+import { TaskDock } from "./TaskDock";
 import { TaskSheet } from "./TaskSheet";
 import { centreOf, ChainDrag, ChainLinks, idUnder, type ChainTargeting } from "./chain";
 
@@ -112,6 +113,7 @@ export function PhaseCanvas({
   // The task being delegated; `linked` when it was dropped on the dock, which delegates both sections of a linked sub-tasks card.
   const [delegating, setDelegating] = useState<{ task: TaskDTO; linked: boolean } | null>(null);
   const [boarding, setBoarding] = useState<TaskDTO | null>(null);
+  const [backlogging, setBacklogging] = useState<TaskDTO | null>(null);
   const [scheduling, setScheduling] = useState(false);
   const [roadmapping, setRoadmapping] = useState<TaskDTO | null>(null);
   const [deleting, setDeleting] = useState<PhaseDTO | null>(null);
@@ -242,13 +244,14 @@ export function PhaseCanvas({
   const api: CanvasApi = {
     canEdit,
     personal,
+    backlog: false,
     hiddenCount: (phaseId) => shown.hidden.get(phaseId) ?? 0,
     phases,
     tasks,
     dependencies,
     owners,
     defaultOwnerId: defaultOwnerId(owners, me.id, project.ownerId),
-    ownerName: (id) => names.get(id) ?? owners.find((o) => o.id === id)?.name ?? "Unknown",
+    ownerName: (id) => (id === null ? "Unassigned" : (names.get(id) ?? owners.find((o) => o.id === id)?.name ?? "Unknown")),
     drag,
     setDrag,
     drop,
@@ -310,19 +313,37 @@ export function PhaseCanvas({
         patch(task, { phaseId, orderIndex: at }, `Moved “${task.title}” to ${phaseName(phaseId)}`);
       }
     },
-    reclassify: (task, quadrant: Quadrant, opts) => {
-      // Pinning also hands the task to you, so it isn't a no-op for a pinned task that is someone else's.
-      const takeOver = quadrant === "do" && task.ownerId !== me.id;
-      if (quadrant === task.quadrant && !takeOver && !(opts?.linked && task.linkedId !== null)) return;
+    setPinned: (task, pinned, opts) => {
       const both = opts?.linked === true && task.linkedId !== null;
       const linkedInput = both ? { applyToLinked: true } : {};
       const also = both ? " and its linked task" : "";
-      if (quadrant === "delegate") setDelegating({ task, linked: both });
-      else if (quadrant === "do") {
-        // Pin: the task goes to you and is pinned.
-        patch(task, { quadrant, ownerId: me.id, ...linkedInput }, `Pinned “${task.title}”${also}`);
+      if (pinned) {
+        // Pin always takes the task over, so it isn't a no-op for a task pinned for someone else.
+        patch(task, { isPinned: true, ownerId: me.id, ...linkedInput }, `Pinned “${task.title}”${also}`);
+      } else {
+        if (!task.isPinned && !(both && task.linkedId !== null)) return;
+        patch(task, { isPinned: false, ...linkedInput }, `Unpinned “${task.title}”${also}`);
       }
-      else patch(task, { quadrant, ...linkedInput }, `“${task.title}”${also} ${both ? "are" : "is"} now ${QUADRANT_LABELS[quadrant]}`);
+    },
+    delegate: (task, opts) => setDelegating({ task, linked: opts?.linked === true && task.linkedId !== null }),
+    moveToBacklog: (task) => setBacklogging(task),
+    eliminate: (task, opts) => {
+      const children = tasks.filter((t) => t.parentId === task.id).length;
+      const sub = children > 0 ? ` and its ${children} sub-task${children === 1 ? "" : "s"}` : "";
+      if (!window.confirm(`Eliminate “${task.title}”${sub}? You can undo this afterwards.`)) return;
+      deleteTask.mutate(task.id, {
+        onSuccess: (result) => {
+          writeToast(`Eliminated “${task.title}”${sub}`, result);
+          opts?.onDeleted?.();
+          if (!document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected ||
+            document.activeElement.getAttribute("role") === "dialog") {
+            scrollRef.current
+              ?.querySelector<HTMLElement>(`[data-phase-col="${task.phaseId}"] [data-add-task]`)
+              ?.focus();
+          }
+        },
+        onError: fail,
+      });
     },
     openTask,
     // Confirmed first: the row (and focus with it) goes away, so the Undo toast may be a long
@@ -530,7 +551,7 @@ export function PhaseCanvas({
           />
           <ChainLinks container={scroller} />
         </div>
-        <QuadrantDock tasks={tasks} />
+        <TaskDock />
         {/* A slight shade over the canvas while a task is open beside it; it runs on under the panel so its rounded corners show shade, not a square notch. */}
         <div
           aria-hidden
@@ -583,7 +604,7 @@ export function PhaseCanvas({
           setDelegating(null);
           patch(
             task,
-            { quadrant: "delegate", ownerId, ...(both ? { applyToLinked: true } : {}) },
+            { ownerId, ...(both ? { applyToLinked: true } : {}) },
             `Delegated “${task.title}”${both ? " and its linked task" : ""} to ${names.get(ownerId) ?? "them"}`,
           );
         }}
@@ -617,6 +638,16 @@ export function PhaseCanvas({
           open
           onOpenChange={(o) => !o && setBoarding(null)}
           onMoved={() => sheetTaskId === boarding.id && closeTask()}
+        />
+      )}
+      {backlogging && (
+        <MoveToBacklogDialog
+          task={backlogging}
+          place={personal ? "board" : "phase"}
+          subtaskCount={tasks.filter((t) => t.parentId === backlogging.id).length}
+          open
+          onOpenChange={(o) => !o && setBacklogging(null)}
+          onMoved={() => sheetTaskId === backlogging.id && closeTask()}
         />
       )}
     </CanvasContext.Provider>

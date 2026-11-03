@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import type { ISODate, LocalDateTime } from "./calendar.js";
-import type { DueStatus, Quadrant } from "./eisenhower.js";
+import type { DueStatus } from "./eisenhower.js";
 import type { PhaseDateChange, Progress, ReminderChange, TaskStatus } from "./phases.js";
 import type { Conflict, DateChange, DependencyType, ProjectId } from "./scheduler.js";
 import type {
@@ -52,19 +52,22 @@ export interface TaskDTO {
   /** The task this is a sub-task of; null for a top-level task. Sub-tasks are one level deep. */
   parentId: number | null;
   orderIndex: number;
-  ownerId: number;
+  /** Null for an unowned task; only tasks in the shared backlog may be unowned. */
+  ownerId: number | null;
   title: string;
   description: string;
   status: TaskStatus;
-  quadrant: Quadrant;
-  quadrantSetAt: string;
+  /** Pinned for its owner (the sidebar's Pinned list); Pin also makes the signed-in user the owner. */
+  isPinned: boolean;
   /**
    * The reminder, "YYYY-MM-DDTHH:mm" in the workspace's time zone. Null when none; always null
-   * for sub-tasks.
+   * for sub-tasks and backlog tasks.
    */
   reminderAt: LocalDateTime | null;
   /** Due today / overdue from the reminder in the workspace's time zone; null when neither (or done). */
   dueStatus: DueStatus;
+  /** True when the task lives in the workspace's shared backlog, outside every project phase. */
+  isBacklog: boolean;
   completedAt: string | null;
   /** Ids of the task's tags (§Phase 4); resolve names and colours from GET /api/tags. */
   tagIds: number[];
@@ -79,7 +82,7 @@ export interface TaskDTO {
   updatedAt: string;
 }
 
-/** A task in its owner's Pinned list: pinned by being in Do. */
+/** A task in its owner's Pinned list: pinned with the task's flag and owned by them. */
 export interface PinnedTaskDTO extends TaskDTO {
   projectName: string;
   /** On the owner's personal board rather than a roadmap project. */

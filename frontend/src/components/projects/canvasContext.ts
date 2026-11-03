@@ -1,4 +1,4 @@
-import type { PhaseDependencyDTO, PhaseDTO, Quadrant, TaskCreateInput, TaskDTO, TaskStatus } from "@powerscape/shared";
+import type { PhaseDependencyDTO, PhaseDTO, TaskCreateInput, TaskDTO, TaskStatus } from "@powerscape/shared";
 import { createContext, useContext } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
 import type { KanbanFilterState } from "../../lib/kanbanFilters";
@@ -26,6 +26,8 @@ export interface CanvasApi {
   canEdit: boolean;
   /** The canvas shows the user's personal board: no phase dependencies, dates ruler or project inspector. */
   personal: boolean;
+  /** The canvas shows the workspace's shared backlog: no phases, dates or project inspector. */
+  backlog: boolean;
   /** How many of a phase's tasks the filters hide. */
   hiddenCount: (phaseId: number) => number;
   /** Phases in order. */
@@ -36,7 +38,7 @@ export interface CanvasApi {
   dependencies: PhaseDependencyDTO[];
   owners: OwnerOption[];
   defaultOwnerId: number;
-  ownerName: (id: number) => string;
+  ownerName: (id: number | null) => string;
   drag: DragItem | null;
   setDrag: (drag: DragItem | null) => void;
   drop: DropTarget;
@@ -50,8 +52,14 @@ export interface CanvasApi {
   moveTask: (task: TaskDTO, phaseId: number, index: number) => void;
   /** Where the task's card sits among the cards shown in its phase (index -1 when filtered out), for Move up / Move down. */
   cardPosition: (task: TaskDTO) => { index: number; count: number };
-  /** Reclassifies a task; `linked` (a dock drop) applies the quadrant to both sections of a linked sub-tasks card. */
-  reclassify: (task: TaskDTO, quadrant: Quadrant, opts?: { linked?: boolean }) => void;
+  /** Pins/unpins a task; pinning also makes the signed-in user its owner. `linked` (a dock drop) applies to both sections. */
+  setPinned: (task: TaskDTO, pinned: boolean, opts?: { linked?: boolean }) => void;
+  /** Opens the owner picker to hand the task to someone else; `linked` applies to both sections of a card. */
+  delegate: (task: TaskDTO, opts?: { linked?: boolean }) => void;
+  /** Opens the "Move to the backlog?" confirmation for a task. */
+  moveToBacklog: (task: TaskDTO) => void;
+  /** Deletes the task after a confirmation naming its sub-tasks (Eliminate), with an Undo toast. */
+  eliminate: (task: TaskDTO, opts?: { onDeleted?: () => void }) => void;
   /** Opens the "Move to your board?" confirmation for a task. */
   moveToBoard: (task: TaskDTO) => void;
   /** Opens the "Move to roadmap" dialog for a task of the personal board. */

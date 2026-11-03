@@ -162,7 +162,7 @@ export function AddSubtaskRow({ parent }: { parent: TaskDTO }) {
         phaseId: parent.phaseId,
         parentId: parent.id,
         title: title.trim(),
-        ownerId: parent.ownerId,
+        ownerId: parent.ownerId ?? undefined,
       });
       if (outcome === "applied") {
         // Stay open for the next one.

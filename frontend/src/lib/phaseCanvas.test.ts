@@ -12,7 +12,6 @@ import {
   patchLinked,
   patchTask,
   progressLabel,
-  quadrantCounts,
   removeTask,
   reorderPhasesInList,
   rulerLayout,
@@ -62,8 +61,8 @@ function task(id: number, phaseId: number, orderIndex: number, overrides: Partia
     description: "",
     status: "todo",
     reminderAt: null,
-    quadrant: "backlog",
-    quadrantSetAt: "",
+    isPinned: false,
+    isBacklog: false,
     dueStatus: null,
     completedAt: null,
     createdAt: "",
@@ -191,16 +190,6 @@ describe("phase canvas logic", () => {
     expect(removeTask(l, 10).tasks.map((t) => t.id)).toEqual([11]);
   });
 
-  it("counts open tasks per quadrant", () => {
-    expect(
-      quadrantCounts([
-        task(1, 1, 0, { quadrant: "do", status: "todo" }),
-        task(2, 1, 1, { quadrant: "do", status: "done" }),
-        task(3, 1, 2, { quadrant: "delegate", status: "in_progress" }),
-      ]),
-    ).toEqual({ do: 1, backlog: 0, delegate: 1, eliminate: 0 });
-  });
-
   it("lays phases out on the ruler, stacking overlaps into lanes and skipping phases without dates", () => {
     const layout = rulerLayout(
       [
@@ -240,7 +229,7 @@ describe("phase canvas logic", () => {
       ...list(),
       tasks: [
         task(9, 1, 0),
-        task(10, 1, 1, { linkedId: 10, linkedWithId: 11, quadrant: "backlog" }),
+        task(10, 1, 1, { linkedId: 10, linkedWithId: 11 }),
         task(11, 1, 2, { linkedId: 10, linkedWithId: 10, status: "done" }),
         task(12, 1, 3),
         task(30, 1, 0, { parentId: 10 }),
@@ -294,19 +283,13 @@ describe("phase canvas logic", () => {
       expect(derived.progress).toMatchObject({ done: 2, total: 7 });
     });
 
-    it("counts both sections' open tasks per quadrant in the dock", () => {
-      const l = linkedList();
-      l.tasks = l.tasks.map((t) => (t.id === 11 ? { ...t, status: "todo" as const, quadrant: "do" as const } : t));
-      expect(quadrantCounts(l.tasks)).toMatchObject({ do: 1 });
-    });
-
     it("applies a dock drop to both sections, but an ordinary edit to one", () => {
-      const both = patchLinked(linkedList(), 10, { quadrant: "do", ownerId: 5 });
-      expect(both.tasks.filter((t) => t.quadrant === "do").map((t) => [t.id, t.ownerId])).toEqual([[10, 5], [11, 5]]);
-      const one = patchTask(linkedList(), 10, { quadrant: "do" });
-      expect(one.tasks.filter((t) => t.quadrant === "do").map((t) => t.id)).toEqual([10]);
+      const both = patchLinked(linkedList(), 10, { isPinned: true, ownerId: 5 });
+      expect(both.tasks.filter((t) => t.isPinned).map((t) => [t.id, t.ownerId])).toEqual([[10, 5], [11, 5]]);
+      const one = patchTask(linkedList(), 10, { isPinned: true });
+      expect(one.tasks.filter((t) => t.isPinned).map((t) => t.id)).toEqual([10]);
       // An unlinked task has no partner to reach.
-      expect(patchLinked(linkedList(), 9, { quadrant: "do" }).tasks.filter((t) => t.quadrant === "do").map((t) => t.id)).toEqual([9]);
+      expect(patchLinked(linkedList(), 9, { isPinned: true }).tasks.filter((t) => t.isPinned).map((t) => t.id)).toEqual([9]);
     });
   });
 

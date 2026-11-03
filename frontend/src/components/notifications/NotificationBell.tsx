@@ -65,7 +65,9 @@ export function NotificationBell() {
     if (!target) return;
     close(false);
     const projectId = String(target.projectId);
-    if (target.taskId !== undefined && target.personal) {
+    if (target.taskId !== undefined && target.backlog) {
+      void navigate({ to: "/backlog", search: { task: target.taskId } });
+    } else if (target.taskId !== undefined && target.personal) {
       void navigate({ to: "/board", search: { task: target.taskId } });
     } else if (target.taskId !== undefined) {
       void navigate({ to: "/projects/$projectId/tasks/$taskId", params: { projectId, taskId: String(target.taskId) } });

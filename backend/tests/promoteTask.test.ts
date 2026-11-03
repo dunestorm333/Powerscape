@@ -63,21 +63,17 @@ describe("POST /api/tasks/:id/promote", () => {
     expect((await kids(a.id)).map((k) => [k.title, k.orderIndex])).toEqual([["D", 1]]);
   });
 
-  it("keeps title, description, owner, quadrant and quadrantSetAt", async () => {
-    const t = await mk({ title: "Write spec", description: "details", ownerId: editor.id, quadrant: "do" });
-    const sub = await mk({ title: "Step", description: "details", ownerId: editor.id, quadrant: "do", parentId: t.id });
-    ctx.db.prepare("UPDATE tasks SET quadrant_set_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").run(sub.id);
+  it("keeps title, description and owner", async () => {
+    const t = await mk({ title: "Write spec", description: "details", ownerId: editor.id });
+    const sub = await mk({ title: "Step", description: "details", ownerId: editor.id, parentId: t.id });
     const { task } = (await promote(sub.id)).json() as Promoted;
     expect(task).toMatchObject({
       title: "Step",
       description: "details",
       ownerId: editor.id,
-      quadrant: "do",
       phaseId,
       reminderAt: null,
     });
-    // The quadrant timestamp is not restamped: the quadrant didn't change.
-    expect(ctx.db.prepare("SELECT quadrant_set_at FROM tasks WHERE id = ?").pluck().get(sub.id)).toBe("2020-01-01T00:00:00.000Z");
   });
 
   it("a done sub-task keeps status done and completed_at, and can then be moved to in_progress / review", async () => {
