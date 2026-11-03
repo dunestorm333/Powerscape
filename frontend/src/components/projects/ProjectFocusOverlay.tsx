@@ -1,9 +1,10 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { Pin, X } from "lucide-react";
-import { motion, type Transition, type Variants } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion, type Transition, type Variants } from "motion/react";
 import { useEffect, useLayoutEffect, useState, type CSSProperties } from "react";
 import { contrastText } from "../../lib/color";
+import { barSpring, crossFade, instant, pageIn, pageOut } from "../../lib/animations";
 import { initialFilters, NO_FILTERS, type KanbanFilterState } from "../../lib/kanbanFilters";
 import { detectDroppedFrames, rememberDroppedFrames, useLowPower } from "../../lib/lowPower";
 import { progressLabel } from "../../lib/phaseCanvas";
@@ -112,6 +113,10 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
     });
   }, []);
   const reduced = lowPower || measuredDropped;
+  // The Phases/Details switch is a cheap crossfade, so it only respects the OS reduced-motion
+  // preference. The low-power fallback (dropped frames / reduced transparency) is for the heavy
+  // panel zoom, and must not turn this switch into an instant swap for the rest of the session.
+  const motionReduced = useReducedMotion() ?? false;
   const [rect, setRect] = useState(panelRect);
   const { data: list } = useProjects();
   const { data: detail, error, isLoading } = useProject(projectId);
@@ -338,11 +343,20 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
                         void navigate({ to: "/projects/$projectId", params: { projectId: String(projectId) } });
                       }
                     }}
-                    className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
-                      view === v ? "border-indigo-500 text-zinc-100" : "border-transparent text-zinc-400 hover:text-zinc-200"
+                    className={`relative -mb-px px-3 py-2 text-sm font-medium transition-colors ${
+                      view === v ? "text-zinc-100" : "text-zinc-400 hover:text-zinc-200"
                     }`}
                   >
-                    {v === "phases" ? "Phases" : "Details"}
+                    {/* One underline that slides between the tabs, like the zoom switch on the roadmap. */}
+                    {view === v && (
+                      <motion.span
+                        layoutId="focus-view-underline"
+                        aria-hidden
+                        className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-indigo-500"
+                        transition={motionReduced ? instant : barSpring}
+                      />
+                    )}
+                    <span className="relative">{v === "phases" ? "Phases" : "Details"}</span>
                   </button>
                 ))}
               </div>
@@ -359,14 +373,35 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
                     <div className="p-6">
                       {isLoading ? <p className="text-zinc-400">Loading…</p> : <ErrorText error={error ?? new Error("Project not found")} />}
                     </div>
-                  ) : view === "phases" ? (
-                    <PhaseCanvas detail={detail} filters={filters} onFiltersChange={setFilters} />
                   ) : (
-                    <div className="h-full overflow-y-auto p-6">
-                      <div className="mx-auto max-w-6xl">
-                        <ProjectSections detail={detail} />
-                      </div>
-                    </div>
+                    /* Crossfade between the Phases canvas and Details, like the tab pages (AppShell.tsx):
+                       the current view lifts away and the next rises in; with reduced motion it is a
+                       short fade with no travel. Frozen while exiting, so the canvas can't be
+                       interacted with mid-fade. */
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.div
+                        key={view}
+                        className="absolute inset-0"
+                        initial={motionReduced ? { opacity: 0 } : { opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={
+                          motionReduced
+                            ? { opacity: 0, pointerEvents: "none", transition: crossFade }
+                            : { opacity: 0, y: -8, pointerEvents: "none", transition: pageOut }
+                        }
+                        transition={motionReduced ? crossFade : pageIn}
+                      >
+                        {view === "phases" ? (
+                          <PhaseCanvas detail={detail} filters={filters} onFiltersChange={setFilters} />
+                        ) : (
+                          <div className="h-full overflow-y-auto p-6">
+                            <div className="mx-auto max-w-6xl">
+                              <ProjectSections detail={detail} />
+                            </div>
+                          </div>
+                        )}
+                      </motion.div>
+                    </AnimatePresence>
                   )}
                 </MenuPortal>
               </div>

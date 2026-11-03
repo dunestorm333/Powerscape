@@ -648,6 +648,13 @@ Subtle haptic-style visual feedback (color pulse)
     never lose their place. Closing reverses the same motion.
   - Respect `prefers-reduced-motion`: zooms become short cross-fades and the background
     dims and desaturates without motion.
+  - **Tab transitions**: switching between the top-level tabs (Roadmap, My board, Team,
+    Settings) fades the current page out and rises the next into place. Inside a project's
+    focus panel, switching between **Phases** and **Details** crossfades the same way, with
+    one underline sliding between the two tabs. With reduced motion both become a short
+    opacity-only fade (no travel). The roadmap stays mounted under project URLs — switching
+    tabs is keyed per page, not per URL. The project focus panel's Phases ↔ Details toggle reuses the same
+    crossfade.
 - **Iconography**: Lucide React (clean, consistent).
 
 ### 5.4 Component Hierarchy (Frontend)

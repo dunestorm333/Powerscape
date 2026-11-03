@@ -1,15 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect, useParams, useRouter } from "@tanstack/react-router";
-import { AnimatePresence } from "motion/react";
+import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect, useRouter } from "@tanstack/react-router";
 import { ApiError, errorMessage } from "./api/client";
 import { Button } from "./components/shared/ui";
 import { AcceptInvitePage, LoginPage } from "./components/auth/AuthPages";
-import { PersonalBoardPage } from "./components/board/PersonalBoardPage";
 import { AppShell } from "./components/layout/AppShell";
-import { TeamOverviewPage } from "./components/overview/TeamOverviewPage";
-import { ProjectFocusOverlay } from "./components/projects/ProjectFocusOverlay";
-import { SettingsPage } from "./components/settings/SettingsPage";
-import { TimelineView } from "./components/timeline/TimelineView";
 import { useThemeSync } from "./lib/theme";
 import { meQuery } from "./queries/useAuth";
 
@@ -71,29 +65,15 @@ const appRoute = createRoute({
 });
 
 /**
- * The roadmap stays mounted under project URLs: opening a project shows it as a focus panel
- * over the (defocused) roadmap rather than navigating to another page (PROJECT_PLAN.md §5.5).
+ * Layout route for the roadmap tab. What's on screen is rendered by AppShell's page transition
+ * (AppShell.tsx) from RoadmapPage, so this route and its children below are URL matchers only.
  */
 const roadmapRoute = createRoute({
   getParentRoute: () => appRoute,
   id: "roadmap",
-  component: function RoadmapLayout() {
-    const { projectId } = useParams({ strict: false }) as { projectId?: string };
-    const focused = projectId ? Number(projectId) : null;
-    return (
-      <>
-        <TimelineView />
-        <AnimatePresence>
-          {/* Keyed per project so forms reset and switching projects zooms out and back in. */}
-          {focused !== null && <ProjectFocusOverlay key={focused} projectId={focused} />}
-        </AnimatePresence>
-        <Outlet />
-      </>
-    );
-  },
 });
 
-// URL matchers only; the roadmap layout renders what's on screen.
+// URL matchers only; AppShell renders what's on screen.
 const timelineRoute = createRoute({
   getParentRoute: () => roadmapRoute,
   path: "/",
@@ -116,7 +96,6 @@ const projectTaskRoute = createRoute({
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings",
-  component: SettingsPage,
 });
 
 /** Optional `tag` (tag id) pre-filters the board; `task` (task id) opens that task's sheet. */
@@ -128,13 +107,11 @@ const boardRoute = createRoute({
     const task = Number(search.task);
     return { ...(Number.isInteger(tag) && tag > 0 ? { tag } : {}), ...(Number.isInteger(task) && task > 0 ? { task } : {}) };
   },
-  component: PersonalBoardPage,
 });
 
 const teamRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/team",
-  component: TeamOverviewPage,
 });
 
 const routeTree = rootRoute.addChildren([

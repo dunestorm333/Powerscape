@@ -1,19 +1,37 @@
 import type { ReactNode } from "react";
 import type { PinnedTaskDTO } from "@powerscape/shared";
-import { Link, Outlet, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { GanttChart, KanbanSquare, LogOut, Pin, Settings, Users } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { crossFade, pageIn, pageOut } from "../../lib/animations";
+import { pageTab } from "../../lib/pageTab";
 import { useMe, useLogout } from "../../queries/useAuth";
 import { usePinnedTasks } from "../../queries/usePhases";
 import { NotificationBell } from "../notifications/NotificationBell";
+import { PersonalBoardPage } from "../board/PersonalBoardPage";
+import { TeamOverviewPage } from "../overview/TeamOverviewPage";
+import { SettingsPage } from "../settings/SettingsPage";
 import { CreateProjectDialog } from "../projects/CreateProjectDialog";
 import { DueBadge } from "../projects/TaskBadges";
 import { SearchHud } from "../search/SearchHud";
+import { RoadmapPage } from "../timeline/RoadmapPage";
 import { Toaster } from "../shared/ui";
 import { KeyboardShortcuts } from "./KeyboardShortcuts";
 
 const navLink =
   "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100";
 const navActive = "bg-zinc-900 text-zinc-100";
+
+/**
+ * The page each tab renders. The roadmap tab covers project focus URLs too, and is keyed once for
+ * the whole tab so moving from / to a project URL keeps the timeline mounted (§5.5).
+ */
+const PAGES: Record<ReturnType<typeof pageTab>, React.ComponentType> = {
+  roadmap: RoadmapPage,
+  board: PersonalBoardPage,
+  team: TeamOverviewPage,
+  settings: SettingsPage,
+};
 
 export function AppShell() {
   return (
@@ -36,14 +54,41 @@ export function AppShell() {
       </header>
       <div className="flex min-h-0 flex-1">
         <Sidebar />
-        <main className="min-h-0 min-w-0 flex-1 overflow-auto">
-          <Outlet />
-        </main>
+        <MainContent />
       </div>
       <CreateProjectDialog />
       <Toaster />
       <KeyboardShortcuts />
     </div>
+  );
+}
+
+/**
+ * The tab content, with a transition between tabs (§5.3): the current page fades out and the next
+ * rises into place; with reduced motion it is a short cross-fade with no travel. The roadmap tab
+ * also covers the project focus URLs, so they must not remount while a project is open — both key
+ * on pageTab.
+ */
+function MainContent() {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const reduced = useReducedMotion() ?? false;
+  const tab = pageTab(pathname);
+  const Page = PAGES[tab];
+  return (
+    <main className="min-h-0 min-w-0 flex-1">
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={tab}
+          className="h-full overflow-y-auto"
+          initial={reduced ? { opacity: 0 } : { opacity: 0, y: 14, scale: 0.994 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={reduced ? { opacity: 0, transition: crossFade } : { opacity: 0, y: -10, scale: 0.994, transition: pageOut }}
+          transition={reduced ? crossFade : pageIn}
+        >
+          <Page />
+        </motion.div>
+      </AnimatePresence>
+    </main>
   );
 }
 
