@@ -1905,6 +1905,56 @@ completion "pop" on the status stepper); a mobile (< 640px) read-only mode for t
 and task views; and global keyboard shortcuts (`/` search, `n` new project, `?` help,
 `g` then `r`/`b`/`t`/`s` navigation). See `frontend/src/lib/{responsive,shortcuts,microInteractions}.ts`.
 
+### Phase 6.5: Postgres instead of SQLite (between Phases 6 and 7)
+
+SQLite is dropped completely and Postgres becomes the only database, before 1.0 fixes the schema.
+Pre-1.0 databases are not supported, so nothing is converted: the 1.0 schema is written fresh for
+Postgres, and this removes the single-replica limit.
+
+- [ ] Postgres only: `better-sqlite3` and its types, the `allowScripts` entry, the Dockerfile's
+      musl note and `DATABASE_PATH` are removed. There is no option to run on SQLite
+- [ ] Connection: the backend uses postgres.js with a connection pool, configured by
+      `DATABASE_URL` (pool size from `DATABASE_POOL_SIZE`, default 10). In production the server
+      refuses to start, with a clear message, if `DATABASE_URL` is missing or the database can't
+      be reached
+- [ ] 1.0 schema: the temporary migrations `001`–`016` and `migrationHooks.ts` are replaced by a
+      single Postgres `001_init.sql` using native types: identity columns instead of `rowid` /
+      `AUTOINCREMENT`, `boolean` instead of 0/1, `timestamptz` for timestamps and `date` for
+      calendar dates, `citext` instead of `COLLATE NOCASE`, and `RETURNING` instead of
+      `lastInsertRowid`. Dates and timestamps reach the code as the same ISO strings as today, so
+      the API and frontend don't change. The migration runner (`schema_migrations`, one
+      transaction per file) stays for post-1.0 migrations. Existing development data is not
+      carried over; the seed script rebuilds a sample database
+- [ ] Async data access: every service and route awaits its queries. `db.transaction(...)` becomes
+      `sql.begin(async (tx) => ...)`, and nested service calls inside a transaction use that
+      transaction's connection. API responses are unchanged
+- [ ] Concurrent writes: requests can now interleave, so read-then-write paths lock the rows they
+      change (`SELECT ... FOR UPDATE`) or retry on serialization failure. This covers task and
+      phase reordering, moving tasks and projects, phase shifts and their cascades, undo, and
+      linked sub-tasks. One action is still one transaction and one `audit_log` batch, so a single
+      undo still reverts it
+- [ ] Several replicas: the reminder job and the expired-session purge each run on only one
+      instance at a time, using a Postgres advisory lock. The login and registration rate limit
+      stays in memory, so it applies per instance
+- [ ] Backups: the in-app backup schedule (`backupService.ts`, `BACKUP_DIR`, `BACKUP_KEEP`) is
+      removed. Backups are Postgres's job: `pg_dump` in the deployment guide, or the hosting
+      provider's own. Phase 7's backup/restore drill uses `pg_dump` / `pg_restore`
+- [ ] Docker: both Compose files add a `postgres` service (pinned major version, named volume
+      `postgres-data`, health check) that the app waits for. The `sqlite-data` volume, the
+      exactly-one-replica comment and the `Recreate`-only rule are removed. `.env.example` gets
+      `DATABASE_URL`, and `npm run dev` uses the Compose database
+- [ ] Docs: the SQLite parts of this plan (§3 architecture, technology decisions and deployment,
+      §4.2 DDL, §10 risks, §12 cloud sync) and the README describe Postgres
+- [ ] Tests: the suite runs on PGlite in-process with a fresh database per test file, and CI also
+      runs it against a real Postgres service. The `migration0xx` tests go with the temporary
+      migrations. New tests cover: startup failure without a database, the 1.0 schema's
+      constraints and cascades, two concurrent moves or reorders of the same tasks giving a
+      consistent order, the advisory lock letting only one instance run the reminder job, and the
+      ISO date strings round-tripping unchanged
+
+**Deliverable**: Powerscape runs on Postgres only, with a single 1.0 schema, and can run as more
+than one replica behind a load balancer.
+
 ### Phase 7: Launch Prep
 
 - [ ] E2E tests (Playwright) against the Docker image
@@ -1999,4 +2049,4 @@ and task views; and global keyboard shortcuts (`/` search, `n` new project, `?` 
 
 ---
 
-*Last updated: 2026-11-02*
+*Last updated: 2026-11-03*
