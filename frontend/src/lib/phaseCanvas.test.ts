@@ -7,6 +7,7 @@ import {
   insertionIndex,
   moveIdBy,
   moveIdTo,
+  moveSubtaskInList,
   moveTaskInList,
   ownerOptions,
   patchLinked,
@@ -17,6 +18,8 @@ import {
   rulerLayout,
   rulerMonths,
   rulerOffset,
+  subtaskDropIndex,
+  subtaskPosition,
   subtasksByParent,
   taskIndexOfCard,
   tasksByPhase,
@@ -295,5 +298,75 @@ describe("phase canvas logic", () => {
 
   it("keeps only phases that have both dates", () => {
     expect(datedPhases([phase(1), phase(2, { startDate: null, endDate: null })]).map((p) => p.id)).toEqual([1]);
+  });
+});
+
+describe("reordering sub-tasks (Phase 6.45)", () => {
+  /** Task 10 with sub-tasks 21..24 (saved order 0..3, stored out of id order), and task 30 with one. */
+  function family(): PhaseListDTO {
+    return {
+      phases: [phase(1)],
+      dependencies: [],
+      tasks: [
+        task(10, 1, 0),
+        task(30, 1, 1),
+        task(23, 1, 2, { parentId: 10 }),
+        task(21, 1, 0, { parentId: 10 }),
+        task(24, 1, 3, { parentId: 10 }),
+        task(22, 1, 1, { parentId: 10 }),
+        task(31, 1, 0, { parentId: 30 }),
+      ],
+      progress: { done: 0, total: 0, percent: null },
+    } as PhaseListDTO;
+  }
+  const order = (l: PhaseListDTO, parentId: number) => subtasksByParent(l.tasks).get(parentId)!.map((t) => t.id);
+
+  it("finds a sub-task's place among its siblings, for Move up / Move down at either end", () => {
+    const l = family();
+    expect(subtaskPosition(l.tasks, { id: 21, parentId: 10 })).toEqual({ index: 0, count: 4 });
+    expect(subtaskPosition(l.tasks, { id: 24, parentId: 10 })).toEqual({ index: 3, count: 4 });
+    expect(subtaskPosition(l.tasks, { id: 31, parentId: 30 })).toEqual({ index: 0, count: 1 });
+    expect(subtaskPosition(l.tasks, { id: 10, parentId: null })).toEqual({ index: -1, count: 0 });
+  });
+
+  it("turns a drop slot into the API's index, and a drop beside itself into no move", () => {
+    // Row 1 of four: slots 1 and 2 are on either side of it.
+    expect(subtaskDropIndex(1, 1)).toBeNull();
+    expect(subtaskDropIndex(1, 2)).toBeNull();
+    expect(subtaskDropIndex(1, 0)).toBe(0);
+    expect(subtaskDropIndex(1, 3)).toBe(2);
+    expect(subtaskDropIndex(1, 4)).toBe(3);
+    expect(subtaskDropIndex(3, 0)).toBe(0);
+  });
+
+  it("moves a sub-task between the right siblings and renumbers them, leaving the cards and other lists alone", () => {
+    const l = family();
+    // 24 dropped before 22 (slot 1).
+    const next = moveSubtaskInList(l, 24, subtaskDropIndex(3, 1)!);
+    expect(order(next, 10)).toEqual([21, 24, 22, 23]);
+    expect(subtasksByParent(next.tasks).get(10)!.map((t) => t.orderIndex)).toEqual([0, 1, 2, 3]);
+    expect(order(next, 30)).toEqual([31]);
+    expect(next.tasks.filter((t) => t.parentId === null).map((t) => [t.id, t.orderIndex])).toEqual([
+      [10, 0],
+      [30, 1],
+    ]);
+    expect(order(moveSubtaskInList(l, 21, 1), 10)).toEqual([22, 21, 23, 24]);
+    expect(order(moveSubtaskInList(l, 22, 0), 10)).toEqual([22, 21, 23, 24]);
+  });
+
+  it("moves the mirrored sub-task in the other section of a linked card too", () => {
+    const l = family();
+    l.tasks = l.tasks
+      .filter((t) => t.parentId !== 30)
+      .map((t) => (t.id === 10 ? { ...t, linkedId: 10, linkedWithId: 30 } : t.id === 30 ? { ...t, linkedId: 10, linkedWithId: 10 } : t));
+    l.tasks.push(task(41, 1, 0, { parentId: 30 }), task(42, 1, 1, { parentId: 30 }), task(43, 1, 2, { parentId: 30 }), task(44, 1, 3, { parentId: 30 }));
+    const next = moveSubtaskInList(l, 21, 3);
+    expect(order(next, 10)).toEqual([22, 23, 24, 21]);
+    expect(order(next, 30)).toEqual([42, 43, 44, 41]);
+  });
+
+  it("does nothing for a top-level task", () => {
+    const l = family();
+    expect(moveSubtaskInList(l, 10, 1)).toBe(l);
   });
 });

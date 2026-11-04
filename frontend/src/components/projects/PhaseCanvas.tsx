@@ -7,7 +7,7 @@ import { errorMessage } from "../../api/client";
 import { endpoints } from "../../api/endpoints";
 import { usePhaseShift, type ShiftOutcome } from "../../hooks/usePhaseShift";
 import { splitHidden, toFullIndex, type KanbanFilterState } from "../../lib/kanbanFilters";
-import { cardsOf, datedPhases, type Card, defaultOwnerId, moveIdTo, ownerOptions, subtasksByParent, taskIndexOfCard, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
+import { cardsOf, datedPhases, type Card, defaultOwnerId, moveIdTo, ownerOptions, subtaskPosition, subtasksByParent, taskIndexOfCard, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
 import { chainTargets, previewDependencyAdd } from "../../lib/phaseDependencies";
 import { useIsMobile } from "../../lib/responsive";
 import { useMe } from "../../queries/useAuth";
@@ -296,6 +296,10 @@ export function PhaseCanvas({
     cardPosition: (task) => {
       const cards = shown.visible.get(task.phaseId) ?? [];
       return { index: cards.findIndex((card) => card.tasks.some((t) => t.id === task.id)), count: cards.length };
+    },
+    moveSubtask: (task, index) => {
+      if (task.parentId === null || subtaskPosition(tasks, task).index === index) return;
+      patch(task, { orderIndex: index }, null);
     },
     moveTask: (task, phaseId, index) => {
       // `index` counts the cards on screen; with filters on, translate it to the full card order,

@@ -50,6 +50,11 @@ export interface CanvasApi {
   setStatus: (task: TaskDTO, status: TaskStatus) => void;
   /** Moves a task (its whole card) to `index` among the other cards on screen in `phaseId`. */
   moveTask: (task: TaskDTO, phaseId: number, index: number) => void;
+  /**
+   * Moves a sub-task to `index` among its parent's other sub-tasks (the API's `orderIndex`); it
+   * never leaves its parent. One undoable step with no toast; a linked card's mirrors follow.
+   */
+  moveSubtask: (task: TaskDTO, index: number) => void;
   /** Where the task's card sits among the cards shown in its phase (index -1 when filtered out), for Move up / Move down. */
   cardPosition: (task: TaskDTO) => { index: number; count: number };
   /** Pins/unpins a task; pinning also makes the signed-in user its owner. `linked` (a dock drop) applies to both sections. */
@@ -120,5 +125,7 @@ export function useCanvas(): CanvasApi {
 }
 
 export const TASK_DRAG_TYPE = "application/x-powerscape-task";
+/** A sub-task dragged within its parent's list (never handed to the canvas). */
+export const SUBTASK_DRAG_TYPE = "application/x-powerscape-subtask";
 export const PHASE_DRAG_TYPE = "application/x-powerscape-phase";
 export const ASSIGN_DRAG_TYPE = "application/x-powerscape-assign";

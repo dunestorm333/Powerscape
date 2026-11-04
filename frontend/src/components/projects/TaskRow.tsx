@@ -1,17 +1,17 @@
-import { useState, type DragEvent } from "react";
+import { useRef, useState, type DragEvent, type ReactNode } from "react";
 import type { TaskDTO } from "@powerscape/shared";
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerUpRight, Copy, Ellipsis, Forward, GripVertical, Inbox, KanbanSquare, Layers, Layers2, Milestone, Pencil, Pin, Trash2, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { dimmedSections, isSubtaskDimmed } from "../../lib/kanbanFilters";
 import { contrastText } from "../../lib/color";
 import { formatReminder } from "../../lib/reminder";
-import type { Card } from "../../lib/phaseCanvas";
+import { insertionIndex, subtaskDropIndex, type Card } from "../../lib/phaseCanvas";
 import { resolveTags } from "../../lib/tags";
 import { useMe } from "../../queries/useAuth";
 import { useTags } from "../../queries/useTags";
 import { Menu, type MenuEntry } from "../shared/Menu";
 import { TagChip } from "../tags/TagChip";
-import { TASK_DRAG_TYPE, useCanvas, type CanvasApi } from "./canvasContext";
+import { SUBTASK_DRAG_TYPE, TASK_DRAG_TYPE, useCanvas, type CanvasApi } from "./canvasContext";
 import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
 import { SubtaskArrow } from "./SubtaskArrow";
 import { AddSubtaskRow } from "./TaskForm";
@@ -202,6 +202,7 @@ function TaskSection({
   const pinnedForMe = task.isPinned && task.ownerId === me.id;
   const otherPhases = c.phases.filter((p) => p.id !== task.phaseId);
   const assignTarget = useAssignTarget(task);
+  const subDrag = useSubtaskDrag(task, subtasks);
 
   const items: MenuEntry[] = [
     { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
@@ -359,16 +360,91 @@ function TaskSection({
             </button>
           )}
           {subtasks.length > 0 && !folded && (
-            <ul aria-label={`Sub-tasks of ${task.title}`} className="space-y-0.5">
-              {subtasks.map((sub) => (
-                <SubtaskRow key={sub.id} task={sub} blocked={blocked} dimmed={isSubtaskDimmed(task, sub, c.filters)} />
+            <ul ref={subDrag.listRef} aria-label={`Sub-tasks of ${task.title}`} className="space-y-0.5" {...subDrag.listHandlers}>
+              {subtasks.map((sub, i) => (
+                <SubtaskSlot key={sub.id} line={subDrag.lineAt === i}>
+                  <SubtaskRow
+                    task={sub}
+                    index={i}
+                    count={subtasks.length}
+                    blocked={blocked}
+                    dimmed={isSubtaskDimmed(task, sub, c.filters)}
+                    dragging={subDrag.draggingId === sub.id}
+                    onDragStart={() => subDrag.start(sub.id)}
+                    onDragEnd={subDrag.end}
+                  />
+                </SubtaskSlot>
               ))}
+              {subDrag.lineAt === subtasks.length && <SubtaskDropLine />}
             </ul>
           )}
           {!folded && <AddSubtaskRow parent={task} />}
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Dragging a sub-task within its parent's list: the rows' midpoints give the slot under the
+ * pointer, a line shows where it would land, and a drop saves the new order. The drag is this
+ * list's own (the canvas doesn't see it), so phases, the dock, other cards and other sub-task
+ * lists refuse it, and a drop anywhere else changes nothing.
+ */
+function useSubtaskDrag(parent: TaskDTO, subtasks: readonly TaskDTO[]) {
+  const c = useCanvas();
+  const listRef = useRef<HTMLUListElement>(null);
+  const [drag, setDrag] = useState<{ id: number; slot: number | null } | null>(null);
+  const from = drag ? subtasks.findIndex((s) => s.id === drag.id) : -1;
+  const target = drag && drag.slot !== null && from !== -1 ? subtaskDropIndex(from, drag.slot) : null;
+  const ours = (e: DragEvent) => drag !== null && e.dataTransfer.types.includes(SUBTASK_DRAG_TYPE);
+  return {
+    listRef,
+    draggingId: drag?.id ?? null,
+    // The line sits before the row at the slot, or after the last row; none when the drop wouldn't move it.
+    lineAt: target === null ? null : drag!.slot,
+    start: (id: number) => setDrag({ id, slot: null }),
+    end: () => setDrag(null),
+    listHandlers: {
+      onDragOver: (e: DragEvent) => {
+        if (!ours(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "move";
+        const mids = [...(listRef.current?.querySelectorAll<HTMLElement>(":scope > li > [data-subtask-row]") ?? [])].map((el) => {
+          const r = el.getBoundingClientRect();
+          return r.top + r.height / 2;
+        });
+        const slot = insertionIndex(mids, e.clientY);
+        if (drag!.slot !== slot) setDrag({ ...drag!, slot });
+      },
+      onDragLeave: (e: DragEvent) => {
+        if (drag && !listRef.current?.contains(e.relatedTarget as Node | null)) setDrag({ ...drag, slot: null });
+      },
+      onDrop: (e: DragEvent) => {
+        if (!ours(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const moving = subtasks[from];
+        setDrag(null);
+        if (moving && moving.parentId === parent.id && target !== null) c.moveSubtask(moving, target);
+      },
+    },
+  };
+}
+
+/** The drop indicator between sub-tasks: the phase lane's line, at sub-task size. */
+function SubtaskDropLine() {
+  return <li data-subtask-drop-line className="pointer-events-none my-0.5 h-0.5 rounded-full bg-indigo-400" aria-hidden />;
+}
+
+/** A sub-task row's slot in the list, with the drop line before it while a drag would land there. */
+function SubtaskSlot({ line, children }: { line: boolean; children: ReactNode }) {
+  return (
+    <li className="list-none">
+      {line && <div data-subtask-drop-line className="pointer-events-none my-0.5 h-0.5 rounded-full bg-indigo-400" aria-hidden />}
+      {children}
+    </li>
   );
 }
 
@@ -402,14 +478,43 @@ function SubtaskTags({ task }: { task: TaskDTO }) {
   );
 }
 
-/** A sub-task under its parent: the To do / Done stepper, title, owner and a short menu. Not draggable. */
-function SubtaskRow({ task, blocked, dimmed = false }: { task: TaskDTO; blocked: boolean; dimmed?: boolean }) {
+/**
+ * A sub-task under its parent: the To do / Done stepper, title, owner and a short menu. It drags
+ * (by its row, with a grip shown on hover) only within its parent's list.
+ */
+function SubtaskRow({
+  task,
+  index,
+  count,
+  blocked,
+  dimmed = false,
+  dragging = false,
+  onDragStart,
+  onDragEnd,
+}: {
+  task: TaskDTO;
+  /** Position among its parent's sub-tasks, for Move up / Move down. */
+  index: number;
+  count: number;
+  blocked: boolean;
+  dimmed?: boolean;
+  dragging?: boolean;
+  onDragStart: () => void;
+  onDragEnd: () => void;
+}) {
   const c = useCanvas();
   const done = task.status === "done";
   const owner = c.ownerName(task.ownerId);
   const assignTarget = useAssignTarget(task);
   const items: MenuEntry[] = [
     { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
+    ...(c.canEdit
+      ? [
+          { heading: "Move" },
+          { label: "Move up", icon: <ArrowUp size={14} />, disabled: index <= 0, onSelect: () => c.moveSubtask(task, index - 1) },
+          { label: "Move down", icon: <ArrowDown size={14} />, disabled: index >= count - 1, onSelect: () => c.moveSubtask(task, index + 1) },
+        ]
+      : []),
     "separator",
     ...(c.canEdit ? [{ label: "Duplicate", icon: <Copy size={14} />, onSelect: () => c.duplicateTask(task) }] : []),
     // Promoting resets a mirrored sub-task (its parent is a linked sub-tasks card), so it isn't offered there.
@@ -421,13 +526,39 @@ function SubtaskRow({ task, blocked, dimmed = false }: { task: TaskDTO; blocked:
     { label: "Delete sub-task", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.deleteTask(task) },
   ];
   return (
-    <li data-task-row={task.id} {...assignTarget.handlers}
-      className={`group/sub flex items-center gap-1.5 rounded-md py-0.5 pr-0.5 hover:bg-zinc-800/60 ${dimmed ? "opacity-45" : ""} ${
+    <div
+      data-task-row={task.id}
+      data-subtask-row={task.id}
+      draggable={c.canEdit}
+      onDragStart={(e) => {
+        // Its own drag, not the card's: the card (the outer draggable) must not start one too.
+        e.stopPropagation();
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData(SUBTASK_DRAG_TYPE, String(task.id));
+        e.dataTransfer.setData("text/plain", task.title);
+        onDragStart();
+      }}
+      onDragEnd={(e) => {
+        e.stopPropagation();
+        onDragEnd();
+      }}
+      {...assignTarget.handlers}
+      className={`group/sub relative flex items-center gap-1.5 rounded-md py-0.5 pr-0.5 hover:bg-zinc-800/60 ${dimmed ? "opacity-45" : ""} ${
+        dragging ? "opacity-40" : ""
+      } ${c.canEdit ? "cursor-grab active:cursor-grabbing" : ""} ${
         assignTarget.over ? "bg-indigo-500/15 outline-2 -outline-offset-2 outline-indigo-400" : ""
       }`}
     >
+      {c.canEdit && (
+        <GripVertical
+          size={12}
+          data-subtask-grip
+          className="absolute top-1/2 -left-[18px] -translate-y-1/2 text-zinc-600 opacity-0 group-hover/sub:opacity-100"
+          aria-hidden
+        />
+      )}
       <SubtaskArrow />
-            <StatusStepper
+      <StatusStepper
         steps={SUBTASK_STEPS}
         status={task.status}
         disabled={!c.canEdit}
@@ -458,6 +589,6 @@ function SubtaskRow({ task, blocked, dimmed = false }: { task: TaskDTO; blocked:
           className="shrink-0 rounded p-0.5 text-zinc-500 opacity-70 hover:bg-zinc-800 hover:text-zinc-200 group-hover/sub:opacity-100 focus-visible:opacity-100"
         />
       )}
-    </li>
+    </div>
   );
 }

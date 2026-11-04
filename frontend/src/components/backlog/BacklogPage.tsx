@@ -4,12 +4,12 @@ import { Plus } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
-import { cardsOf, subtasksByParent, type Card, type OwnerOption } from "../../lib/phaseCanvas";
+import { cardsOf, moveSubtaskInList, subtaskPosition, subtasksByParent, type Card, type OwnerOption } from "../../lib/phaseCanvas";
 import { splitHidden, toFullIndex, type KanbanFilterState, initialFilters } from "../../lib/kanbanFilters";
 import { readSheetWidth, writeSheetWidth } from "../../lib/sheetWidth";
 import { browserStorage } from "../../lib/expandedProjects";
 import { useMe } from "../../queries/useAuth";
-import { invalidateBacklog, useBacklog, useBacklogToast, useCreateBacklogTask, useReorderBacklog } from "../../queries/useBacklog";
+import { backlogKey, invalidateBacklog, useBacklog, useBacklogToast, useCreateBacklogTask, useReorderBacklog } from "../../queries/useBacklog";
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { endpoints } from "../../api/endpoints";
@@ -125,6 +125,13 @@ export function BacklogPage() {
     tick: (target) => void patch(target, { status: target.status === "done" ? "todo" : "done" }),
     setStatus: (target, status: TaskStatus) => {
       if (status !== target.status) void patch(target, { status });
+    },
+    moveSubtask: (target, index) => {
+      if (target.parentId === null || subtaskPosition(tasks, target).index === index) return;
+      // Shown straight away; the refetch after the write settles it (or puts it back on an error).
+      const previous = qc.getQueryData<{ tasks: TaskDTO[] }>(backlogKey);
+      if (previous) qc.setQueryData(backlogKey, moveSubtaskInList(previous, target.id, index));
+      void patch(target, { orderIndex: index }).catch(() => {});
     },
     moveTask: () => {},
     cardPosition: (target) => {

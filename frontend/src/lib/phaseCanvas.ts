@@ -138,6 +138,51 @@ export function moveTaskInList(list: PhaseListDTO, taskId: number, toPhaseId: nu
   });
 }
 
+/** Where a sub-task sits among its parent's sub-tasks (saved order), for Move up / Move down; index -1 when it isn't a sub-task. */
+export function subtaskPosition(tasks: readonly TaskDTO[], task: Pick<TaskDTO, "id" | "parentId">): { index: number; count: number } {
+  if (task.parentId === null) return { index: -1, count: 0 };
+  const siblings = tasks.filter((t) => t.parentId === task.parentId).sort(byOrder);
+  return { index: siblings.findIndex((t) => t.id === task.id), count: siblings.length };
+}
+
+/**
+ * The API's `orderIndex` for a sub-task dropped into slot `slot` of its parent's list, where the
+ * slots count every row including the dragged one (slot 0 is before the first row, slot n after
+ * the last). Null when the drop leaves it where it is.
+ */
+export function subtaskDropIndex(from: number, slot: number): number | null {
+  if (slot === from || slot === from + 1) return null;
+  return slot > from ? slot - 1 : slot;
+}
+
+/**
+ * Moves a sub-task to `index` among its siblings (the API's `orderIndex`: the position once it
+ * is taken out), renumbering them. On a linked sub-tasks card the other section's mirrored list
+ * makes the same move, as the server does.
+ */
+export function moveSubtaskInList<L extends { tasks: TaskDTO[] }>(list: L, taskId: number, index: number): L {
+  const moving = list.tasks.find((t) => t.id === taskId);
+  if (moving?.parentId == null) return list;
+  const order = new Map<number, number>();
+  const reorder = (parentId: number, from: number) => {
+    const siblings = list.tasks.filter((t) => t.parentId === parentId).sort(byOrder);
+    const mover = siblings[from];
+    if (!mover) return;
+    const rest = siblings.filter((t) => t !== mover);
+    rest.splice(Math.max(0, Math.min(index, rest.length)), 0, mover);
+    rest.forEach((t, i) => order.set(t.id, i));
+  };
+  const from = subtaskPosition(list.tasks, moving).index;
+  reorder(moving.parentId, from);
+  const parent = list.tasks.find((t) => t.id === moving.parentId);
+  const partner = parent?.linkedWithId ?? null;
+  // The mirrors sit at the same places in both sections.
+  if (partner !== null && list.tasks.filter((t) => t.parentId === partner).length === subtaskPosition(list.tasks, moving).count) {
+    reorder(partner, from);
+  }
+  return { ...list, tasks: list.tasks.map((t) => (order.has(t.id) ? { ...t, orderIndex: order.get(t.id)! } : t)) };
+}
+
 /**
  * Removes a task from the cached list with its sub-tasks. The other section of a linked sub-tasks card
  * stays as an ordinary card.

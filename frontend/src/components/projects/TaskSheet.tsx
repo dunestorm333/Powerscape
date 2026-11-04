@@ -2,6 +2,7 @@ import { BACKLOG_REMINDER_NOTE, type TaskDTO, type TaskUpdateInput } from "@powe
 import { ArrowDown, ArrowUp, CornerUpRight, Copy, Forward, Inbox, Layers, Layers2, Lock, Pin, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { subtaskPosition } from "../../lib/phaseCanvas";
 import { clampSheetWidth } from "../../lib/sheetWidth";
 import { useWriteToast } from "../../queries/usePhases";
 import { useSetTaskTags } from "../../queries/useTags";
@@ -209,6 +210,7 @@ function TaskSheetBody({
   const parent = task.parentId === null ? undefined : c.findTask(task.parentId);
   const owner = c.ownerName(task.ownerId);
   const position = c.cardPosition(task);
+  const subPosition = subtaskPosition(c.tasks, task);
   // Pinned for you: flagged and yours (the sidebar's Pinned list).
   const pinnedForMe = task.isPinned && task.ownerId === me.id;
 
@@ -393,12 +395,25 @@ function TaskSheetBody({
 
         {c.canEdit && (
           <section aria-label="Task actions" className="flex flex-wrap items-center gap-2 border-t border-zinc-800 pt-4">
-            {task.parentId === null && (
+            {task.parentId === null ? (
               <>
                 <Button onClick={() => c.moveTask(task, task.phaseId, position.index - 1)} disabled={position.index <= 0}>
                   <ArrowUp size={14} aria-hidden /> Move up
                 </Button>
                 <Button onClick={() => c.moveTask(task, task.phaseId, position.index + 1)} disabled={position.index < 0 || position.index >= position.count - 1}>
+                  <ArrowDown size={14} aria-hidden /> Move down
+                </Button>
+              </>
+            ) : (
+              // A sub-task moves among its parent's sub-tasks, as in its "..." menu on the card.
+              <>
+                <Button onClick={() => c.moveSubtask(task, subPosition.index - 1)} disabled={subPosition.index <= 0}>
+                  <ArrowUp size={14} aria-hidden /> Move up
+                </Button>
+                <Button
+                  onClick={() => c.moveSubtask(task, subPosition.index + 1)}
+                  disabled={subPosition.index < 0 || subPosition.index >= subPosition.count - 1}
+                >
                   <ArrowDown size={14} aria-hidden /> Move down
                 </Button>
               </>

@@ -2,7 +2,7 @@ import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } f
 import type { PhaseCreateInput, PhaseListDTO, PhaseScheduleInput, PhaseUpdateInput, TaskCreateInput, TaskDTO, TaskUpdateInput } from "@powerscape/shared";
 import { errorMessage } from "../api/client";
 import { endpoints, type PhaseWriteResultDTO } from "../api/endpoints";
-import { moveTaskInList, patchLinked, patchTask, removeTask, reorderPhasesInList } from "../lib/phaseCanvas";
+import { moveSubtaskInList, moveTaskInList, patchLinked, patchTask, removeTask, reorderPhasesInList } from "../lib/phaseCanvas";
 import { useUiStore } from "../stores/uiStore";
 import { projectKeys } from "./useProjects";
 
@@ -221,7 +221,10 @@ function optimisticTaskEdit(taskId: number, input: TaskUpdateInput) {
       const parent = list.tasks.find((t) => t.id === current.parentId);
       if (parent?.status === "done") next = patchTask(next, parent.id, { status: "review" });
     }
-    if (phaseId !== undefined || orderIndex !== undefined) {
+    if (current.parentId !== null && orderIndex !== undefined) {
+      // A sub-task only reorders among its siblings (and their mirrors on a linked card).
+      next = moveSubtaskInList(next, taskId, orderIndex);
+    } else if (phaseId !== undefined || orderIndex !== undefined) {
       next = moveTaskInList(next, taskId, phaseId ?? current.phaseId, orderIndex ?? Number.MAX_SAFE_INTEGER);
     }
     return next;

@@ -212,6 +212,8 @@ export function promoteTask(db: DB, user: UserRow, taskId: number): TaskResultDT
     const { at, moves } = planOrder(db, sub.phase_id, taskId, parent.order_index + 1, null);
     saveTask(db, user.id, batchId, sub, { parent_id: null, order_index: at });
     applySiblingOrder(db, user.id, batchId, moves);
+    // The sub-tasks it leaves behind close the gap, keeping their order.
+    applySiblingOrder(db, user.id, batchId, planOrder(db, parent.phase_id, null, undefined, parent.id).moves);
     const result = completePhaseWrite(w, { touched: [sub.phase_id] });
     return { task: toTaskDTOs(db, [getTaskRow(db, taskId)])[0]!, ...result, batchId };
   })();

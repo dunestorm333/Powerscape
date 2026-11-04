@@ -1450,7 +1450,7 @@ a clearer card, roadmap blocks get borders, and a seed script builds a sample da
 - [x] Task card: the title, description (clamped to three lines) and status form a tinted header
       under a hard border and above a divider, followed by the badges, owner and dates. Sub-tasks
       are listed below with a square elbow arrow, an inline "Add sub-task" (title only) and no
-      dragging. The task sheet says "Part of ..." for a sub-task and hides its dates and phase
+      dragging (Phase 6.45 later lets them be dragged within their parent). The task sheet says "Part of ..." for a sub-task and hides its dates and phase
 - [x] Roadmap: every project block has a border in its colour (pinned stay dashed, conflicts
       red), and an expanded row shows up to six member avatars before the "+n" overflow, with
       names only for one or two members
@@ -2015,6 +2015,47 @@ rules and Pin), §2.6 (Eisenhower matrix; the dock's targets stay and move under
 backlog placement), §5.1 and §5.4 (views and component hierarchy, `BacklogQuadrant`), §6.1
 (endpoints using quadrants), and the Phase 4 and 4.12–4.13 notes that describe quadrant behaviour.
 
+### Phase 6.45: Reordering sub-tasks (short, between Phases 6.4 and 6.5)
+
+Sub-tasks already have an order (`order_index`) and the API can change it, but the UI only ever
+shows creation order: the rows are explicitly not draggable and there is no Move up / Move down.
+This phase makes the order editable in the card and in the sub-task's sheet, without letting a
+sub-task leave its parent.
+
+- [x] Drag within the parent: a sub-task row drags by a grip (shown on hover, like the card's) and
+      drops before or after another sub-task of the same task, with the usual drop indicator. It
+      can't be dropped outside its parent's list — on another card, another task's sub-tasks, a
+      phase lane or the dock — and a refused drop changes nothing. A sub-task still can't get
+      another parent, and cards keep their own order. New sub-tasks still go at the end
+- [x] Move up and Move down: in the sub-task's "..." menu and in its task sheet, the two entries
+      move it one place among its siblings and are disabled at either end. They appear in both
+      places in the same change, as the card menu and the sheet must match
+- [x] Saved order: the order is stored on the sub-task as today and is shared — every user sees
+      the same order in the card and after a reload, like the cards' order. One reorder is one
+      undoable step with no toast, as moving a card within a phase is, and it is allowed while the
+      phase is blocked (only status changes are gated)
+- [x] Wherever sub-tasks appear: reordering works on roadmap cards, personal board cards, backlog
+      cards and in the sheet, and each list shows the saved order
+- [x] Linked sub-tasks: reordering in either section of a linked card reorders the mirrored list in
+      both, as one undoable step. The API already mirrors `orderIndex`; the card only has to send
+      it and draw the result
+- [x] Later steps keep the order: duplicating a task copies its sub-tasks in their order, promoting
+      one leaves the rest in order and contiguous, and deleting one does the same
+- [x] Tests: a dropped sub-task lands between the right siblings, the order survives a reload and
+      another user sees it; Move up / Move down in the menu and in the sheet, disabled at the ends;
+      a drop outside the parent's list changes nothing and doesn't move the card; one reorder is one
+      undo step, including on a linked card where both sections follow; reordering works in a
+      blocked phase; duplicate, promote and delete leave the remaining sub-tasks in order. The
+      API cases are in `backend/tests/subtaskOrder.test.ts`; the frontend has no component tests,
+      so its list logic (drop slot to index, Move up / Move down ends, the mirrored move on a
+      linked card) is unit-tested in `phaseCanvas.test.ts` and the card, menu and sheet were
+      checked in the browser
+- [x] Promote fix: promoting a sub-task used to leave a gap in its former siblings' order; they
+      now close it, keeping their order (`promoteTask` renumbers them in the same undo batch)
+
+**Deliverable**: Sub-tasks can be dragged into the order they are done in, or moved with Move up /
+Move down, from the card or the sheet, and everyone sees that order.
+
 ### Phase 6.5: Postgres instead of SQLite (between Phases 6 and 7)
 
 SQLite is dropped completely and Postgres becomes the only database, before 1.0 fixes the schema.
@@ -2159,4 +2200,4 @@ than one replica behind a load balancer.
 
 ---
 
-*Last updated: 2026-11-03*
+*Last updated: 2026-11-04*

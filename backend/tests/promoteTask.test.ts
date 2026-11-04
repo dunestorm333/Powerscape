@@ -59,8 +59,8 @@ describe("POST /api/tasks/:id/promote", () => {
     expect(task).toMatchObject({ id: c.id, parentId: null, phaseId });
     expect(await names()).toEqual(["A", "C", "B"]);
     expect((await top()).map((t) => t.orderIndex)).toEqual([0, 1, 2]);
-    // The former parent's remaining sub-tasks keep their order.
-    expect((await kids(a.id)).map((k) => [k.title, k.orderIndex])).toEqual([["D", 1]]);
+    // The former parent's remaining sub-tasks keep their order and close the gap.
+    expect((await kids(a.id)).map((k) => [k.title, k.orderIndex])).toEqual([["D", 0]]);
   });
 
   it("keeps title, description and owner", async () => {
