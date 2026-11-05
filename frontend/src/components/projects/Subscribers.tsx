@@ -1,6 +1,6 @@
 import type { ProjectDetailDTO, SubscriberRole, TaskDTO } from "@powerscape/shared";
 import { BadgeCheck, Bell, Eye, Mail, Trash2, UserPlus, type LucideIcon } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { errorMessage } from "../../api/client";
 import {
   projectSubscriberCandidates,
@@ -108,14 +108,15 @@ function AddPersonForm({
   const [userId, setUserId] = useState<number | "">("");
   const [role, setRole] = useState<SubscriberRole>("notify");
   if (candidates.length === 0) return null;
-  function submit(e: FormEvent) {
-    e.preventDefault();
+  function add() {
     if (userId === "") return;
     onAdd(userId, role);
     setUserId("");
   }
+  // Not a <form>: the task sheet that holds this is one already, and a nested form submits the
+  // page instead of calling the handler.
   return (
-    <form onSubmit={submit} className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-2">
       <select
         aria-label={label}
         className="input min-w-0 flex-1 basis-40"
@@ -136,10 +137,10 @@ function AddPersonForm({
           </option>
         ))}
       </select>
-      <Button type="submit" variant="primary" disabled={userId === "" || busy}>
+      <Button type="button" variant="primary" disabled={userId === "" || busy} onClick={add}>
         <UserPlus size={14} /> Add
       </Button>
-    </form>
+    </div>
   );
 }
 
