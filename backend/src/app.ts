@@ -13,6 +13,7 @@ import { registerAuth } from "./middleware/auth.js";
 import { authRoutes } from "./routes/auth.js";
 import { backlogRoutes } from "./routes/backlog.js";
 import { notificationRoutes } from "./routes/notifications.js";
+import { notificationStreamRoutes } from "./services/notificationStream.js";
 import { overviewRoutes } from "./routes/overview.js";
 import { personalBoardRoutes } from "./routes/personalBoard.js";
 import { phaseRoutes } from "./routes/phases.js";
@@ -82,6 +83,7 @@ export async function buildApp(
   projectRoutes(app, { db });
   phaseRoutes(app, { db });
   subscriberRoutes(app, { db });
+  notificationStreamRoutes(app, { db });
   notificationRoutes(app, { db });
   tagRoutes(app, { db });
   personalBoardRoutes(app, { db });

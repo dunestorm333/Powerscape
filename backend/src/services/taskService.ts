@@ -132,6 +132,29 @@ export async function createTask(db: DB, user: UserRow, projectId: number, input
       await reopenDoneParent(tx, user.id, batchId, partner?.id ?? null);
     }
     await applySiblingOrder(tx, user.id, batchId, moves);
+    // Giving a new task to someone else tells them, like handing over an existing one.
+    if (ownerId !== user.id) {
+      const [project] = await tx<{ id: number; name: string; is_backlog: boolean }[]>`
+        SELECT id, name, is_backlog FROM projects WHERE id = ${projectId}`;
+      await notify(
+        tx,
+        [ownerId],
+        {
+          type: "task_delegated",
+          entityType: "task",
+          entityId: created.id,
+          payload: {
+            projectId,
+            projectName: project!.name,
+            taskId: created.id,
+            taskTitle: created.title,
+            isBacklog: project!.is_backlog,
+            fromUserId: null,
+          },
+        },
+        { exceptUserId: user.id, setting: "assigned" },
+      );
+    }
     // A new open task in a completed phase re-blocks its successors.
     const result = await completePhaseWrite(w, { touched: [phase.id] });
     return { task: await taskDTO(tx, created.id), ...result, batchId };
@@ -365,7 +388,7 @@ export async function updateTask(db: DB, user: UserRow, taskId: number, input: u
               fromUserId,
             },
           },
-          { exceptUserId: user.id },
+          { exceptUserId: user.id, setting: "assigned" },
         );
       }
     }

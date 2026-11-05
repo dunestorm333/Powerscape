@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { NotificationDTO, NotificationListDTO, PhaseDTO, PhaseListDTO } from "@powerscape/shared";
 import { as, column, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
+import { realPostgres } from "./db.js";
 import type { UserRow } from "../src/services/authService.js";
 import { dryRun } from "../src/services/phaseSchedule.js";
 import { updateTask, type TaskResultDTO } from "../src/services/taskService.js";
@@ -125,6 +126,8 @@ describe("phase unblocked ('you can start') notifications", () => {
   const mkTask = async (phaseId: number, extra: Record<string, unknown> = {}) => {
     const res = await req("POST", `/api/projects/${pid}/tasks`, ctx.admin, { phaseId, title: "T", ...extra });
     if (res.statusCode !== 201) throw new Error(res.body);
+    // Handing a new task to its owner has its own notification; these tests are about unblocking.
+    await ctx.db.unsafe("DELETE FROM notifications WHERE type = 'task_delegated'");
     return (res.json() as TaskResultDTO).task;
   };
   beforeEach(async () => {
@@ -259,5 +262,42 @@ describe("notification endpoints", () => {
     expect((await req("PATCH", `/api/users/${tia.id}`, ctx.admin, { isActive: false })).statusCode).toBe(200);
     await req("PATCH", `/api/projects/${pid}`, ctx.admin, { status: "active" });
     expect(await column(ctx.db.unsafe("SELECT user_id FROM notifications"))).toEqual([sam.id]);
+  });
+});
+
+describe("live stream", () => {
+  async function openStream(cookie: string): Promise<{ next: () => Promise<string>; close: () => Promise<void> }> {
+    if (!ctx.app.server.listening) await ctx.app.listen({ port: 0, host: "127.0.0.1" });
+    const { port } = ctx.app.server.address() as { port: number };
+    const abort = new AbortController();
+    const res = await fetch(`http://127.0.0.1:${port}/api/notifications/stream`, { headers: { cookie }, signal: abort.signal });
+    expect(res.headers.get("content-type")).toBe("text/event-stream");
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    return {
+      next: async () => decoder.decode((await reader.read()).value),
+      close: async () => abort.abort(),
+    };
+  }
+
+  // PGlite (the default test database) doesn't deliver LISTEN notifications; CI runs this on Postgres.
+  it.skipIf(!realPostgres)("pushes an event to the recipient when a notification is committed, and to nobody else", async () => {
+    const stream = await openStream(editor.cookie);
+    expect(await stream.next()).toContain("retry:");
+    const other = await openStream(sam.cookie);
+    await other.next();
+    await addMember(pid, editor.id, "editor");
+    const phaseId = ((await req("GET", `/api/projects/${pid}/phases`)).json() as PhaseListDTO).phases[0]!.id;
+    const created = await req("POST", `/api/projects/${pid}/tasks`, ctx.admin, { phaseId, title: "T", ownerId: editor.id });
+    expect(created.statusCode).toBe(201);
+    expect(await stream.next()).toContain("event: notification");
+    const quiet = await Promise.race([other.next(), new Promise((r) => setTimeout(() => r("quiet"), 300))]);
+    expect(quiet).toBe("quiet");
+    await stream.close();
+    await other.close();
+  });
+
+  it("needs a signed-in user", async () => {
+    expect((await ctx.app.inject({ method: "GET", url: "/api/notifications/stream" })).statusCode).toBe(401);
   });
 });

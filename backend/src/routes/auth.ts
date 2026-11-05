@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
-import { loginSchema, profileUpdateSchema, registerSchema, type InvitationLookupDTO } from "@powerscape/shared";
+import { loginSchema, profileUpdateSchema, registerSchema, resolveNotificationSettings, type InvitationLookupDTO } from "@powerscape/shared";
 import type { Config } from "../config.js";
-import { nowISO, transaction, type DB } from "../db/postgres.js";
+import { json, nowISO, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, HttpError, notFound, unauthorized } from "../errors.js";
 import { clearSessionCookie, requireUser, setSessionCookie } from "../middleware/auth.js";
 import {
@@ -118,6 +118,10 @@ export function authRoutes(app: FastifyInstance, { config, db }: { config: Confi
     }
     if (data.themePreference !== undefined) {
       await db`UPDATE users SET theme_preference = ${data.themePreference} WHERE id = ${user.id}`;
+    }
+    if (data.notificationSettings !== undefined) {
+      const merged = { ...resolveNotificationSettings(user.notification_settings), ...data.notificationSettings };
+      await db`UPDATE users SET notification_settings = ${json(db, merged)}::jsonb WHERE id = ${user.id}`;
     }
     const [row] = await db<UserRow[]>`SELECT * FROM users WHERE id = ${user.id}`;
     return toUserDTO(row!);

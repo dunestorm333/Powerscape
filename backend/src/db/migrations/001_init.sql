@@ -17,6 +17,7 @@ CREATE TABLE users (
   is_active        boolean        NOT NULL DEFAULT true,
   avatar_url       text,
   theme_preference text           NOT NULL DEFAULT 'system' CHECK (theme_preference IN ('system', 'light', 'dark')),
+  notification_settings jsonb     NOT NULL DEFAULT '{}'::jsonb, -- overrides of the defaults in packages/shared
   created_at       timestamptz(3) NOT NULL DEFAULT now()
 );
 
@@ -173,6 +174,15 @@ CREATE TABLE task_subscribers (
   CHECK ((is_excluded AND subscriber_role IS NULL) OR (NOT is_excluded AND subscriber_role IS NOT NULL))
 );
 CREATE INDEX idx_task_subscribers_user ON task_subscribers (user_id);
+
+-- Makes the almost-due and overdue notifications fire once per task, recipient and reminder value.
+CREATE TABLE task_alerts_sent (
+  task_id     integer      NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+  user_id     integer      NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  kind        text         NOT NULL CHECK (kind IN ('due_soon', 'overdue')),
+  reminder_at timestamp(0) NOT NULL, -- the reminder value that already notified; a new value arms it again
+  PRIMARY KEY (task_id, user_id, kind)
+);
 
 -- ---- Tags ----
 

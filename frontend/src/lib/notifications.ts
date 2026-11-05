@@ -101,10 +101,32 @@ export function notificationText(n: Pick<NotificationDTO, "type" | "payload">): 
       const task = str(p, "taskTitle");
       const at = str(p, "reminderAt");
       return {
-        title: `Reminder: ${quoted(task, "a task")}`,
+        title: `${quoted(task, "A task")} is due`,
         detail: [project, at ? formatReminder(at) : null].filter(Boolean).join(" · ") || null,
         tone: "warning",
       };
+    }
+    case "task_due_soon": {
+      const task = str(p, "taskTitle");
+      const at = str(p, "reminderAt");
+      return {
+        title: `${quoted(task, "A task")} is almost due`,
+        detail: [project, at ? `Due ${formatReminder(at)}` : null].filter(Boolean).join(" · ") || null,
+        tone: "info",
+      };
+    }
+    case "task_overdue": {
+      const task = str(p, "taskTitle");
+      const at = str(p, "reminderAt");
+      return {
+        title: `${quoted(task, "A task")} is overdue`,
+        detail: [project, at ? `Was due ${formatReminder(at)}` : null].filter(Boolean).join(" · ") || null,
+        tone: "danger",
+      };
+    }
+    case "task_subscribed": {
+      const task = str(p, "taskTitle");
+      return { title: `You were subscribed to ${quoted(task, "a task")}`, detail: project, tone: "info" };
     }
     case "task_delegated": {
       const task = str(p, "taskTitle");

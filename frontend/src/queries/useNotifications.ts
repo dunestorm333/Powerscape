@@ -1,10 +1,12 @@
+import { useEffect } from "react";
 import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import type { NotificationListDTO } from "@powerscape/shared";
 import { endpoints } from "../api/endpoints";
 
 /*
  * The header bell (§2.5): the current user's notifications, newest first, a page at a time.
- * Refetched when the window regains focus and every minute while the app is open; the unread
+ * Refetched at once when the server announces a new one (a server-sent-events stream), and, as a
+ * fallback if the stream is down, when the window regains focus and every minute; the unread
  * count comes with every page.
  */
 
@@ -26,6 +28,24 @@ export function useNotifications(unreadOnly = false) {
     refetchOnWindowFocus: true,
     staleTime: 15_000,
   });
+}
+
+/** Keeps the bell live: refetches the lists whenever the server says a notification arrived. */
+export function useNotificationStream() {
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (typeof EventSource === "undefined") return;
+    const source = new EventSource("/api/notifications/stream");
+    const refresh = () => void qc.invalidateQueries({ queryKey: notificationKeys.all });
+    source.addEventListener("notification", refresh);
+    // After a dropped connection comes back, catch up on anything sent meanwhile.
+    let opened = false;
+    source.onopen = () => {
+      if (opened) refresh();
+      opened = true;
+    };
+    return () => source.close();
+  }, [qc]);
 }
 
 type Pages = InfiniteData<NotificationListDTO, number | undefined>;

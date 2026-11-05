@@ -1,15 +1,21 @@
 import type { FastifyInstance } from "fastify";
-import { REMINDER_JOB_LOCK, withJobLock, type Sql } from "../db/postgres.js";
+import { REMINDER_JOB_LOCK, withJobLock, type DB, type Sql } from "../db/postgres.js";
 import { notify } from "./notificationService.js";
 import { workspaceNow } from "./workspaceTime.js";
 
 /**
- * The reminder check (Phase 4.5): when a task's reminder time (in the workspace time zone) is
- * reached, its owner gets one `task_reminder` notification. Done tasks, sub-tasks and tasks of
- * paused (on hold), archived and completed projects are skipped. "Once" is the task's
- * `reminder_sent_for`: it records the reminder value that already notified, so the job is
- * idempotent and safe to run as often as it likes, and changing the reminder (anything but
- * setting the same value back) arms it again.
+ * The reminder check: three notifications for a task with a reminder (in the workspace time
+ * zone), each to its owner and its effective subscribers, each switchable in a user's settings:
+ *
+ * - `task_due_soon`: the user's "almost due" lead (default 24 h) before the reminder;
+ * - `task_reminder` ("due"): when the reminder time is reached;
+ * - `task_overdue`: the user's overdue delay (default 24 h) after the reminder, if still not done.
+ *
+ * Done tasks, sub-tasks and tasks of paused (on hold), archived and completed projects are
+ * skipped, and so are unowned tasks. "Once" is stored: `reminder_sent_for` on the task for the due
+ * notification, and a `task_alerts_sent` row per task, user and kind for the other two. They
+ * record the reminder value that already notified, so a pass is idempotent and safe to run as
+ * often as it likes, and changing the reminder arms all three again.
  *
  * With several replicas, a pass runs on one instance at a time: it holds a Postgres advisory lock,
  * and an instance that finds it taken skips that pass.
@@ -20,10 +26,17 @@ export const REMINDER_JOB_INTERVAL_MS = 60_000;
 export interface ReminderCheckResult {
   /** False when another instance held the lock, so this pass did nothing. */
   ran: boolean;
+  /** Tasks whose due notification was sent this pass. */
   notified: number[];
+  /** Tasks for which an almost-due notification was sent this pass. */
+  dueSoon: number[];
+  /** Tasks for which an overdue notification was sent this pass. */
+  overdue: number[];
   /** Tasks whose notification failed this pass (reported to `onError`); the others were still processed. */
   failed: number[];
 }
+
+const EMPTY: ReminderCheckResult = { ran: false, notified: [], dueSoon: [], overdue: [], failed: [] };
 
 function safeReport(onError: ((err: unknown) => void) | undefined, err: unknown): void {
   try {
@@ -33,9 +46,13 @@ function safeReport(onError: ((err: unknown) => void) | undefined, err: unknown)
   }
 }
 
-interface ReminderRow {
+type Stage = "due_soon" | "due" | "overdue";
+
+const STAGE_TYPE = { due_soon: "task_due_soon", due: "task_reminder", overdue: "task_overdue" } as const;
+
+interface DueRow {
   id: number;
-  owner_id: number | null;
+  user_ids: number[];
   title: string;
   reminder_at: string;
   project_id: number;
@@ -43,53 +60,93 @@ interface ReminderRow {
   is_personal: boolean;
 }
 
+/** The open, reminded tasks a stage applies to, with the users to tell: owner and subscribers who haven't switched it off. */
+function dueRows(tx: DB, stage: Stage, now: string): Promise<DueRow[]> {
+  const enabled = stage === "due_soon" ? "dueSoon" : stage;
+  const timing =
+    stage === "due"
+      ? tx`t.reminder_at <= ${now}::timestamp AND t.reminder_sent_for IS DISTINCT FROM t.reminder_at`
+      : stage === "due_soon"
+        ? tx`t.reminder_at > ${now}::timestamp
+             AND t.reminder_at - make_interval(hours => COALESCE((u.notification_settings ->> 'dueSoonHours')::int, 24)) <= ${now}::timestamp
+             AND NOT EXISTS (SELECT 1 FROM task_alerts_sent a
+                             WHERE a.task_id = t.id AND a.user_id = u.id AND a.kind = 'due_soon' AND a.reminder_at = t.reminder_at)`
+        : tx`t.reminder_at + make_interval(hours => COALESCE((u.notification_settings ->> 'overdueAfterHours')::int, 24)) <= ${now}::timestamp
+             AND NOT EXISTS (SELECT 1 FROM task_alerts_sent a
+                             WHERE a.task_id = t.id AND a.user_id = u.id AND a.kind = 'overdue' AND a.reminder_at = t.reminder_at)`;
+  return tx<DueRow[]>`
+    SELECT t.id, t.title, t.reminder_at, p.id AS project_id, p.name AS project_name,
+           (p.personal_owner_id IS NOT NULL) AS is_personal,
+           array_agg(DISTINCT u.id ORDER BY u.id) AS user_ids
+    FROM tasks t
+    JOIN projects p ON p.id = t.project_id
+    JOIN LATERAL (
+      SELECT t.owner_id AS user_id
+      UNION
+      SELECT s.user_id FROM subscribers s
+      WHERE s.project_id = t.project_id
+        AND NOT EXISTS (SELECT 1 FROM task_subscribers x WHERE x.task_id = t.id AND x.user_id = s.user_id AND x.is_excluded)
+      UNION
+      SELECT x.user_id FROM task_subscribers x WHERE x.task_id = t.id AND NOT x.is_excluded
+    ) r ON true
+    JOIN users u ON u.id = r.user_id AND u.is_active
+      AND COALESCE((u.notification_settings ->> ${enabled}::text)::boolean, true)
+    WHERE t.parent_id IS NULL AND t.status <> 'done' AND t.owner_id IS NOT NULL AND t.reminder_at IS NOT NULL
+      AND ${timing}
+      AND p.status NOT IN ('on_hold', 'archived', 'completed')
+      AND NOT p.is_backlog
+    GROUP BY t.id, p.id
+    ORDER BY t.reminder_at, t.id`;
+}
+
 export async function runReminderCheck(sql: Sql, now: Date = new Date(), onError?: (err: unknown) => void): Promise<ReminderCheckResult> {
   const pass = await withJobLock(sql, REMINDER_JOB_LOCK, async (tx) => {
-    const result: ReminderCheckResult = { ran: true, notified: [], failed: [] };
-    const rows = await tx<ReminderRow[]>`
-      SELECT t.id, t.owner_id, t.title, t.reminder_at,
-             p.id AS project_id, p.name AS project_name, (p.personal_owner_id IS NOT NULL) AS is_personal
-      FROM tasks t JOIN projects p ON p.id = t.project_id
-      WHERE t.parent_id IS NULL AND t.status <> 'done' AND t.owner_id IS NOT NULL
-        AND t.reminder_at IS NOT NULL AND t.reminder_at <= ${workspaceNow(now)}::timestamp
-        AND t.reminder_sent_for IS DISTINCT FROM t.reminder_at
-        AND p.status NOT IN ('on_hold', 'archived', 'completed')
-        AND NOT p.is_backlog
-      ORDER BY t.reminder_at, t.id`;
-    for (const t of rows) {
-      try {
-        // A savepoint per task: one failure doesn't undo the others.
-        const sent = await tx.begin(async (step) => {
-          // Not through the audit log or updated_at: firing isn't a user edit and must not block undo.
-          await step`UPDATE tasks SET reminder_sent_for = reminder_at WHERE id = ${t.id}`;
-          return notify(
-            step,
-            [t.owner_id!],
-            {
-              type: "task_reminder",
-              entityType: "task",
-              entityId: t.id,
-              payload: {
-                projectId: t.project_id,
-                projectName: t.project_name,
-                isPersonal: t.is_personal,
-                taskId: t.id,
-                taskTitle: t.title,
-                reminderAt: t.reminder_at,
+    const result: ReminderCheckResult = { ran: true, notified: [], dueSoon: [], overdue: [], failed: [] };
+    const local = workspaceNow(now);
+    const sent: Record<Stage, number[]> = { due_soon: result.dueSoon, due: result.notified, overdue: result.overdue };
+    for (const stage of ["due_soon", "due", "overdue"] as const) {
+      for (const t of await dueRows(tx, stage, local)) {
+        try {
+          // A savepoint per task: one failure doesn't undo the others.
+          const count = await tx.begin(async (step) => {
+            if (stage === "due") {
+              // Not through the audit log or updated_at: firing isn't a user edit and must not block undo.
+              await step`UPDATE tasks SET reminder_sent_for = reminder_at WHERE id = ${t.id}`;
+            } else {
+              await step`
+                INSERT INTO task_alerts_sent (task_id, user_id, kind, reminder_at)
+                SELECT ${t.id}, r.id, ${stage}::text, ${t.reminder_at}::timestamp FROM unnest(${t.user_ids}::int[]) AS r(id)
+                ON CONFLICT (task_id, user_id, kind) DO UPDATE SET reminder_at = EXCLUDED.reminder_at`;
+            }
+            return notify(
+              step,
+              t.user_ids,
+              {
+                type: STAGE_TYPE[stage],
+                entityType: "task",
+                entityId: t.id,
+                payload: {
+                  projectId: t.project_id,
+                  projectName: t.project_name,
+                  isPersonal: t.is_personal,
+                  taskId: t.id,
+                  taskTitle: t.title,
+                  reminderAt: t.reminder_at,
+                },
               },
-            },
-            { createdAt: now.toISOString() },
-          );
-        });
-        if (sent > 0) result.notified.push(t.id);
-      } catch (err) {
-        result.failed.push(t.id);
-        safeReport(onError, err);
+              { createdAt: now.toISOString() },
+            );
+          });
+          if (count > 0) sent[stage].push(t.id);
+        } catch (err) {
+          result.failed.push(t.id);
+          safeReport(onError, err);
+        }
       }
     }
     return result;
   });
-  return pass.ran ? pass.value : { ran: false, notified: [], failed: [] };
+  return pass.ran ? pass.value : EMPTY;
 }
 
 export interface ReminderJobOptions {

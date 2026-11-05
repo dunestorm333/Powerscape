@@ -52,9 +52,27 @@ describe("notification text", () => {
   it("reminder and delegated notices name the task and project", () => {
     const payload = { projectId: 4, projectName: "Apollo", taskId: 7, taskTitle: "Wireframes", reminderAt: "2026-11-03T09:00" };
     const reminder = notificationText(n("task_reminder", payload, "task", 7));
-    expect(reminder).toMatchObject({ title: "Reminder: “Wireframes”", detail: "Apollo · 3 Nov, 09:00", tone: "warning" });
+    expect(reminder).toMatchObject({ title: "“Wireframes” is due", detail: "Apollo · 3 Nov, 09:00", tone: "warning" });
     expect(notificationText(n("task_delegated", payload, "task", 7)).title).toBe("“Wireframes” was delegated to you");
     expect(notificationTarget(n("task_reminder", payload, "task", 7))).toEqual({ projectId: 4, taskId: 7 });
+  });
+
+  it("almost-due, overdue and subscribed notices name the task and link to it", () => {
+    const payload = { projectId: 4, projectName: "Apollo", taskId: 7, taskTitle: "Wireframes", reminderAt: "2026-11-03T09:00" };
+    expect(notificationText(n("task_due_soon", payload, "task", 7))).toMatchObject({
+      title: "“Wireframes” is almost due",
+      detail: "Apollo · Due 3 Nov, 09:00",
+      tone: "info",
+    });
+    expect(notificationText(n("task_overdue", payload, "task", 7))).toMatchObject({
+      title: "“Wireframes” is overdue",
+      detail: "Apollo · Was due 3 Nov, 09:00",
+      tone: "danger",
+    });
+    expect(notificationText(n("task_subscribed", payload, "task", 7)).title).toBe("You were subscribed to “Wireframes”");
+    for (const type of ["task_due_soon", "task_overdue", "task_subscribed"] as const) {
+      expect(notificationTarget(n(type, payload, "task", 7))).toEqual({ projectId: 4, taskId: 7 });
+    }
   });
 
   it("a reminder on a personal-board task opens the board", () => {

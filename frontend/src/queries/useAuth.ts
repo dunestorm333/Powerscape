@@ -57,7 +57,11 @@ export function useUpdateProfile() {
     // Apply straight away; roll back if the server rejects it.
     onMutate: (input) => {
       const previous = qc.getQueryData(meQuery.queryKey);
-      if (previous) qc.setQueryData(meQuery.queryKey, { ...previous, ...input });
+      if (previous) {
+        const { notificationSettings, ...rest } = input;
+        const next: UserDTO = { ...previous, ...rest, notificationSettings: { ...previous.notificationSettings, ...notificationSettings } };
+        qc.setQueryData(meQuery.queryKey, next);
+      }
       return { previous };
     },
     onError: (_err, _input, context) => {

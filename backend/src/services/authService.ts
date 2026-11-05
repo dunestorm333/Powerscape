@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
-import type { SystemRole, ThemePreference, UserDTO } from "@powerscape/shared";
+import { resolveNotificationSettings, type SystemRole, type ThemePreference, type UserDTO } from "@powerscape/shared";
 import { nowISO, transaction, type DB } from "../db/postgres.js";
 
 const DAY_MS = 86_400_000;
@@ -18,6 +18,7 @@ export interface UserRow {
   is_active: boolean;
   avatar_url: string | null;
   theme_preference: ThemePreference;
+  notification_settings: unknown;
   created_at: string;
 }
 
@@ -30,6 +31,7 @@ export function toUserDTO(row: UserRow): UserDTO {
     isActive: row.is_active,
     avatarUrl: row.avatar_url,
     themePreference: row.theme_preference,
+    notificationSettings: resolveNotificationSettings(row.notification_settings),
   };
 }
 

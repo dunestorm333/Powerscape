@@ -1,4 +1,4 @@
-import type { NotificationDTO, NotificationListDTO, NotificationType, ProjectChangeDTO } from "@powerscape/shared";
+import type { NotificationDTO, NotificationListDTO, NotificationSettings, NotificationType, ProjectChangeDTO } from "@powerscape/shared";
 import { inDryRun, json, nowISO, single, type DB } from "../db/postgres.js";
 import { notFound } from "../errors.js";
 import type { UserRow } from "./authService.js";
@@ -21,6 +21,9 @@ interface NotificationRow {
   created_at: string;
 }
 
+/** The Postgres channel that announces new notifications (payload: a JSON array of user ids). */
+export const NOTIFICATION_CHANNEL = "powerscape_notifications";
+
 export interface NewNotification {
   type: NotificationType;
   entityType: string;
@@ -33,6 +36,8 @@ export interface NotifyOptions {
   exceptUserId?: number;
   /** Timestamp to record (the reminder job passes its clock). Defaults to now. */
   createdAt?: string;
+  /** A boolean notification setting; recipients who switched it off are skipped. */
+  setting?: { [K in keyof NotificationSettings]: NotificationSettings[K] extends boolean ? K : never }[keyof NotificationSettings];
 }
 
 function toDTO(row: NotificationRow): NotificationDTO {
@@ -57,13 +62,18 @@ export async function notify(db: DB, recipients: Iterable<number>, n: NewNotific
   const ids = [...new Set(recipients)].filter((id) => id !== options.exceptUserId);
   if (ids.length === 0) return 0;
   const createdAt = options.createdAt ?? nowISO();
+  const setting = options.setting ?? null;
   // One row per active recipient, in the order given.
-  const written = await db`
+  const written = await db<{ user_id: number }[]>`
     INSERT INTO notifications (user_id, type, entity_type, entity_id, payload, created_at)
     SELECT r.id, ${n.type}::text, ${n.entityType}::text, ${n.entityId}::int, ${json(db, n.payload)}::jsonb, ${createdAt}::timestamptz
     FROM unnest(${ids}::int[]) WITH ORDINALITY AS r(id, ord)
     JOIN users u ON u.id = r.id AND u.is_active
-    ORDER BY r.ord`;
+      AND (${setting}::text IS NULL OR COALESCE((u.notification_settings ->> ${setting}::text)::boolean, true))
+    ORDER BY r.ord
+    RETURNING user_id`;
+  // Delivered to listeners (the live stream) when the surrounding transaction commits.
+  if (written.length > 0) await db`SELECT pg_notify(${NOTIFICATION_CHANNEL}::text, ${JSON.stringify(written.map((r) => r.user_id))}::text)`;
   return written.count;
 }
 

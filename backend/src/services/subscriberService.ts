@@ -15,6 +15,7 @@ import { projectRoleFor, requireProjectRole } from "./accessService.js";
 import { writeAudit, type AuditAction, type AuditRow } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { getTaskRow, type TaskRow } from "./phaseService.js";
+import { notify } from "./notificationService.js";
 import { getProjectRow } from "./projectService.js";
 
 /**
@@ -222,14 +223,41 @@ export async function setTaskSubscriber(db: DB, user: UserRow, taskId: number, i
         taskSnapshot(before, task.project_id),
         taskSnapshot(after!, task.project_id),
       );
+      // Back from an exclusion, they follow the task again.
+      if (before.is_excluded && !excluded) await notifySubscribed(tx, user.id, task, data.userId, role!);
     } else {
       const [after] = await tx<TaskSubscriberRow[]>`
         INSERT INTO task_subscribers (task_id, user_id, subscriber_role, is_excluded)
         VALUES (${taskId}, ${data.userId}, ${role}, ${excluded}) RETURNING *`;
       await writeAudit(tx, user.id, batchId, "task_subscriber_added", "task_subscriber", after!.id, null, taskSnapshot(after!, task.project_id));
+      if (!excluded) await notifySubscribed(tx, user.id, task, data.userId, role!);
     }
     return { ...(await taskList(tx, task)), batchId };
   });
+}
+
+/** Tells a user they were added as a subscriber of a task (unless they did it themselves or switched it off). */
+async function notifySubscribed(db: DB, actorId: number, task: TaskRow, userId: number, role: SubscriberRole): Promise<void> {
+  const [project] = await db<{ id: number; name: string; is_backlog: boolean }[]>`
+    SELECT id, name, is_backlog FROM projects WHERE id = ${task.project_id}`;
+  await notify(
+    db,
+    [userId],
+    {
+      type: "task_subscribed",
+      entityType: "task",
+      entityId: task.id,
+      payload: {
+        projectId: project!.id,
+        projectName: project!.name,
+        taskId: task.id,
+        taskTitle: task.title,
+        isBacklog: project!.is_backlog,
+        role,
+      },
+    },
+    { exceptUserId: actorId, setting: "subscribed" },
+  );
 }
 
 /** Removes a task override, so the user is back to whatever the project gives them. */

@@ -5,7 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { badgeText, bellLabel, notificationTarget } from "../../lib/notifications";
-import { useMarkAllNotificationsRead, useMarkNotificationRead, useNotifications } from "../../queries/useNotifications";
+import { useMarkAllNotificationsRead, useMarkNotificationRead, useNotifications, useNotificationStream } from "../../queries/useNotifications";
 import { useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText } from "../shared/ui";
 import { NotificationItem } from "./NotificationItem";
@@ -16,6 +16,7 @@ import { NotificationItem } from "./NotificationItem";
  * through the list; Esc or a click elsewhere closes it and returns focus to the bell.
  */
 export function NotificationBell() {
+  useNotificationStream();
   const [open, setOpen] = useState(false);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const reduced = useReducedMotion() ?? false;

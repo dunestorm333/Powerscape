@@ -204,8 +204,13 @@ passed (in the workspace's time zone) until it is done, with an icon and text as
 (amber and red). Done tasks and tasks with no due date show nothing. The status appears on task
 cards and in task detail.
 
-- **Notification**: the task owner gets one in-app notification on the morning a task becomes
-  overdue (`task_overdue`). A daily job sends it once per task and skips done and unowned tasks.
+- **Notifications** (Phase 6.55): a task's reminder drives three in-app notifications, sent once
+  each to the task's owner and effective subscribers by the reminder job, and skipped for done,
+  sub-task, unowned, backlog and paused/archived/completed-project tasks: *almost due*
+  (`task_due_soon`, 24 hours before by default), *due* (`task_reminder`, at the reminder) and
+  *overdue* (`task_overdue`, 24 hours after by default). Being given a task (`task_delegated`,
+  also on creation) or subscribed to one (`task_subscribed`) notifies the person too. Each user
+  switches these on or off, and sets the two lead times, in Settings > Notifications.
 
 ---
 
@@ -2122,6 +2127,28 @@ Postgres, and this removes the single-replica limit.
 
 **Deliverable**: Powerscape runs on Postgres only, with a single 1.0 schema, and can run as more
 than one replica behind a load balancer.
+
+### Phase 6.55: Due, overdue and assignment notifications (short, between Phases 6.5 and 7)
+
+Tasks with a reminder only told their owner when the reminder time arrived. They now also warn
+beforehand and when late, subscribers hear about them too, and being added to a task notifies you.
+
+- [x] Almost due, due and overdue: the reminder job sends `task_due_soon`, `task_reminder` and
+      `task_overdue` once each per task, person and reminder value (changing the reminder arms
+      them again), to the owner and the task's effective subscribers
+- [x] Added to a task: creating a task for someone else notifies them (`task_delegated`, as
+      reassigning already did), and subscribing someone to a task, or taking an exclusion off,
+      notifies them (`task_subscribed`); never the person who did it
+- [x] Settings > Notifications: per user, switches for almost due, due, overdue, assigned to me
+      and subscribed, plus how long before and after the reminder the first and last are sent
+      (stored on the user as `notification_settings`; defaults all on, 24 hours)
+- [x] Tests: each stage once at its time, re-arming, done tasks, subscribers and exclusions,
+      per-user switches and lead times, settings validation, assignment on creation, subscription
+
+**Deliverable**: Owners and subscribers are warned before a task is due, when it is, and when it
+is late, and anyone given or subscribed to a task is told, all configurable per user.
+
+---
 
 ### Phase 7: Launch Prep
 

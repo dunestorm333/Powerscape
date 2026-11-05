@@ -4,6 +4,7 @@ import type { DueStatus } from "./eisenhower.js";
 import type { PhaseDateChange, Progress, ReminderChange, TaskStatus } from "./phases.js";
 import type { Conflict, DateChange, DependencyType, ProjectId } from "./scheduler.js";
 import type {
+  notificationSettingsPatchSchema,
   notificationType,
   projectRole,
   projectStatus,
@@ -14,6 +15,17 @@ import type {
 
 export type SubscriberRole = z.infer<typeof subscriberRole>;
 export type NotificationType = z.infer<typeof notificationType>;
+
+export interface NotificationSettings {
+  dueSoon: boolean;
+  dueSoonHours: number;
+  due: boolean;
+  overdue: boolean;
+  overdueAfterHours: number;
+  assigned: boolean;
+  subscribed: boolean;
+}
+export type NotificationSettingsPatch = z.infer<typeof notificationSettingsPatchSchema>;
 
 export interface PhaseDTO {
   id: number;
@@ -169,6 +181,7 @@ export interface UserDTO {
   isActive: boolean;
   avatarUrl: string | null;
   themePreference: ThemePreference;
+  notificationSettings: NotificationSettings;
 }
 
 export interface ProjectDTO {

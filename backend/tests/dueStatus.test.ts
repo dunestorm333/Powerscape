@@ -165,13 +165,7 @@ describe("reminder notification", () => {
     expect((await runReminderCheck(ctx.db, now)).notified).toEqual([]);
     setWorkspaceTimezone("Pacific/Auckland"); // 12:30 on the 11th there
     expect((await runReminderCheck(ctx.db, now)).notified).toEqual([t.id]);
-    expect((await notifications(ctx.admin)).map((n) => n.type)).toEqual(["task_reminder"]);
-  });
-
-  it("has no overdue notification any more", async () => {
-    await mkTask({ reminderAt: "2030-01-08T09:00" });
-    await runReminderCheck(ctx.db, new Date("2030-01-12T06:00:00.000Z"));
-    expect((await notifications(ctx.admin)).map((n) => n.type)).not.toContain("task_overdue");
+    expect((await reminders()).map((n) => n.type)).toEqual(["task_reminder"]);
   });
 
   it("runs on a timer through the job", async () => {
@@ -288,5 +282,116 @@ describe("SLAs are gone", () => {
     expect(tables).not.toContain("quadrant_slas");
     const cols = await column<string>(ctx.db`SELECT column_name FROM information_schema.columns WHERE table_name = 'tasks'`);
     expect(cols.filter((c) => c.startsWith("sla"))).toEqual([]);
+  });
+});
+
+describe("almost due and overdue notifications", () => {
+  const types = async (cookie = ctx.admin) => (await notifications(cookie)).map((n) => n.type).reverse();
+  const settings = (cookie: string, notificationSettings: Record<string, unknown>) =>
+    as(ctx, cookie, { method: "PATCH", url: "/api/auth/me", payload: { notificationSettings } });
+  const addBob = async () => {
+    const bob = await createUser(ctx, "bob@example.com");
+    await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/members`, payload: { userId: bob.id, role: "editor" } });
+    return bob;
+  };
+
+  it("sends almost due 24 hours before, due at the reminder and overdue 24 hours after, each once", async () => {
+    const t = await mkTask({ reminderAt: "2030-01-11T12:00" });
+    const at = (iso: string) => runReminderCheck(ctx.db, new Date(iso));
+    expect((await at("2030-01-10T11:59:00.000Z")).dueSoon).toEqual([]);
+    expect((await at("2030-01-10T12:00:00.000Z")).dueSoon).toEqual([t.id]);
+    expect((await at("2030-01-10T12:01:00.000Z")).dueSoon).toEqual([]);
+    expect((await at("2030-01-11T12:00:00.000Z")).notified).toEqual([t.id]);
+    expect((await at("2030-01-12T11:59:00.000Z")).overdue).toEqual([]);
+    expect((await at("2030-01-12T12:00:00.000Z")).overdue).toEqual([t.id]);
+    expect((await at("2030-01-12T12:01:00.000Z")).overdue).toEqual([]);
+    expect(await types()).toEqual(["task_due_soon", "task_reminder", "task_overdue"]);
+  });
+
+  it("stops at done and re-arms when the reminder changes", async () => {
+    const t = await mkTask({ reminderAt: "2030-01-10T12:00" });
+    await runReminderCheck(ctx.db, new Date("2030-01-10T09:00:00.000Z"));
+    await patch(t.id, { reminderAt: "2030-01-10T15:00" });
+    expect((await runReminderCheck(ctx.db, new Date("2030-01-10T09:01:00.000Z"))).dueSoon).toEqual([t.id]);
+    await patch(t.id, { status: "done" });
+    const later = await runReminderCheck(ctx.db, new Date("2030-01-13T09:00:00.000Z"));
+    expect([later.notified, later.overdue]).toEqual([[], []]);
+  });
+
+  it("goes to the owner and the task's subscribers, not to excluded ones", async () => {
+    const bob = await addBob();
+    const carol = await createUser(ctx, "carol@example.com");
+    await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/subscribers`, payload: { userId: bob.id, role: "notify" } });
+    await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/subscribers`, payload: { userId: carol.id, role: "cc" } });
+    const t = await mkTask({ reminderAt: "2030-01-10T12:00" });
+    await as(ctx, ctx.admin, { method: "POST", url: `/api/tasks/${t.id}/subscribers`, payload: { userId: carol.id, isExcluded: true } });
+    await runReminderCheck(ctx.db, new Date("2030-01-10T09:00:00.000Z"));
+    await runReminderCheck(ctx.db, new Date("2030-01-10T12:00:00.000Z"));
+    expect(await types()).toEqual(["task_due_soon", "task_reminder"]);
+    expect(await types(bob.cookie)).toEqual(["task_due_soon", "task_reminder"]);
+    expect(await types(carol.cookie)).toEqual([]);
+  });
+
+  it("follows each user's settings: switches and lead times", async () => {
+    const bob = await addBob();
+    await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/subscribers`, payload: { userId: bob.id, role: "notify" } });
+    expect((await settings(ctx.admin, { dueSoonHours: 2, overdue: false })).statusCode).toBe(200);
+    expect((await settings(bob.cookie, { due: false })).statusCode).toBe(200);
+    await mkTask({ reminderAt: "2030-01-10T12:00" });
+    await runReminderCheck(ctx.db, new Date("2030-01-10T09:00:00.000Z"));
+    expect(await types()).toEqual([]); // owner wants it 2 hours ahead, not 3
+    expect(await types(bob.cookie)).toEqual(["task_due_soon"]);
+    await runReminderCheck(ctx.db, new Date("2030-01-10T10:00:00.000Z"));
+    await runReminderCheck(ctx.db, new Date("2030-01-10T12:00:00.000Z"));
+    await runReminderCheck(ctx.db, new Date("2030-01-11T12:00:00.000Z"));
+    expect(await types()).toEqual(["task_due_soon", "task_reminder"]); // overdue is off
+    expect(await types(bob.cookie)).toEqual(["task_due_soon", "task_overdue"]); // due is off
+  });
+});
+
+describe("notification settings", () => {
+  it("default on, merge on change and reject unknown or invalid values", async () => {
+    const me = async () => ((await as(ctx, ctx.admin, { method: "GET", url: "/api/auth/me" })).json() as { notificationSettings: Record<string, unknown> }).notificationSettings;
+    expect(await me()).toEqual({ dueSoon: true, dueSoonHours: 24, due: true, overdue: true, overdueAfterHours: 24, assigned: true, subscribed: true });
+    const patchSettings = (notificationSettings: unknown) => as(ctx, ctx.admin, { method: "PATCH", url: "/api/auth/me", payload: { notificationSettings } });
+    expect((await patchSettings({ dueSoon: false })).statusCode).toBe(200);
+    expect((await patchSettings({ overdueAfterHours: 48 })).statusCode).toBe(200);
+    expect(await me()).toMatchObject({ dueSoon: false, overdueAfterHours: 48, due: true });
+    expect((await patchSettings({ nope: true })).statusCode).toBe(400);
+    expect((await patchSettings({ dueSoonHours: 0 })).statusCode).toBe(400);
+  });
+});
+
+describe("assigned and subscribed notifications", () => {
+  it("tells a user when a task is created for them, and respects their setting", async () => {
+    const bob = await createUser(ctx, "bob@example.com");
+    await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/members`, payload: { userId: bob.id, role: "editor" } });
+    await mkTask({ ownerId: bob.id });
+    const adminId = ((await as(ctx, ctx.admin, { method: "GET", url: "/api/auth/me" })).json() as { id: number }).id;
+    await mkTask({ ownerId: adminId });
+    expect((await notifications(bob.cookie)).map((n) => n.type)).toEqual(["task_delegated"]);
+    expect(await notifications(ctx.admin)).toHaveLength(0);
+    await as(ctx, bob.cookie, { method: "PATCH", url: "/api/auth/me", payload: { notificationSettings: { assigned: false } } });
+    await mkTask({ ownerId: bob.id });
+    expect(await notifications(bob.cookie)).toHaveLength(1);
+  });
+
+  it("tells a user when they're subscribed to a task, but not the person who did it or someone who opted out", async () => {
+    const bob = await createUser(ctx, "bob@example.com");
+    const carol = await createUser(ctx, "carol@example.com");
+    for (const u of [bob, carol]) {
+      await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/members`, payload: { userId: u.id, role: "viewer" } });
+    }
+    await as(ctx, carol.cookie, { method: "PATCH", url: "/api/auth/me", payload: { notificationSettings: { subscribed: false } } });
+    const t = await mkTask();
+    for (const u of [bob, carol]) {
+      const res = await as(ctx, ctx.admin, { method: "POST", url: `/api/tasks/${t.id}/subscribers`, payload: { userId: u.id, isExcluded: false, role: "reviewer" } });
+      expect(res.statusCode).toBe(201);
+    }
+    const n = await notifications(bob.cookie);
+    expect(n.map((x) => x.type)).toEqual(["task_subscribed"]);
+    expect(n[0]).toMatchObject({ entityId: t.id, payload: { taskId: t.id, taskTitle: "T", role: "reviewer" } });
+    expect(await notifications(carol.cookie)).toHaveLength(0);
+    expect(await notifications(ctx.admin)).toHaveLength(0);
   });
 });
