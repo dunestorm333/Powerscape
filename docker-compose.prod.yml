@@ -24,6 +24,7 @@ services:
   app:
     environment:
       - DATABASE_URL=postgres://powerscape:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/powerscape
+      - SESSION_SECRET=${SESSION_SECRET:?Set SESSION_SECRET (at least 32 characters)}
       - DATABASE_POOL_SIZE=${DATABASE_POOL_SIZE:-10}
     deploy:
       resources:
