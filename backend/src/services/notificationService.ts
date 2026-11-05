@@ -1,9 +1,8 @@
 import type { NotificationDTO, NotificationListDTO, NotificationType, ProjectChangeDTO } from "@powerscape/shared";
-import { nowISO, type DB } from "../db/sqlite.js";
+import { inDryRun, json, nowISO, single, type DB } from "../db/postgres.js";
 import { notFound } from "../errors.js";
 import type { UserRow } from "./authService.js";
 import type { ProjectRow } from "./projectService.js";
-import { inDryRun } from "./writeContext.js";
 
 /**
  * In-app notifications (spec §2.5): rows in `notifications`, read by the header bell. Rows are
@@ -17,7 +16,7 @@ interface NotificationRow {
   type: NotificationType;
   entity_type: string;
   entity_id: number;
-  payload: string;
+  payload: Record<string, unknown>;
   read_at: string | null;
   created_at: string;
 }
@@ -43,7 +42,7 @@ function toDTO(row: NotificationRow): NotificationDTO {
     type: row.type,
     entityType: row.entity_type,
     entityId: row.entity_id,
-    payload: JSON.parse(row.payload),
+    payload: row.payload,
     readAt: row.read_at,
     createdAt: row.created_at,
   };
@@ -53,28 +52,19 @@ function toDTO(row: NotificationRow): NotificationDTO {
  * Writes one notification per distinct, active recipient. Does nothing inside a dry run, so
  * previews never notify even before their rollback. Returns the number of rows written.
  */
-export function notify(db: DB, recipients: Iterable<number>, n: NewNotification, options: NotifyOptions = {}): number {
-  if (inDryRun(db)) return 0;
+export async function notify(db: DB, recipients: Iterable<number>, n: NewNotification, options: NotifyOptions = {}): Promise<number> {
+  if (inDryRun()) return 0;
   const ids = [...new Set(recipients)].filter((id) => id !== options.exceptUserId);
   if (ids.length === 0) return 0;
-  const active = new Set(
-    db
-      .prepare(`SELECT id FROM users WHERE is_active = 1 AND id IN (${ids.map(() => "?").join(", ")})`)
-      .pluck()
-      .all(...ids) as number[],
-  );
-  const insert = db.prepare(
-    "INSERT INTO notifications (user_id, type, entity_type, entity_id, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-  );
   const createdAt = options.createdAt ?? nowISO();
-  const payload = JSON.stringify(n.payload);
-  let written = 0;
-  for (const id of ids) {
-    if (!active.has(id)) continue;
-    insert.run(id, n.type, n.entityType, n.entityId, payload, createdAt);
-    written++;
-  }
-  return written;
+  // One row per active recipient, in the order given.
+  const written = await db`
+    INSERT INTO notifications (user_id, type, entity_type, entity_id, payload, created_at)
+    SELECT r.id, ${n.type}::text, ${n.entityType}::text, ${n.entityId}::int, ${json(db, n.payload)}::jsonb, ${createdAt}::timestamptz
+    FROM unnest(${ids}::int[]) WITH ORDINALITY AS r(id, ord)
+    JOIN users u ON u.id = r.id AND u.is_active
+    ORDER BY r.ord`;
+  return written.count;
 }
 
 // ---- Reading and marking (a user only ever sees their own) ----
@@ -86,19 +76,16 @@ export interface NotificationQuery {
   before?: number;
 }
 
-export function listNotifications(db: DB, user: UserRow, query: NotificationQuery): NotificationListDTO {
-  const rows = db
-    .prepare(
-      `SELECT * FROM notifications
-       WHERE user_id = @user AND (@unread = 0 OR read_at IS NULL) AND (@before IS NULL OR id < @before)
-       ORDER BY id DESC LIMIT @limit`,
-    )
-    .all({ user: user.id, unread: query.unreadOnly ? 1 : 0, before: query.before ?? null, limit: query.limit + 1 }) as NotificationRow[];
+export async function listNotifications(db: DB, user: UserRow, query: NotificationQuery): Promise<NotificationListDTO> {
+  const before = query.before ?? null;
+  const rows = await db<NotificationRow[]>`
+    SELECT * FROM notifications
+    WHERE user_id = ${user.id} AND (NOT ${query.unreadOnly}::boolean OR read_at IS NULL)
+      AND (${before}::int IS NULL OR id < ${before}::int)
+    ORDER BY id DESC LIMIT ${query.limit + 1}`;
   const page = rows.slice(0, query.limit);
-  const unreadCount = db
-    .prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL")
-    .pluck()
-    .get(user.id) as number;
+  const { unreadCount } = await single(db<{ unreadCount: number }[]>`
+    SELECT COUNT(*) AS "unreadCount" FROM notifications WHERE user_id = ${user.id} AND read_at IS NULL`);
   return {
     notifications: page.map(toDTO),
     unreadCount,
@@ -107,27 +94,25 @@ export function listNotifications(db: DB, user: UserRow, query: NotificationQuer
 }
 
 /** Marks one of the user's notifications read (or unread). Someone else's is reported as not found. */
-export function markNotification(db: DB, user: UserRow, id: number, read: boolean): NotificationDTO {
-  const row = db.prepare("SELECT * FROM notifications WHERE id = ? AND user_id = ?").get(id, user.id) as
-    | NotificationRow
-    | undefined;
+export async function markNotification(db: DB, user: UserRow, id: number, read: boolean): Promise<NotificationDTO> {
+  const [row] = await db<NotificationRow[]>`SELECT * FROM notifications WHERE id = ${id} AND user_id = ${user.id}`;
   if (!row) throw notFound("Notification not found");
   const readAt = read ? (row.read_at ?? nowISO()) : null;
-  if (readAt !== row.read_at) db.prepare("UPDATE notifications SET read_at = ? WHERE id = ?").run(readAt, id);
+  if (readAt !== row.read_at) await db`UPDATE notifications SET read_at = ${readAt} WHERE id = ${id}`;
   return toDTO({ ...row, read_at: readAt });
 }
 
-export function markAllNotificationsRead(db: DB, user: UserRow): { updated: number } {
-  const { changes } = db
-    .prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL")
-    .run(nowISO(), user.id);
-  return { updated: changes };
+export async function markAllNotificationsRead(db: DB, user: UserRow): Promise<{ updated: number }> {
+  const result = await db`UPDATE notifications SET read_at = ${nowISO()} WHERE user_id = ${user.id} AND read_at IS NULL`;
+  return { updated: result.count };
 }
 
 // ---- Project milestones (spec §2.5): to the project's subscribers ----
 
-export function projectSubscriberIds(db: DB, projectId: number): number[] {
-  return db.prepare("SELECT user_id FROM subscribers WHERE project_id = ? ORDER BY user_id").pluck().all(projectId) as number[];
+export async function projectSubscriberIds(db: DB, projectId: number): Promise<number[]> {
+  return (await db<{ user_id: number }[]>`SELECT user_id FROM subscribers WHERE project_id = ${projectId} ORDER BY user_id`).map(
+    (r) => r.user_id,
+  );
 }
 
 function projectPayload(project: Pick<ProjectRow, "id" | "name">) {
@@ -138,14 +123,14 @@ function projectPayload(project: Pick<ProjectRow, "id" | "name">) {
  * Project started (planning -> active) and completed (-> completed). Resuming from on hold and
  * reopening a completed project are not "started"; pause/resume notifications are Phase 4's.
  */
-export function notifyProjectStatusChange(db: DB, actorId: number, before: ProjectRow, after: ProjectRow): void {
+export async function notifyProjectStatusChange(db: DB, actorId: number, before: ProjectRow, after: ProjectRow): Promise<void> {
   let type: NotificationType | null = null;
   if (before.status === "planning" && after.status === "active") type = "project_started";
   else if (before.status !== "completed" && after.status === "completed") type = "project_completed";
   if (!type) return;
-  notify(
+  await notify(
     db,
-    projectSubscriberIds(db, after.id),
+    await projectSubscriberIds(db, after.id),
     { type, entityType: "project", entityId: after.id, payload: projectPayload(after) },
     { exceptUserId: actorId },
   );
@@ -156,26 +141,26 @@ export function notifyProjectStatusChange(db: DB, actorId: number, before: Proje
  * applied date changes; `movedByUser` is the project the user moved directly, which is not
  * "delayed by auto-shift" itself.
  */
-export function notifyProjectsDelayed(
+export async function notifyProjectsDelayed(
   db: DB,
   actorId: number,
   changes: readonly ProjectChangeDTO[],
   cause: Pick<ProjectRow, "id" | "name">,
   movedByUser: number | null,
-): void {
+): Promise<void> {
   for (const c of changes) {
     if (c.projectId === movedByUser) continue;
     if (c.newStart <= c.oldStart && c.newEnd <= c.oldEnd) continue;
-    const name = db.prepare("SELECT name FROM projects WHERE id = ?").pluck().get(c.projectId) as string;
-    notify(
+    const [project] = await db<{ name: string }[]>`SELECT name FROM projects WHERE id = ${c.projectId}`;
+    await notify(
       db,
-      projectSubscriberIds(db, c.projectId),
+      await projectSubscriberIds(db, c.projectId),
       {
         type: "project_delayed",
         entityType: "project",
         entityId: c.projectId,
         payload: {
-          ...projectPayload({ id: c.projectId, name }),
+          ...projectPayload({ id: c.projectId, name: project!.name }),
           oldStart: c.oldStart,
           oldEnd: c.oldEnd,
           newStart: c.newStart,

@@ -29,12 +29,10 @@ desktop.ini
 *.log
 logs/
 
-# SQLite database (keep in Docker volume, not in repo)
+# Database files from before Postgres (Phase 6.5), left in local checkouts
 *.db
 *.sqlite
 *.sqlite3
-
-# Docker volumes & data
 sqlite-data/
 
 # Temporary files
@@ -48,5 +46,5 @@ coverage/
 # TypeScript build artifacts
 *.tsbuildinfo
 
-# Local SQLite data
+# Local data
 data/

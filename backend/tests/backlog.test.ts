@@ -69,7 +69,7 @@ describe("the shared backlog", () => {
     expect((await get<PhaseListDTO>(ctx.admin, `/api/projects/${pid}/phases`)).tasks).toEqual([]);
 
     // A backlog task never notifies, and its reminder cannot be set.
-    expect(runReminderCheck(ctx.db, new Date("2031-01-01T00:00:00.000Z")).notified).toEqual([]);
+    expect((await runReminderCheck(ctx.db, new Date("2031-01-01T00:00:00.000Z"))).notified).toEqual([]);
     expect((await json(ctx.admin, "PATCH", `/api/tasks/${task.id}`, { reminderAt: "2030-01-20T09:00" })).status).toBe(400);
 
     expect((await undo(moved.body.batchId)).status).toBe(200);

@@ -9,7 +9,7 @@ import type {
   TaskDTO,
   TeamOverviewDTO,
 } from "@powerscape/shared";
-import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
+import { as, column, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
 
 type User = { cookie: string; id: number };
 type Moved = TaskDTO & { batchId: string | null };
@@ -84,7 +84,7 @@ describe("GET /api/personal-project", () => {
     expect(second).not.toBe(annBoard.project.id);
     const list = await phases(second, bob);
     expect(list.phases.map((p) => p.name)).toEqual(["General"]);
-    expect(ctx.db.prepare("SELECT COUNT(*) FROM projects WHERE personal_owner_id = ?").pluck().get(bob.id)).toBe(1);
+    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM projects WHERE personal_owner_id = $1", [bob.id]))).toBe(1);
   });
 
   it("needs a session", async () => {
@@ -232,10 +232,10 @@ describe("core flows inside the personal project", () => {
     const t = await mine("Late", { reminderAt: "2020-01-02T09:00" });
     expect((await getTask(t.id)).dueStatus).toBe("overdue");
     const { runReminderCheck } = await import("../src/services/reminderJob.js");
-    const result = runReminderCheck(ctx.db);
+    const result = await runReminderCheck(ctx.db);
     expect(result.notified).toEqual([t.id]);
-    expect(ctx.db.prepare("SELECT user_id FROM notifications WHERE type = 'task_reminder'").pluck().get()).toBe(ann.id);
-    expect(ctx.db.prepare("SELECT payload FROM notifications WHERE type = 'task_reminder'").pluck().get()).toContain('"isPersonal":true');
+    expect(await value(ctx.db.unsafe("SELECT user_id FROM notifications WHERE type = 'task_reminder'"))).toBe(ann.id);
+    expect(await value(ctx.db.unsafe("SELECT payload FROM notifications WHERE type = 'task_reminder'"))).toMatchObject({ isPersonal: true });
   });
 
   it("keeps board phases undated in storage terms and behind-free even with old open tasks", async () => {
@@ -366,9 +366,9 @@ describe("move to board", () => {
 
   it("drops the task's subscriber overrides", async () => {
     const t = await road("t");
-    ctx.db.prepare("INSERT INTO task_subscribers (task_id, user_id, subscriber_role, is_excluded) VALUES (?, ?, 'cc', 0)").run(t.id, bob.id);
+    await ctx.db.unsafe("INSERT INTO task_subscribers (task_id, user_id, subscriber_role, is_excluded) VALUES ($1, $2, 'cc', false)", [t.id, bob.id]);
     await toBoard(t.id);
-    expect(ctx.db.prepare("SELECT COUNT(*) FROM task_subscribers WHERE task_id = ?").pluck().get(t.id)).toBe(0);
+    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM task_subscribers WHERE task_id = $1", [t.id]))).toBe(0);
   });
 
   it("needs editor access, and refuses tasks already on the board", async () => {
@@ -385,16 +385,16 @@ describe("move to board", () => {
     const other = await road("other");
     const t = await road("t", { ownerId: bob.id, reminderAt: "2030-03-01T09:00" });
     const kid = (await json<{ task: TaskDTO }>(ann.cookie, "POST", `/api/projects/${alpha}/tasks`, { phaseId: general, parentId: t.id, title: "kid", ownerId: bob.id })).body.task;
-    ctx.db.prepare("INSERT INTO task_subscribers (task_id, user_id, subscriber_role, is_excluded) VALUES (?, ?, 'cc', 0)").run(t.id, viewer.id);
+    await ctx.db.unsafe("INSERT INTO task_subscribers (task_id, user_id, subscriber_role, is_excluded) VALUES ($1, $2, 'cc', false)", [t.id, viewer.id]);
     const res = await toBoard(t.id);
     const batch = res.body.batchId!;
-    expect(ctx.db.prepare("SELECT COUNT(DISTINCT batch_id) FROM audit_log WHERE batch_id = ?").pluck().get(batch)).toBe(1);
+    expect(await value(ctx.db.unsafe("SELECT COUNT(DISTINCT batch_id) FROM audit_log WHERE batch_id = $1", [batch]))).toBe(1);
 
     expect((await undo(batch)).status).toBe(200);
     const after = await getTask(t.id);
     expect(after).toMatchObject({ projectId: alpha, phaseId: general, ownerId: bob.id, parentId: null });
     expect(await getTask(kid.id)).toMatchObject({ projectId: alpha, parentId: t.id, ownerId: bob.id });
-    expect(ctx.db.prepare("SELECT user_id FROM task_subscribers WHERE task_id = ?").pluck().all(t.id)).toEqual([viewer.id]);
+    expect(await column(ctx.db.unsafe("SELECT user_id FROM task_subscribers WHERE task_id = $1", [t.id]))).toEqual([viewer.id]);
     expect(after.reminderAt).toBe("2030-03-01T09:00");
     expect((await phases(alpha)).tasks.filter((x) => x.parentId === null).map((x) => x.id).sort()).toEqual([other.id, t.id].sort());
     expect((await phases(annBoard.project.id, ann)).tasks).toEqual([]);
@@ -483,7 +483,7 @@ describe("move to roadmap", () => {
     const kid = (await json<{ task: TaskDTO }>(ann.cookie, "POST", `/api/projects/${annBoard.project.id}/tasks`, { phaseId: annPhase, parentId: a.id, title: "kid" })).body.task;
     const res = await toRoadmap(a.id, dest());
     const batch = res.body.batchId!;
-    expect(ctx.db.prepare("SELECT COUNT(DISTINCT batch_id) FROM audit_log WHERE batch_id = ?").pluck().get(batch)).toBe(1);
+    expect(await value(ctx.db.unsafe("SELECT COUNT(DISTINCT batch_id) FROM audit_log WHERE batch_id = $1", [batch]))).toBe(1);
 
     expect((await undo(batch)).status).toBe(200);
     expect(await getTask(a.id)).toMatchObject({ projectId: annBoard.project.id, phaseId: annPhase, orderIndex: 0, reminderAt: "2030-01-12T09:00" });
@@ -516,13 +516,13 @@ describe("search scope", () => {
   const find = async (cookie: string, q: string, scope?: string) =>
     (await json<SearchResultsDTO>(cookie, "GET", `/api/search?q=${encodeURIComponent(q)}${scope ? `&scope=${scope}` : ""}`)).body;
   const setName = (table: "projects" | "project_phases", id: number, name: string) =>
-    ctx.db.prepare(`UPDATE ${table} SET name = ? WHERE id = ?`).run(name, id);
+    ctx.db`UPDATE ${ctx.db(table)} SET name = ${name} WHERE id = ${id}`;
 
   async function seed() {
     const zebra = await createProject(ctx, ctx.admin, "Zebra Co", "2030-01-07", "2030-03-29");
     await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${zebra}/members`, payload: { userId: ann.id, role: "editor" } });
-    setName("project_phases", general, "Zebra roadmap phase");
-    setName("project_phases", annPhase, "Zebra board phase");
+    await setName("project_phases", general, "Zebra roadmap phase");
+    await setName("project_phases", annPhase, "Zebra board phase");
     const roadTag = await mkTag("zebra-road");
     const boardTag = await mkTag("zebra-board");
     const unusedTag = await mkTag("zebra-unused");

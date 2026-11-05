@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MoveResultDTO, PhaseDTO, PhaseListDTO, TaskDTO } from "@powerscape/shared";
-import { as, createProject, setup, type TestContext } from "./helpers.js";
+import { as, createProject, setup, value, type TestContext } from "./helpers.js";
 import { createSession } from "../src/services/authService.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 
@@ -10,9 +10,9 @@ let adminId: number;
 
 const req = (method: "GET" | "POST", url: string, payload?: unknown) =>
   as(ctx, ctx.admin, { method, url, ...(payload === undefined ? {} : { payload: payload as object }) });
-const setNow = (iso: string) => {
+const setNow = async (iso: string) => {
   vi.setSystemTime(new Date(iso));
-  ctx.admin = `ps_session=${createSession(ctx.db, adminId)}`;
+  ctx.admin = `ps_session=${await createSession(ctx.db, adminId)}`;
 };
 
 async function mkTask(pid: number, phaseId: number, extra: Record<string, unknown> = {}): Promise<TaskDTO> {
@@ -32,8 +32,8 @@ async function mkPhase(pid: number, name: string, startDate: string, endDate: st
 }
 const phases = async (pid: number) => ((await req("GET", `/api/projects/${pid}/phases`)).json() as PhaseListDTO).phases;
 const tasks = async (pid: number) => (await req("GET", `/api/projects/${pid}/tasks`)).json() as TaskDTO[];
-const taskRows = () => ctx.db.prepare("SELECT * FROM tasks ORDER BY id").all();
-const phaseRows = () => ctx.db.prepare("SELECT * FROM project_phases ORDER BY id").all();
+const taskRows = () => ctx.db`SELECT * FROM tasks ORDER BY id`.then((rows) => [...rows]);
+const phaseRows = () => ctx.db`SELECT * FROM project_phases ORDER BY id`.then((rows) => [...rows]);
 const move = (pid: number, startDate: string, predictedEndDate: string, preview = false) =>
   req("POST", `/api/projects/${pid}/move${preview ? "/preview" : ""}`, { startDate, predictedEndDate });
 const generalOf = async (pid: number) => (await phases(pid))[0]!.id;
@@ -42,7 +42,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2030-01-07T09:00:00.000Z"));
   ctx = await setup();
-  adminId = ctx.db.prepare("SELECT id FROM users WHERE email = 'admin@example.com'").pluck().get() as number;
+  adminId = await value(ctx.db.unsafe("SELECT id FROM users WHERE email = 'admin@example.com'")) as number;
 });
 afterEach(async () => {
   vi.useRealTimers();
@@ -86,13 +86,13 @@ describe("project moves carry phases and reminders", () => {
     const general = await generalOf(a);
     const open = await mkTask(a, general);
     const done = await mkTask(a, general, { status: "done" });
-    const before = ctx.db.prepare("SELECT * FROM tasks WHERE id = ?").get(done.id);
+    const before = (await ctx.db.unsafe("SELECT * FROM tasks WHERE id = $1", [done.id]))[0];
 
     const preview = (await move(a, "2030-01-14", "2030-04-05", true)).json() as MoveResultDTO;
     expect(preview).toMatchObject({ shiftedPhases: 1, shiftedTasks: 1 });
     await move(a, "2030-01-14", "2030-04-05");
 
-    expect(ctx.db.prepare("SELECT * FROM tasks WHERE id = ?").get(done.id)).toEqual(before);
+    expect((await ctx.db.unsafe("SELECT * FROM tasks WHERE id = $1", [done.id]))[0]).toEqual(before);
     const moved = (await tasks(a)).find((t) => t.id === open.id)!;
     expect(moved).toMatchObject({ reminderAt: "2030-01-18T16:30" });
   });
@@ -101,12 +101,12 @@ describe("project moves carry phases and reminders", () => {
     const a = await createProject(ctx, ctx.admin, "A", "2030-01-07", "2030-03-29");
     await mkPhase(a, "Build", "2030-04-01", "2030-04-12");
     await mkTask(a, await generalOf(a));
-    const tBefore = taskRows();
-    const pBefore = phaseRows();
+    const tBefore = await taskRows();
+    const pBefore = await phaseRows();
     const preview = (await move(a, "2030-01-14", "2030-04-05", true)).json() as MoveResultDTO;
     expect(preview).toMatchObject({ shiftedPhases: 2, shiftedTasks: 1 });
-    expect(taskRows()).toEqual(tBefore);
-    expect(phaseRows()).toEqual(pBefore);
+    expect(await taskRows()).toEqual(tBefore);
+    expect(await phaseRows()).toEqual(pBefore);
   });
 
   it("carries the phases and reminders of dependents shifted by an auto-shift", async () => {
@@ -142,15 +142,14 @@ describe("project moves carry phases and reminders", () => {
     await mkTask(a, await mkPhase(a, "Build", "2030-04-01", "2030-04-12"), { reminderAt: "2030-04-05T09:00" });
     await mkTask(b, await generalOf(b), { reminderAt: "2030-04-04T09:00" });
     await req("POST", `/api/projects/${b}/dependencies`, { predecessorId: a });
-    const projectsBefore = ctx.db.prepare("SELECT * FROM projects ORDER BY id").all();
-    const tBefore = taskRows();
-    const pBefore = phaseRows();
+    const projectsBefore = await ctx.db.unsafe("SELECT * FROM projects ORDER BY id");
+    const tBefore = await taskRows();
+    const pBefore = await phaseRows();
 
     const moved = (await move(a, "2030-01-14", "2030-04-05")).json() as MoveResultDTO;
-    expect(taskRows()).not.toEqual(tBefore);
-    const kinds = ctx.db
-      .prepare("SELECT entity_type, COUNT(*) AS n FROM audit_log WHERE batch_id = ? GROUP BY entity_type ORDER BY entity_type")
-      .all(moved.batchId);
+    expect(await taskRows()).not.toEqual(tBefore);
+    const kinds = await ctx.db`
+      SELECT entity_type, COUNT(*) AS n FROM audit_log WHERE batch_id = ${moved.batchId!} GROUP BY entity_type ORDER BY entity_type`;
     expect(kinds).toEqual([
       { entity_type: "phase", n: 3 },
       { entity_type: "project", n: 2 },
@@ -160,8 +159,8 @@ describe("project moves carry phases and reminders", () => {
     const undo = await req("POST", `/api/audit/batches/${moved.batchId}/undo`);
     expect(undo.statusCode).toBe(200);
     const strip = (rows: unknown[]) => rows.map((r) => ({ ...(r as object), updated_at: 0 }));
-    expect(strip(taskRows())).toEqual(strip(tBefore));
-    expect(strip(phaseRows())).toEqual(strip(pBefore));
-    expect(strip(ctx.db.prepare("SELECT * FROM projects ORDER BY id").all())).toEqual(strip(projectsBefore));
+    expect(strip(await taskRows())).toEqual(strip(tBefore));
+    expect(strip(await phaseRows())).toEqual(strip(pBefore));
+    expect(strip((await ctx.db.unsafe("SELECT * FROM projects ORDER BY id")))).toEqual(strip(projectsBefore));
   });
 });

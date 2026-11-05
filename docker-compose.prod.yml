@@ -1,9 +1,31 @@
 # Production overrides: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
-# Run exactly one replica. SQLite needs local block storage for /data (not NFS/SMB).
+# The app is stateless, so it can run as several replicas behind a load balancer.
+# Back up the database with pg_dump (see README), or use your provider's managed backups.
 services:
-  app:
+  postgres:
+    environment:
+      - POSTGRES_USER=powerscape
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      - POSTGRES_DB=powerscape
+    # Not published outside the Compose network.
+    ports: !reset []
     deploy:
-      replicas: 1
+      resources:
+        limits:
+          cpus: "1"
+          memory: 1G
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  app:
+    environment:
+      - DATABASE_URL=postgres://powerscape:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/powerscape
+      - DATABASE_POOL_SIZE=${DATABASE_POOL_SIZE:-10}
+    deploy:
       resources:
         limits:
           cpus: "1"

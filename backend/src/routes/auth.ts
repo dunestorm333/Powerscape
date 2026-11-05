@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { loginSchema, profileUpdateSchema, registerSchema, type InvitationLookupDTO } from "@powerscape/shared";
 import type { Config } from "../config.js";
-import { nowISO, type DB } from "../db/sqlite.js";
+import { nowISO, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, HttpError, notFound, unauthorized } from "../errors.js";
 import { clearSessionCookie, requireUser, setSessionCookie } from "../middleware/auth.js";
 import {
@@ -53,20 +53,20 @@ export function authRoutes(app: FastifyInstance, { config, db }: { config: Confi
     async (req, reply) => {
       const { email, password } = loginSchema.parse(req.body);
       throttle.check(email);
-      const user = db.prepare("SELECT * FROM users WHERE email = ?").get(email) as UserRow | undefined;
+      const [user] = await db<UserRow[]>`SELECT * FROM users WHERE email = ${email}`;
       const ok = await verifyPassword(password, user?.password_hash ?? null, config.bcryptCost);
-      if (!user || !ok || user.is_active !== 1) {
+      if (!user || !ok || !user.is_active) {
         throttle.fail(email);
         throw unauthorized("Invalid email or password");
       }
       throttle.succeed(email);
-      setSessionCookie(reply, config, createSession(db, user.id));
+      setSessionCookie(reply, config, await createSession(db, user.id));
       return toUserDTO(user);
     },
   );
 
   app.get<{ Params: { token: string } }>("/api/auth/invitations/:token", async (req): Promise<InvitationLookupDTO> => {
-    const invitation = findPendingInvitation(db, req.params.token);
+    const invitation = await findPendingInvitation(db, req.params.token);
     if (!invitation) throw notFound("This invitation is invalid or has expired");
     return { email: invitation.email, systemRole: invitation.system_role };
   });
@@ -77,27 +77,33 @@ export function authRoutes(app: FastifyInstance, { config, db }: { config: Confi
     async (req, reply) => {
       const data = registerSchema.parse(req.body);
       if (isCommonPassword(data.password)) throw badRequest("That password is too common. Choose another.");
-      const invitation = findPendingInvitation(db, data.token);
+      const invitation = await findPendingInvitation(db, data.token);
       if (!invitation) throw notFound("This invitation is invalid or has expired");
-      const existing = db.prepare("SELECT 1 FROM users WHERE email = ?").pluck().get(invitation.email);
+      const [existing] = await db`SELECT 1 FROM users WHERE email = ${invitation.email}`;
       if (existing) throw conflict("An account with this email already exists");
 
       const passwordHash = await hashPassword(data.password, config.bcryptCost);
-      const user = db.transaction(() => {
-        const result = db
-          .prepare("INSERT INTO users (email, display_name, password_hash, system_role) VALUES (?, ?, ?, ?)")
-          .run(invitation.email, data.displayName, passwordHash, invitation.system_role);
-        db.prepare("UPDATE invitations SET accepted_at = ? WHERE id = ?").run(nowISO(), invitation.id);
-        return db.prepare("SELECT * FROM users WHERE id = ?").get(result.lastInsertRowid) as UserRow;
-      })();
-      setSessionCookie(reply, config, createSession(db, user.id));
+      const user = await transaction(db, async (tx) => {
+        // Accepting is conditional, so two sign-ups with the same link can't both succeed.
+        const accepted = await tx`
+          UPDATE invitations SET accepted_at = ${nowISO()} WHERE id = ${invitation.id} AND accepted_at IS NULL`;
+        if (accepted.count === 0) throw notFound("This invitation is invalid or has expired");
+        const [taken] = await tx`SELECT 1 FROM users WHERE email = ${invitation.email}`;
+        if (taken) throw conflict("An account with this email already exists");
+        const [created] = await tx<UserRow[]>`
+          INSERT INTO users (email, display_name, password_hash, system_role)
+          VALUES (${invitation.email}, ${data.displayName}, ${passwordHash}, ${invitation.system_role})
+          RETURNING *`;
+        return created!;
+      });
+      setSessionCookie(reply, config, await createSession(db, user.id));
       reply.code(201);
       return toUserDTO(user);
     },
   );
 
   app.post("/api/auth/logout", async (req, reply) => {
-    if (req.sessionToken) deleteSession(db, req.sessionToken);
+    if (req.sessionToken) await deleteSession(db, req.sessionToken);
     clearSessionCookie(reply);
     reply.code(204);
   });
@@ -108,11 +114,12 @@ export function authRoutes(app: FastifyInstance, { config, db }: { config: Confi
     const user = requireUser(req);
     const data = profileUpdateSchema.parse(req.body);
     if (data.displayName !== undefined) {
-      db.prepare("UPDATE users SET display_name = ? WHERE id = ?").run(data.displayName, user.id);
+      await db`UPDATE users SET display_name = ${data.displayName} WHERE id = ${user.id}`;
     }
     if (data.themePreference !== undefined) {
-      db.prepare("UPDATE users SET theme_preference = ? WHERE id = ?").run(data.themePreference, user.id);
+      await db`UPDATE users SET theme_preference = ${data.themePreference} WHERE id = ${user.id}`;
     }
-    return toUserDTO(db.prepare("SELECT * FROM users WHERE id = ?").get(user.id) as UserRow);
+    const [row] = await db<UserRow[]>`SELECT * FROM users WHERE id = ${user.id}`;
+    return toUserDTO(row!);
   });
 }

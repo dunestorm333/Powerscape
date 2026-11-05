@@ -1,29 +1,36 @@
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
-import { openDatabase, type DB } from "../src/db/sqlite.js";
+import type { Sql } from "../src/db/postgres.js";
 import { bootstrapAdminInvitation } from "../src/services/authService.js";
+import { freshDatabase } from "./db.js";
 
 export const PASSWORD = "correct horse battery staple";
 
 export interface TestContext {
   app: FastifyInstance;
-  db: DB;
+  db: Sql;
   /** Session cookie for the bootstrap admin. */
   admin: string;
 }
 
+/** An app on an empty database (shared by the file's tests, emptied before each). */
 export async function setup(): Promise<TestContext> {
-  const config = { ...loadConfig({ NODE_ENV: "test" }), bcryptCost: 4, publicUrl: "http://localhost:8080" };
-  const db = openDatabase(":memory:");
-  const app = await buildApp(config, db);
-  const token = bootstrapAdminInvitation(db, "admin@example.com")!;
+  const db = await freshDatabase();
+  const app = await testApp(db);
+  const token = (await bootstrapAdminInvitation(db, "admin@example.com"))!;
   const res = await app.inject({
     method: "POST",
     url: "/api/auth/local/register",
     payload: { token, displayName: "Ada Admin", password: PASSWORD },
   });
   return { app, db, admin: sessionCookie(res.headers["set-cookie"]) };
+}
+
+/** An app on `db`, configured for tests. */
+export function testApp(db: Sql): Promise<FastifyInstance> {
+  const config = { ...loadConfig({ NODE_ENV: "test" }), bcryptCost: 4, publicUrl: "http://localhost:8080" };
+  return buildApp(config, db);
 }
 
 export function sessionCookie(header: string | string[] | undefined): string {
@@ -68,4 +75,15 @@ export async function createProject(
   });
   if (res.statusCode !== 201) throw new Error(`createProject failed: ${res.body}`);
   return (res.json() as { id: number }).id;
+}
+
+/** The first column of the first row (or undefined), for short assertions. */
+export async function value<T = unknown>(query: PromiseLike<readonly Record<string, unknown>[]>): Promise<T> {
+  const [row] = await query;
+  return (row ? Object.values(row)[0] : undefined) as T;
+}
+
+/** The first column of every row. */
+export async function column<T = unknown>(query: PromiseLike<readonly Record<string, unknown>[]>): Promise<T[]> {
+  return (await query).map((row) => Object.values(row)[0] as T);
 }

@@ -1,14 +1,35 @@
 services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      - POSTGRES_USER=powerscape
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-powerscape}
+      - POSTGRES_DB=powerscape
+    # Published on this machine only, for `npm run dev` and the seed script.
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U powerscape -d powerscape"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
   app:
     build: .
     ports:
       - "8080:8080"
     environment:
+      - DATABASE_URL=postgres://powerscape:${POSTGRES_PASSWORD:-powerscape}@postgres:5432/powerscape
       - SESSION_SECRET=${SESSION_SECRET:?Set SESSION_SECRET (at least 32 characters)}
       - PUBLIC_URL=${PUBLIC_URL:-http://localhost:8080}
       - INITIAL_ADMIN_EMAIL=${INITIAL_ADMIN_EMAIL:-}
-    volumes:
-      - sqlite-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/api/health"]
@@ -18,4 +39,4 @@ services:
       start_period: 10s
 
 volumes:
-  sqlite-data:
+  postgres-data:

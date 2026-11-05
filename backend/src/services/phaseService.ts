@@ -19,7 +19,7 @@ import {
   type TaskDTO,
   type TaskStatus,
 } from "@powerscape/shared";
-import { nowISO, type DB } from "../db/sqlite.js";
+import { nowISO, readTransaction, single, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, notFound } from "../errors.js";
 import { workspaceNow } from "./workspaceTime.js";
 import { isPersonalProject, requireProjectRole } from "./accessService.js";
@@ -61,7 +61,7 @@ export interface TaskRow {
   title: string;
   description: string;
   status: TaskStatus;
-  is_pinned: number;
+  is_pinned: boolean;
   /** "YYYY-MM-DDTHH:mm" in the workspace's time zone; top-level tasks only. */
   reminder_at: string | null;
   /** The reminder_at value that already notified the owner; a different reminder arms it again. */
@@ -110,60 +110,44 @@ export const PHASE_COLUMNS = [
 
 // ---- Rows ----
 
-export function getPhaseRow(db: DB, id: number): PhaseRow {
-  const row = db.prepare("SELECT * FROM project_phases WHERE id = ?").get(id) as PhaseRow | undefined;
+export async function getPhaseRow(db: DB, id: number): Promise<PhaseRow> {
+  const [row] = await db<PhaseRow[]>`SELECT * FROM project_phases WHERE id = ${id}`;
   if (!row) throw notFound("Phase not found");
   return row;
 }
 
-export function getTaskRow(db: DB, id: number): TaskRow {
-  const row = db.prepare("SELECT * FROM tasks WHERE id = ?").get(id) as TaskRow | undefined;
+export async function getTaskRow(db: DB, id: number): Promise<TaskRow> {
+  const [row] = await db<TaskRow[]>`SELECT * FROM tasks WHERE id = ${id}`;
   if (!row) throw notFound("Task not found");
   return row;
 }
 
-export function insertPhaseRow(db: DB, row: PhaseRow): void {
-  db.prepare(
-    `INSERT INTO project_phases (${PHASE_COLUMNS.join(", ")}) VALUES (${PHASE_COLUMNS.map((c) => `@${c}`).join(", ")})`,
-  ).run(row);
+export async function insertPhaseRow(db: DB, row: PhaseRow): Promise<void> {
+  await db`INSERT INTO project_phases ${db(row, PHASE_COLUMNS)}`;
 }
 
-export function writePhaseRow(db: DB, row: PhaseRow): void {
-  db.prepare(`UPDATE project_phases SET ${PHASE_COLUMNS.map((c) => `${c} = @${c}`).join(", ")} WHERE id = @id`).run(row);
+export async function writePhaseRow(db: DB, row: PhaseRow): Promise<void> {
+  await db`UPDATE project_phases SET ${db(row, PHASE_COLUMNS)} WHERE id = ${row.id}`;
 }
 
-// Audit snapshots written before migrations 009, 015 and 017 lack parent_id, reminder, linked and
-// pinned columns; undo restores them as top-level, unpinned tasks without a reminder or links.
-const withParent = (row: TaskRow): TaskRow => ({
-  ...row,
-  parent_id: row.parent_id ?? null,
-  owner_id: row.owner_id ?? null,
-  is_pinned: row.is_pinned ?? 0,
-  reminder_at: row.reminder_at ?? null,
-  reminder_sent_for: row.reminder_sent_for ?? null,
-  linked_id: row.linked_id ?? null,
-  twin_id: row.twin_id ?? null,
-});
-
-export function insertTaskRow(db: DB, row: TaskRow): void {
-  db.prepare(`INSERT INTO tasks (${TASK_COLUMNS.join(", ")}) VALUES (${TASK_COLUMNS.map((c) => `@${c}`).join(", ")})`).run(withParent(row));
+/** Inserts a task row; a null id is assigned by the database. Returns the id. */
+export async function insertTaskRow(db: DB, row: TaskRow): Promise<number> {
+  const columns = row.id === null ? TASK_COLUMNS.filter((c) => c !== "id") : TASK_COLUMNS;
+  const [inserted] = await db<{ id: number }[]>`INSERT INTO tasks ${db(row, columns)} RETURNING id`;
+  return inserted!.id;
 }
 
-export function writeTaskRow(db: DB, row: TaskRow): void {
-  db.prepare(`UPDATE tasks SET ${TASK_COLUMNS.map((c) => `${c} = @${c}`).join(", ")} WHERE id = @id`).run(withParent(row));
+export async function writeTaskRow(db: DB, row: TaskRow): Promise<void> {
+  await db`UPDATE tasks SET ${db(row, TASK_COLUMNS)} WHERE id = ${row.id}`;
 }
 
 // ---- Dependencies, progress and DTOs ----
 
-function loadDependencies(db: DB, projectId: number): PhaseDependencyDTO[] {
-  return (
-    db
-      .prepare(
-        `SELECT d.id, d.source_phase_id, d.target_phase_id FROM phase_dependencies d
-         JOIN project_phases p ON p.id = d.target_phase_id WHERE p.project_id = ? ORDER BY d.id`,
-      )
-      .all(projectId) as { id: number; source_phase_id: number; target_phase_id: number }[]
-  ).map((d) => ({ id: d.id, sourcePhaseId: d.source_phase_id, targetPhaseId: d.target_phase_id }));
+async function loadDependencies(db: DB, projectId: number): Promise<PhaseDependencyDTO[]> {
+  const rows = await db<{ id: number; source_phase_id: number; target_phase_id: number }[]>`
+    SELECT d.id, d.source_phase_id, d.target_phase_id FROM phase_dependencies d
+    JOIN project_phases p ON p.id = d.target_phase_id WHERE p.project_id = ${projectId} ORDER BY d.id`;
+  return rows.map((d) => ({ id: d.id, sourcePhaseId: d.source_phase_id, targetPhaseId: d.target_phase_id }));
 }
 
 /** The incomplete phases upstream of `phaseId` (whole chain, direct ones first), for "Waiting on". */
@@ -181,63 +165,53 @@ export function waitingOn(
 }
 
 /** Tag ids per task, sorted, in one query (no entry for untagged tasks). */
-export function loadTaskTagIds(db: DB, taskIds: readonly number[]): Map<number, number[]> {
+export async function loadTaskTagIds(db: DB, taskIds: readonly number[]): Promise<Map<number, number[]>> {
   const byTask = new Map<number, number[]>();
-  // Chunked to stay under SQLite's bound-parameter limit.
-  for (let i = 0; i < taskIds.length; i += 500) {
-    const chunk = taskIds.slice(i, i + 500);
-    const rows = db
-      .prepare(`SELECT task_id, tag_id FROM task_tags WHERE task_id IN (${chunk.map(() => "?").join(",")}) ORDER BY tag_id`)
-      .all(...chunk) as { task_id: number; tag_id: number }[];
-    for (const r of rows) {
-      const list = byTask.get(r.task_id);
-      if (list) list.push(r.tag_id);
-      else byTask.set(r.task_id, [r.tag_id]);
-    }
+  if (taskIds.length === 0) return byTask;
+  const rows = await db<{ task_id: number; tag_id: number }[]>`
+    SELECT task_id, tag_id FROM task_tags WHERE task_id = ANY(${taskIds as number[]}::int[]) ORDER BY tag_id`;
+  for (const r of rows) {
+    const list = byTask.get(r.task_id);
+    if (list) list.push(r.tag_id);
+    else byTask.set(r.task_id, [r.tag_id]);
   }
   return byTask;
 }
 
 /** The other task of each linked sub-tasks card among `rows` (task id -> partner id). */
-export function loadLinkedPartners(db: DB, rows: readonly Pick<TaskRow, "id" | "linked_id">[]): Map<number, number> {
+export async function loadLinkedPartners(db: DB, rows: readonly Pick<TaskRow, "id" | "linked_id">[]): Promise<Map<number, number>> {
   const linkedIds = [...new Set(rows.map((r) => r.linked_id).filter((g): g is number => g !== null && g !== undefined))];
   const partners = new Map<number, number>();
-  for (let i = 0; i < linkedIds.length; i += 500) {
-    const chunk = linkedIds.slice(i, i + 500);
-    const members = db
-      .prepare(`SELECT id, linked_id FROM tasks WHERE parent_id IS NULL AND linked_id IN (${chunk.map(() => "?").join(",")}) ORDER BY id`)
-      .all(...chunk) as { id: number; linked_id: number }[];
-    for (const a of members) {
-      const other = members.find((b) => b.linked_id === a.linked_id && b.id !== a.id);
-      if (other) partners.set(a.id, other.id);
-    }
+  if (linkedIds.length === 0) return partners;
+  const members = await db<{ id: number; linked_id: number }[]>`
+    SELECT id, linked_id FROM tasks WHERE parent_id IS NULL AND linked_id = ANY(${linkedIds}::int[]) ORDER BY id`;
+  for (const a of members) {
+    const other = members.find((b) => b.linked_id === a.linked_id && b.id !== a.id);
+    if (other) partners.set(a.id, other.id);
   }
   return partners;
 }
 
 /** DTOs for many tasks with their tags, linked partners and backlog placement batch-loaded. */
-export function toTaskDTOs(db: DB, rows: readonly TaskRow[]): TaskDTO[] {
-  const tags = loadTaskTagIds(db, rows.map((r) => r.id));
-  const partners = loadLinkedPartners(db, rows);
-  const backlog = backlogProjects(db, rows.map((r) => r.project_id));
+export async function toTaskDTOs(db: DB, rows: readonly TaskRow[]): Promise<TaskDTO[]> {
+  const tags = await loadTaskTagIds(db, rows.map((r) => r.id));
+  const partners = await loadLinkedPartners(db, rows);
+  const backlog = await backlogProjects(db, rows.map((r) => r.project_id));
   const now = workspaceNow();
   return rows.map((r) => toTaskDTO(r, tags.get(r.id) ?? [], now, partners.get(r.id) ?? null, backlog.has(r.project_id)));
 }
 
+/** The DTO of one task, as it is now. */
+export async function taskDTO(db: DB, id: number): Promise<TaskDTO> {
+  return (await toTaskDTOs(db, [await getTaskRow(db, id)]))[0]!;
+}
+
 /** Ids of the projects that are the shared backlog, among `projectIds`. */
-export function backlogProjects(db: DB, projectIds: readonly number[]): Set<number> {
+export async function backlogProjects(db: DB, projectIds: readonly number[]): Promise<Set<number>> {
   const ids = [...new Set(projectIds)];
-  const found = new Set<number>();
-  for (let i = 0; i < ids.length; i += 500) {
-    const chunk = ids.slice(i, i + 500);
-    for (const id of db
-      .prepare(`SELECT id FROM projects WHERE is_backlog = 1 AND id IN (${chunk.map(() => "?").join(",")})`)
-      .pluck()
-      .all(...chunk) as number[]) {
-      found.add(id);
-    }
-  }
-  return found;
+  if (ids.length === 0) return new Set();
+  const rows = await db<{ id: number }[]>`SELECT id FROM projects WHERE is_backlog AND id = ANY(${ids}::int[])`;
+  return new Set(rows.map((r) => r.id));
 }
 
 export function toTaskDTO(
@@ -257,7 +231,7 @@ export function toTaskDTO(
     title: row.title,
     description: row.description,
     status: row.status,
-    isPinned: row.is_pinned === 1,
+    isPinned: row.is_pinned,
     reminderAt: row.reminder_at,
     // Sub-tasks have no reminder, so no due status.
     dueStatus: row.parent_id === null ? dueStatus({ reminderAt: row.reminder_at, done: row.status === "done", now }) : null,
@@ -272,53 +246,51 @@ export function toTaskDTO(
 }
 
 /** Phases of one project in order, with progress, blocked state and tasks. */
-export function loadPhaseList(db: DB, projectId: number): PhaseListDTO {
-  const phaseRows = db
-    .prepare("SELECT * FROM project_phases WHERE project_id = ? ORDER BY order_index, id")
-    .all(projectId) as PhaseRow[];
-  const taskRows = db
-    .prepare("SELECT * FROM tasks WHERE project_id = ? ORDER BY phase_id, order_index, id")
-    .all(projectId) as TaskRow[];
-  const dependencies = loadDependencies(db, projectId);
+export async function loadPhaseList(db: DB, projectId: number): Promise<PhaseListDTO> {
+  return readTransaction(db, async (db) => {
+    const phaseRows = await db<PhaseRow[]>`SELECT * FROM project_phases WHERE project_id = ${projectId} ORDER BY order_index, id`;
+    const taskRows = await db<TaskRow[]>`SELECT * FROM tasks WHERE project_id = ${projectId} ORDER BY phase_id, order_index, id`;
+    const dependencies = await loadDependencies(db, projectId);
 
-  const personal = isPersonalProject(db, projectId);
-  const progressByPhase = new Map(phaseRows.map((p) => [p.id, phaseProgress(taskRows.filter((t) => t.phase_id === p.id))]));
-  const info = new Map(phaseRows.map((p) => [p.id, { name: p.name, complete: isPhaseComplete(progressByPhase.get(p.id)!) }]));
-  const today = todayISO();
+    const personal = await isPersonalProject(db, projectId);
+    const progressByPhase = new Map(phaseRows.map((p) => [p.id, phaseProgress(taskRows.filter((t) => t.phase_id === p.id))]));
+    const info = new Map(phaseRows.map((p) => [p.id, { name: p.name, complete: isPhaseComplete(progressByPhase.get(p.id)!) }]));
+    const today = todayISO();
 
-  const phases: PhaseDTO[] = phaseRows.map((p) => {
-    const progress = progressByPhase.get(p.id)!;
-    const waiting = waitingOn(p.id, dependencies, info);
+    const phases: PhaseDTO[] = phaseRows.map((p) => {
+      const progress = progressByPhase.get(p.id)!;
+      const waiting = waitingOn(p.id, dependencies, info);
+      return {
+        id: p.id,
+        projectId: p.project_id,
+        name: p.name,
+        description: p.description,
+        orderIndex: p.order_index,
+        // The personal board's phases have no dates.
+        startDate: personal ? null : p.start_date,
+        endDate: personal ? null : p.end_date,
+        unblockedAt: p.unblocked_at,
+        progress,
+        isBlocked: waiting.ids.length > 0,
+        waitingOn: waiting.names,
+        waitingOnIds: waiting.ids,
+        waitingOnIndirectIds: waiting.indirectIds,
+        isBehind: personal ? false : isPhaseBehind({ startDate: p.start_date, endDate: p.end_date }, progress, today, cal),
+        createdAt: p.created_at,
+        updatedAt: p.updated_at,
+      };
+    });
     return {
-      id: p.id,
-      projectId: p.project_id,
-      name: p.name,
-      description: p.description,
-      orderIndex: p.order_index,
-      // The personal board's phases have no dates.
-      startDate: personal ? null : p.start_date,
-      endDate: personal ? null : p.end_date,
-      unblockedAt: p.unblocked_at,
-      progress,
-      isBlocked: waiting.ids.length > 0,
-      waitingOn: waiting.names,
-      waitingOnIds: waiting.ids,
-      waitingOnIndirectIds: waiting.indirectIds,
-      isBehind: personal ? false : isPhaseBehind({ startDate: p.start_date, endDate: p.end_date }, progress, today, cal),
-      createdAt: p.created_at,
-      updatedAt: p.updated_at,
+      phases,
+      dependencies,
+      tasks: await toTaskDTOs(db, taskRows),
+      progress: projectProgress(phases.map((p) => p.progress)),
     };
   });
-  return {
-    phases,
-    dependencies,
-    tasks: toTaskDTOs(db, taskRows),
-    progress: projectProgress(phases.map((p) => p.progress)),
-  };
 }
 
-export function isPhaseBlocked(db: DB, phase: PhaseRow): boolean {
-  return loadPhaseList(db, phase.project_id).phases.find((p) => p.id === phase.id)?.isBlocked ?? false;
+export async function isPhaseBlocked(db: DB, phase: PhaseRow): Promise<boolean> {
+  return (await loadPhaseList(db, phase.project_id)).phases.find((p) => p.id === phase.id)?.isBlocked ?? false;
 }
 
 /** Completion bookkeeping when a task's status changes to or from done. */
@@ -330,13 +302,13 @@ export function completionPatch(before: Pick<TaskRow, "status">, after: Pick<Tas
 
 // ---- Phase API ----
 
-export function listPhases(db: DB, user: UserRow, projectId: number): PhaseListDTO {
-  requireProjectRole(db, user, projectId, "viewer");
+export async function listPhases(db: DB, user: UserRow, projectId: number): Promise<PhaseListDTO> {
+  await requireProjectRole(db, user, projectId, "viewer");
   return loadPhaseList(db, projectId);
 }
 
-function phaseDTO(db: DB, phase: PhaseRow): PhaseDTO {
-  return loadPhaseList(db, phase.project_id).phases.find((p) => p.id === phase.id)!;
+async function phaseDTO(db: DB, phase: PhaseRow): Promise<PhaseDTO> {
+  return (await loadPhaseList(db, phase.project_id)).phases.find((p) => p.id === phase.id)!;
 }
 
 /** Start date kept in the (NOT NULL) column for personal-board phases, which have no dates. */
@@ -344,62 +316,58 @@ export const PERSONAL_PHASE_START = "2000-01-01";
 
 export type PhaseCreateResult = PhaseDTO & { batchId: string; exceedsProjectEnd: boolean; projectStartChange: { oldStart: string; newStart: string } | null };
 
-export function createPhase(db: DB, user: UserRow, projectId: number, input: unknown): PhaseCreateResult {
+export async function createPhase(db: DB, user: UserRow, projectId: number, input: unknown): Promise<PhaseCreateResult> {
   const data = phaseCreateSchema.parse(input);
-  requireProjectRole(db, user, projectId, "editor");
-  return db.transaction(() => {
-    const project = getProjectRow(db, projectId);
-    if (project.is_backlog === 1) throw badRequest("The shared backlog has no phases to add");
-    const personal = isPersonalProject(db, projectId);
+  return transaction(db, async (tx) => {
+    await requireProjectRole(tx, user, projectId, "editor");
+    const project = await getProjectRow(tx, projectId);
+    if (project.is_backlog) throw badRequest("The shared backlog has no phases to add");
+    const personal = await isPersonalProject(tx, projectId);
     if (personal && (data.startDate !== undefined || data.endDate !== undefined)) {
       throw badRequest("Phases on your board have no dates");
     }
-    const next = db.prepare("SELECT COALESCE(MAX(order_index) + 1, 0) FROM project_phases WHERE project_id = ?").pluck().get(projectId) as number;
+    const { next } = await single(tx<{ next: number }[]>`
+      SELECT COALESCE(MAX(order_index) + 1, 0) AS next FROM project_phases WHERE project_id = ${projectId}`);
     let startDate = PERSONAL_PHASE_START;
     let endDate: string | null = null;
     if (!personal) {
       // By default a phase starts the working day after the previous phase ends and lasts 10 working days.
-      const last = db
-        .prepare("SELECT end_date FROM project_phases WHERE project_id = ? ORDER BY order_index DESC, id DESC LIMIT 1")
-        .pluck()
-        .get(projectId) as string | null | undefined;
+      const [lastPhase] = await tx<{ end_date: string | null }[]>`
+        SELECT end_date FROM project_phases WHERE project_id = ${projectId} ORDER BY order_index DESC, id DESC LIMIT 1`;
+      const last = lastPhase?.end_date ?? null;
       const defaults = defaultPhaseDates(last ?? project.start_date, cal);
       startDate = data.startDate ?? (last ? defaults.startDate : project.start_date);
       endDate = data.endDate ?? (data.startDate !== undefined || !last ? cal.addWorkingDays(startDate, DEFAULT_PHASE_WORKING_DAYS - 1) : defaults.endDate);
       if (endDate < startDate) throw badRequest("End date must be on or after the start date");
     }
-    const id = Number(
-      db
-        .prepare("INSERT INTO project_phases (project_id, name, description, order_index, start_date, end_date) VALUES (?, ?, ?, ?, ?, ?)")
-        .run(projectId, data.name, data.description, next, startDate, endDate).lastInsertRowid,
-    );
-    const row = getPhaseRow(db, id);
+    const [row] = await tx<PhaseRow[]>`
+      INSERT INTO project_phases (project_id, name, description, order_index, start_date, end_date)
+      VALUES (${projectId}, ${data.name}, ${data.description}, ${next}, ${startDate}, ${endDate})
+      RETURNING *`;
     const batchId = randomUUID();
-    const projectStartChange = personal ? null : extendProjectStart(db, user.id, batchId, projectId);
-    writeAudit(db, user.id, batchId, "phase_created", "phase", id, null, row);
+    const projectStartChange = personal ? null : await extendProjectStart(tx, user.id, batchId, projectId);
+    await writeAudit(tx, user.id, batchId, "phase_created", "phase", row!.id, null, row);
     return {
-      ...phaseDTO(db, row),
+      ...(await phaseDTO(tx, row!)),
       batchId,
       exceedsProjectEnd: !personal && endDate! > project.predicted_end_date,
       projectStartChange,
     };
-  })();
+  });
 }
 
 /** The General phase every project starts with (spec §2.4): it spans the project's dates. Called inside createProject's transaction. */
-export function createGeneralPhase(db: DB, projectId: number, startDate: string, endDate: string): void {
-  db.prepare("INSERT INTO project_phases (project_id, name, order_index, start_date, end_date) VALUES (?, 'General', 0, ?, ?)").run(
-    projectId,
-    startDate,
-    endDate,
-  );
+export async function createGeneralPhase(db: DB, projectId: number, startDate: string, endDate: string): Promise<void> {
+  await db`
+    INSERT INTO project_phases (project_id, name, order_index, start_date, end_date)
+    VALUES (${projectId}, 'General', 0, ${startDate}, ${endDate})`;
 }
 
-export function updatePhase(db: DB, user: UserRow, phaseId: number, input: unknown): PhaseDTO & { batchId: string } {
+export async function updatePhase(db: DB, user: UserRow, phaseId: number, input: unknown): Promise<PhaseDTO & { batchId: string }> {
   const data = phaseUpdateSchema.parse(input);
-  const before = getPhaseRow(db, phaseId);
-  requireProjectRole(db, user, before.project_id, "editor");
-  return db.transaction(() => {
+  return transaction(db, async (tx) => {
+    const before = await getPhaseRow(tx, phaseId);
+    await requireProjectRole(tx, user, before.project_id, "editor");
     const batchId = randomUUID();
     const after: PhaseRow = {
       ...before,
@@ -408,90 +376,91 @@ export function updatePhase(db: DB, user: UserRow, phaseId: number, input: unkno
     };
     if (after.name !== before.name || after.description !== before.description) {
       after.updated_at = nowISO();
-      writePhaseRow(db, after);
-      writeAudit(db, user.id, batchId, "phase_updated", "phase", phaseId, before, after);
+      await writePhaseRow(tx, after);
+      await writeAudit(tx, user.id, batchId, "phase_updated", "phase", phaseId, before, after);
     }
-    return { ...phaseDTO(db, after), batchId };
-  })();
+    return { ...(await phaseDTO(tx, after)), batchId };
+  });
 }
 
 /** Sets a new phase order. Must list every phase of the project exactly once. */
-export function reorderPhases(db: DB, user: UserRow, projectId: number, input: unknown): PhaseListDTO & { batchId: string } {
+export async function reorderPhases(db: DB, user: UserRow, projectId: number, input: unknown): Promise<PhaseListDTO & { batchId: string }> {
   const data = phaseReorderSchema.parse(input);
-  requireProjectRole(db, user, projectId, "editor");
-  return db.transaction(() => {
-    const rows = db.prepare("SELECT * FROM project_phases WHERE project_id = ?").all(projectId) as PhaseRow[];
+  return transaction(db, async (tx) => {
+    await requireProjectRole(tx, user, projectId, "editor");
+    const rows = await tx<PhaseRow[]>`SELECT * FROM project_phases WHERE project_id = ${projectId} ORDER BY id FOR UPDATE`;
     const ids = new Set(data.phaseIds);
     if (ids.size !== data.phaseIds.length || ids.size !== rows.length || rows.some((r) => !ids.has(r.id))) {
       throw badRequest("phaseIds must list each phase of the project exactly once");
     }
     const batchId = randomUUID();
     const byId = new Map(rows.map((r) => [r.id, r]));
-    data.phaseIds.forEach((id, index) => {
+    for (const [index, id] of data.phaseIds.entries()) {
       const before = byId.get(id)!;
-      if (before.order_index === index) return;
+      if (before.order_index === index) continue;
       const after = { ...before, order_index: index, updated_at: nowISO() };
-      writePhaseRow(db, after);
-      writeAudit(db, user.id, batchId, "phase_updated", "phase", id, before, after);
-    });
-    return { ...loadPhaseList(db, projectId), batchId };
-  })();
+      await writePhaseRow(tx, after);
+      await writeAudit(tx, user.id, batchId, "phase_updated", "phase", id, before, after);
+    }
+    return { ...(await loadPhaseList(tx, projectId)), batchId };
+  });
 }
 
 /** Closes gaps in the project's phase order after a delete. */
-function compactPhaseOrder(db: DB, userId: number, batchId: string, projectId: number): void {
-  const rows = db.prepare("SELECT * FROM project_phases WHERE project_id = ? ORDER BY order_index, id").all(projectId) as PhaseRow[];
-  rows.forEach((before, index) => {
-    if (before.order_index === index) return;
+async function compactPhaseOrder(db: DB, userId: number, batchId: string, projectId: number): Promise<void> {
+  const rows = await db<PhaseRow[]>`SELECT * FROM project_phases WHERE project_id = ${projectId} ORDER BY order_index, id`;
+  for (const [index, before] of rows.entries()) {
+    if (before.order_index === index) continue;
     const after = { ...before, order_index: index, updated_at: nowISO() };
-    writePhaseRow(db, after);
-    writeAudit(db, userId, batchId, "phase_updated", "phase", before.id, before, after);
-  });
+    await writePhaseRow(db, after);
+    await writeAudit(db, userId, batchId, "phase_updated", "phase", before.id, before, after);
+  }
 }
 
 export interface PhaseDeleteResult extends PhaseScheduleResult {
   batchId: string;
 }
 
-export function deletePhase(db: DB, user: UserRow, phaseId: number, moveTasksTo: number | null): PhaseDeleteResult {
-  const phase = getPhaseRow(db, phaseId);
-  requireProjectRole(db, user, phase.project_id, "editor");
-  return db.transaction(() => {
-    const phaseCount = db.prepare("SELECT COUNT(*) FROM project_phases WHERE project_id = ?").pluck().get(phase.project_id) as number;
+export async function deletePhase(db: DB, user: UserRow, phaseId: number, moveTasksTo: number | null): Promise<PhaseDeleteResult> {
+  return transaction(db, async (tx) => {
+    const phase = await getPhaseRow(tx, phaseId);
+    await requireProjectRole(tx, user, phase.project_id, "editor");
+    const { phaseCount } = await single(tx<{ phaseCount: number }[]>`
+      SELECT COUNT(*) AS "phaseCount" FROM project_phases WHERE project_id = ${phase.project_id}`);
     if (phaseCount <= 1) throw conflict("A project needs at least one phase");
-    const tasks = db.prepare("SELECT * FROM tasks WHERE phase_id = ? ORDER BY order_index, id").all(phaseId) as TaskRow[];
+    const tasks = await tx<TaskRow[]>`SELECT * FROM tasks WHERE phase_id = ${phaseId} ORDER BY order_index, id`;
     const batchId = randomUUID();
-    const w = beginPhaseWrite(db, user.id, batchId, phase.project_id);
+    const w = await beginPhaseWrite(tx, user.id, batchId, phase.project_id);
     // Its links go with it. They are removed first, so a target that only waited on this phase
     // (merging two consecutive phases) is not treated as blocked by it; and audited before the
     // phase, so undo restores the phase first, then its links, then moves the tasks back.
-    const links = db
-      .prepare("SELECT id, source_phase_id, target_phase_id FROM phase_dependencies WHERE source_phase_id = ? OR target_phase_id = ? ORDER BY id")
-      .all(phaseId, phaseId) as PhaseDependencyRow[];
-    for (const link of links) deletePhaseDependency(db, user.id, batchId, link, phase.project_id);
+    const links = await tx<PhaseDependencyRow[]>`
+      SELECT id, source_phase_id, target_phase_id FROM phase_dependencies
+      WHERE source_phase_id = ${phaseId} OR target_phase_id = ${phaseId} ORDER BY id`;
+    for (const link of links) await deletePhaseDependency(tx, user.id, batchId, link, phase.project_id);
     let target: PhaseRow | null = null;
     if (tasks.length > 0) {
       if (moveTasksTo === null) throw conflict("This phase still has tasks. Move or delete them first.");
-      target = getPhaseRow(db, moveTasksTo);
+      target = await getPhaseRow(tx, moveTasksTo);
       if (target.project_id !== phase.project_id || target.id === phaseId) {
         throw badRequest("Tasks can only move to another phase of the same project");
       }
-      const base = db.prepare("SELECT COUNT(*) FROM tasks WHERE phase_id = ?").pluck().get(target.id) as number;
-      const targetBlocked = isPhaseBlocked(db, target);
+      const { base } = await single(tx<{ base: number }[]>`SELECT COUNT(*) AS base FROM tasks WHERE phase_id = ${target.id}`);
+      const targetBlocked = await isPhaseBlocked(tx, target);
       // To-do gate: started or finished work can't move into a blocked phase.
-      if (targetBlocked && tasks.some((t) => t.status !== "todo")) requireUnblocked(db, target);
-      tasks.forEach((before, i) => {
-        const after: TaskRow = { ...before, phase_id: target!.id, order_index: base + i, updated_at: nowISO() };
-        writeTaskRow(db, after);
-        writeAudit(db, user.id, batchId, "task_updated", "task", before.id, before, after);
-      });
+      if (targetBlocked && tasks.some((t) => t.status !== "todo")) await requireUnblocked(tx, target);
+      for (const [i, before] of tasks.entries()) {
+        const after: TaskRow = { ...before, phase_id: target.id, order_index: base + i, updated_at: nowISO() };
+        await writeTaskRow(tx, after);
+        await writeAudit(tx, user.id, batchId, "task_updated", "task", before.id, before, after);
+      }
     }
-    db.prepare("DELETE FROM project_phases WHERE id = ?").run(phaseId);
-    writeAudit(db, user.id, batchId, "phase_deleted", "phase", phaseId, phase, null);
-    compactPhaseOrder(db, user.id, batchId, phase.project_id);
+    await tx`DELETE FROM project_phases WHERE id = ${phaseId}`;
+    await writeAudit(tx, user.id, batchId, "phase_deleted", "phase", phaseId, phase, null);
+    await compactPhaseOrder(tx, user.id, batchId, phase.project_id);
     // Moved tasks can re-block successors (the phases keep their dates).
     const into = target ? [target.id] : [];
-    const result = completePhaseWrite(w, { touched: into });
+    const result = await completePhaseWrite(w, { touched: into });
     return { batchId, ...result };
-  })();
+  });
 }

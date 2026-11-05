@@ -1,5 +1,5 @@
 import { defaultCalendar, shiftDateTime, type ProjectChangeDTO } from "@powerscape/shared";
-import { nowISO, type DB } from "../db/sqlite.js";
+import { nowISO, type DB } from "../db/postgres.js";
 import { writeAudit } from "./auditService.js";
 import { writePhaseRow, writeTaskRow, type PhaseRow, type TaskRow } from "./phaseService.js";
 
@@ -21,16 +21,16 @@ function shifted(value: string, days: number): string {
 }
 
 /** What a set of project moves would carry along, without writing anything. */
-export function countCarried(db: DB, changes: readonly ProjectChangeDTO[]): CarryCount {
+export async function countCarried(db: DB, changes: readonly ProjectChangeDTO[]): Promise<CarryCount> {
   let shiftedPhases = 0;
   let shiftedTasks = 0;
   for (const c of changes) {
     if (shiftDays(c) === 0) continue;
-    shiftedPhases += db.prepare("SELECT COUNT(*) FROM project_phases WHERE project_id = ?").pluck().get(c.projectId) as number;
-    shiftedTasks += db
-      .prepare("SELECT COUNT(*) FROM tasks WHERE project_id = ? AND status <> 'done' AND reminder_at IS NOT NULL")
-      .pluck()
-      .get(c.projectId) as number;
+    const [counts] = await db<{ phases: number; tasks: number }[]>`
+      SELECT (SELECT COUNT(*) FROM project_phases WHERE project_id = ${c.projectId}) AS phases,
+             (SELECT COUNT(*) FROM tasks WHERE project_id = ${c.projectId} AND status <> 'done' AND reminder_at IS NOT NULL) AS tasks`;
+    shiftedPhases += counts!.phases;
+    shiftedTasks += counts!.tasks;
   }
   return { shiftedPhases, shiftedTasks };
 }
@@ -40,20 +40,19 @@ export function countCarried(db: DB, changes: readonly ProjectChangeDTO[]): Carr
  * working days as the project start, audited under the move's batch so one undo reverses
  * everything. Done tasks keep their reminders.
  */
-export function carryProjectContents(db: DB, userId: number, batchId: string, changes: readonly ProjectChangeDTO[]): CarryCount {
+export async function carryProjectContents(db: DB, userId: number, batchId: string, changes: readonly ProjectChangeDTO[]): Promise<CarryCount> {
   const count: CarryCount = { shiftedPhases: 0, shiftedTasks: 0 };
   for (const c of changes) {
     const days = shiftDays(c);
     if (days === 0) continue;
     const now = nowISO();
-    const phases = db.prepare("SELECT * FROM project_phases WHERE project_id = ? ORDER BY id").all(c.projectId) as PhaseRow[];
-    const tasks = db
-      .prepare("SELECT * FROM tasks WHERE project_id = ? AND status <> 'done' AND reminder_at IS NOT NULL ORDER BY id")
-      .all(c.projectId) as TaskRow[];
+    const phases = await db<PhaseRow[]>`SELECT * FROM project_phases WHERE project_id = ${c.projectId} ORDER BY id`;
+    const tasks = await db<TaskRow[]>`
+      SELECT * FROM tasks WHERE project_id = ${c.projectId} AND status <> 'done' AND reminder_at IS NOT NULL ORDER BY id`;
     for (const t of tasks) {
       const after: TaskRow = { ...t, reminder_at: shiftDateTime(t.reminder_at!, days, cal), updated_at: now };
-      writeTaskRow(db, after);
-      writeAudit(db, userId, batchId, "task_updated", "task", t.id, t, after);
+      await writeTaskRow(db, after);
+      await writeAudit(db, userId, batchId, "task_updated", "task", t.id, t, after);
     }
     for (const p of phases) {
       const after: PhaseRow = {
@@ -62,8 +61,8 @@ export function carryProjectContents(db: DB, userId: number, batchId: string, ch
         end_date: p.end_date === null ? null : shifted(p.end_date, days),
         updated_at: now,
       };
-      writePhaseRow(db, after);
-      writeAudit(db, userId, batchId, "phase_updated", "phase", p.id, p, after);
+      await writePhaseRow(db, after);
+      await writeAudit(db, userId, batchId, "phase_updated", "phase", p.id, p, after);
     }
     count.shiftedPhases += phases.length;
     count.shiftedTasks += tasks.length;

@@ -12,7 +12,7 @@ import {
   type PhaseDependencyDTO,
   type PhaseMoveResultDTO,
 } from "@powerscape/shared";
-import type { DB } from "../db/sqlite.js";
+import { transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, notFound } from "../errors.js";
 import { rejectPersonalProject, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
@@ -57,10 +57,9 @@ export function toPhaseDependencyDTO(row: PhaseDependencyRow): PhaseDependencyDT
   return { id: row.id, sourcePhaseId: row.source_phase_id, targetPhaseId: row.target_phase_id };
 }
 
-export function getPhaseDependencyRow(db: DB, id: number): PhaseDependencyRow | undefined {
-  return db.prepare("SELECT id, source_phase_id, target_phase_id FROM phase_dependencies WHERE id = ?").get(id) as
-    | PhaseDependencyRow
-    | undefined;
+export async function getPhaseDependencyRow(db: DB, id: number): Promise<PhaseDependencyRow | undefined> {
+  const [row] = await db<PhaseDependencyRow[]>`SELECT id, source_phase_id, target_phase_id FROM phase_dependencies WHERE id = ${id}`;
+  return row;
 }
 
 // ---- Moving a phase ----
@@ -71,18 +70,18 @@ export function getPhaseDependencyRow(db: DB, id: number): PhaseDependencyRow | 
  * finish -> start (each keeping its length, carrying its own reminders). A phase can't start
  * before its predecessors end: that is refused with the earliest allowed start. One audit batch.
  */
-export function movePhase(db: DB, user: UserRow, phaseId: number, input: unknown): PhaseMoveResult {
+export async function movePhase(db: DB, user: UserRow, phaseId: number, input: unknown): Promise<PhaseMoveResult> {
   const data = phaseMoveSchema.parse(input);
-  const phase = getPhaseRow(db, phaseId);
-  requireProjectRole(db, user, phase.project_id, "editor");
-  rejectPersonalProject(db, phase.project_id);
-  return db.transaction(() => {
+  return transaction(db, async (tx) => {
+    const phase = await getPhaseRow(tx, phaseId);
+    await requireProjectRole(tx, user, phase.project_id, "editor");
+    await rejectPersonalProject(tx, phase.project_id);
     const newStart = data.startDate ?? phase.start_date;
     const newEnd = data.endDate ?? phase.end_date ?? phase.start_date;
     if (newEnd < newStart) throw badRequest("End date must be on or after the start date");
     const batchId = randomUUID();
-    const w = beginPhaseWrite(db, user.id, batchId, phase.project_id);
-    const schedule = loadProjectSchedule(db, phase.project_id);
+    const w = await beginPhaseWrite(tx, user.id, batchId, phase.project_id);
+    const schedule = await loadProjectSchedule(tx, phase.project_id);
     const earliest = earliestPhaseStart(phaseId, schedule.phases, schedule.dependencies, cal);
     if (earliest !== null && newStart < earliest) {
       throw conflict(`This phase can't start before its predecessors end; the earliest start is ${earliest}`, {
@@ -90,15 +89,15 @@ export function movePhase(db: DB, user: UserRow, phaseId: number, input: unknown
       });
     }
     const shift = previewPhaseMove(phaseId, newStart, newEnd, schedule.phases, schedule.tasks, schedule.dependencies, cal);
-    applyPhaseShift(db, user.id, batchId, shift);
-    const result = completePhaseWrite(w, { touched: shift.phaseChanges.map((c) => c.phaseId), applied: shift });
+    await applyPhaseShift(tx, user.id, batchId, shift);
+    const result = await completePhaseWrite(w, { touched: shift.phaseChanges.map((c) => c.phaseId), applied: shift });
     return { ...result, batchId };
-  })();
+  });
 }
 
 /** Dry run of movePhase: the same changes, nothing written (the UI's "this will move N phases"). */
-export function previewPhaseShift(db: DB, user: UserRow, phaseId: number, input: unknown): PhaseMoveResult {
-  const { batchId: _batchId, ...result } = dryRun(db, () => movePhase(db, user, phaseId, input));
+export async function previewPhaseShift(db: DB, user: UserRow, phaseId: number, input: unknown): Promise<PhaseMoveResult> {
+  const { batchId: _batchId, ...result } = await dryRun(db, (tx) => movePhase(tx, user, phaseId, input));
   return result;
 }
 
@@ -108,37 +107,36 @@ export function previewPhaseShift(db: DB, user: UserRow, phaseId: number, input:
  * violated, never an edited one: edits that break a dependency among themselves are refused with
  * the earliest start allowed. Reminders move with their phases. One audit batch.
  */
-export function schedulePhases(db: DB, user: UserRow, projectId: number, input: unknown): PhaseMoveResult {
+export async function schedulePhases(db: DB, user: UserRow, projectId: number, input: unknown): Promise<PhaseMoveResult> {
   const data = phaseScheduleSchema.parse(input);
-  requireProjectRole(db, user, projectId, "editor");
-  rejectPersonalProject(db, projectId);
-  return db.transaction(() => {
-    const schedule = loadProjectSchedule(db, projectId);
+  return transaction(db, async (tx) => {
+    await requireProjectRole(tx, user, projectId, "editor");
+    await rejectPersonalProject(tx, projectId);
+    const schedule = await loadProjectSchedule(tx, projectId);
     const known = new Set(schedule.phases.map((p) => p.id));
     // Another project's phase is reported exactly like a missing one.
     if (data.phases.some((p) => !known.has(p.id))) throw notFound("Phase not found");
     const batchId = randomUUID();
-    const w = beginPhaseWrite(db, user.id, batchId, projectId);
+    const w = await beginPhaseWrite(tx, user.id, batchId, projectId);
     const { blocked, ...shift } = previewPhaseSchedule(data.phases, schedule.phases, schedule.tasks, schedule.dependencies, cal);
     if (blocked.length > 0) {
-      const names = db
-        .prepare(`SELECT id, name FROM project_phases WHERE id IN (${blocked.map(() => "?").join(",")})`)
-        .all(...blocked.map((b) => b.phaseId)) as { id: number; name: string }[];
+      const names = await tx<{ id: number; name: string }[]>`
+        SELECT id, name FROM project_phases WHERE id = ANY(${blocked.map((b) => b.phaseId)}::int[])`;
       const label = (id: number) => names.find((n) => n.id === id)?.name ?? "A phase";
       throw conflict(
         `${blocked.map((b) => `${label(b.phaseId)} can't start before ${b.earliestStart}`).join("; ")}, when the phases it waits on finish`,
         { earliestStart: blocked[0]!.earliestStart, blocked },
       );
     }
-    applyPhaseShift(db, user.id, batchId, shift);
-    const result = completePhaseWrite(w, { touched: shift.phaseChanges.map((c) => c.phaseId), applied: shift });
+    await applyPhaseShift(tx, user.id, batchId, shift);
+    const result = await completePhaseWrite(w, { touched: shift.phaseChanges.map((c) => c.phaseId), applied: shift });
     return { ...result, batchId };
-  })();
+  });
 }
 
 /** Dry run of schedulePhases: the same changes, nothing written. */
-export function previewPhaseSchedulePlan(db: DB, user: UserRow, projectId: number, input: unknown): PhaseMoveResult {
-  const { batchId: _batchId, ...result } = dryRun(db, () => schedulePhases(db, user, projectId, input));
+export async function previewPhaseSchedulePlan(db: DB, user: UserRow, projectId: number, input: unknown): Promise<PhaseMoveResult> {
+  const { batchId: _batchId, ...result } = await dryRun(db, (tx) => schedulePhases(tx, user, projectId, input));
   return result;
 }
 
@@ -149,16 +147,16 @@ function snapshot(row: PhaseDependencyRow, projectId: number): PhaseDependencySn
 }
 
 /** Adds `predecessorId` as a finish -> start predecessor of `phaseId` (same project, no cycles). */
-export function addPhaseDependency(db: DB, user: UserRow, phaseId: number, input: unknown): PhaseDependencyResult {
+export async function addPhaseDependency(db: DB, user: UserRow, phaseId: number, input: unknown): Promise<PhaseDependencyResult> {
   const data = phaseDependencyCreateSchema.parse(input);
-  const successor = getPhaseRow(db, phaseId);
-  requireProjectRole(db, user, successor.project_id, "editor");
-  rejectPersonalProject(db, successor.project_id);
-  return db.transaction(() => {
-    const predecessor = db.prepare("SELECT * FROM project_phases WHERE id = ?").get(data.predecessorId) as PhaseRow | undefined;
+  return transaction(db, async (tx) => {
+    const successor = await getPhaseRow(tx, phaseId);
+    await requireProjectRole(tx, user, successor.project_id, "editor");
+    await rejectPersonalProject(tx, successor.project_id);
+    const [predecessor] = await tx<PhaseRow[]>`SELECT * FROM project_phases WHERE id = ${data.predecessorId}`;
     // Another project's phase is reported exactly like a missing one.
     if (!predecessor || predecessor.project_id !== successor.project_id) throw notFound("Phase not found");
-    const existing = loadPhaseDependencies(db, successor.project_id);
+    const existing = await loadPhaseDependencies(tx, successor.project_id);
     if (existing.some((d) => d.sourcePhaseId === predecessor.id && d.targetPhaseId === successor.id)) {
       throw conflict("These phases are already linked");
     }
@@ -168,37 +166,34 @@ export function addPhaseDependency(db: DB, user: UserRow, phaseId: number, input
     }
 
     const batchId = randomUUID();
-    const w = beginPhaseWrite(db, user.id, batchId, successor.project_id);
-    const id = Number(
-      db
-        .prepare("INSERT INTO phase_dependencies (source_phase_id, target_phase_id) VALUES (?, ?)")
-        .run(predecessor.id, successor.id).lastInsertRowid,
-    );
-    const row = getPhaseDependencyRow(db, id)!;
-    writeAudit(db, user.id, batchId, "phase_dependency_added", "phase_dependency", id, null, snapshot(row, successor.project_id));
+    const w = await beginPhaseWrite(tx, user.id, batchId, successor.project_id);
+    const [row] = await tx<PhaseDependencyRow[]>`
+      INSERT INTO phase_dependencies (source_phase_id, target_phase_id) VALUES (${predecessor.id}, ${successor.id})
+      RETURNING id, source_phase_id, target_phase_id`;
+    await writeAudit(tx, user.id, batchId, "phase_dependency_added", "phase_dependency", row!.id, null, snapshot(row!, successor.project_id));
     // The new link may already be violated: push everything downstream of the predecessor.
-    const result = completePhaseWrite(w, { touched: [successor.id], shiftFrom: [predecessor.id] });
-    return { dependency: toPhaseDependencyDTO(row), ...result, batchId };
-  })();
+    const result = await completePhaseWrite(w, { touched: [successor.id], shiftFrom: [predecessor.id] });
+    return { dependency: toPhaseDependencyDTO(row!), ...result, batchId };
+  });
 }
 
 /** Removes a dependency attached to `phaseId` (as predecessor or successor). */
-export function removePhaseDependency(db: DB, user: UserRow, phaseId: number, dependencyId: number): PhaseDependencyRemoveResult {
-  const phase = getPhaseRow(db, phaseId);
-  requireProjectRole(db, user, phase.project_id, "editor");
-  return db.transaction(() => {
-    const row = getPhaseDependencyRow(db, dependencyId);
+export async function removePhaseDependency(db: DB, user: UserRow, phaseId: number, dependencyId: number): Promise<PhaseDependencyRemoveResult> {
+  return transaction(db, async (tx) => {
+    const phase = await getPhaseRow(tx, phaseId);
+    await requireProjectRole(tx, user, phase.project_id, "editor");
+    const row = await getPhaseDependencyRow(tx, dependencyId);
     if (!row || (row.source_phase_id !== phaseId && row.target_phase_id !== phaseId)) throw notFound("Dependency not found");
     const batchId = randomUUID();
-    const w = beginPhaseWrite(db, user.id, batchId, phase.project_id);
-    deletePhaseDependency(db, user.id, batchId, row, phase.project_id);
-    const { phases } = completePhaseWrite(w, { touched: [row.target_phase_id] });
+    const w = await beginPhaseWrite(tx, user.id, batchId, phase.project_id);
+    await deletePhaseDependency(tx, user.id, batchId, row, phase.project_id);
+    const { phases } = await completePhaseWrite(w, { touched: [row.target_phase_id] });
     return { phases, batchId };
-  })();
+  });
 }
 
 /** Deletes and audits one dependency row (also used when a phase is deleted). */
-export function deletePhaseDependency(db: DB, userId: number, batchId: string, row: PhaseDependencyRow, projectId: number): void {
-  db.prepare("DELETE FROM phase_dependencies WHERE id = ?").run(row.id);
-  writeAudit(db, userId, batchId, "phase_dependency_removed", "phase_dependency", row.id, snapshot(row, projectId), null);
+export async function deletePhaseDependency(db: DB, userId: number, batchId: string, row: PhaseDependencyRow, projectId: number): Promise<void> {
+  await db`DELETE FROM phase_dependencies WHERE id = ${row.id}`;
+  await writeAudit(db, userId, batchId, "phase_dependency_removed", "phase_dependency", row.id, snapshot(row, projectId), null);
 }

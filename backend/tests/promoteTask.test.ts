@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PhaseListDTO, TaskDTO } from "@powerscape/shared";
-import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
+import { as, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
 
 type User = { cookie: string; id: number };
 type Promoted = { task: TaskDTO; batchId: string };
@@ -165,7 +165,7 @@ describe("POST /api/tasks/:id/promote", () => {
     expect(res.statusCode).toBe(400);
     expect((res.json() as { error: string }).error).toContain("linked sub-tasks card");
     expect((res.json() as { error: string }).error).toContain("Unlink sub-tasks");
-    const twinId = ctx.db.prepare("SELECT twin_id FROM tasks WHERE id = ?").pluck().get(a.id) as number;
+    const twinId = await value(ctx.db.unsafe("SELECT twin_id FROM tasks WHERE id = $1", [a.id])) as number;
     const mirror = (await all()).find((t) => t.id === twinId)!;
     expect((await promote(mirror.id)).statusCode).toBe(400);
     // Once the card is unlinked, promoting works: A lands after its former parent.

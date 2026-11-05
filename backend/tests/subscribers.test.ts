@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PhaseListDTO, SubscriberDTO, TaskSubscriberListDTO } from "@powerscape/shared";
-import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
+import { as, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 
 // 2030-01-07 is a Monday.
@@ -90,24 +90,6 @@ describe("project subscribers", () => {
     expect((await req("GET", `/api/projects/${pid}/subscribers`, outsider.cookie)).statusCode).toBe(404);
     expect((await req("POST", `/api/projects/${pid}/subscribers`, outsider.cookie, { userId: outsider.id, role: "cc" })).statusCode).toBe(404);
     expect((await req("DELETE", `/api/projects/${pid}/subscribers/${sam.id}`, outsider.cookie)).statusCode).toBe(404);
-  });
-
-  it("audit rows written before the rename are still undoable", async () => {
-    const OLD = ["stake", "holder"].join("");
-    const add = (await req("POST", `/api/projects/${pid}/subscribers`, ctx.admin, { userId: sam.id, role: "reviewer" })).json() as { batchId: string };
-    const t = await mkTask();
-    const ov = (await req("POST", `/api/tasks/${t.id}/subscribers`, ctx.admin, { userId: sam.id, isExcluded: false, role: "cc" })).json() as { batchId: string };
-    ctx.db
-      .prepare(
-        `UPDATE audit_log SET action = REPLACE(action, 'subscriber', ?), entity_type = REPLACE(entity_type, 'subscriber', ?),
-         old_values = REPLACE(old_values, 'subscriber_role', ?), new_values = REPLACE(new_values, 'subscriber_role', ?)
-         WHERE entity_type IN ('subscriber', 'task_subscriber')`,
-      )
-      .run(OLD, OLD, `${OLD}_role`, `${OLD}_role`);
-    expect((await undo(ov.batchId)).statusCode).toBe(200);
-    expect((await taskSubscribers(t.id)).overrides).toEqual([]);
-    expect((await undo(add.batchId)).statusCode).toBe(200);
-    expect(await projectSubscribers()).toEqual([]);
   });
 
   it("undo and redo add, role change and removal; undo re-checks the admin role", async () => {
@@ -228,14 +210,14 @@ describe("task subscribers", () => {
     const before = await taskSubscribers(t.id);
 
     const deleted = (await req("DELETE", `/api/tasks/${t.id}`)).json() as { batchId: string };
-    expect(ctx.db.prepare("SELECT COUNT(*) FROM task_subscribers").pluck().get()).toBe(0);
+    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM task_subscribers"))).toBe(0);
     const undone = await undo(deleted.batchId);
     expect(undone.statusCode).toBe(200);
     expect(await taskSubscribers(t.id)).toEqual(before);
 
     expect((await undo((undone.json() as { batchId: string }).batchId)).statusCode).toBe(200);
     expect((await req("GET", `/api/tasks/${t.id}`)).statusCode).toBe(404);
-    expect(ctx.db.prepare("SELECT COUNT(*) FROM task_subscribers").pluck().get()).toBe(0);
+    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM task_subscribers"))).toBe(0);
   });
 
   it("an editor demoted after deleting a task can't undo the delete or its overrides", async () => {
@@ -244,7 +226,7 @@ describe("task subscribers", () => {
     const deleted = (await req("DELETE", `/api/tasks/${t.id}`, editor.cookie)).json() as { batchId: string };
     await addMember(pid, editor.id, "viewer");
     expect((await undo(deleted.batchId, editor.cookie)).statusCode).toBe(403);
-    expect(ctx.db.prepare("SELECT COUNT(*) FROM task_subscribers").pluck().get()).toBe(0);
+    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM task_subscribers"))).toBe(0);
   });
 
   it("refuses to undo a task's creation once it has overrides (they would vanish untracked)", async () => {

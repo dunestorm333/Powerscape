@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
 # Single image: Fastify serves the REST API and the built frontend (PROJECT_PLAN.md §3.3).
+# The database is Postgres, run separately (docker-compose.yml) and given as DATABASE_URL.
 
 # ---- Build stage ----
 FROM node:22-alpine AS build
@@ -13,8 +14,6 @@ COPY . .
 RUN npm run build
 
 # ---- Production dependencies ----
-# better-sqlite3 ships prebuilt linuxmusl binaries, so install scripts (an implicit
-# node-gyp rebuild) are skipped and no compiler toolchain is needed.
 FROM node:22-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -39,12 +38,8 @@ COPY --from=build /app/backend/package.json ./backend/
 COPY --from=build /app/backend/dist ./backend/dist
 COPY --from=build /app/frontend/dist ./public
 
-# SQLite data directory
-RUN mkdir -p /data && chown appuser:appgroup /data
-VOLUME ["/data"]
-
 USER appuser
-ENV DATABASE_PATH=/data/powerscape.db STATIC_DIR=/app/public PORT=8080
+ENV STATIC_DIR=/app/public PORT=8080
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
   CMD wget --spider -q http://localhost:8080/api/health || exit 1

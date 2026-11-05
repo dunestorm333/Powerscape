@@ -42,13 +42,13 @@ Phase escalation and Microsoft Entra SSO are still to come.
 ```
 packages/shared   Types, Zod schemas, working calendar, the auto-shift scheduler, and phase,
                   due-status and subscriber rules
-backend           Fastify + better-sqlite3 API (also serves the built frontend in production)
+backend           Fastify + postgres.js API (also serves the built frontend in production)
 frontend          React 19 + Vite SPA
 ```
 
 ## Development
 
-Requires Node.js 22 or newer.
+Requires Node.js 22 or newer and Docker (for the Postgres database).
 
 ```bash
 npm install
@@ -67,14 +67,27 @@ npm run dev
 Open http://localhost:5173. On first start the API prints a sign-up link for the first
 admin in the terminal. After that, invite people from **Settings**.
 
-The Vite dev server proxies `/api` to the API on port 8080 (`API_PORT`). Data is stored in
-`./data/powerscape.db`.
+`npm run dev` first starts the Compose `postgres` service (`npm run db`), published on
+`localhost:5432`, and the API uses it unless `DATABASE_URL` says otherwise. Data lives in the
+`postgres-data` volume. The Vite dev server proxies `/api` to the API on port 8080 (`API_PORT`).
+
+To fill a database with sample projects, tasks and users (password `Password123`):
+
+```bash
+npm run seed -w @powerscape/backend
+```
+
+It refuses a database that already has users; add `-- --force` to empty it first.
 
 Other commands:
 
 ```bash
 npm test
 ```
+
+The backend tests run on [PGlite](https://pglite.dev) (Postgres in WebAssembly) in-process, with
+a fresh database per test file, so they need no server. Set `TEST_DATABASE_URL` to a Postgres
+server's URL to run them there instead; CI does both.
 
 ```bash
 npm run typecheck
@@ -87,15 +100,27 @@ npm run build
 ## Production (Docker)
 
 ```bash
-SESSION_SECRET=$(openssl rand -hex 32) INITIAL_ADMIN_EMAIL=you@example.com docker compose up -d --build
+SESSION_SECRET=$(openssl rand -hex 32) POSTGRES_PASSWORD=$(openssl rand -hex 16) INITIAL_ADMIN_EMAIL=you@example.com \
+  docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 ```
 
-The app listens on port 8080. Look for the first-admin sign-up link in `docker compose logs`.
+This starts Postgres (in the `postgres-data` volume) and the app, which waits for the database to
+be healthy. The app listens on port 8080. Look for the first-admin sign-up link in
+`docker compose logs app`.
 
-- Run **one** replica only, on local block storage (not NFS/SMB): SQLite allows a single
-  writer process and its WAL mode doesn't work on network filesystems.
-- Update with stop-then-start (Kubernetes `strategy: Recreate`), never rolling updates.
-- Backups are written daily to `/data/backups` (newest 7 kept) using SQLite's online backup API.
+- The app needs `DATABASE_URL` (a Postgres connection string) and refuses to start, with a
+  message saying why, when it is missing or the database can't be reached. `DATABASE_POOL_SIZE`
+  sets the connections per instance (default 10). Migrations run on startup.
+- The app keeps no state of its own, so it can run as several replicas behind a load balancer
+  and be updated with rolling updates. The reminder job and the expired-session purge run on one
+  instance at a time (a Postgres advisory lock). Login rate limits are counted per instance.
+- Back up the database with `pg_dump`, or use your provider's managed backups:
+
+  ```bash
+  docker compose exec -T postgres pg_dump -U powerscape -Fc powerscape > powerscape.dump
+  docker compose exec -T postgres pg_restore -U powerscape -d powerscape --clean --if-exists < powerscape.dump
+  ```
+
 - Set `PUBLIC_URL` to the address users visit (e.g. `https://powerscape.example.com`); it is
   used for invitation links and cross-origin request checks. Sessions use `Secure` cookies
   when it starts with `https://`.

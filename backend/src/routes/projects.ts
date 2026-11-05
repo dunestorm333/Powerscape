@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { memberAddSchema, type ProjectDetailDTO } from "@powerscape/shared";
-import type { DB } from "../db/sqlite.js";
+import type { DB } from "../db/postgres.js";
 import { badRequest } from "../errors.js";
 import { requireUser } from "../middleware/auth.js";
 import { requireProjectRole } from "../services/accessService.js";
@@ -32,7 +32,7 @@ export function projectRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   );
 
   app.post("/api/projects", async (req, reply) => {
-    const project = createProject(db, requireUser(req), req.body as never);
+    const project = await createProject(db, requireUser(req), req.body as never);
     reply.code(201);
     return project;
   });
@@ -40,11 +40,11 @@ export function projectRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   app.get<IdParams>("/api/projects/:id", async (req): Promise<ProjectDetailDTO> => {
     const user = requireUser(req);
     const id = parseId(req.params.id);
-    const role = requireProjectRole(db, user, id, "viewer");
+    const role = await requireProjectRole(db, user, id, "viewer");
     return {
-      project: toProjectDTO(getProjectRow(db, id), role),
-      dependencies: listProjectDependencies(db, id),
-      members: listMembers(db, id),
+      project: toProjectDTO(await getProjectRow(db, id), role),
+      dependencies: await listProjectDependencies(db, id),
+      members: await listMembers(db, id),
     };
   });
 
@@ -68,20 +68,20 @@ export function projectRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   // ---- Dependencies ----
 
   app.post<IdParams>("/api/projects/:id/dependencies", async (req, reply) => {
-    const result = addDependency(db, requireUser(req), parseId(req.params.id), req.body);
+    const result = await addDependency(db, requireUser(req), parseId(req.params.id), req.body);
     reply.code(201);
     return result;
   });
 
   app.delete<{ Params: { id: string; depId: string } }>("/api/projects/:id/dependencies/:depId", async (req) => ({
-    batchId: removeDependency(db, requireUser(req), parseId(req.params.id), parseId(req.params.depId)),
+    batchId: await removeDependency(db, requireUser(req), parseId(req.params.id), parseId(req.params.depId)),
   }));
 
   // ---- Members ----
 
   app.get<IdParams>("/api/projects/:id/members", async (req) => {
     const id = parseId(req.params.id);
-    requireProjectRole(db, requireUser(req), id, "viewer");
+    await requireProjectRole(db, requireUser(req), id, "viewer");
     return listMembers(db, id);
   });
 
@@ -102,7 +102,7 @@ export function projectRoutes(app: FastifyInstance, { db }: { db: DB }): void {
       throw badRequest("entityType=project and entityId are required");
     }
     const id = parseId(req.query.entityId);
-    requireProjectRole(db, user, id, "viewer");
+    await requireProjectRole(db, user, id, "viewer");
     return listAudit(db, "project", id);
   });
 

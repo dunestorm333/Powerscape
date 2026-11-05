@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import type { DB } from "../db/sqlite.js";
+import type { DB } from "../db/postgres.js";
 import { badRequest } from "../errors.js";
 import { requireUser } from "../middleware/auth.js";
 import { createPhase, deletePhase, listPhases, reorderPhases, updatePhase } from "../services/phaseService.js";
@@ -45,7 +45,7 @@ export function phaseRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   );
 
   app.post<{ Params: { projectId: string } }>("/api/projects/:projectId/phases", async (req, reply) => {
-    const phase = createPhase(db, requireUser(req), parseId(req.params.projectId), req.body);
+    const phase = await createPhase(db, requireUser(req), parseId(req.params.projectId), req.body);
     reply.code(201);
     return phase;
   });
@@ -86,7 +86,7 @@ export function phaseRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   );
 
   app.post<{ Params: { id: string } }>("/api/phases/:id/dependencies", async (req, reply) => {
-    const result = addPhaseDependency(db, requireUser(req), parseId(req.params.id), req.body);
+    const result = await addPhaseDependency(db, requireUser(req), parseId(req.params.id), req.body);
     reply.code(201);
     return result;
   });
@@ -102,7 +102,7 @@ export function phaseRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   );
 
   app.post<{ Params: { projectId: string } }>("/api/projects/:projectId/tasks", async (req, reply) => {
-    const result = createTask(db, requireUser(req), parseId(req.params.projectId), req.body);
+    const result = await createTask(db, requireUser(req), parseId(req.params.projectId), req.body);
     reply.code(201);
     return result;
   });
@@ -120,13 +120,13 @@ export function phaseRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   );
 
   app.post<{ Params: { id: string } }>("/api/tasks/:id/duplicate", async (req, reply) => {
-    const result = duplicateTask(db, requireUser(req), parseId(req.params.id));
+    const result = await duplicateTask(db, requireUser(req), parseId(req.params.id));
     reply.code(201);
     return result;
   });
 
   app.post<{ Params: { id: string } }>("/api/tasks/:id/linked-sub-tasks", async (req, reply) => {
-    const result = linkSubtasks(db, requireUser(req), parseId(req.params.id));
+    const result = await linkSubtasks(db, requireUser(req), parseId(req.params.id));
     reply.code(201);
     return result;
   });

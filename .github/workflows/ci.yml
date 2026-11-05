@@ -7,6 +7,20 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: powerscape
+          POSTGRES_PASSWORD: powerscape
+          POSTGRES_DB: powerscape
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U powerscape"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -15,7 +29,12 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
+      # On PGlite, in-process, as on a developer's machine.
       - run: npm test
+      # The backend suite again on a real Postgres server: concurrent sessions and advisory locks.
+      - run: npm test -w @powerscape/backend
+        env:
+          TEST_DATABASE_URL: postgres://powerscape:powerscape@localhost:5432/powerscape
       - run: npm run build
 
   docker:
@@ -23,9 +42,14 @@ jobs:
     needs: test
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t powerscape:ci .
       - name: Smoke test
+        env:
+          SESSION_SECRET: ci-only-secret-0123456789abcdef0123456789abcdef
+          POSTGRES_PASSWORD: ci-only-password
         run: |
-          docker run -d --name ps -p 8080:8080 -e SESSION_SECRET=$(openssl rand -hex 32) powerscape:ci
-          for i in $(seq 1 30); do curl -fs http://localhost:8080/api/health && exit 0; sleep 1; done
-          docker logs ps; exit 1
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait
+          curl -fs http://localhost:8080/api/health || { docker compose logs; exit 1; }
+          # A second replica shares the database.
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml run -d --no-deps --name ps2 -p 8081:8080 app
+          for i in $(seq 1 30); do curl -fs http://localhost:8081/api/health && exit 0; sleep 1; done
+          docker compose logs; docker logs ps2; exit 1

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import type { DB } from "../db/sqlite.js";
+import type { DB } from "../db/postgres.js";
 import { badRequest } from "../errors.js";
 import { requireUser } from "../middleware/auth.js";
 import { createTag, deleteTag, listTags, setTaskTags, updateTag } from "../services/tagService.js";
@@ -17,7 +17,7 @@ export function tagRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   });
 
   app.post("/api/tags", async (req, reply) => {
-    const tag = createTag(db, requireUser(req), req.body);
+    const tag = await createTag(db, requireUser(req), req.body);
     reply.code(201);
     return tag;
   });
@@ -27,7 +27,7 @@ export function tagRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   );
 
   app.delete<{ Params: { id: string } }>("/api/tags/:id", async (req, reply) => {
-    deleteTag(db, requireUser(req), parseId(req.params.id));
+    await deleteTag(db, requireUser(req), parseId(req.params.id));
     reply.code(204);
   });
 

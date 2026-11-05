@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type PhaseDTO, type PhaseListDTO, type ProjectListDTO, type TaskDTO } from "@powerscape/shared";
-import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
+import { as, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 
 let ctx: TestContext;
@@ -119,13 +119,14 @@ describe("phases", () => {
     const t = await mkTask(x);
     const delTask = (await as(ctx, ctx.admin, { method: "DELETE", url: `/api/tasks/${t.task.id}` })).json() as { batchId: string };
     expect((await as(ctx, ctx.admin, { method: "DELETE", url: `/api/phases/${x}` })).statusCode).toBe(200);
-    // SQLite reuses the highest id once it is deleted: the new phase in the other project gets x.
-    const y = ((await post(`/api/projects/${p2}/phases`, { name: "Y" })).json() as PhaseDTO).id;
-    expect(y).toBe(x);
+    // Ids aren't reused, but a restored row keeps its own: put another project's phase at x.
+    await ctx.db`
+      INSERT INTO project_phases (id, project_id, name, order_index, start_date, end_date)
+      VALUES (${x}, ${p2}, 'Y', 1, '2030-04-01', '2030-04-12')`;
     const before = await phases(p2);
     const undo = await as(ctx, ctx.admin, { method: "POST", url: `/api/audit/batches/${delTask.batchId}/undo` });
     expect(undo.statusCode).toBe(409);
-    expect(ctx.db.prepare("SELECT COUNT(*) FROM tasks WHERE id = ?").pluck().get(t.task.id)).toBe(0);
+    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM tasks WHERE id = $1", [t.task.id]))).toBe(0);
     expect(await phases(p2)).toEqual(before);
   });
 
@@ -252,8 +253,8 @@ describe("tasks", () => {
     expect(picked).toMatchObject({ isPinned: true, ownerId: bob.id });
     const batchId = (res.json() as { batchId: string }).batchId;
     await as(ctx, bob.cookie, { method: "POST", url: `/api/audit/batches/${batchId}/undo` });
-    const back = ctx.db.prepare("SELECT owner_id, is_pinned FROM tasks WHERE id = ?").get(t.id);
-    expect(back).toEqual({ owner_id: 1, is_pinned: 0 });
+    const back = (await ctx.db.unsafe("SELECT owner_id, is_pinned FROM tasks WHERE id = $1", [t.id]))[0];
+    expect(back).toEqual({ owner_id: 1, is_pinned: false });
   });
 
   it("records completion when a task is done and clears it on reopen", async () => {
@@ -262,16 +263,6 @@ describe("tasks", () => {
     expect(done.completedAt).not.toBeNull();
     const reopened = ((await (await patch(t.id, { status: "in_progress" })).json()) as TaskResultDTO).task;
     expect(reopened.completedAt).toBeNull();
-  });
-
-  it("reads migrated tasks with a date-only completed_at", async () => {
-    const t = (await mkTask(general)).task;
-    ctx.db.prepare("UPDATE tasks SET status = 'done', completed_at = '2026-02-09' WHERE id = ?").run(t.id);
-    const got = (await as(ctx, ctx.admin, { method: "GET", url: `/api/tasks/${t.id}` })).json() as TaskDTO;
-    expect(got).toMatchObject({ completedAt: "2026-02-09", dueStatus: null });
-    // Reopening and finishing again works with the tolerant timestamp.
-    expect((await patch(t.id, { status: "todo" })).statusCode).toBe(200);
-    expect((await patch(t.id, { status: "done" })).statusCode).toBe(200);
   });
 
   it("validates phase membership, owners, reminders and rejects dates", async () => {

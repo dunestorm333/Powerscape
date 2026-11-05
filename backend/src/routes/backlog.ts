@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import type { DB } from "../db/sqlite.js";
+import type { DB } from "../db/postgres.js";
 import { badRequest } from "../errors.js";
 import { requireUser } from "../middleware/auth.js";
 import { createBacklogTask, getBacklog, moveToBacklog, reorderBacklog } from "../services/backlogService.js";
@@ -15,7 +15,7 @@ export function backlogRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   app.get("/api/backlog", async (req) => getBacklog(db, requireUser(req)));
 
   app.post("/api/backlog/tasks", async (req, reply) => {
-    const result = createBacklogTask(db, requireUser(req), req.body);
+    const result = await createBacklogTask(db, requireUser(req), req.body);
     reply.code(201);
     return result;
   });

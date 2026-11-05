@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { NotificationListDTO, PhaseDTO, PhaseListDTO, ProjectDetailDTO, TaskDTO } from "@powerscape/shared";
-import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
+import { as, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 import { runReminderCheck } from "../src/services/reminderJob.js";
 
@@ -94,7 +94,7 @@ describe("POST /api/tasks/:id/linked-sub-tasks", () => {
     const copied = await kids(copy.id);
     expect(copied.map((k) => [k.title, k.status])).toEqual([["A", "todo"]]);
     expect((await kids(t.id)).map((k) => [k.title, k.status])).toEqual([["A", "done"]]);
-    expect(ctx.db.prepare("SELECT twin_id FROM tasks WHERE id = ?").pluck().get(copied[0]!.id)).toBe(a.id);
+    expect(await value(ctx.db.unsafe("SELECT twin_id FROM tasks WHERE id = $1", [copied[0]!.id]))).toBe(a.id);
     // Both sections count towards progress: two tasks and their sub-tasks, one of them done.
     expect((await list()).phases[0]!.progress).toEqual({ done: 1, total: 5, percent: 20 });
   });
@@ -120,7 +120,7 @@ describe("POST /api/tasks/:id/linked-sub-tasks", () => {
     expect(await names()).toEqual(["Top"]);
     expect((await all()).length).toBe(3);
     expect(await get(t.id)).toMatchObject({ linkedId: null, linkedWithId: null });
-    expect(ctx.db.prepare("SELECT COUNT(*) FROM tasks WHERE twin_id IS NOT NULL").pluck().get()).toBe(0);
+    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM tasks WHERE twin_id IS NOT NULL"))).toBe(0);
     const redo = await undo((undone.json() as { batchId: string }).batchId);
     expect(redo.statusCode).toBe(200);
     expect(await names()).toEqual(["Top", "Top (copy)"]);
@@ -272,8 +272,8 @@ describe("a linked sub-tasks card moves as one", () => {
   it("notifies each section's owner of its own reminder, once", async () => {
     const { top: t, copy } = await linked();
     await req("PATCH", `/api/tasks/${copy.id}`, { ownerId: editor.id });
-    expect(runReminderCheck(ctx.db, new Date("2030-01-10T09:00:00.000Z")).notified.sort()).toEqual([t.id, copy.id].sort());
-    expect(runReminderCheck(ctx.db, new Date("2030-01-10T09:01:00.000Z")).notified).toEqual([]);
+    expect((await runReminderCheck(ctx.db, new Date("2030-01-10T09:00:00.000Z"))).notified.sort()).toEqual([t.id, copy.id].sort());
+    expect((await runReminderCheck(ctx.db, new Date("2030-01-10T09:01:00.000Z"))).notified).toEqual([]);
   });
 });
 
@@ -282,7 +282,7 @@ describe("unlinking sub-tasks", () => {
     const { top: t, copy } = await linked();
     const del = (await (await req("DELETE", `/api/tasks/${t.id}`)).json()) as { batchId: string };
     expect(await get(copy.id)).toMatchObject({ linkedId: null, linkedWithId: null });
-    expect(ctx.db.prepare("SELECT COUNT(*) FROM tasks WHERE twin_id IS NOT NULL OR linked_id IS NOT NULL").pluck().get()).toBe(0);
+    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM tasks WHERE twin_id IS NOT NULL OR linked_id IS NOT NULL"))).toBe(0);
     // Its sub-tasks are ordinary: renaming one no longer touches anything else.
     const sub = (await kids(copy.id))[0]!;
     await req("PATCH", `/api/tasks/${sub.id}`, { title: "solo" });
@@ -318,7 +318,7 @@ describe("unlinking sub-tasks", () => {
     expect(onBoard.map((x) => x.id).sort()).toEqual([t.id, copy.id].sort());
     expect(onBoard.find((x) => x.id === copy.id)).toMatchObject({ linkedId: t.id, linkedWithId: t.id });
     expect(onBoard.find((x) => x.id === t.id)).toMatchObject({ reminderAt: "2030-01-10T09:00", linkedWithId: copy.id });
-    expect(ctx.db.prepare("SELECT COUNT(*) FROM tasks WHERE parent_id = ? AND project_id = ?").pluck().get(copy.id, board.project.id)).toBe(2);
+    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM tasks WHERE parent_id = $1 AND project_id = $2", [copy.id, board.project.id]))).toBe(2);
     // Undoing the move brings both back.
     expect((await undo((toBoard.json() as { batchId: string }).batchId)).statusCode).toBe(200);
     expect(await get(copy.id)).toMatchObject({ linkedId: t.id, linkedWithId: t.id });
@@ -355,7 +355,7 @@ describe("unlinking sub-tasks", () => {
     const unlinked = (await (await req("POST", `/api/tasks/${fresh.top.id}/unlink`)).json()) as TaskResultDTO;
     expect((await undo(unlinked.batchId)).statusCode).toBe(200);
     expect(await get(fresh.top.id)).toMatchObject({ linkedId: fresh.top.id, linkedWithId: fresh.copy.id });
-    expect(ctx.db.prepare("SELECT COUNT(*) FROM tasks WHERE parent_id = ? AND twin_id IS NOT NULL").pluck().get(fresh.copy.id)).toBe(2);
+    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM tasks WHERE parent_id = $1 AND twin_id IS NOT NULL", [fresh.copy.id]))).toBe(2);
   });
 
   it("unlink needs editor access", async () => {

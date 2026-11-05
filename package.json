@@ -11,14 +11,14 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "npm run build -w @powerscape/shared && concurrently -k -n shared,api,web -c gray,cyan,magenta \"npm run dev -w @powerscape/shared\" \"npm run dev -w @powerscape/backend\" \"npm run dev -w @powerscape/frontend\"",
+    "db": "docker compose up -d --wait postgres",
+    "dev": "npm run db && npm run build -w @powerscape/shared && concurrently -k -n shared,api,web -c gray,cyan,magenta \"npm run dev -w @powerscape/shared\" \"npm run dev -w @powerscape/backend\" \"npm run dev -w @powerscape/frontend\"",
     "build": "npm run build -w @powerscape/shared && npm run build -w @powerscape/backend && npm run build -w @powerscape/frontend",
     "start": "node backend/dist/server.js",
     "typecheck": "npm run typecheck --workspaces",
     "test": "npm run test --workspaces --if-present"
   },
   "allowScripts": {
-    "better-sqlite3": false,
     "fsevents": false,
     "esbuild@0.28.2": true
   },

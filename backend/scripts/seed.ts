@@ -1,20 +1,20 @@
 /**
- * Generates a database with sample data: users, projects with phases and dependencies, and
- * tasks across statuses (some with reminders today or in the past) and pinned tasks. Every user's password is
- * "Password123". Dates are relative to today, so the data always looks current.
+ * Fills a database with sample data: users, projects with phases and dependencies, and tasks
+ * across statuses (some with reminders today or in the past) and pinned tasks. Every user's
+ * password is "Password123". Dates are relative to today, so the data always looks current.
  *
- *   npm run seed -w @powerscape/backend                   # ./data/sample.db
- *   npm run seed -w @powerscape/backend -- path/to/x.db   # or set DATABASE_PATH
- *   npm run seed -w @powerscape/backend -- --force         # replace an existing database
+ *   npm run seed -w @powerscape/backend                    # DATABASE_URL, or the Compose database
+ *   npm run seed -w @powerscape/backend -- postgres://...  # another database
+ *   npm run seed -w @powerscape/backend -- --force         # empty a database that has data first
  *   SEED_FORCE=1 npm run seed -w @powerscape/backend       # same, without the `--`
  *
  * npm swallows a bare `--force` (it is its own flag), so script arguments go after `--`.
- * Refuses to touch an existing database unless forced (which deletes it first).
- * Run the app against it with: DATABASE_PATH=./data/sample.db npm run dev
+ * Refuses to touch a database that already has users unless forced, which drops everything in
+ * its public schema and builds it again from the migrations.
  */
-import { existsSync, rmSync } from "node:fs";
 import { defaultCalendar as cal, todayISO, type TaskStatus } from "@powerscape/shared";
-import { openDatabase, type DB } from "../src/db/sqlite.js";
+import { DEVELOPMENT_DATABASE_URL } from "../src/config.js";
+import { migrate, openDatabase, redact, single, type Sql } from "../src/db/postgres.js";
 import { hashPassword, type UserRow } from "../src/services/authService.js";
 import { addDependency } from "../src/services/moveService.js";
 import { addPhaseDependency } from "../src/services/phaseDependencyService.js";
@@ -29,17 +29,23 @@ const PASSWORD = "Password123";
 
 const args = process.argv.slice(2);
 const force = args.includes("--force") || process.env.SEED_FORCE === "1";
-const path = args.find((a) => !a.startsWith("--")) ?? process.env.DATABASE_PATH ?? "./data/sample.db";
+const url = args.find((a) => !a.startsWith("--")) ?? process.env.DATABASE_URL ?? DEVELOPMENT_DATABASE_URL;
 
-if (path !== ":memory:" && existsSync(path)) {
+const sql: Sql = await openDatabase(url, { max: 1 }).catch((err: unknown) => {
+  console.error((err as Error).message);
+  process.exit(1);
+});
+const { users: existingUsers } = await single(sql<{ users: number }[]>`SELECT COUNT(*) AS users FROM users`);
+if (existingUsers > 0) {
   if (!force) {
-    console.error(`${path} already exists. Replace it with "-- --force" (or SEED_FORCE=1), or pass another path.`);
+    console.error(`${redact(url)} already has data. Replace it with "-- --force" (or SEED_FORCE=1), or pass another database URL.`);
     process.exit(1);
   }
-  for (const suffix of ["", "-wal", "-shm"]) rmSync(path + suffix, { force: true });
+  // Start over: drop everything, then apply the migrations again.
+  await sql`DROP SCHEMA public CASCADE`;
+  await sql`CREATE SCHEMA public`;
+  await migrate(sql);
 }
-
-const db: DB = openDatabase(path);
 const today = todayISO();
 /** The working day `n` days from today (negative: in the past). */
 const day = (n: number) => cal.addWorkingDays(today, n);
@@ -54,11 +60,13 @@ const people = [
   { email: "dave@example.com", name: "Dave Diaz", role: "member" },
   { email: "erin@example.com", name: "Erin Evans", role: "member" },
 ] as const;
-const insertUser = db.prepare("INSERT INTO users (email, display_name, password_hash, system_role) VALUES (?, ?, ?, ?)");
-const users = people.map((p) => {
-  const id = Number(insertUser.run(p.email, p.name, hash, p.role).lastInsertRowid);
-  return { id, row: db.prepare("SELECT * FROM users WHERE id = ?").get(id) as UserRow };
-});
+const users: { id: number; row: UserRow }[] = [];
+for (const p of people) {
+  const [row] = await sql<UserRow[]>`
+    INSERT INTO users (email, display_name, password_hash, system_role) VALUES (${p.email}, ${p.name}, ${hash}, ${p.role})
+    RETURNING *`;
+  users.push({ id: row!.id, row: row! });
+}
 const [ada, bob, carol, dave, erin] = users as [(typeof users)[number], ...(typeof users)[number][]];
 const admin = ada.row;
 
@@ -95,8 +103,8 @@ interface ProjectSpec {
   phases: PhaseSpec[];
 }
 
-function build(spec: ProjectSpec): { projectId: number; phaseIds: number[] } {
-  const { id: projectId } = createProject(db, admin, {
+async function build(spec: ProjectSpec): Promise<{ projectId: number; phaseIds: number[] }> {
+  const { id: projectId } = await createProject(sql, admin, {
     name: spec.name,
     description: spec.description,
     colorTag: spec.color,
@@ -105,22 +113,24 @@ function build(spec: ProjectSpec): { projectId: number; phaseIds: number[] } {
     predictedEndDate: day(spec.end),
     ownerId: spec.owner?.id,
   });
-  for (const m of spec.members) addMember(db, admin, projectId, m.user.id, m.role);
+  for (const m of spec.members) await addMember(sql, admin, projectId, m.user.id, m.role);
 
   const phaseIds: number[] = [];
-  spec.phases.forEach((p, i) => {
-    // The project starts with a "General" phase: reuse it for the first phase.
-    const existing = db.prepare("SELECT id FROM project_phases WHERE project_id = ? ORDER BY order_index LIMIT 1").pluck().get(projectId) as number;
+  for (const [i, p] of spec.phases.entries()) {
     let id: number;
     if (i === 0) {
-      id = existing;
-      db.prepare("UPDATE project_phases SET name = ? WHERE id = ?").run(p.name, id);
+      // The project starts with a "General" phase: reuse it for the first phase.
+      const [general] = await sql<{ id: number }[]>`
+        UPDATE project_phases SET name = ${p.name}
+        WHERE id = (SELECT id FROM project_phases WHERE project_id = ${projectId} ORDER BY order_index LIMIT 1)
+        RETURNING id`;
+      id = general!.id;
     } else {
-      id = createPhase(db, admin, projectId, { name: p.name }).id;
+      id = (await createPhase(sql, admin, projectId, { name: p.name })).id;
     }
     phaseIds.push(id);
     for (const t of p.tasks) {
-      const parent = createTask(db, admin, projectId, {
+      const parent = await createTask(sql, admin, projectId, {
         phaseId: id,
         title: t.title,
         description: t.description ?? "",
@@ -128,9 +138,9 @@ function build(spec: ProjectSpec): { projectId: number; phaseIds: number[] } {
         status: t.status ?? "todo",
         reminderAt: t.status === "done" ? null : `${day(t.due)}T09:00`,
       });
-      if (t.pinned) updateTask(db, admin, parent.task.id, { isPinned: true });
+      if (t.pinned) await updateTask(sql, admin, parent.task.id, { isPinned: true });
       for (const st of t.subtasks ?? []) {
-        createTask(db, admin, projectId, {
+        await createTask(sql, admin, projectId, {
           phaseId: id,
           parentId: parent.task.id,
           title: st.title,
@@ -141,19 +151,18 @@ function build(spec: ProjectSpec): { projectId: number; phaseIds: number[] } {
     }
     // A phase has its own dates: here they span its tasks.
     if (p.tasks.length > 0) {
-      db.prepare("UPDATE project_phases SET start_date = ?, end_date = ? WHERE id = ?").run(
-        day(Math.min(...p.tasks.map((t) => t.start))),
-        day(Math.max(...p.tasks.map((t) => t.due))),
-        id,
-      );
+      await sql`
+        UPDATE project_phases
+        SET start_date = ${day(Math.min(...p.tasks.map((t) => t.start)))}, end_date = ${day(Math.max(...p.tasks.map((t) => t.due)))}
+        WHERE id = ${id}`;
     }
-  });
+  }
   // Chain consecutive phases (finish -> start), after the tasks so no dates are pushed.
-  for (let i = 1; i < phaseIds.length; i++) addPhaseDependency(db, admin, phaseIds[i]!, { predecessorId: phaseIds[i - 1]! });
+  for (let i = 1; i < phaseIds.length; i++) await addPhaseDependency(sql, admin, phaseIds[i]!, { predecessorId: phaseIds[i - 1]! });
   return { projectId, phaseIds };
 }
 
-const apollo = build({
+const apollo = await build({
   name: "Apollo website relaunch",
   description: "Redesign and relaunch of the marketing website.",
   color: "#6366f1",
@@ -210,7 +219,7 @@ const apollo = build({
   ],
 });
 
-const beacon = build({
+const beacon = await build({
   name: "Beacon mobile app",
   description: "First release of the customer mobile app.",
   color: "#10b981",
@@ -252,7 +261,7 @@ const beacon = build({
   ],
 });
 
-const helios = build({
+const helios = await build({
   name: "Helios data platform",
   description: "Consolidate reporting into one warehouse.",
   color: "#f59e0b",
@@ -280,7 +289,7 @@ const helios = build({
   ],
 });
 
-const archive = build({
+const archive = await build({
   name: "Intranet clean-up",
   description: "Finished last month: kept for reference.",
   color: "#94a3b8",
@@ -300,11 +309,11 @@ const archive = build({
     },
   ],
 });
-db.prepare("UPDATE projects SET status = 'completed', actual_end_date = ? WHERE id = ?").run(day(-25), archive.projectId);
+await sql`UPDATE projects SET status = 'completed', actual_end_date = ${day(-25)} WHERE id = ${archive.projectId}`;
 
 // Project-level link: Helios waits for Beacon's Beta to wind down.
 try {
-  addDependency(db, admin, helios.projectId, { predecessorId: beacon.projectId });
+  await addDependency(sql, admin, helios.projectId, { predecessorId: beacon.projectId });
 } catch {
   // Dates already allow it or the engine pushed nothing: the link is optional sample data.
 }
@@ -313,17 +322,17 @@ try {
 // Project subscribers are told about a project without being members; a task can add a
 // subscriber of its own or exclude an inherited one. The owner can't also subscribe.
 
-const taskId = (projectId: number, title: string) =>
-  db.prepare("SELECT id FROM tasks WHERE project_id = ? AND title = ?").pluck().get(projectId, title) as number;
+const taskId = async (projectId: number, title: string) =>
+  (await sql<{ id: number }[]>`SELECT id FROM tasks WHERE project_id = ${projectId} AND title = ${title}`)[0]!.id;
 
-setProjectSubscriber(db, admin, apollo.projectId, { userId: erin.id, role: "cc" });
-setProjectSubscriber(db, admin, apollo.projectId, { userId: bob.id, role: "reviewer" });
-setProjectSubscriber(db, admin, beacon.projectId, { userId: ada.id, role: "approver" });
-setProjectSubscriber(db, admin, beacon.projectId, { userId: bob.id, role: "notify" });
-setProjectSubscriber(db, admin, helios.projectId, { userId: ada.id, role: "approver" });
+await setProjectSubscriber(sql, admin, apollo.projectId, { userId: erin.id, role: "cc" });
+await setProjectSubscriber(sql, admin, apollo.projectId, { userId: bob.id, role: "reviewer" });
+await setProjectSubscriber(sql, admin, beacon.projectId, { userId: ada.id, role: "approver" });
+await setProjectSubscriber(sql, admin, beacon.projectId, { userId: bob.id, role: "notify" });
+await setProjectSubscriber(sql, admin, helios.projectId, { userId: ada.id, role: "approver" });
 // Overrides: Carol must approve the design review, and Erin is dropped from the brief.
-setTaskSubscriber(db, admin, taskId(apollo.projectId, "Design review with stakeholders"), { userId: carol.id, isExcluded: false, role: "approver" });
-setTaskSubscriber(db, admin, taskId(apollo.projectId, "Write the brief"), { userId: erin.id, isExcluded: true });
+await setTaskSubscriber(sql, admin, await taskId(apollo.projectId, "Design review with stakeholders"), { userId: carol.id, isExcluded: false, role: "approver" });
+await setTaskSubscriber(sql, admin, await taskId(apollo.projectId, "Write the brief"), { userId: erin.id, isExcluded: true });
 
 // ---- Shared backlog ----
 // Unscheduled tasks anyone can pick up; some have no owner.
@@ -332,18 +341,23 @@ for (const task of [
   { title: "Write the Q3 retro notes", ownerId: ada.id },
   { title: "Check the analytics dashboard", ownerId: carol.id },
   { title: "Small fixes that never made a phase", ownerId: null },
-]) createBacklogTask(db, admin, task);
+
+]) {
+  await createBacklogTask(sql, admin, task);
+}
 
 // ---- Notifications ----
 // Tasks whose reminder has passed (e.g. "Write the brief") notify their owner, as the reminder job would.
-runReminderCheck(db);
+await runReminderCheck(sql);
 
 // ---- Summary ----
 
-const count = (table: string) => db.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get() as number;
-console.log(`Created ${path}`);
-console.log(`  ${count("users")} users, ${count("projects")} projects, ${count("project_phases")} phases, ${count("tasks")} tasks`);
-console.log(`  ${count("subscribers")} project subscribers, ${count("task_subscribers")} task overrides, ${count("notifications")} notifications`);
+const count = async (table: string) => (await sql<{ n: number }[]>`SELECT COUNT(*) AS n FROM ${sql(table)}`)[0]!.n;
+console.log(`Seeded ${redact(url)}`);
+console.log(`  ${await count("users")} users, ${await count("projects")} projects, ${await count("project_phases")} phases, ${await count("tasks")} tasks`);
+console.log(
+  `  ${await count("subscribers")} project subscribers, ${await count("task_subscribers")} task overrides, ${await count("notifications")} notifications`,
+);
 console.log(`  Sign in with any of: ${people.map((p) => p.email).join(", ")}`);
 console.log(`  Password for all: ${PASSWORD}`);
-db.close();
+await sql.end();

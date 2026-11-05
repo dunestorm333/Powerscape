@@ -20,20 +20,15 @@ const find = (cookie: string, q: string) => get<SearchResultsDTO>(cookie, `/api/
 async function phaseOf(projectId: number) {
   return ((await get<PhaseListDTO>(ctx.admin, `/api/projects/${projectId}/phases`)).phases[0]!).id;
 }
-function addTask(projectId: number, phaseId: number, owner: number, title: string, status: string, reminder: string | null, parent?: number) {
-  return Number(
-    ctx.db
-      .prepare(
-        `INSERT INTO tasks (project_id, phase_id, owner_id, title, status, reminder_at, parent_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(projectId, phaseId, owner, title, status, reminder, parent ?? null).lastInsertRowid,
-  );
+async function addTask(projectId: number, phaseId: number, owner: number, title: string, status: string, reminder: string | null, parent?: number) {
+  const [row] = await ctx.db<{ id: number }[]>`
+    INSERT INTO tasks (project_id, phase_id, owner_id, title, status, reminder_at, parent_id)
+    VALUES (${projectId}, ${phaseId}, ${owner}, ${title}, ${status}, ${reminder}, ${parent ?? null}) RETURNING id`;
+  return row!.id;
 }
 const member = (projectId: number, userId: number) =>
-  ctx.db.prepare("INSERT INTO project_members (project_id, user_id, role) VALUES (?, ?, 'viewer')").run(projectId, userId);
-const tag = (name: string) =>
-  ctx.db.prepare("INSERT INTO tags (name, color) VALUES (?, '#112233')").run(name);
+  ctx.db`INSERT INTO project_members (project_id, user_id, role) VALUES (${projectId}, ${userId}, 'viewer')`;
+const tag = (name: string) => ctx.db`INSERT INTO tags (name, color) VALUES (${name}, '#112233')`;
 
 beforeEach(async () => {
   ctx = await setup();
@@ -44,10 +39,10 @@ beforeEach(async () => {
   beta = await createProject(ctx, ctx.admin, "Beta", "2030-01-07", "2030-03-29");
   gamma = await createProject(ctx, ctx.admin, "Gamma", "2030-01-07", "2030-03-29");
   [alphaPhase, betaPhase, gammaPhase] = [await phaseOf(alpha), await phaseOf(beta), await phaseOf(gamma)];
-  member(alpha, ann.id);
-  member(alpha, bob.id);
-  member(beta, ann.id);
-  member(gamma, cy.id);
+  await member(alpha, ann.id);
+  await member(alpha, bob.id);
+  await member(beta, ann.id);
+  await member(gamma, cy.id);
 });
 afterEach(async () => {
   await ctx.app.close();
@@ -60,13 +55,13 @@ describe("team overview", () => {
   });
 
   it("counts open, done and overdue (reminder reached) per user, with sub-tasks, and lists idle users", async () => {
-    const parent = addTask(alpha, alphaPhase, ann.id, "p", "todo", FUTURE);
-    addTask(alpha, alphaPhase, ann.id, "sub", "in_progress", null, parent); // open; sub-tasks have no reminder
-    addTask(alpha, alphaPhase, ann.id, "late", "todo", PAST); // open + overdue
-    addTask(alpha, alphaPhase, ann.id, "none", "todo", null); // no reminder is never overdue
-    addTask(alpha, alphaPhase, ann.id, "d", "done", PAST); // done is never overdue
-    addTask(beta, betaPhase, ann.id, "b1", "review", FUTURE);
-    addTask(alpha, alphaPhase, bob.id, "x", "todo", FUTURE);
+    const parent = await addTask(alpha, alphaPhase, ann.id, "p", "todo", FUTURE);
+    await addTask(alpha, alphaPhase, ann.id, "sub", "in_progress", null, parent); // open; sub-tasks have no reminder
+    await addTask(alpha, alphaPhase, ann.id, "late", "todo", PAST); // open + overdue
+    await addTask(alpha, alphaPhase, ann.id, "none", "todo", null); // no reminder is never overdue
+    await addTask(alpha, alphaPhase, ann.id, "d", "done", PAST); // done is never overdue
+    await addTask(beta, betaPhase, ann.id, "b1", "review", FUTURE);
+    await addTask(alpha, alphaPhase, bob.id, "x", "todo", FUTURE);
     const { users } = await overview();
     const a = users.find((u) => u.userId === ann.id)!;
     expect(a).toMatchObject({ displayName: "ann", openTasks: 5, doneTasks: 1, overdueTasks: 1 });
@@ -82,24 +77,24 @@ describe("team overview", () => {
   it("treats a reminder later today or tomorrow as not overdue, and one earlier today as overdue", async () => {
     const now = workspaceNow();
     // Offsets of a day keep this clear of the minute boundary.
-    addTask(alpha, alphaPhase, ann.id, "tomorrow", "todo", `${addDays(workspaceToday(), 1)}T00:00`);
-    addTask(alpha, alphaPhase, ann.id, "yesterday", "todo", `${addDays(workspaceToday(), -1)}T23:59`);
+    await addTask(alpha, alphaPhase, ann.id, "tomorrow", "todo", `${addDays(workspaceToday(), 1)}T00:00`);
+    await addTask(alpha, alphaPhase, ann.id, "yesterday", "todo", `${addDays(workspaceToday(), -1)}T23:59`);
     const a = (await overview()).users.find((u) => u.userId === ann.id)!;
     expect(a.overdueTasks).toBe(1);
     expect(now.length).toBe(16);
   });
 
   it("breaks project ties by name", async () => {
-    addTask(beta, betaPhase, ann.id, "b", "todo", FUTURE);
-    addTask(alpha, alphaPhase, ann.id, "a", "todo", FUTURE);
+    await addTask(beta, betaPhase, ann.id, "b", "todo", FUTURE);
+    await addTask(alpha, alphaPhase, ann.id, "a", "todo", FUTURE);
     const a = (await overview()).users.find((u) => u.userId === ann.id)!;
     expect(a.openByProject.map((p) => p.projectName)).toEqual(["Alpha", "Beta"]);
   });
 
   it("only counts projects the viewer can access; admins see all", async () => {
-    addTask(alpha, alphaPhase, ann.id, "a", "todo", FUTURE);
-    addTask(beta, betaPhase, ann.id, "b", "todo", FUTURE);
-    addTask(gamma, gammaPhase, cy.id, "g", "todo", FUTURE);
+    await addTask(alpha, alphaPhase, ann.id, "a", "todo", FUTURE);
+    await addTask(beta, betaPhase, ann.id, "b", "todo", FUTURE);
+    await addTask(gamma, gammaPhase, cy.id, "g", "todo", FUTURE);
     const bobView = (await overview(bob.cookie)).users;
     expect(bobView.find((u) => u.userId === ann.id)).toMatchObject({ openTasks: 1 });
     expect(bobView.find((u) => u.userId === cy.id)).toMatchObject({ openTasks: 0 });
@@ -109,16 +104,16 @@ describe("team overview", () => {
   });
 
   it("counts subscribers' projects as accessible", async () => {
-    addTask(gamma, gammaPhase, cy.id, "g", "todo", FUTURE);
-    ctx.db.prepare("INSERT INTO subscribers (project_id, user_id, subscriber_role) VALUES (?, ?, 'reviewer')").run(gamma, bob.id);
+    await addTask(gamma, gammaPhase, cy.id, "g", "todo", FUTURE);
+    await ctx.db.unsafe("INSERT INTO subscribers (project_id, user_id, subscriber_role) VALUES ($1, $2, 'reviewer')", [gamma, bob.id]);
     expect((await overview(bob.cookie)).users.find((u) => u.userId === cy.id)).toMatchObject({ openTasks: 1 });
   });
 
   it("omits deactivated users and archived projects", async () => {
-    addTask(alpha, alphaPhase, bob.id, "a", "todo", FUTURE);
-    addTask(beta, betaPhase, ann.id, "b", "todo", FUTURE);
-    ctx.db.prepare("UPDATE users SET is_active = 0 WHERE id = ?").run(bob.id);
-    ctx.db.prepare("UPDATE projects SET status = 'archived' WHERE id = ?").run(beta);
+    await addTask(alpha, alphaPhase, bob.id, "a", "todo", FUTURE);
+    await addTask(beta, betaPhase, ann.id, "b", "todo", FUTURE);
+    await ctx.db.unsafe("UPDATE users SET is_active = false WHERE id = $1", [bob.id]);
+    await ctx.db.unsafe("UPDATE projects SET status = 'archived' WHERE id = $1", [beta]);
     const { users } = await overview();
     expect(users.find((u) => u.userId === bob.id)).toBeUndefined();
     expect(users.find((u) => u.userId === ann.id)).toMatchObject({ openTasks: 0, openByProject: [] });
@@ -127,7 +122,7 @@ describe("team overview", () => {
 
 describe("search", () => {
   it("returns empty groups for blank queries", async () => {
-    addTask(alpha, alphaPhase, ann.id, "Alpha thing", "todo", FUTURE);
+    await addTask(alpha, alphaPhase, ann.id, "Alpha thing", "todo", FUTURE);
     const empty = { tasks: [], tags: [], projects: [], phases: [], members: [] };
     expect(await find(ctx.admin, "")).toEqual(empty);
     expect(await find(ctx.admin, "   ")).toEqual(empty);
@@ -135,8 +130,8 @@ describe("search", () => {
   });
 
   it("matches each group case-insensitively and trims the query", async () => {
-    const t = addTask(alpha, alphaPhase, ann.id, "Write ALPHA docs", "review", FUTURE);
-    tag("Alphabet");
+    const t = await addTask(alpha, alphaPhase, ann.id, "Write ALPHA docs", "review", FUTURE);
+    await tag("Alphabet");
     const res = await find(ann.cookie, "  alph ");
     expect(res.tasks).toEqual([
       {
@@ -162,11 +157,11 @@ describe("search", () => {
   });
 
   it("escapes LIKE wildcards", async () => {
-    addTask(alpha, alphaPhase, ann.id, "100% done", "todo", FUTURE);
-    addTask(alpha, alphaPhase, ann.id, "plain", "todo", FUTURE);
-    addTask(alpha, alphaPhase, ann.id, "a_b", "todo", FUTURE);
-    addTask(alpha, alphaPhase, ann.id, "axb", "todo", FUTURE);
-    addTask(alpha, alphaPhase, ann.id, "back\\slash", "todo", FUTURE);
+    await addTask(alpha, alphaPhase, ann.id, "100% done", "todo", FUTURE);
+    await addTask(alpha, alphaPhase, ann.id, "plain", "todo", FUTURE);
+    await addTask(alpha, alphaPhase, ann.id, "a_b", "todo", FUTURE);
+    await addTask(alpha, alphaPhase, ann.id, "axb", "todo", FUTURE);
+    await addTask(alpha, alphaPhase, ann.id, "back\\slash", "todo", FUTURE);
     const titles = async (q: string) => (await find(ann.cookie, q)).tasks.map((t) => t.title);
     expect(await titles("%")).toEqual(["100% done"]);
     expect(await titles("_")).toEqual(["a_b"]);
@@ -175,8 +170,8 @@ describe("search", () => {
   });
 
   it("limits to 8 per group, prefix matches first then alphabetical", async () => {
-    for (const n of ["zeta fix", "Fix one", "alpha fix", "fix two", "b fix"]) addTask(alpha, alphaPhase, ann.id, n, "todo", FUTURE);
-    for (let i = 0; i < 6; i++) addTask(alpha, alphaPhase, ann.id, `m fix ${i}`, "todo", FUTURE);
+    for (const n of ["zeta fix", "Fix one", "alpha fix", "fix two", "b fix"]) await addTask(alpha, alphaPhase, ann.id, n, "todo", FUTURE);
+    for (let i = 0; i < 6; i++) await addTask(alpha, alphaPhase, ann.id, `m fix ${i}`, "todo", FUTURE);
     const { tasks } = await find(ann.cookie, "fix");
     expect(tasks).toHaveLength(8);
     expect(tasks.slice(0, 2).map((t) => t.title)).toEqual(["Fix one", "fix two"]);
@@ -184,20 +179,20 @@ describe("search", () => {
   });
 
   it("hides inaccessible projects and archived projects", async () => {
-    addTask(gamma, gammaPhase, cy.id, "secret gamma task", "todo", FUTURE);
-    addTask(beta, betaPhase, ann.id, "beta task", "todo", FUTURE);
+    await addTask(gamma, gammaPhase, cy.id, "secret gamma task", "todo", FUTURE);
+    await addTask(beta, betaPhase, ann.id, "beta task", "todo", FUTURE);
     expect((await find(ann.cookie, "gamma")).tasks).toEqual([]);
     expect((await find(ann.cookie, "gamma")).projects).toEqual([]);
     expect((await find(ann.cookie, "gamma")).phases).toEqual([]);
     expect((await find(cy.cookie, "gamma")).projects).toHaveLength(1);
     expect((await find(ctx.admin, "gamma")).tasks).toHaveLength(1);
-    ctx.db.prepare("UPDATE projects SET status = 'archived' WHERE id = ?").run(beta);
+    await ctx.db.unsafe("UPDATE projects SET status = 'archived' WHERE id = $1", [beta]);
     expect((await find(ann.cookie, "beta")).tasks).toEqual([]);
     expect((await find(ann.cookie, "beta")).projects).toEqual([]);
   });
 
   it("shows tags to everyone", async () => {
-    tag("urgent");
+    await tag("urgent");
     expect((await find(cy.cookie, "URG")).tags).toHaveLength(1);
   });
 });

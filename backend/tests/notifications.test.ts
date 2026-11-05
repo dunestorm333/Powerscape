@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { NotificationDTO, NotificationListDTO, PhaseDTO, PhaseListDTO } from "@powerscape/shared";
-import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
+import { as, column, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
 import type { UserRow } from "../src/services/authService.js";
 import { dryRun } from "../src/services/phaseSchedule.js";
 import { updateTask, type TaskResultDTO } from "../src/services/taskService.js";
@@ -32,9 +32,9 @@ async function inbox(user: U, query = ""): Promise<NotificationListDTO> {
   return res.json() as NotificationListDTO;
 }
 const types = async (user: U) => (await inbox(user)).notifications.map((n) => [n.type, n.entityType, n.entityId]);
-const allRows = () => ctx.db.prepare("SELECT COUNT(*) FROM notifications").pluck().get() as number;
-const adminRow = () => ctx.db.prepare("SELECT * FROM users WHERE email = 'admin@example.com'").get() as UserRow;
-const adminId = () => adminRow().id;
+const allRows = () => value<number>(ctx.db`SELECT COUNT(*) FROM notifications`);
+const adminRow = async () => (await ctx.db<UserRow[]>`SELECT * FROM users WHERE email = 'admin@example.com'`)[0]!;
+const adminId = async () => (await adminRow()).id;
 
 beforeEach(async () => {
   ctx = await setup();
@@ -67,7 +67,7 @@ describe("project milestone notifications", () => {
     ]);
     expect(await types(editor)).toEqual([["project_completed", "project", pid]]);
     // Owners/members who aren't subscribers aren't told about project milestones.
-    expect((await inbox({ cookie: ctx.admin, id: adminId() })).notifications).toEqual([]);
+    expect((await inbox({ cookie: ctx.admin, id: await adminId() })).notifications).toEqual([]);
   });
 
   it("resuming from on hold or reopening isn't 'started'", async () => {
@@ -88,7 +88,7 @@ describe("project milestone notifications", () => {
 
     // A preview writes nothing.
     await req("POST", `/api/projects/${pid}/move/preview`, ctx.admin, { startDate: "2030-01-21", predictedEndDate: "2030-04-12" });
-    expect(allRows()).toBe(0);
+    expect(await allRows()).toBe(0);
 
     const moved = await req("POST", `/api/projects/${pid}/move`, ctx.admin, { startDate: "2030-01-21", predictedEndDate: "2030-04-12" });
     expect(moved.statusCode).toBe(200);
@@ -138,14 +138,14 @@ describe("phase unblocked ('you can start') notifications", () => {
     await mkTask(B, { ownerId: editor.id });
     await mkTask(B, { ownerId: editor.id });
     await mkTask(B, { ownerId: sam.id });
-    await mkTask(B, { ownerId: adminId() });
+    await mkTask(B, { ownerId: await adminId() });
     await req("POST", `/api/phases/${B}/dependencies`, ctx.admin, { predecessorId: A });
 
     const done = (await req("PATCH", `/api/tasks/${a1.id}`, ctx.admin, { status: "done" })).json() as TaskResultDTO;
     expect(await types(editor)).toEqual([["phase_unblocked", "phase", B]]);
     expect(await types(sam)).toEqual([["phase_unblocked", "phase", B]]);
     // The person who completed the predecessor isn't notified about their own action.
-    expect(await types({ cookie: ctx.admin, id: adminId() })).toEqual([]);
+    expect(await types({ cookie: ctx.admin, id: await adminId() })).toEqual([]);
     expect((await inbox(editor)).notifications[0]!.payload).toEqual({
       projectId: pid,
       projectName: "Alpha",
@@ -157,7 +157,7 @@ describe("phase unblocked ('you can start') notifications", () => {
     // Undo re-blocks; redo restores the earlier unblocking: neither notifies.
     const undone = await undo(done.batchId);
     await undo(undone);
-    expect(allRows()).toBe(2);
+    expect(await allRows()).toBe(2);
 
     // Re-blocking and unblocking again by a forward action is a new event.
     await req("PATCH", `/api/tasks/${a1.id}`, ctx.admin, { status: "in_progress" });
@@ -169,9 +169,10 @@ describe("phase unblocked ('you can start') notifications", () => {
     const a1 = await mkTask(A);
     await mkTask(B, { ownerId: editor.id });
     await req("POST", `/api/phases/${B}/dependencies`, ctx.admin, { predecessorId: A });
-    const preview = dryRun(ctx.db, () => updateTask(ctx.db, adminRow(), a1.id, { status: "done" }));
+    const admin = await adminRow();
+    const preview = await dryRun(ctx.db, (tx) => updateTask(tx, admin, a1.id, { status: "done" }));
     expect(preview.phases.find((p) => p.id === B)).toMatchObject({ isBlocked: false });
-    expect(allRows()).toBe(0);
+    expect(await allRows()).toBe(0);
     expect((await req("GET", `/api/tasks/${a1.id}`)).json()).toMatchObject({ status: "todo" });
   });
 
@@ -183,7 +184,7 @@ describe("phase unblocked ('you can start') notifications", () => {
     expect(((await req("GET", `/api/projects/${pid}/phases`)).json() as PhaseListDTO).phases.find((p) => p.id === B)).toMatchObject({
       isBlocked: false,
     });
-    expect(allRows()).toBe(0);
+    expect(await allRows()).toBe(0);
   });
 
   it("removing the blocking link (a forward action) notifies", async () => {
@@ -200,11 +201,12 @@ describe("phase unblocked ('you can start') notifications", () => {
 describe("notification endpoints", () => {
   async function seed() {
     // Three notifications for sam and one for tia, written directly.
-    const ins = ctx.db.prepare("INSERT INTO notifications (user_id, type, entity_type, entity_id, payload) VALUES (?, ?, 'project', ?, '{}')");
-    ins.run(sam.id, "project_started", pid);
-    ins.run(tia.id, "project_started", pid);
-    ins.run(sam.id, "project_delayed", pid);
-    ins.run(sam.id, "project_completed", pid);
+    const ins = (userId: number, type: string) =>
+      ctx.db`INSERT INTO notifications (user_id, type, entity_type, entity_id) VALUES (${userId}, ${type}, 'project', ${pid})`;
+    await ins(sam.id, "project_started");
+    await ins(tia.id, "project_started");
+    await ins(sam.id, "project_delayed");
+    await ins(sam.id, "project_completed");
   }
 
   it("lists only the caller's notifications, newest first, with unread filter and pagination", async () => {
@@ -256,6 +258,6 @@ describe("notification endpoints", () => {
     await addSubscriber(pid, tia.id);
     expect((await req("PATCH", `/api/users/${tia.id}`, ctx.admin, { isActive: false })).statusCode).toBe(200);
     await req("PATCH", `/api/projects/${pid}`, ctx.admin, { status: "active" });
-    expect(ctx.db.prepare("SELECT user_id FROM notifications").pluck().all()).toEqual([sam.id]);
+    expect(await column(ctx.db.unsafe("SELECT user_id FROM notifications"))).toEqual([sam.id]);
   });
 });

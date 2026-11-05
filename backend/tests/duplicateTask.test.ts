@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PhaseListDTO, ProjectDetailDTO, TaskDTO } from "@powerscape/shared";
-import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
+import { as, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
 
 type User = { cookie: string; id: number };
 type Dup = { task: TaskDTO; batchId: string };
@@ -137,10 +137,10 @@ describe("POST /api/tasks/:id/duplicate", () => {
 
   it("arms the copy's reminder afresh and leaves the phase dates alone", async () => {
     const t = await mk({ reminderAt: "2030-01-12T09:00" });
-    ctx.db.prepare("UPDATE tasks SET reminder_sent_for = reminder_at WHERE id = ?").run(t.id);
+    await ctx.db.unsafe("UPDATE tasks SET reminder_sent_for = reminder_at WHERE id = $1", [t.id]);
     const before = (await phases(pid)).phases[0]!;
     const { task } = (await dup(t.id)).json() as Dup;
-    expect(ctx.db.prepare("SELECT reminder_sent_for FROM tasks WHERE id = ?").pluck().get(task.id)).toBeNull();
+    expect(await value(ctx.db.unsafe("SELECT reminder_sent_for FROM tasks WHERE id = $1", [task.id]))).toBeNull();
     expect((await phases(pid)).phases[0]).toMatchObject({ startDate: before.startDate, endDate: before.endDate });
   });
 
@@ -153,14 +153,14 @@ describe("POST /api/tasks/:id/duplicate", () => {
     await as(ctx, ctx.admin, { method: "PUT", url: `/api/tasks/${a.id}/tags`, payload: { tagIds: [tag.id] } });
     const { batchId } = (await dup(a.id)).json() as Dup;
     expect((await phases(pid)).tasks).toHaveLength(7);
-    expect(ctx.db.prepare("SELECT COUNT(*) FROM audit_log WHERE batch_id = ?").pluck().get(batchId)).toBe(5);
+    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM audit_log WHERE batch_id = $1", [batchId]))).toBe(5);
     const res = await undo(batchId);
     expect(res.statusCode).toBe(200);
     const after = (await phases(pid)).tasks;
     expect(after).toHaveLength(4);
     expect(await titles()).toEqual(["A", "B"]);
     expect(after.filter((t) => t.parentId === null).map((t) => t.orderIndex).sort()).toEqual([0, 1]);
-    expect(ctx.db.prepare("SELECT COUNT(*) FROM task_tags").pluck().get()).toBe(1);
+    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM task_tags"))).toBe(1);
     // Undoing the undo (redo) brings the copy back with its tags.
     const redo = await undo((res.json() as { batchId: string }).batchId);
     expect(redo.statusCode).toBe(200);

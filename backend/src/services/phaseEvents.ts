@@ -1,4 +1,4 @@
-import type { DB } from "../db/sqlite.js";
+import type { DB } from "../db/postgres.js";
 import { notify } from "./notificationService.js";
 
 /**
@@ -11,19 +11,22 @@ import { notify } from "./notificationService.js";
  * with that change. It is not called for undo/redo or during dry-run previews
  * (phaseSchedule.ts reconcileBlocking). In-app rows only: no external side effects from here.
  */
-export function phasesUnblocked(db: DB, projectId: number, phaseIds: readonly number[], batchId: string, actorId: number): void {
-  const projectName = db.prepare("SELECT name FROM projects WHERE id = ?").pluck().get(projectId) as string;
+export async function phasesUnblocked(db: DB, projectId: number, phaseIds: readonly number[], batchId: string, actorId: number): Promise<void> {
+  const [project] = await db<{ name: string }[]>`SELECT name FROM projects WHERE id = ${projectId}`;
   for (const phaseId of phaseIds) {
-    const phaseName = db.prepare("SELECT name FROM project_phases WHERE id = ?").pluck().get(phaseId) as string;
+    const [phase] = await db<{ name: string }[]>`SELECT name FROM project_phases WHERE id = ${phaseId}`;
     // Owners of the work that can now start; finished tasks have nothing left to start.
-    const owners = db
-      .prepare("SELECT DISTINCT owner_id FROM tasks WHERE phase_id = ? AND status <> 'done' AND owner_id IS NOT NULL ORDER BY 1")
-      .pluck()
-      .all(phaseId) as number[];
-    notify(
+    const owners = await db<{ owner_id: number }[]>`
+      SELECT DISTINCT owner_id FROM tasks WHERE phase_id = ${phaseId} AND status <> 'done' AND owner_id IS NOT NULL ORDER BY 1`;
+    await notify(
       db,
-      owners,
-      { type: "phase_unblocked", entityType: "phase", entityId: phaseId, payload: { projectId, projectName, phaseId, phaseName, batchId } },
+      owners.map((o) => o.owner_id),
+      {
+        type: "phase_unblocked",
+        entityType: "phase",
+        entityId: phaseId,
+        payload: { projectId, projectName: project!.name, phaseId, phaseName: phase!.name, batchId },
+      },
       { exceptUserId: actorId },
     );
   }

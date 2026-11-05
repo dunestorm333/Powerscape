@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import type { DB } from "../db/sqlite.js";
+import type { DB } from "../db/postgres.js";
 import { badRequest } from "../errors.js";
 import { requireUser } from "../middleware/auth.js";
 import {
@@ -24,7 +24,7 @@ export function subscriberRoutes(app: FastifyInstance, { db }: { db: DB }): void
   );
 
   app.post<{ Params: { id: string } }>("/api/projects/:id/subscribers", async (req, reply) => {
-    const result = setProjectSubscriber(db, requireUser(req), parseId(req.params.id), req.body);
+    const result = await setProjectSubscriber(db, requireUser(req), parseId(req.params.id), req.body);
     if (result.batchId) reply.code(201);
     return result;
   });
@@ -38,7 +38,7 @@ export function subscriberRoutes(app: FastifyInstance, { db }: { db: DB }): void
   );
 
   app.post<{ Params: { taskId: string } }>("/api/tasks/:taskId/subscribers", async (req, reply) => {
-    const result = setTaskSubscriber(db, requireUser(req), parseId(req.params.taskId), req.body);
+    const result = await setTaskSubscriber(db, requireUser(req), parseId(req.params.taskId), req.body);
     if (result.batchId) reply.code(201);
     return result;
   });

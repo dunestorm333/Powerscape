@@ -7,7 +7,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastif
 import { ZodError } from "zod";
 import type { ApiErrorDTO } from "@powerscape/shared";
 import type { Config } from "./config.js";
-import type { DB } from "./db/sqlite.js";
+import type { Sql } from "./db/postgres.js";
 import { HttpError } from "./errors.js";
 import { registerAuth } from "./middleware/auth.js";
 import { authRoutes } from "./routes/auth.js";
@@ -24,13 +24,16 @@ import { setWorkspaceTimezone } from "./services/workspaceTime.js";
 
 declare module "fastify" {
   interface FastifyInstance {
-    stopOnClose: (() => void)[];
+    stopOnClose: (() => void | Promise<void>)[];
   }
 }
 
+/** SQLSTATEs for input Postgres rejects: invalid text representation, out of range, invalid datetime. */
+const INVALID_INPUT = new Set(["22P02", "22003", "22007", "22008"]);
+
 export async function buildApp(
   config: Config,
-  db: DB,
+  db: Sql,
   logger: FastifyServerOptions["logger"] = false,
 ): Promise<FastifyInstance> {
   setWorkspaceTimezone(config.workspaceTimezone);
@@ -38,9 +41,9 @@ export async function buildApp(
 
   // Background jobs register their stop functions here (hooks can't be added once the app is
   // ready); they run when the server closes, before the caller closes the database.
-  app.decorate("stopOnClose", [] as (() => void)[]);
+  app.decorate("stopOnClose", [] as (() => void | Promise<void>)[]);
   app.addHook("onClose", async () => {
-    for (const stop of app.stopOnClose) stop();
+    for (const stop of app.stopOnClose) await stop();
   });
 
   await app.register(cookie, { secret: config.sessionSecret });
@@ -55,6 +58,10 @@ export async function buildApp(
     } else if (err instanceof HttpError) {
       status = err.statusCode;
       body = { error: err.message, details: err.details };
+    } else if (INVALID_INPUT.has((err as { code?: string }).code ?? "")) {
+      // A value Postgres can't take (an id out of range, a malformed date): the request is at fault.
+      status = 400;
+      body = { error: "Invalid request" };
     } else if (typeof (err as { statusCode?: unknown }).statusCode === "number") {
       status = (err as { statusCode: number }).statusCode;
       body = { error: status >= 500 ? "Something went wrong" : (err as Error).message };
@@ -66,7 +73,7 @@ export async function buildApp(
   registerAuth(app, { config, db });
 
   app.get("/api/health", async () => {
-    db.prepare("SELECT 1").get();
+    await db`SELECT 1`;
     return { status: "ok" };
   });
 

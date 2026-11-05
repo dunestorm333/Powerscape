@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import type { DB } from "../db/sqlite.js";
+import type { DB } from "../db/postgres.js";
 import { requireUser } from "../middleware/auth.js";
 import type { SearchKind } from "@powerscape/shared";
 import { badRequest } from "../errors.js";

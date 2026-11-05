@@ -1,5 +1,5 @@
 import type { AuditEntryDTO } from "@powerscape/shared";
-import type { DB } from "../db/sqlite.js";
+import { json, type DB } from "../db/postgres.js";
 
 export type AuditAction =
   | "project_created"
@@ -31,8 +31,9 @@ export interface AuditRow {
   action: AuditAction;
   entity_type: string;
   entity_id: number;
-  old_values: string | null;
-  new_values: string | null;
+  /** Snapshots (jsonb): the full row before and after, or null for a create / delete. */
+  old_values: any;
+  new_values: any;
   created_at: string;
 }
 
@@ -57,7 +58,7 @@ function kindOf(action: AuditAction): Kind {
  * keeps a single row from the first old value to the last new value, so undo reverts it in one
  * step and its "unchanged since" check compares against the final state.
  */
-export function writeAudit(
+export async function writeAudit(
   db: DB,
   userId: number,
   batchId: string,
@@ -66,40 +67,26 @@ export function writeAudit(
   entityId: number,
   oldValues: unknown,
   newValues: unknown,
-): void {
+): Promise<void> {
   const actions = COALESCED[entityType];
   if (actions) {
-    const prev = db
-      .prepare("SELECT id, action FROM audit_log WHERE batch_id = ? AND entity_type = ? AND entity_id = ?")
-      .get(batchId, entityType, entityId) as Pick<AuditRow, "id" | "action"> | undefined;
+    const [prev] = await db<Pick<AuditRow, "id" | "action">[]>`
+      SELECT id, action FROM audit_log WHERE batch_id = ${batchId} AND entity_type = ${entityType} AND entity_id = ${entityId}`;
     if (prev) {
       const first = kindOf(prev.action);
       const last = kindOf(action);
       if (first === "create" && last === "delete") {
-        db.prepare("DELETE FROM audit_log WHERE id = ?").run(prev.id);
+        await db`DELETE FROM audit_log WHERE id = ${prev.id}`;
         return;
       }
       const merged: Kind = first === "create" ? "create" : last === "delete" ? "delete" : "update";
-      db.prepare("UPDATE audit_log SET action = ?, new_values = ? WHERE id = ?").run(
-        actions[merged],
-        newValues === null ? null : JSON.stringify(newValues),
-        prev.id,
-      );
+      await db`UPDATE audit_log SET action = ${actions[merged]}, new_values = ${json(db, newValues)} WHERE id = ${prev.id}`;
       return;
     }
   }
-  db.prepare(
-    `INSERT INTO audit_log (user_id, batch_id, action, entity_type, entity_id, old_values, new_values)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    userId,
-    batchId,
-    action,
-    entityType,
-    entityId,
-    oldValues === null ? null : JSON.stringify(oldValues),
-    newValues === null ? null : JSON.stringify(newValues),
-  );
+  await db`
+    INSERT INTO audit_log (user_id, batch_id, action, entity_type, entity_id, old_values, new_values)
+    VALUES (${userId}, ${batchId}, ${action}, ${entityType}, ${entityId}, ${json(db, oldValues)}, ${json(db, newValues)})`;
 }
 
 export function toAuditDTO(row: AuditRow): AuditEntryDTO {
@@ -110,16 +97,14 @@ export function toAuditDTO(row: AuditRow): AuditEntryDTO {
     action: row.action,
     entityType: row.entity_type,
     entityId: row.entity_id,
-    oldValues: row.old_values === null ? null : JSON.parse(row.old_values),
-    newValues: row.new_values === null ? null : JSON.parse(row.new_values),
+    oldValues: row.old_values,
+    newValues: row.new_values,
     createdAt: row.created_at,
   };
 }
 
-export function listAudit(db: DB, entityType: string, entityId: number): AuditEntryDTO[] {
-  return (
-    db
-      .prepare("SELECT * FROM audit_log WHERE entity_type = ? AND entity_id = ? ORDER BY id DESC LIMIT 200")
-      .all(entityType, entityId) as AuditRow[]
-  ).map(toAuditDTO);
+export async function listAudit(db: DB, entityType: string, entityId: number): Promise<AuditEntryDTO[]> {
+  const rows = await db<AuditRow[]>`
+    SELECT * FROM audit_log WHERE entity_type = ${entityType} AND entity_id = ${entityId} ORDER BY id DESC LIMIT 200`;
+  return rows.map(toAuditDTO);
 }

@@ -1,6 +1,6 @@
 # Powerscape — Project Management Roadmap App
 
-> A modern, animated, React-based project management tool with SQLite backend,
+> A modern, animated, React-based project management tool with a Postgres backend,
 > dependency-aware timeline scheduling, and Eisenhower-matrix task management.
 
 ---
@@ -21,7 +21,7 @@ forward automatically.
 | **Tasks inside projects** | Every project contains its own tasks with owners. |
 | **Eisenhower integration** | Every task is classified by urgency × importance, and each quadrant has an action. |
 | **Fluid & delightful** | Animations, micro-interactions, and sound-free joy. |
-| **Local-first data** | SQLite on disk; sync-ready architecture. |
+| **Self-hosted data** | One Postgres database you run or rent; the app itself keeps no state. |
 | **Secure access** | Local accounts + Microsoft Entra SSO. |
 
 ---
@@ -229,9 +229,9 @@ cards and in task detail.
 │                    Backend                          │
 │  Node.js + TypeScript + Fastify                     │
 │  Serves /api/* and the built frontend               │
-│  SQLite (WAL mode) via better-sqlite3               │
+│  Postgres via postgres.js (connection pool)         │
 │  Auth: local (bcrypt) + Microsoft Entra (OIDC)      │
-│  Server-side sessions stored in SQLite              │
+│  Server-side sessions stored in Postgres            │
 └─────────────────────────────────────────────────────┘
         ▲
         │ shared types + scheduler (packages/shared)
@@ -251,8 +251,8 @@ cards and in task detail.
 | Timeline rendering | **Custom SVG** | A Gantt chart is a time axis, not a node graph; full control over bars, arrows and animation. (React Flow is node-graph oriented and fights a fixed time axis.) |
 | API style | **REST** | Simple, cacheable, fits TanStack Query; no GraphQL layer needed |
 | Backend | **Node.js + Fastify** | Same language as the frontend; shared types and scheduler code |
-| Database | **SQLite** via **better-sqlite3** | Zero-config, file-based, synchronous API, built-in online backup |
-| Sessions | **Server-side sessions** in SQLite, opaque ID in an HTTP-only cookie | Revocable on logout; permissions always read fresh; no Redis needed |
+| Database | **Postgres** via **postgres.js** | Concurrent writers, so the app can run as several replicas; native types (identity, boolean, date, timestamptz, citext, jsonb); managed offerings everywhere. Write actions run as SERIALIZABLE transactions, retried on a serialization failure (Phase 6.5) |
+| Sessions | **Server-side sessions** in Postgres, opaque ID in an HTTP-only cookie | Revocable on logout; permissions always read fresh; no Redis needed |
 | Auth (local) | **bcrypt** (cost 12) + rate-limited login | Standard, secure |
 | Auth (SSO) | **Microsoft Entra ID** via OpenID Connect | Enterprise SSO |
 | Shared code | **`packages/shared`** workspace | Types, validation schemas and the auto-shift engine used by both sides |
@@ -262,7 +262,8 @@ cards and in task detail.
 The entire application ships as a **single Docker image**: Fastify serves both the
 REST API and the built frontend from the same origin. This avoids CORS, cross-origin
 cookie issues, and build-time API URL configuration. Deployable on any container
-runtime (Docker Engine, Kubernetes, Nomad, etc.) as a single replica.
+runtime (Docker Engine, Kubernetes, Nomad, etc.), as one replica or several, next to a Postgres
+database given as `DATABASE_URL`.
 
 #### Multi-Stage Dockerfile
 
@@ -281,8 +282,6 @@ RUN npm run build   # builds shared, frontend (→ frontend/dist) and backend (�
 # ---- Production dependencies ----
 FROM node:22-alpine AS deps
 WORKDIR /app
-# better-sqlite3 ships prebuilt linuxmusl binaries, so install scripts are skipped
-# and no compiler toolchain is needed.
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
 COPY frontend/package.json frontend/
@@ -304,61 +303,72 @@ COPY --from=build /app/backend/dist ./backend/dist
 COPY --from=build /app/backend/package.json ./backend/
 COPY --from=build /app/frontend/dist ./public
 
-# SQLite data directory
-RUN mkdir -p /data && chown appuser:appgroup /data
-VOLUME ["/data"]
-
 USER appuser
-ENV DATABASE_PATH=/data/powerscape.db STATIC_DIR=/app/public PORT=8080
+ENV STATIC_DIR=/app/public PORT=8080
 EXPOSE 8080
 CMD ["node", "backend/dist/server.js"]
 ```
 
 In local development the image is not used: `npm run dev` runs the Vite dev server
-with a proxy from `/api` to the Fastify process, keeping everything same-origin.
+with a proxy from `/api` to the Fastify process, keeping everything same-origin, and the API
+uses the Compose `postgres` service on `localhost:5432` (started by `npm run dev`).
 
 #### Deployment Considerations
 
 | Concern | Approach |
 |---------|----------|
-| **State persistence** | SQLite file on a named Docker volume (`sqlite-data`). The volume must be **local block storage**: WAL mode does not work on network filesystems (NFS, SMB, most RWX volumes). |
+| **State persistence** | All state is in Postgres: the Compose `postgres` service (pinned major version, named volume `postgres-data`), or a managed database. The app container is stateless. |
 | **Secrets** | Injected via environment variables at runtime (SESSION_SECRET, Entra credentials) |
-| **Health checks** | `/api/health` endpoint returning `{ status: "ok" }` after a trivial DB query |
-| **Scaling** | **Exactly one replica.** SQLite allows one writer process; scaling out requires moving to libsql/Turso or Postgres (post-MVP). |
-| **Updates** | **Stop-then-start** (Kubernetes `strategy: Recreate`), never rolling updates — two containers must never open the same database file. Expect a few seconds of downtime. |
-| **Migrations** | Run automatically at startup inside a transaction, before the server starts listening |
-| **Backups** | better-sqlite3's online `db.backup()` API, run on a schedule inside the app (e.g. nightly to `/data/backups`, keeping N copies). No `sqlite3` CLI is needed in the image. |
+| **Database connection** | `DATABASE_URL` (required in production) and `DATABASE_POOL_SIZE` (default 10 per instance). The server refuses to start, with a message saying why, if the URL is missing or the database can't be reached |
+| **Health checks** | `/api/health` endpoint returning `{ status: "ok" }` after a trivial DB query; the app waits for the database's own health check in Compose |
+| **Scaling** | **Several replicas** behind a load balancer. The reminder job and the expired-session purge run on one instance at a time (Postgres advisory locks); the login and registration rate limit is per instance |
+| **Updates** | Rolling updates are fine: instances share nothing but the database |
+| **Migrations** | Run automatically at startup, one transaction per file, under an advisory lock so replicas starting together apply each file once |
+| **Backups** | Postgres's job: `pg_dump` / `pg_restore` (see the README), or the hosting provider's managed backups. The app has no backup schedule of its own |
 | **Resource limits** | 512 MB RAM + 1 CPU core (sensible default) |
 
 #### docker-compose.yml
 
 ```yaml
 services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      - POSTGRES_USER=powerscape
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-powerscape}
+      - POSTGRES_DB=powerscape
+    ports:
+      - "127.0.0.1:5432:5432" # for npm run dev and the seed script
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U powerscape -d powerscape"]
+
   app:
     build: .
     ports:
       - "8080:8080"
     environment:
+      - DATABASE_URL=postgres://powerscape:${POSTGRES_PASSWORD:-powerscape}@postgres:5432/powerscape
       - SESSION_SECRET=${SESSION_SECRET}
       - PUBLIC_URL=${PUBLIC_URL:-http://localhost:8080}
       - ENTRA_TENANT_ID=${ENTRA_TENANT_ID}
       - ENTRA_CLIENT_ID=${ENTRA_CLIENT_ID}
       - ENTRA_CLIENT_SECRET=${ENTRA_CLIENT_SECRET}
-    volumes:
-      - sqlite-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/api/health"]
-      interval: 15s
-      timeout: 3s
-      retries: 3
-      start_period: 10s
 
 volumes:
-  sqlite-data:
+  postgres-data:
 ```
 
-`docker-compose.prod.yml` adds resource limits and log rotation on top of this file.
+`docker-compose.prod.yml` adds resource limits and log rotation on top of this file, requires
+`POSTGRES_PASSWORD`, and stops publishing the database port.
 
 ---
 
@@ -366,8 +376,10 @@ volumes:
 
 ### 4.1 Entity-Relationship
 
-All dates are ISO `YYYY-MM-DD` text; timestamps are ISO-8601 UTC text. Foreign keys
-are enforced (`PRAGMA foreign_keys = ON`). Users are **deactivated, never deleted**,
+Calendar dates are Postgres `date` columns and moments are `timestamptz` (to the millisecond);
+both reach the code, and the API, as ISO strings (`YYYY-MM-DD`, ISO-8601 UTC). Reminders are a
+wall-clock `timestamp` in the workspace time zone, read as `YYYY-MM-DDTHH:mm`. Foreign keys are
+enforced. Users are **deactivated, never deleted**,
 so `owner_id NOT NULL` references always resolve; reassign ownership before deactivating.
 
 ```
@@ -532,21 +544,22 @@ audit_log (also backs undo)
 Effective subscribers = project subscribers − task rows with `is_excluded = true`
 \+ task rows with `is_excluded = false` (a task row's role overrides the project role).
 
-### 4.2 SQLite Schema (DDL)
+### 4.2 Postgres Schema (DDL)
 
-> **Schema change for Phase 3.** Migration `001` was written before these decisions: its
-> `tasks` table has `priority`, `estimated_hours`, `predicted_end_date` and `actual_end_date`
-> columns, and it has a `checklist_items` table. Phase 3 adds a migration that drops
-> `checklist_items` and **rebuilds** `tasks` with the columns above, keeping `start_date` and
-> `due_date` (SQLite can't drop columns used in a table CHECK). It also creates `project_phases`
-> (with dates) and `phase_dependencies`, creates
-> a **General** phase for each existing project starting on the earlier of the project's start
-> date and its earliest existing task start (so no converted task starts before its phase), moves
-> existing tasks into it (migration `003` converts them); the SLA columns and table it added were dropped again in Phase 3.7.
+The 1.0 schema is one migration, `backend/src/db/migrations/001_init.sql`, written for Postgres
+in Phase 6.5. It replaced the pre-1.0 SQLite migrations, which are gone: databases from before
+1.0 are not converted. It uses native types:
 
-The full DDL, with indexes on every foreign key, is the first migration:
-`backend/src/db/migrations/001_init.sql`. Later schema changes are new numbered
-migrations in the same folder, applied automatically at startup.
+- `integer GENERATED BY DEFAULT AS IDENTITY` ids (undo can put a deleted row back with its id),
+  and `INSERT ... RETURNING` to read the new id;
+- `boolean` flags (`is_active`, `is_pinned`, `is_backlog`, `is_excluded`);
+- `date` for calendar dates, `timestamptz(3)` for moments, `timestamp(0)` for reminders;
+- `citext` for emails and tag names, so they are unique regardless of case;
+- `jsonb` for audit snapshots and notification payloads;
+- CHECK constraints for enums, date order and colours, and indexes on every foreign key.
+
+Later schema changes are new numbered migrations in the same folder, applied automatically at
+startup (`schema_migrations`, one transaction per file, under an advisory lock).
 
 ---
 
@@ -998,7 +1011,7 @@ export function autoShift(
 ```
 
 The whole move (the user's change plus every shifted project) is written in one
-SQLite transaction and one `audit_log` batch, so a single undo reverts it. Required
+Postgres transaction and one `audit_log` batch, so a single undo reverts it. Required
 unit tests: diamond dependencies (A→C, B→C), each dependency type, lag/lead, moving
 earlier (no pull-back), pinned conflicts, and 100+ project performance.
 
@@ -1134,12 +1147,10 @@ powerscape/
 │   │   │   ├── authService.ts
 │   │   │   ├── notificationService.ts
 │   │   │   ├── overdueJob.ts    # Daily: notify owners of newly overdue tasks
-│   │   │   ├── backupService.ts # Scheduled db.backup()
 │   │   │   └── projectService.ts
 │   │   ├── db/                  # Database layer
-│   │   │   ├── sqlite.ts        # Connection, pragmas (WAL, foreign_keys)
-│   │   │   ├── migrations/      # Numbered SQL migrations
-│   │   │   └── queries.ts       # SQL queries
+│   │   │   ├── postgres.ts      # Pool, type parsing, migration runner, transactions, job locks
+│   │   │   └── migrations/      # Numbered SQL migrations (001_init.sql is the 1.0 schema)
 │   │   └── server.ts            # Also serves frontend/dist in production
 │   ├── tests/                   # Unit + integration tests
 │   ├── package.json
@@ -2062,41 +2073,47 @@ SQLite is dropped completely and Postgres becomes the only database, before 1.0 
 Pre-1.0 databases are not supported, so nothing is converted: the 1.0 schema is written fresh for
 Postgres, and this removes the single-replica limit.
 
-- [ ] Postgres only: `better-sqlite3` and its types, the `allowScripts` entry, the Dockerfile's
+- [x] Postgres only: `better-sqlite3` and its types, the `allowScripts` entry, the Dockerfile's
       musl note and `DATABASE_PATH` are removed. There is no option to run on SQLite
-- [ ] Connection: the backend uses postgres.js with a connection pool, configured by
+- [x] Connection: the backend uses postgres.js with a connection pool, configured by
       `DATABASE_URL` (pool size from `DATABASE_POOL_SIZE`, default 10). In production the server
       refuses to start, with a clear message, if `DATABASE_URL` is missing or the database can't
       be reached
-- [ ] 1.0 schema: the temporary migrations `001`–`016` and `migrationHooks.ts` are replaced by a
+- [x] 1.0 schema: the temporary migrations `001`–`017` and `migrationHooks.ts` are replaced by a
       single Postgres `001_init.sql` using native types: identity columns instead of `rowid` /
       `AUTOINCREMENT`, `boolean` instead of 0/1, `timestamptz` for timestamps and `date` for
       calendar dates, `citext` instead of `COLLATE NOCASE`, and `RETURNING` instead of
       `lastInsertRowid`. Dates and timestamps reach the code as the same ISO strings as today, so
       the API and frontend don't change. The migration runner (`schema_migrations`, one
       transaction per file) stays for post-1.0 migrations. Existing development data is not
-      carried over; the seed script rebuilds a sample database
-- [ ] Async data access: every service and route awaits its queries. `db.transaction(...)` becomes
+      carried over; the seed script rebuilds a sample database. *(Also: `jsonb` for audit
+      snapshots and notification payloads, `timestamp` for reminders (a wall-clock time in the
+      workspace zone, read as `YYYY-MM-DDTHH:mm`), and a migration advisory lock so replicas
+      starting together apply each file once.)*
+- [x] Async data access: every service and route awaits its queries. `db.transaction(...)` becomes
       `sql.begin(async (tx) => ...)`, and nested service calls inside a transaction use that
       transaction's connection. API responses are unchanged
-- [ ] Concurrent writes: requests can now interleave, so read-then-write paths lock the rows they
+- [x] Concurrent writes: requests can now interleave, so read-then-write paths lock the rows they
       change (`SELECT ... FOR UPDATE`) or retry on serialization failure. This covers task and
       phase reordering, moving tasks and projects, phase shifts and their cascades, undo, and
       linked sub-tasks. One action is still one transaction and one `audit_log` batch, so a single
-      undo still reverts it
-- [ ] Several replicas: the reminder job and the expired-session purge each run on only one
+      undo still reverts it. *(Done both ways: every write action is a SERIALIZABLE
+      transaction retried on a serialization failure or deadlock, with all its reads inside, and
+      sibling lists, phase lists, the backlog order and the project row being edited are locked
+      `FOR UPDATE`. First uses of the backlog and a personal board insert with `ON CONFLICT`.)*
+- [x] Several replicas: the reminder job and the expired-session purge each run on only one
       instance at a time, using a Postgres advisory lock. The login and registration rate limit
       stays in memory, so it applies per instance
-- [ ] Backups: the in-app backup schedule (`backupService.ts`, `BACKUP_DIR`, `BACKUP_KEEP`) is
+- [x] Backups: the in-app backup schedule (`backupService.ts`, `BACKUP_DIR`, `BACKUP_KEEP`) is
       removed. Backups are Postgres's job: `pg_dump` in the deployment guide, or the hosting
       provider's own. Phase 7's backup/restore drill uses `pg_dump` / `pg_restore`
-- [ ] Docker: both Compose files add a `postgres` service (pinned major version, named volume
+- [x] Docker: both Compose files add a `postgres` service (pinned major version, named volume
       `postgres-data`, health check) that the app waits for. The `sqlite-data` volume, the
       exactly-one-replica comment and the `Recreate`-only rule are removed. `.env.example` gets
       `DATABASE_URL`, and `npm run dev` uses the Compose database
-- [ ] Docs: the SQLite parts of this plan (§3 architecture, technology decisions and deployment,
+- [x] Docs: the SQLite parts of this plan (§3 architecture, technology decisions and deployment,
       §4.2 DDL, §10 risks, §12 cloud sync) and the README describe Postgres
-- [ ] Tests: the suite runs on PGlite in-process with a fresh database per test file, and CI also
+- [x] Tests: the suite runs on PGlite in-process with a fresh database per test file, and CI also
       runs it against a real Postgres service. The `migration0xx` tests go with the temporary
       migrations. New tests cover: startup failure without a database, the 1.0 schema's
       constraints and cascades, two concurrent moves or reorders of the same tasks giving a
@@ -2111,7 +2128,7 @@ than one replica behind a load balancer.
 - [ ] E2E tests (Playwright) against the Docker image
 - [ ] Performance audit (Lighthouse; auto-shift benchmark with 100+ projects)
 - [ ] Accessibility audit (axe-core, keyboard nav)
-- [ ] Backup/restore drill
+- [ ] Backup/restore drill (`pg_dump` / `pg_restore`, Phase 6.5)
 - [x] docker-compose.prod.yml (resource limits, log rotation)
 - [ ] Documentation (README, API docs, deployment guide, user guide)
 
@@ -2134,8 +2151,9 @@ than one replica behind a load balancer.
 
 | Risk | Impact | Likelihood | Mitigation |
 |------|--------|------------|------------|
-| SQLite write concurrency | Medium | Low | WAL mode, short transactions, single replica. Comfortable for teams of dozens to low hundreds; migrate to libsql/Turso or Postgres if write contention shows up in monitoring |
-| Database on a network filesystem / two replicas | High | Medium | Document local-volume requirement and `Recreate` strategy; refuse to start if the DB is locked by another process |
+| Concurrent writes interleave (two people reordering or moving the same things) | Medium | Medium | Every write action is one SERIALIZABLE transaction, retried on a serialization failure or deadlock, and sibling lists are locked (`SELECT ... FOR UPDATE`) while reordered; tests run concurrent reorders and moves against a real Postgres in CI |
+| Background jobs run twice with several replicas | Medium | Medium | The reminder job and the session purge take a Postgres advisory lock and skip when another instance holds it; reminders are also idempotent (`reminder_sent_for`) |
+| Database unreachable or misconfigured | High | Low | The server refuses to start with a clear message; `/api/health` queries the database; Compose waits for its health check |
 | Circular dependencies | High | Medium | Detect and block on creation; show clear error |
 | Animation performance with many projects | Medium | Medium | Virtualize timeline; cap visible window; use `will-change` |
 | Focus-view backdrop effect is janky on large roadmaps or low-end devices | Medium | Low | Blur dropped, so the backdrop only dims and desaturates (a cheap per-pixel filter on a single fixed element; done). Still to do: pause roadmap animations while defocused; fall back to dim only when the OS asks to reduce transparency or the first transition drops frames; test with a few hundred seeded projects and DevTools CPU throttling before closing. Reduced-motion users get cross-fades (done) |
@@ -2163,7 +2181,7 @@ than one replica behind a load balancer.
 
 - [ ] **Email notifications** — deliver subscriber notifications by email as well as in-app
 - [ ] **Real-time collaboration** — WebSockets for live timeline editing
-- [ ] **Cloud sync** — Optional hosted backend (libsql/Turso)
+- [ ] **Cloud sync** — Optional hosted offering on a managed Postgres
 - [ ] **Reporting** — Burndown charts, velocity, resource allocation
 - [ ] **Templates** — Pre-built project templates
 - [ ] **Integrations** — GitHub, Jira, Slack webhooks

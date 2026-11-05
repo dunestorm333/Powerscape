@@ -37,7 +37,7 @@ describe("bootstrap and invitations", () => {
 
   it("does not create a bootstrap invitation once users exist", async () => {
     const { bootstrapAdminInvitation } = await import("../src/services/authService.js");
-    expect(bootstrapAdminInvitation(ctx.db, "other@example.com")).toBeNull();
+    expect(await bootstrapAdminInvitation(ctx.db, "other@example.com")).toBeNull();
   });
 
   it("only lets admins invite", async () => {

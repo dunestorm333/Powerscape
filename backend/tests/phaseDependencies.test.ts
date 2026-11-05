@@ -22,7 +22,7 @@ beforeEach(async () => {
   pid = await createProject(ctx, ctx.admin, "Alpha", "2030-01-07", "2030-03-29");
   A = (await list(pid)).phases[0]!.id;
   // General runs one week, so the phases created below can follow it.
-  setDates(A, "2030-01-07", "2030-01-11");
+  await setDates(A, "2030-01-07", "2030-01-11");
 });
 afterEach(async () => {
   await ctx.app.close();
@@ -44,8 +44,8 @@ async function task(id: number): Promise<TaskDTO> {
   return (await as(ctx, ctx.admin, { method: "GET", url: `/api/tasks/${id}` })).json() as TaskDTO;
 }
 /** Arranges a phase's dates directly, without any side effects. */
-function setDates(id: number, startDate: string, endDate: string) {
-  ctx.db.prepare("UPDATE project_phases SET start_date = ?, end_date = ? WHERE id = ?").run(startDate, endDate, id);
+async function setDates(id: number, startDate: string, endDate: string) {
+  await ctx.db`UPDATE project_phases SET start_date = ${startDate}, end_date = ${endDate} WHERE id = ${id}`;
 }
 /** A phase running Monday to Friday of the week of `startDate`. */
 async function mkPhase(name: string, startDate: string, projectId = pid): Promise<number> {
@@ -271,7 +271,7 @@ describe("moving phases through phase dependencies", () => {
   beforeEach(async () => {
     B = await mkPhase("B", "2030-01-14"); // Mon 14 .. Fri 18
     C = await mkPhase("C", "2030-01-21");
-    setDates(C, "2030-01-21", "2030-01-22");
+    await setDates(C, "2030-01-21", "2030-01-22");
     a1 = (await mkTask(A, { reminderAt: "2030-01-11T09:00" })).task;
     b1 = (await mkTask(B, { reminderAt: "2030-01-18T15:30" })).task;
     c1 = (await mkTask(C, { reminderAt: "2030-01-22T09:00" })).task;
@@ -376,7 +376,7 @@ describe("moving phases through phase dependencies", () => {
 
   it("a new link that is already violated pushes the successor and its reminders; undo puts everything back", async () => {
     const D = await mkPhase("D", "2030-01-07");
-    setDates(D, "2030-01-07", "2030-01-09");
+    await setDates(D, "2030-01-07", "2030-01-09");
     const d1 = (await mkTask(D, { reminderAt: "2030-01-09T10:15" })).task;
     const before = await dates();
     const added = await link(D, A);

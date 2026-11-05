@@ -1,5 +1,5 @@
 import type { ProjectRole } from "@powerscape/shared";
-import type { DB } from "../db/sqlite.js";
+import type { DB } from "../db/postgres.js";
 import { badRequest, forbidden, notFound } from "../errors.js";
 import type { UserRow } from "./authService.js";
 
@@ -10,27 +10,21 @@ const RANK: Record<ProjectRole, number> = { viewer: 1, editor: 2, admin: 3 };
  * admins everywhere; members have their stored role (owners are stored as admins);
  * subscribers can read. A personal project belongs to its owner alone.
  */
-export function projectRoleFor(db: DB, user: UserRow, projectId: number): ProjectRole | null {
-  const project = db.prepare("SELECT personal_owner_id, is_backlog FROM projects WHERE id = ?").get(projectId) as
-    | { personal_owner_id: number | null; is_backlog: number }
-    | undefined;
+export async function projectRoleFor(db: DB, user: UserRow, projectId: number): Promise<ProjectRole | null> {
+  const [project] = await db<{ personal_owner_id: number | null; is_backlog: boolean }[]>`
+    SELECT personal_owner_id, is_backlog FROM projects WHERE id = ${projectId}`;
   if (!project) return null;
   // A personal project is private to its owner, admins included. Owners are editors, not
   // admins: there is nobody to manage (no members, subscribers or links).
   if (project.personal_owner_id != null) return project.personal_owner_id === user.id ? "editor" : null;
   // The shared backlog is visible to, and editable by, every signed-in user.
-  if (project.is_backlog === 1) return "editor";
+  if (project.is_backlog) return "editor";
   if (user.system_role === "admin") return "admin";
-  const role = db
-    .prepare("SELECT role FROM project_members WHERE project_id = ? AND user_id = ?")
-    .pluck()
-    .get(projectId, user.id) as ProjectRole | undefined;
-  if (role) return role;
-  const isSubscriber = db
-    .prepare("SELECT 1 FROM subscribers WHERE project_id = ? AND user_id = ?")
-    .pluck()
-    .get(projectId, user.id);
-  return isSubscriber ? "viewer" : null;
+  const [member] = await db<{ role: ProjectRole }[]>`
+    SELECT role FROM project_members WHERE project_id = ${projectId} AND user_id = ${user.id}`;
+  if (member) return member.role;
+  const [subscriber] = await db`SELECT 1 FROM subscribers WHERE project_id = ${projectId} AND user_id = ${user.id}`;
+  return subscriber ? "viewer" : null;
 }
 
 export function hasRole(role: ProjectRole | null, minimum: ProjectRole): boolean {
@@ -41,9 +35,8 @@ export function hasRole(role: ProjectRole | null, minimum: ProjectRole): boolean
  * Throws 404 when the project doesn't exist or the user can't see it (so existence
  * isn't leaked), and 403 when they can see it but lack `minimum`.
  */
-export function requireProjectRole(db: DB, user: UserRow, projectId: number, minimum: ProjectRole): ProjectRole {
-  const exists = db.prepare("SELECT 1 FROM projects WHERE id = ?").pluck().get(projectId);
-  const role = exists ? projectRoleFor(db, user, projectId) : null;
+export async function requireProjectRole(db: DB, user: UserRow, projectId: number, minimum: ProjectRole): Promise<ProjectRole> {
+  const role = await projectRoleFor(db, user, projectId);
   if (!role) throw notFound("Project not found");
   if (!hasRole(role, minimum)) throw forbidden();
   return role;
@@ -53,16 +46,18 @@ export function requireSystemAdmin(user: UserRow): void {
   if (user.system_role !== "admin") throw forbidden();
 }
 
-export function isPersonalProject(db: DB, projectId: number): boolean {
-  return db.prepare("SELECT personal_owner_id IS NOT NULL FROM projects WHERE id = ?").pluck().get(projectId) === 1;
+export async function isPersonalProject(db: DB, projectId: number): Promise<boolean> {
+  const [row] = await db<{ personal: boolean }[]>`SELECT personal_owner_id IS NOT NULL AS personal FROM projects WHERE id = ${projectId}`;
+  return row?.personal === true;
 }
 
-export function isBacklogProject(db: DB, projectId: number): boolean {
-  return db.prepare("SELECT is_backlog = 1 FROM projects WHERE id = ?").pluck().get(projectId) === 1;
+export async function isBacklogProject(db: DB, projectId: number): Promise<boolean> {
+  const [row] = await db<{ is_backlog: boolean }[]>`SELECT is_backlog FROM projects WHERE id = ${projectId}`;
+  return row?.is_backlog === true;
 }
 
 /** For roadmap-only features (project edits, schedule moves, project and phase links). */
-export function rejectPersonalProject(db: DB, projectId: number): void {
-  if (isPersonalProject(db, projectId)) throw badRequest("Not available on your personal board");
-  if (isBacklogProject(db, projectId)) throw badRequest("Not available in the shared backlog");
+export async function rejectPersonalProject(db: DB, projectId: number): Promise<void> {
+  if (await isPersonalProject(db, projectId)) throw badRequest("Not available on your personal board");
+  if (await isBacklogProject(db, projectId)) throw badRequest("Not available in the shared backlog");
 }

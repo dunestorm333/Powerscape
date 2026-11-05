@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Config } from "../config.js";
-import type { DB } from "../db/sqlite.js";
+import type { DB } from "../db/postgres.js";
 import { forbidden, unauthorized } from "../errors.js";
 import { requireSystemAdmin } from "../services/accessService.js";
 import { resolveSession, SESSION_ABSOLUTE_MS, type UserRow } from "../services/authService.js";
@@ -40,7 +40,7 @@ export function registerAuth(app: FastifyInstance, { config, db }: { config: Con
     }
     const token = req.cookies[SESSION_COOKIE];
     if (token) {
-      const user = resolveSession(db, token);
+      const user = await resolveSession(db, token);
       if (user) {
         req.user = user;
         req.sessionToken = token;

@@ -9,7 +9,7 @@ import {
   type TaskSubscriberDTO,
   type TaskSubscriberListDTO,
 } from "@powerscape/shared";
-import type { DB } from "../db/sqlite.js";
+import { transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, notFound } from "../errors.js";
 import { projectRoleFor, requireProjectRole } from "./accessService.js";
 import { writeAudit, type AuditAction, type AuditRow } from "./auditService.js";
@@ -40,7 +40,7 @@ export interface TaskSubscriberRow {
   task_id: number;
   user_id: number;
   subscriber_role: SubscriberRole | null;
-  is_excluded: number;
+  is_excluded: boolean;
 }
 
 /** Audit snapshot of a task override; project_id lets undo re-check access. */
@@ -58,12 +58,13 @@ export interface TaskSubscriberResult extends TaskSubscriberListDTO {
 
 // ---- Rows and DTOs ----
 
-function userSummary(db: DB, userId: number): { display_name: string; email: string } {
-  return db.prepare("SELECT display_name, email FROM users WHERE id = ?").get(userId) as { display_name: string; email: string };
+async function userSummary(db: DB, userId: number): Promise<{ display_name: string; email: string }> {
+  const [u] = await db<{ display_name: string; email: string }[]>`SELECT display_name, email FROM users WHERE id = ${userId}`;
+  return u!;
 }
 
-function toSubscriberDTO(db: DB, row: SubscriberRow): SubscriberDTO {
-  const u = userSummary(db, row.user_id);
+async function toSubscriberDTO(db: DB, row: SubscriberRow): Promise<SubscriberDTO> {
+  const u = await userSummary(db, row.user_id);
   return {
     id: row.id,
     projectId: row.project_id,
@@ -80,106 +81,105 @@ function toTaskSubscriberDTO(row: TaskSubscriberRow): TaskSubscriberDTO {
     taskId: row.task_id,
     userId: row.user_id,
     role: row.subscriber_role,
-    isExcluded: row.is_excluded === 1,
+    isExcluded: row.is_excluded,
   };
 }
 
-function projectRows(db: DB, projectId: number): SubscriberRow[] {
-  return db.prepare("SELECT * FROM subscribers WHERE project_id = ? ORDER BY id").all(projectId) as SubscriberRow[];
+function projectRows(db: DB, projectId: number) {
+  return db<SubscriberRow[]>`SELECT * FROM subscribers WHERE project_id = ${projectId} ORDER BY id`;
 }
 
-function taskRows(db: DB, taskId: number): TaskSubscriberRow[] {
-  return db.prepare("SELECT * FROM task_subscribers WHERE task_id = ? ORDER BY id").all(taskId) as TaskSubscriberRow[];
+function taskRows(db: DB, taskId: number) {
+  return db<TaskSubscriberRow[]>`SELECT * FROM task_subscribers WHERE task_id = ${taskId} ORDER BY id`;
 }
 
-function projectRow(db: DB, projectId: number, userId: number): SubscriberRow | undefined {
-  return db.prepare("SELECT * FROM subscribers WHERE project_id = ? AND user_id = ?").get(projectId, userId) as
-    | SubscriberRow
-    | undefined;
+async function projectRow(db: DB, projectId: number, userId: number): Promise<SubscriberRow | undefined> {
+  const [row] = await db<SubscriberRow[]>`SELECT * FROM subscribers WHERE project_id = ${projectId} AND user_id = ${userId}`;
+  return row;
 }
 
-function taskRow(db: DB, taskId: number, userId: number): TaskSubscriberRow | undefined {
-  return db.prepare("SELECT * FROM task_subscribers WHERE task_id = ? AND user_id = ?").get(taskId, userId) as
-    | TaskSubscriberRow
-    | undefined;
+async function taskRow(db: DB, taskId: number, userId: number): Promise<TaskSubscriberRow | undefined> {
+  const [row] = await db<TaskSubscriberRow[]>`SELECT * FROM task_subscribers WHERE task_id = ${taskId} AND user_id = ${userId}`;
+  return row;
 }
 
 /** A task's effective subscribers (spec §4.1 Subscriber resolution). */
-export function effectiveSubscribers(db: DB, task: Pick<TaskRow, "id" | "project_id">): EffectiveSubscriberDTO[] {
+export async function effectiveSubscribers(db: DB, task: Pick<TaskRow, "id" | "project_id">): Promise<EffectiveSubscriberDTO[]> {
   const resolved = resolveSubscribers(
-    projectRows(db, task.project_id).map((r) => ({ userId: r.user_id, role: r.subscriber_role })),
-    taskRows(db, task.id).map((r) => ({ userId: r.user_id, role: r.subscriber_role, isExcluded: r.is_excluded === 1 })),
+    (await projectRows(db, task.project_id)).map((r) => ({ userId: r.user_id, role: r.subscriber_role })),
+    (await taskRows(db, task.id)).map((r) => ({ userId: r.user_id, role: r.subscriber_role, isExcluded: r.is_excluded })),
   );
-  return resolved.map((s) => ({ ...s, displayName: userSummary(db, s.userId).display_name }));
+  const result: EffectiveSubscriberDTO[] = [];
+  for (const s of resolved) result.push({ ...s, displayName: (await userSummary(db, s.userId)).display_name });
+  return result;
 }
 
-function taskList(db: DB, task: Pick<TaskRow, "id" | "project_id">): TaskSubscriberListDTO {
-  return { effective: effectiveSubscribers(db, task), overrides: taskRows(db, task.id).map(toTaskSubscriberDTO) };
+async function taskList(db: DB, task: Pick<TaskRow, "id" | "project_id">): Promise<TaskSubscriberListDTO> {
+  return { effective: await effectiveSubscribers(db, task), overrides: (await taskRows(db, task.id)).map(toTaskSubscriberDTO) };
 }
 
-function requireActiveUser(db: DB, userId: number): UserRow {
-  const user = db.prepare("SELECT * FROM users WHERE id = ? AND is_active = 1").get(userId) as UserRow | undefined;
+async function requireActiveUser(db: DB, userId: number): Promise<UserRow> {
+  const [user] = await db<UserRow[]>`SELECT * FROM users WHERE id = ${userId} AND is_active`;
   if (!user) throw badRequest("User not found or inactive");
   return user;
 }
 
 // ---- Project subscribers ----
 
-export function listProjectSubscribers(db: DB, user: UserRow, projectId: number): SubscriberDTO[] {
-  requireProjectRole(db, user, projectId, "viewer");
-  return projectRows(db, projectId).map((r) => toSubscriberDTO(db, r));
+export async function listProjectSubscribers(db: DB, user: UserRow, projectId: number): Promise<SubscriberDTO[]> {
+  await requireProjectRole(db, user, projectId, "viewer");
+  const result: SubscriberDTO[] = [];
+  for (const r of await projectRows(db, projectId)) result.push(await toSubscriberDTO(db, r));
+  return result;
 }
 
 /** Adds a subscriber, or changes their role (one role per user per project). */
-export function setProjectSubscriber(db: DB, user: UserRow, projectId: number, input: unknown): SubscriberResult {
+export async function setProjectSubscriber(db: DB, user: UserRow, projectId: number, input: unknown): Promise<SubscriberResult> {
   const data = subscriberSetSchema.parse(input);
-  requireProjectRole(db, user, projectId, "admin");
-  return db.transaction(() => {
-    requireActiveUser(db, data.userId);
-    if (getProjectRow(db, projectId).owner_id === data.userId) {
+  return transaction(db, async (tx) => {
+    await requireProjectRole(tx, user, projectId, "admin");
+    await requireActiveUser(tx, data.userId);
+    if ((await getProjectRow(tx, projectId)).owner_id === data.userId) {
       throw badRequest("The project owner can't also be one of its subscribers");
     }
-    const before = projectRow(db, projectId, data.userId);
-    if (before?.subscriber_role === data.role) return { subscriber: toSubscriberDTO(db, before), batchId: null };
+    const before = await projectRow(tx, projectId, data.userId);
+    if (before?.subscriber_role === data.role) return { subscriber: await toSubscriberDTO(tx, before), batchId: null };
     const batchId = randomUUID();
     if (before) {
-      db.prepare("UPDATE subscribers SET subscriber_role = ? WHERE id = ?").run(data.role, before.id);
+      await tx`UPDATE subscribers SET subscriber_role = ${data.role} WHERE id = ${before.id}`;
       const after = { ...before, subscriber_role: data.role };
-      writeAudit(db, user.id, batchId, "subscriber_updated", "subscriber", before.id, before, after);
-      return { subscriber: toSubscriberDTO(db, after), batchId };
+      await writeAudit(tx, user.id, batchId, "subscriber_updated", "subscriber", before.id, before, after);
+      return { subscriber: await toSubscriberDTO(tx, after), batchId };
     }
-    const id = Number(
-      db
-        .prepare("INSERT INTO subscribers (project_id, user_id, subscriber_role) VALUES (?, ?, ?)")
-        .run(projectId, data.userId, data.role).lastInsertRowid,
-    );
-    const after = projectRow(db, projectId, data.userId)!;
-    writeAudit(db, user.id, batchId, "subscriber_added", "subscriber", id, null, after);
-    return { subscriber: toSubscriberDTO(db, after), batchId };
-  })();
+    const [after] = await tx<SubscriberRow[]>`
+      INSERT INTO subscribers (project_id, user_id, subscriber_role) VALUES (${projectId}, ${data.userId}, ${data.role})
+      RETURNING *`;
+    await writeAudit(tx, user.id, batchId, "subscriber_added", "subscriber", after!.id, null, after);
+    return { subscriber: await toSubscriberDTO(tx, after!), batchId };
+  });
 }
 
 /**
  * Removes a project subscriber. Their task-level override rows in the project are kept: they
  * are explicit per-task decisions and apply again if the user is re-added.
  */
-export function removeProjectSubscriber(db: DB, user: UserRow, projectId: number, userId: number): { batchId: string } {
-  requireProjectRole(db, user, projectId, "admin");
-  return db.transaction(() => {
-    const before = projectRow(db, projectId, userId);
+export async function removeProjectSubscriber(db: DB, user: UserRow, projectId: number, userId: number): Promise<{ batchId: string }> {
+  return transaction(db, async (tx) => {
+    await requireProjectRole(tx, user, projectId, "admin");
+    const before = await projectRow(tx, projectId, userId);
     if (!before) throw notFound("Subscriber not found");
     const batchId = randomUUID();
-    db.prepare("DELETE FROM subscribers WHERE id = ?").run(before.id);
-    writeAudit(db, user.id, batchId, "subscriber_removed", "subscriber", before.id, before, null);
+    await tx`DELETE FROM subscribers WHERE id = ${before.id}`;
+    await writeAudit(tx, user.id, batchId, "subscriber_removed", "subscriber", before.id, before, null);
     return { batchId };
-  })();
+  });
 }
 
 // ---- Task overrides ----
 
-export function listTaskSubscribers(db: DB, user: UserRow, taskId: number): TaskSubscriberListDTO {
-  const task = getTaskRow(db, taskId);
-  requireProjectRole(db, user, task.project_id, "viewer");
+export async function listTaskSubscribers(db: DB, user: UserRow, taskId: number): Promise<TaskSubscriberListDTO> {
+  const task = await getTaskRow(db, taskId);
+  await requireProjectRole(db, user, task.project_id, "viewer");
   return taskList(db, task);
 }
 
@@ -188,65 +188,62 @@ function taskSnapshot(row: TaskSubscriberRow, projectId: number): TaskSubscriber
 }
 
 /** Sets a task-level override: a role for a user on this task, or an exclusion of an inherited one. */
-export function setTaskSubscriber(db: DB, user: UserRow, taskId: number, input: unknown): TaskSubscriberResult {
+export async function setTaskSubscriber(db: DB, user: UserRow, taskId: number, input: unknown): Promise<TaskSubscriberResult> {
   const data = taskSubscriberSetSchema.parse(input);
-  const task = getTaskRow(db, taskId);
-  requireProjectRole(db, user, task.project_id, "editor");
-  return db.transaction(() => {
-    const target = requireActiveUser(db, data.userId);
+  return transaction(db, async (tx) => {
+    const task = await getTaskRow(tx, taskId);
+    await requireProjectRole(tx, user, task.project_id, "editor");
+    const target = await requireActiveUser(tx, data.userId);
     const role = data.isExcluded ? null : data.role;
     if (data.isExcluded) {
-      if (!projectRow(db, task.project_id, data.userId)) {
+      if (!(await projectRow(tx, task.project_id, data.userId))) {
         throw badRequest("Only an inherited project subscriber can be excluded from a task");
       }
-    } else if (!projectRoleFor(db, target, task.project_id)) {
+    } else if (!(await projectRoleFor(tx, target, task.project_id))) {
       // Overrides grant no access, so a task subscriber must already be able to see the project.
       throw badRequest("A task subscriber must be a member or subscriber of the project");
     }
-    const excluded = data.isExcluded ? 1 : 0;
-    const before = taskRow(db, taskId, data.userId);
+    const excluded = data.isExcluded === true;
+    const before = await taskRow(tx, taskId, data.userId);
     if (before && before.subscriber_role === role && before.is_excluded === excluded) {
-      return { ...taskList(db, task), batchId: null };
+      return { ...(await taskList(tx, task)), batchId: null };
     }
     const batchId = randomUUID();
     if (before) {
-      db.prepare("UPDATE task_subscribers SET subscriber_role = ?, is_excluded = ? WHERE id = ?").run(role, excluded, before.id);
-      const after = taskRow(db, taskId, data.userId)!;
-      writeAudit(
-        db,
+      const [after] = await tx<TaskSubscriberRow[]>`
+        UPDATE task_subscribers SET subscriber_role = ${role}, is_excluded = ${excluded} WHERE id = ${before.id} RETURNING *`;
+      await writeAudit(
+        tx,
         user.id,
         batchId,
         "task_subscriber_updated",
         "task_subscriber",
         before.id,
         taskSnapshot(before, task.project_id),
-        taskSnapshot(after, task.project_id),
+        taskSnapshot(after!, task.project_id),
       );
     } else {
-      const id = Number(
-        db
-          .prepare("INSERT INTO task_subscribers (task_id, user_id, subscriber_role, is_excluded) VALUES (?, ?, ?, ?)")
-          .run(taskId, data.userId, role, excluded).lastInsertRowid,
-      );
-      const after = taskRow(db, taskId, data.userId)!;
-      writeAudit(db, user.id, batchId, "task_subscriber_added", "task_subscriber", id, null, taskSnapshot(after, task.project_id));
+      const [after] = await tx<TaskSubscriberRow[]>`
+        INSERT INTO task_subscribers (task_id, user_id, subscriber_role, is_excluded)
+        VALUES (${taskId}, ${data.userId}, ${role}, ${excluded}) RETURNING *`;
+      await writeAudit(tx, user.id, batchId, "task_subscriber_added", "task_subscriber", after!.id, null, taskSnapshot(after!, task.project_id));
     }
-    return { ...taskList(db, task), batchId };
-  })();
+    return { ...(await taskList(tx, task)), batchId };
+  });
 }
 
 /** Removes a task override, so the user is back to whatever the project gives them. */
-export function removeTaskSubscriber(db: DB, user: UserRow, taskId: number, userId: number): TaskSubscriberResult {
-  const task = getTaskRow(db, taskId);
-  requireProjectRole(db, user, task.project_id, "editor");
-  return db.transaction(() => {
-    const before = taskRow(db, taskId, userId);
+export async function removeTaskSubscriber(db: DB, user: UserRow, taskId: number, userId: number): Promise<TaskSubscriberResult> {
+  return transaction(db, async (tx) => {
+    const task = await getTaskRow(tx, taskId);
+    await requireProjectRole(tx, user, task.project_id, "editor");
+    const before = await taskRow(tx, taskId, userId);
     if (!before) throw notFound("Task subscriber not found");
     const batchId = randomUUID();
-    db.prepare("DELETE FROM task_subscribers WHERE id = ?").run(before.id);
-    writeAudit(db, user.id, batchId, "task_subscriber_removed", "task_subscriber", before.id, taskSnapshot(before, task.project_id), null);
-    return { ...taskList(db, task), batchId };
-  })();
+    await tx`DELETE FROM task_subscribers WHERE id = ${before.id}`;
+    await writeAudit(tx, user.id, batchId, "task_subscriber_removed", "task_subscriber", before.id, taskSnapshot(before, task.project_id), null);
+    return { ...(await taskList(tx, task)), batchId };
+  });
 }
 
 /**
@@ -254,14 +251,15 @@ export function removeTaskSubscriber(db: DB, user: UserRow, taskId: number, user
  * cascade). Written before the task's own `task_deleted` row so undo, which runs newest first,
  * restores the task before its overrides.
  */
-export function auditTaskSubscribersRemoved(db: DB, userId: number, batchId: string, task: Pick<TaskRow, "id" | "project_id">): void {
-  for (const row of taskRows(db, task.id)) {
-    writeAudit(db, userId, batchId, "task_subscriber_removed", "task_subscriber", row.id, taskSnapshot(row, task.project_id), null);
+export async function auditTaskSubscribersRemoved(db: DB, userId: number, batchId: string, task: Pick<TaskRow, "id" | "project_id">): Promise<void> {
+  for (const row of await taskRows(db, task.id)) {
+    await writeAudit(db, userId, batchId, "task_subscriber_removed", "task_subscriber", row.id, taskSnapshot(row, task.project_id), null);
   }
 }
 
-export function hasTaskSubscribers(db: DB, taskId: number): boolean {
-  return db.prepare("SELECT 1 FROM task_subscribers WHERE task_id = ?").pluck().get(taskId) !== undefined;
+export async function hasTaskSubscribers(db: DB, taskId: number): Promise<boolean> {
+  const [row] = await db`SELECT 1 FROM task_subscribers WHERE task_id = ${taskId} LIMIT 1`;
+  return row !== undefined;
 }
 
 // ---- Undo / redo ----
@@ -293,63 +291,57 @@ const sameTaskRow = (a: TaskSubscriberRow | undefined, b: TaskSubscriberRow) =>
  * `undoBatchId` (so undoing the undo is redo). Access is re-checked now with the same role the
  * forward action needs: admin for project subscribers, editor for task overrides.
  */
-export function undoSubscriberRow(db: DB, user: UserRow, undoBatchId: string, rawRow: AuditRow): void {
-  const row = normalizeLegacyRow(rawRow);
-  const oldValues = row.old_values === null ? null : JSON.parse(row.old_values);
-  const newValues = row.new_values === null ? null : JSON.parse(row.new_values);
+export async function undoSubscriberRow(db: DB, user: UserRow, undoBatchId: string, row: AuditRow): Promise<void> {
+  const oldValues = row.old_values;
+  const newValues = row.new_values;
   const inverse = INVERSE[row.action];
   if (!inverse) throw badRequest("This change can't be undone");
 
   if (row.entity_type === "subscriber") {
     const values = (oldValues ?? newValues) as SubscriberRow;
-    requireProjectRole(db, user, values.project_id, "admin");
-    const current = db.prepare("SELECT * FROM subscribers WHERE id = ?").get(row.entity_id) as SubscriberRow | undefined;
+    await requireProjectRole(db, user, values.project_id, "admin");
+    const [current] = await db<SubscriberRow[]>`SELECT * FROM subscribers WHERE id = ${row.entity_id}`;
     if (row.action === "subscriber_removed") {
       const old = oldValues as SubscriberRow;
-      if (projectRow(db, old.project_id, old.user_id)) throw conflict(CHANGED);
-      insertKeepingId(db, "subscribers", old, ["id", "project_id", "user_id", "subscriber_role"]);
-      const restored = projectRow(db, old.project_id, old.user_id)!;
-      writeAudit(db, user.id, undoBatchId, inverse, "subscriber", restored.id, null, restored);
+      if (await projectRow(db, old.project_id, old.user_id)) throw conflict(CHANGED);
+      const restored = await insertKeepingId(db, "subscribers", old, ["project_id", "user_id", "subscriber_role"]);
+      await writeAudit(db, user.id, undoBatchId, inverse, "subscriber", restored.id, null, restored);
       return;
     }
     if (!sameProjectRow(current, newValues as SubscriberRow)) throw conflict(CHANGED);
     if (row.action === "subscriber_added") {
-      db.prepare("DELETE FROM subscribers WHERE id = ?").run(current!.id);
-      writeAudit(db, user.id, undoBatchId, inverse, "subscriber", current!.id, current, null);
+      await db`DELETE FROM subscribers WHERE id = ${current!.id}`;
+      await writeAudit(db, user.id, undoBatchId, inverse, "subscriber", current!.id, current, null);
     } else {
       const restored = { ...current!, subscriber_role: (oldValues as SubscriberRow).subscriber_role };
-      db.prepare("UPDATE subscribers SET subscriber_role = ? WHERE id = ?").run(restored.subscriber_role, restored.id);
-      writeAudit(db, user.id, undoBatchId, inverse, "subscriber", restored.id, current, restored);
+      await db`UPDATE subscribers SET subscriber_role = ${restored.subscriber_role} WHERE id = ${restored.id}`;
+      await writeAudit(db, user.id, undoBatchId, inverse, "subscriber", restored.id, current, restored);
     }
     return;
   }
 
   const values = (oldValues ?? newValues) as TaskSubscriberSnapshot;
-  requireProjectRole(db, user, values.project_id, "editor");
-  const current = db.prepare("SELECT * FROM task_subscribers WHERE id = ?").get(row.entity_id) as TaskSubscriberRow | undefined;
+  await requireProjectRole(db, user, values.project_id, "editor");
+  const [current] = await db<TaskSubscriberRow[]>`SELECT * FROM task_subscribers WHERE id = ${row.entity_id}`;
   if (row.action === "task_subscriber_removed") {
     const old = oldValues as TaskSubscriberSnapshot;
-    const task = db.prepare("SELECT project_id FROM tasks WHERE id = ?").get(old.task_id) as { project_id: number } | undefined;
+    const [task] = await db<{ project_id: number }[]>`SELECT project_id FROM tasks WHERE id = ${old.task_id}`;
     if (!task || task.project_id !== old.project_id) throw conflict("The task this subscriber was on no longer exists");
-    if (taskRow(db, old.task_id, old.user_id)) throw conflict(CHANGED);
-    insertKeepingId(db, "task_subscribers", old, ["id", "task_id", "user_id", "subscriber_role", "is_excluded"]);
-    const restored = taskRow(db, old.task_id, old.user_id)!;
-    writeAudit(db, user.id, undoBatchId, inverse, "task_subscriber", restored.id, null, taskSnapshot(restored, old.project_id));
+    if (await taskRow(db, old.task_id, old.user_id)) throw conflict(CHANGED);
+    const restored = await insertKeepingId(db, "task_subscribers", old, ["task_id", "user_id", "subscriber_role", "is_excluded"]);
+    await writeAudit(db, user.id, undoBatchId, inverse, "task_subscriber", restored.id, null, taskSnapshot(restored as unknown as TaskSubscriberRow, old.project_id));
     return;
   }
   if (!sameTaskRow(current, newValues as TaskSubscriberSnapshot)) throw conflict(CHANGED);
   if (row.action === "task_subscriber_added") {
-    db.prepare("DELETE FROM task_subscribers WHERE id = ?").run(current!.id);
-    writeAudit(db, user.id, undoBatchId, inverse, "task_subscriber", current!.id, taskSnapshot(current!, values.project_id), null);
+    await db`DELETE FROM task_subscribers WHERE id = ${current!.id}`;
+    await writeAudit(db, user.id, undoBatchId, inverse, "task_subscriber", current!.id, taskSnapshot(current!, values.project_id), null);
   } else {
     const old = oldValues as TaskSubscriberSnapshot;
-    db.prepare("UPDATE task_subscribers SET subscriber_role = ?, is_excluded = ? WHERE id = ?").run(
-      old.subscriber_role,
-      old.is_excluded,
-      current!.id,
-    );
-    const restored = db.prepare("SELECT * FROM task_subscribers WHERE id = ?").get(current!.id) as TaskSubscriberRow;
-    writeAudit(
+    const [restored] = await db<TaskSubscriberRow[]>`
+      UPDATE task_subscribers SET subscriber_role = ${old.subscriber_role}, is_excluded = ${old.is_excluded}
+      WHERE id = ${current!.id} RETURNING *`;
+    await writeAudit(
       db,
       user.id,
       undoBatchId,
@@ -357,39 +349,23 @@ export function undoSubscriberRow(db: DB, user: UserRow, undoBatchId: string, ra
       "task_subscriber",
       current!.id,
       taskSnapshot(current!, values.project_id),
-      taskSnapshot(restored, values.project_id),
+      taskSnapshot(restored!, values.project_id),
     );
   }
 }
 
-/** Re-inserts a row, keeping its original id when it is still free so it reads the same after undo. */
-function insertKeepingId(db: DB, table: "subscribers" | "task_subscribers", row: object, columns: string[]): void {
-  const values = row as Record<string, unknown>;
-  const taken = db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).pluck().get(values.id) !== undefined;
-  db.prepare(`INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).run(
-    ...columns.map((c) => (c === "id" && taken ? null : values[c])),
-  );
+/** Re-inserts a row, keeping its original id when it is still free so it reads the same after undo. Returns the stored row. */
+async function insertKeepingId(
+  db: DB,
+  table: "subscribers" | "task_subscribers",
+  row: { id: number },
+  columns: string[],
+): Promise<{ id: number } & Record<string, unknown>> {
+  const [taken] = await db`SELECT 1 FROM ${db(table)} WHERE id = ${row.id}`;
+  const keep = taken ? columns : ["id", ...columns];
+  const [inserted] = await db<({ id: number } & Record<string, unknown>)[]>`
+    INSERT INTO ${db(table)} ${db(row as unknown as Record<string, string | number | boolean | null>, keep)} RETURNING *`;
+  return inserted!;
 }
-
-// Audit rows written before the rename (migration 005) carry the old word in their action,
-// entity type and snapshot key. The word is assembled so the old spelling appears nowhere in the
-// source; such rows stay undoable and are recorded going forward under the new names.
-const LEGACY = ["stake", "holder"].join("");
-
-function normalizeLegacyRow(row: AuditRow): AuditRow {
-  if (!row.action.includes(LEGACY) && !row.entity_type.includes(LEGACY)) return row;
-  const fix = (v: string | null) => (v === null ? null : v.split(LEGACY).join("subscriber"));
-  return {
-    ...row,
-    action: fix(row.action)! as AuditAction,
-    entity_type: fix(row.entity_type)!,
-    old_values: fix(row.old_values),
-    new_values: fix(row.new_values),
-  };
-}
-
-/** The pre-rename spellings of SUBSCRIBER_ACTIONS and the subscriber audit entity types. */
-export const LEGACY_SUBSCRIBER_ACTIONS = Object.keys(INVERSE).map((a) => a.replace("subscriber", LEGACY)) as AuditAction[];
-export const LEGACY_SUBSCRIBER_ENTITIES = ["subscriber", "task_subscriber"].map((e) => e.replace("subscriber", LEGACY));
 
 export const SUBSCRIBER_ACTIONS = Object.keys(INVERSE) as AuditAction[];

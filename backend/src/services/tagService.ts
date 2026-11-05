@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { tagCreateSchema, tagSetSchema, tagUpdateSchema, type TagDTO, type TaskDTO } from "@powerscape/shared";
-import type { DB } from "../db/sqlite.js";
+import { transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, forbidden, notFound } from "../errors.js";
 import { requireProjectRole } from "./accessService.js";
 import { writeAudit, type AuditRow } from "./auditService.js";
 import type { UserRow } from "./authService.js";
-import { getTaskRow, loadTaskTagIds, toTaskDTOs } from "./phaseService.js";
+import { getTaskRow, loadTaskTagIds, taskDTO } from "./phaseService.js";
 
 interface TagRow {
   id: number;
@@ -16,8 +16,8 @@ interface TagRow {
 
 const toDTO = (r: TagRow): TagDTO => ({ id: r.id, name: r.name, color: r.color });
 
-function getTagRow(db: DB, id: number): TagRow {
-  const row = db.prepare("SELECT * FROM tags WHERE id = ?").get(id) as TagRow | undefined;
+async function getTagRow(db: DB, id: number): Promise<TagRow> {
+  const [row] = await db<TagRow[]>`SELECT * FROM tags WHERE id = ${id}`;
   if (!row) throw notFound("Tag not found");
   return row;
 }
@@ -29,46 +29,51 @@ function requireTagOwner(user: UserRow, tag: TagRow): void {
   }
 }
 
-function requireFreeName(db: DB, name: string, exceptId: number | null): void {
-  const clash = db.prepare("SELECT id FROM tags WHERE name = ? COLLATE NOCASE AND id IS NOT ?").pluck().get(name, exceptId);
+/** Tag names are unique regardless of case (citext). */
+async function requireFreeName(db: DB, name: string, exceptId: number | null): Promise<void> {
+  const [clash] = await db`SELECT id FROM tags WHERE name = ${name} AND id IS DISTINCT FROM ${exceptId}::int`;
   if (clash !== undefined) throw conflict("A tag with that name already exists");
 }
 
-export function listTags(db: DB): TagDTO[] {
-  return (db.prepare("SELECT * FROM tags ORDER BY name COLLATE NOCASE, id").all() as TagRow[]).map(toDTO);
+export async function listTags(db: DB): Promise<TagDTO[]> {
+  return (await db<TagRow[]>`SELECT * FROM tags ORDER BY name, id`).map(toDTO);
 }
 
-export function createTag(db: DB, user: UserRow, input: unknown): TagDTO {
+export async function createTag(db: DB, user: UserRow, input: unknown): Promise<TagDTO> {
   const data = tagCreateSchema.parse(input);
-  requireFreeName(db, data.name, null);
-  const id = Number(
-    db.prepare("INSERT INTO tags (name, color, created_by) VALUES (?, ?, ?)").run(data.name, data.color, user.id).lastInsertRowid,
-  );
-  return toDTO(getTagRow(db, id));
+  return transaction(db, async (tx) => {
+    await requireFreeName(tx, data.name, null);
+    const [row] = await tx<TagRow[]>`
+      INSERT INTO tags (name, color, created_by) VALUES (${data.name}, ${data.color}, ${user.id}) RETURNING *`;
+    return toDTO(row!);
+  });
 }
 
-export function updateTag(db: DB, user: UserRow, id: number, input: unknown): TagDTO {
+export async function updateTag(db: DB, user: UserRow, id: number, input: unknown): Promise<TagDTO> {
   const data = tagUpdateSchema.parse(input);
-  const tag = getTagRow(db, id);
-  requireTagOwner(user, tag);
-  if (data.name !== undefined) requireFreeName(db, data.name, id);
-  db.prepare("UPDATE tags SET name = ?, color = ? WHERE id = ?").run(data.name ?? tag.name, data.color ?? tag.color, id);
-  return toDTO(getTagRow(db, id));
+  return transaction(db, async (tx) => {
+    const tag = await getTagRow(tx, id);
+    requireTagOwner(user, tag);
+    if (data.name !== undefined) await requireFreeName(tx, data.name, id);
+    const [row] = await tx<TagRow[]>`
+      UPDATE tags SET name = ${data.name ?? tag.name}, color = ${data.color ?? tag.color} WHERE id = ${id} RETURNING *`;
+    return toDTO(row!);
+  });
 }
 
 /** Removes the tag from every task (cascade). */
-export function deleteTag(db: DB, user: UserRow, id: number): void {
-  requireTagOwner(user, getTagRow(db, id));
-  db.prepare("DELETE FROM tags WHERE id = ?").run(id);
+export async function deleteTag(db: DB, user: UserRow, id: number): Promise<void> {
+  await transaction(db, async (tx) => {
+    requireTagOwner(user, await getTagRow(tx, id));
+    await tx`DELETE FROM tags WHERE id = ${id}`;
+  });
 }
 
 /** Throws 400 unless every id is an existing tag. */
-export function requireTagsExist(db: DB, tagIds: readonly number[]): void {
-  for (const id of tagIds) {
-    if (db.prepare("SELECT 1 FROM tags WHERE id = ?").pluck().get(id) === undefined) {
-      throw badRequest(`Tag ${id} doesn't exist`);
-    }
-  }
+export async function requireTagsExist(db: DB, tagIds: readonly number[]): Promise<void> {
+  const found = new Set((await db<{ id: number }[]>`SELECT id FROM tags WHERE id = ANY(${tagIds as number[]}::int[])`).map((r) => r.id));
+  const missing = tagIds.find((id) => !found.has(id));
+  if (missing !== undefined) throw badRequest(`Tag ${missing} doesn't exist`);
 }
 
 interface TaskTagsSnapshot {
@@ -77,59 +82,59 @@ interface TaskTagsSnapshot {
   tag_ids: number[];
 }
 
-const currentTagIds = (db: DB, taskId: number): number[] => loadTaskTagIds(db, [taskId]).get(taskId) ?? [];
+const currentTagIds = async (db: DB, taskId: number): Promise<number[]> => (await loadTaskTagIds(db, [taskId])).get(taskId) ?? [];
 
-function replaceTaskTags(db: DB, taskId: number, tagIds: readonly number[]): void {
-  db.prepare("DELETE FROM task_tags WHERE task_id = ?").run(taskId);
-  const insert = db.prepare("INSERT INTO task_tags (task_id, tag_id) VALUES (?, ?)");
-  for (const id of tagIds) insert.run(taskId, id);
+async function replaceTaskTags(db: DB, taskId: number, tagIds: readonly number[]): Promise<void> {
+  await db`DELETE FROM task_tags WHERE task_id = ${taskId}`;
+  for (const id of tagIds) await db`INSERT INTO task_tags (task_id, tag_id) VALUES (${taskId}, ${id})`;
 }
 
 const sameSet = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 /** Replaces a task's tag set; one undoable audit batch. `batchId` is null when nothing changed. */
-export function setTaskTags(db: DB, user: UserRow, taskId: number, input: unknown): TaskDTO & { batchId: string | null } {
+export async function setTaskTags(db: DB, user: UserRow, taskId: number, input: unknown): Promise<TaskDTO & { batchId: string | null }> {
   const { tagIds } = tagSetSchema.parse(input);
-  const task = getTaskRow(db, taskId);
-  requireProjectRole(db, user, task.project_id, "editor");
-  return db.transaction(() => {
+  return transaction(db, async (tx) => {
+    const task = await getTaskRow(tx, taskId);
+    await requireProjectRole(tx, user, task.project_id, "editor");
     const next = [...new Set(tagIds)].sort((a, b) => a - b);
-    requireTagsExist(db, next);
+    await requireTagsExist(tx, next);
     let batchId: string | null = null;
     // A linked sub-tasks card's sections each have their own tags.
-    const before = currentTagIds(db, task.id);
+    const before = await currentTagIds(tx, task.id);
     if (!sameSet(before, next)) {
       batchId = randomUUID();
-      replaceTaskTags(db, task.id, next);
+      await replaceTaskTags(tx, task.id, next);
       const snap = (ids: number[]): TaskTagsSnapshot => ({ project_id: task.project_id, task_id: task.id, tag_ids: ids });
-      writeAudit(db, user.id, batchId, "task_tags_updated", "task_tags", task.id, snap(before), snap(next));
+      await writeAudit(tx, user.id, batchId, "task_tags_updated", "task_tags", task.id, snap(before), snap(next));
     }
-    return { ...toTaskDTOs(db, [getTaskRow(db, taskId)])[0]!, batchId };
-  })();
+    return { ...(await taskDTO(tx, taskId)), batchId };
+  });
 }
 
 /** Gives a new task the tags of another, audited in `batchId` (undone with it). */
-export function copyTaskTags(db: DB, userId: number, batchId: string, fromTaskId: number, toTaskId: number, projectId: number): void {
-  const ids = currentTagIds(db, fromTaskId);
+export async function copyTaskTags(db: DB, userId: number, batchId: string, fromTaskId: number, toTaskId: number, projectId: number): Promise<void> {
+  const ids = await currentTagIds(db, fromTaskId);
   if (ids.length === 0) return;
-  replaceTaskTags(db, toTaskId, ids);
+  await replaceTaskTags(db, toTaskId, ids);
   const snap = (tagIds: number[]): TaskTagsSnapshot => ({ project_id: projectId, task_id: toTaskId, tag_ids: tagIds });
-  writeAudit(db, userId, batchId, "task_tags_updated", "task_tags", toTaskId, snap([]), snap(ids));
+  await writeAudit(db, userId, batchId, "task_tags_updated", "task_tags", toTaskId, snap([]), snap(ids));
 }
 
 /** Reverts one tag-set audit row (recorded under `undoBatchId`, so undoing the undo is redo). */
-export function undoTaskTagsRow(db: DB, user: UserRow, undoBatchId: string, row: AuditRow): void {
-  const from = JSON.parse(row.new_values!) as TaskTagsSnapshot;
-  const to = JSON.parse(row.old_values!) as TaskTagsSnapshot;
-  requireProjectRole(db, user, to.project_id, "editor");
-  const task = db.prepare("SELECT project_id FROM tasks WHERE id = ?").get(row.entity_id) as { project_id: number } | undefined;
+export async function undoTaskTagsRow(db: DB, user: UserRow, undoBatchId: string, row: AuditRow): Promise<void> {
+  const from = row.new_values as TaskTagsSnapshot;
+  const to = row.old_values as TaskTagsSnapshot;
+  await requireProjectRole(db, user, to.project_id, "editor");
+  const [task] = await db<{ project_id: number }[]>`SELECT project_id FROM tasks WHERE id = ${row.entity_id}`;
   if (!task || task.project_id !== to.project_id) throw conflict("This task no longer exists, so its tags can't be restored");
-  const current = currentTagIds(db, row.entity_id);
+  const current = await currentTagIds(db, row.entity_id);
   if (!sameSet(current, from.tag_ids)) throw conflict("This task's tags have changed since, so this can't be undone");
   // Tags deleted since can't come back; drop them rather than blocking the undo.
-  const restored = to.tag_ids.filter((id) => db.prepare("SELECT 1 FROM tags WHERE id = ?").pluck().get(id) !== undefined);
-  replaceTaskTags(db, row.entity_id, restored);
-  writeAudit(
+  const existing = new Set((await db<{ id: number }[]>`SELECT id FROM tags WHERE id = ANY(${to.tag_ids}::int[])`).map((r) => r.id));
+  const restored = to.tag_ids.filter((id) => existing.has(id));
+  await replaceTaskTags(db, row.entity_id, restored);
+  await writeAudit(
     db,
     user.id,
     undoBatchId,
