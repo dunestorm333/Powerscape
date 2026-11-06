@@ -18,7 +18,7 @@ import { KanbanFilters } from "../board/KanbanFilters";
 import { MoveToBacklogDialog } from "../board/MoveToBacklogDialog";
 import { MoveToBoardDialog } from "../board/MoveToBoardButton";
 import { MoveToRoadmapDialog } from "../board/MoveToRoadmapDialog";
-import { CanvasContext, type CanvasApi } from "../projects/canvasContext";
+import { CanvasContext, type CanvasApi, type DragItem } from "../projects/canvasContext";
 import { DelegateDialog } from "../projects/PhaseDialogs";
 import { TaskDock } from "../projects/TaskDock";
 import { TaskSheet } from "../projects/TaskSheet";
@@ -69,7 +69,9 @@ export function BacklogPage() {
   const [boarding, setBoarding] = useState<TaskDTO | null>(null);
   const [roadmapping, setRoadmapping] = useState<TaskDTO | null>(null);
   const [backlogging, setBacklogging] = useState<TaskDTO | null>(null);
-  const [dragging, setDragging] = useState<number | null>(null);
+  // Any drag on the grid: a task being reordered, or a tag/member chip from the filter bar.
+  const [drag, setDrag] = useState<DragItem | null>(null);
+  const dragging = drag?.kind === "task" ? drag.taskId : null;
   const listRef = useRef<HTMLUListElement>(null);
 
   const tasks = data?.tasks ?? [];
@@ -116,11 +118,11 @@ export function BacklogPage() {
     defaultOwnerId: me.id,
     ownerName,
     hiddenCount: () => 0,
-    drag: dragging === null ? null : { kind: "task", taskId: dragging, phaseId: phase.id },
-    setDrag: (drag) => setDragging(drag?.kind === "task" ? drag.taskId : null),
+    drag,
+    setDrag,
     drop: null,
     setDrop: () => {},
-    endDrag: () => setDragging(null),
+    endDrag: () => setDrag(null),
     findTask: (id) => tasks.find((t) => t.id === id),
     tick: (target) => void patch(target, { status: target.status === "done" ? "todo" : "done" }),
     setStatus: (target, status: TaskStatus) => {
@@ -239,7 +241,7 @@ export function BacklogPage() {
       dropIndex(e),
     );
     full.splice(Math.min(at, full.length), 0, dragging);
-    setDragging(null);
+    setDrag(null);
     reorder.mutate(full);
   }
 
