@@ -2156,7 +2156,15 @@ is late, and anyone given or subscribed to a task is told, all configurable per 
 - [ ] Performance audit (Lighthouse; auto-shift benchmark with 100+ projects)
 - [ ] Accessibility audit (axe-core, keyboard nav)
 - [ ] Backup/restore drill (`pg_dump` / `pg_restore`, Phase 6.5)
-- [x] docker-compose.prod.yml (resource limits, log rotation)
+- [x] Compose runs the whole stack: `docker-compose.yml` brings up the `app` service (built from the
+      `Dockerfile`, published on 8080, `depends_on` Postgres healthy, `SESSION_SECRET` and
+      `PUBLIC_URL` from the environment) alongside `postgres` on a named volume, so one
+      `docker compose up` serves the app and its database; `docker-compose.prod.yml` layers on
+      resource limits, log rotation, a required password and secret, and stops publishing Postgres
+      outside the Compose network
+- [ ] Tests: the Compose stack comes up from a clean checkout and `/api/health` reports a healthy
+      database, the app exits with a clear message when `SESSION_SECRET` is missing or too short,
+      and the prod override leaves Postgres unpublished
 - [ ] Documentation (README, API docs, deployment guide, user guide)
 
 **Deliverable**: Production-ready app with tests, docs, and a single `docker compose up` command that runs everything.
@@ -2245,4 +2253,4 @@ is late, and anyone given or subscribed to a task is told, all configurable per 
 
 ---
 
-*Last updated: 2026-11-04*
+*Last updated: 2026-11-06*
