@@ -18,3 +18,13 @@ Project plan and decisions: `docs/PROJECT_PLAN.md`.
   to the sidebar, give it a key in `CHORD` in the same change, and update the navigate case, the
   help dialog, the go-mode hint (including its `aria-label`) and any tests or docs that list the
   keys.
+
+- **Every Kanban view shows the same filter bar, and any tag or member chip can be dragged onto a
+  task in all of them.** The Kanban views are a project's focus view opened from the roadmap, the
+  backlog and My board: `PhaseCanvas.tsx` (My board renders it with `personal`),
+  `BacklogPage.tsx` and `PersonalBoardPage.tsx`. Each shows the filters from `KanbanFilters.tsx`:
+  the Completion toggle plus the Tags and Members sections. Visibility never depends on the view,
+  so a filter added to one is added to all three and My board keeps its Members section. Where the
+  user can edit, every tag and member chip is draggable and every task card section and sub-task
+  row accepts the drop (a tag is added to the task, a member becomes its owner); the task sheet's
+  Tags picker and Owner field stay the keyboard-accessible fallback.
