@@ -6,12 +6,16 @@
  */
 import { wouldCreateCycle, type DependencyDTO, type ProjectListItemDTO } from "@powerscape/shared";
 
-type ProjectLike = Pick<ProjectListItemDTO, "id" | "name" | "myRole" | "status">;
+type ProjectLike = Pick<ProjectListItemDTO, "id" | "name" | "myRole" | "status" | "isPinned">;
 type Link = Pick<DependencyDTO, "sourceProjectId" | "targetProjectId">;
 
 /** Linking and unlinking need edit rights on both projects, and neither can be archived. */
 export const canLinkProject = (p: Pick<ProjectListItemDTO, "myRole" | "status">) =>
   p.myRole !== "viewer" && p.status !== "archived";
+
+/** A pinned project's dates never move, so it can't be chained to another project. */
+export const canChainProject = (p: Pick<ProjectListItemDTO, "myRole" | "status" | "isPinned">) =>
+  canLinkProject(p) && !p.isPinned;
 
 /** The project `projectId` already leads on to, if any: its one chain is in use. */
 export function chainedTo(projectId: number, dependencies: readonly Link[]): number | null {
@@ -42,11 +46,13 @@ export function projectChainTargets(
             ? p.status === "archived"
               ? "it's archived"
               : "you can only view it"
-            : wouldCreateCycle(dependencies, sourceId, p.id)
-              ? `${name} already depends on it`
-              : waiting !== null
-                ? `already waits on ${nameOf(waiting)}`
-                : null,
+            : p.isPinned
+              ? "Cannot chain pinned Projects"
+              : wouldCreateCycle(dependencies, sourceId, p.id)
+                ? `${name} already depends on it`
+                : waiting !== null
+                  ? `already waits on ${nameOf(waiting)}`
+                  : null,
       ];
     }),
   );

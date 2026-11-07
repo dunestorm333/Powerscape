@@ -119,6 +119,12 @@ export async function addDependency(db: DB, user: UserRow, successorId: number, 
     await requireProjectRole(tx, user, data.predecessorId, "editor");
     await rejectPersonalProject(tx, successorId);
     await rejectPersonalProject(tx, data.predecessorId);
+    // Pinned dates never move, so a pinned project can't wait on another or be waited on.
+    const predecessor = await getProjectRow(tx, data.predecessorId);
+    const successor = await getProjectRow(tx, successorId);
+    if (predecessor.is_pinned || successor.is_pinned) {
+      throw conflict("Projects with pinned dates can't be chained. Unpin it first");
+    }
     const existing = await tx<DependencyRow[]>`SELECT source_project_id, target_project_id FROM dependencies`;
     if (existing.some((d) => d.source_project_id === data.predecessorId && d.target_project_id === successorId)) {
       throw conflict("These projects are already linked");

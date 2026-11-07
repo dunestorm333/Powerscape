@@ -300,13 +300,19 @@ function DependenciesCard({ detail, canEdit }: { detail: ProjectDetailDTO; canEd
           )}
         </div>
       </div>
-      {canEdit && predecessors.length > 0 && (
+      {canEdit && project.isPinned && (
+        <p className="border-t border-zinc-800 pt-4 text-zinc-500">
+          This project's dates are pinned, so it can't be chained to another project. Unpin it in Details to add a
+          dependency.
+        </p>
+      )}
+      {canEdit && !project.isPinned && predecessors.length > 0 && (
         <p className="border-t border-zinc-800 pt-4 text-zinc-500">
           A project can wait on one other project. Remove its link to {nameOf(predecessors[0].sourceProjectId)} to choose a
           different one.
         </p>
       )}
-      {canEdit && predecessors.length === 0 && (
+      {canEdit && !project.isPinned && predecessors.length === 0 && (
         <form onSubmit={submit} className="space-y-3 border-t border-zinc-800 pt-4">
           <div className="grid gap-3 sm:grid-cols-[1fr_150px_90px]">
             <Field label="Add a project this depends on">
@@ -319,8 +325,12 @@ function DependenciesCard({ detail, canEdit }: { detail: ProjectDetailDTO; canEd
                 {candidates.map((p) => {
                   const next = chainedOnward(p.id);
                   return (
-                    <option key={p.id} value={p.id} disabled={next !== null}>
-                      {next === null ? p.name : `${p.name} (already chained to ${nameOf(next)})`}
+                    <option key={p.id} value={p.id} disabled={next !== null || p.isPinned}>
+                      {p.isPinned
+                        ? `${p.name} (dates are pinned)`
+                        : next === null
+                          ? p.name
+                          : `${p.name} (already chained to ${nameOf(next)})`}
                     </option>
                   );
                 })}

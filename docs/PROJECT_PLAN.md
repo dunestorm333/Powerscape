@@ -42,7 +42,7 @@ Q1 2026           Q2 2026           Q3 2026           Q4 2026
 - **Timeline view** (primary): horizontal scrollable Gantt-style canvas.
 - **Project labels** are a block to the left of each bar: the project's colour dot, its title, and — when one is set — its description wrapping below the title over up to three lines (longer text fades with an ellipsis; the full description is in the focus panel).
 - **Drag-to-move**: grab a project bar and slide it — dependent projects follow.
-- **Pinned projects**: a project can be pinned (`is_pinned`) so auto-shift never moves it; a shift that would violate a pinned project's constraints is reported as a conflict instead.
+- **Pinned projects**: a project can be pinned (`is_pinned`) so auto-shift never moves it. A pinned project can't be chained to another project at either end, since the link couldn't move its dates; unpin it to add a link. A link that predates the pin stays, and a shift that would violate a pinned project's constraints is reported as a conflict instead.
 - **Zoom levels**: quarter, month, week.
 - **Dates**: all dates are calendar dates (no time component) stored as ISO `YYYY-MM-DD`. Durations and shifts are counted in working days using a working calendar (Mon–Fri by default, configurable per workspace). Projects, project phases and tasks all have dates; a phase's end date is the due date of its last task (§2.4).
 
@@ -1351,7 +1351,10 @@ shows the dependency while keeping the canvas compact.
       edge. Dragging it onto another bar links them (finish → start) the same way as phases:
       targets highlight or dim with the reason, the chain snaps and pulls tight, and an Undo toast
       follows. Hovering a chain shows a glyph whose menu has **Remove link**, and the chain breaks
-      apart. Linking needs edit rights on both projects; the move lock doesn't apply
+      apart. Linking needs edit rights on both projects; the move lock doesn't apply. Pinned
+      projects are never chainable: their handle is hidden, dropping on one dims it with "Cannot
+      chain pinned Projects", the Dependencies card says to unpin it, and the server refuses the
+      link at either end
 - [x] One chain per project: a project leads on to at most one project and waits on at most one,
       so linked projects form single lines. Once chained onward its handle is in use until the link
       is removed. The server enforces this, and the Dependencies card follows it. Phases still allow

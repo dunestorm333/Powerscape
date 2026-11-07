@@ -16,7 +16,7 @@ import { useMoveProject } from "../../hooks/useMoveProject";
 import { barSpring, instant } from "../../lib/animations";
 import { canMoveBar } from "../../lib/moveLock";
 import { scheduleStatus, type ScheduleStatus } from "../../lib/timelineProgress";
-import { canLinkProject, chainedTo, projectChainTargets } from "../../lib/projectChain";
+import { canChainProject, canLinkProject, chainedTo, projectChainTargets } from "../../lib/projectChain";
 import { cubicAt, sampleCubic, type Cubic, type Point } from "../../lib/phaseChain";
 import { BAR_H, blockHeight, layoutRows, phasesWithDates } from "../../lib/timelineRows";
 import { bands, computeRange, Scale, shortDate, ticks, type Zoom } from "../../lib/timelineScale";
@@ -794,7 +794,7 @@ function TimelineCanvas({
                 );
               })}
             {!drag?.moved &&
-              projects.filter(canLinkProject).map((p) => {
+              projects.filter(canChainProject).map((p) => {
                 const g = scale.bar(display(p).start, display(p).end);
                 const next = chainedTo(p.id, dependencies);
                 return (

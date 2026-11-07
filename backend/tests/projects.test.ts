@@ -169,10 +169,27 @@ describe("dependencies and auto-shift", () => {
     expect((await getProject(ctx.admin, c)).startDate).toBe("2026-01-26");
   });
 
-  it("refuses moves that would push a pinned project and writes nothing", async () => {
+  it("refuses to chain a project with pinned dates, at either end", async () => {
     const a = await createProject(ctx, ctx.admin, "A", "2026-01-05", "2026-01-09");
     const b = await createProject(ctx, ctx.admin, "B", "2026-01-12", "2026-01-16", { isPinned: true });
+    const forward = await link(ctx.admin, a, b);
+    expect(forward.statusCode).toBe(409);
+    expect(forward.json()).toMatchObject({ error: expect.stringContaining("pinned") });
+    const backward = await link(ctx.admin, b, a);
+    expect(backward.statusCode).toBe(409);
+    expect(backward.json()).toMatchObject({ error: expect.stringContaining("pinned") });
+    const dependencies = async (id: number) =>
+      ((await as(ctx, ctx.admin, { method: "GET", url: `/api/projects/${id}` })).json() as { dependencies: unknown[] }).dependencies;
+    expect(await dependencies(a)).toHaveLength(0);
+    expect(await dependencies(b)).toHaveLength(0);
+  });
+
+  it("refuses moves that would push a pinned project and writes nothing", async () => {
+    const a = await createProject(ctx, ctx.admin, "A", "2026-01-05", "2026-01-09");
+    const b = await createProject(ctx, ctx.admin, "B", "2026-01-12", "2026-01-16");
     await link(ctx.admin, a, b);
+    // The link predates the pin; pinning it keeps the existing chain but freezes its dates.
+    await as(ctx, ctx.admin, { method: "PATCH", url: `/api/projects/${b}`, payload: { isPinned: true } });
     const res = await as(ctx, ctx.admin, {
       method: "POST",
       url: `/api/projects/${a}/move`,

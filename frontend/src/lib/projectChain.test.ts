@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { canLinkProject, chainedTo, projectChainTargets, waitsOn } from "./projectChain";
+import { canChainProject, canLinkProject, chainedTo, projectChainTargets, waitsOn } from "./projectChain";
 
-const project = (id: number, extra: Partial<{ myRole: "owner" | "editor" | "viewer"; status: string }> = {}) => ({
+const project = (
+  id: number,
+  extra: Partial<{ myRole: "owner" | "editor" | "viewer"; status: string; isPinned: boolean }> = {},
+) => ({
   id,
   name: `P${id}`,
   myRole: "editor" as const,
   status: "active",
+  isPinned: false,
   ...extra,
 }) as Parameters<typeof projectChainTargets>[1][number];
 const dep = (sourceProjectId: number, targetProjectId: number) => ({ sourceProjectId, targetProjectId });
@@ -43,5 +47,13 @@ describe("projectChainTargets", () => {
     expect(t.get(2)).toBe("you can only view it");
     expect(t.get(3)).toBe("it's archived");
     expect(canLinkProject({ myRole: "viewer", status: "active" } as never)).toBe(false);
+  });
+
+  it("rules out pinned projects: their dates never move", () => {
+    const t = projectChainTargets(1, [project(1), project(2, { isPinned: true }), project(3)], []);
+    expect(t.get(2)).toBe("Cannot chain pinned Projects");
+    expect(t.get(3)).toBeNull();
+    expect(canChainProject({ myRole: "editor", status: "active", isPinned: true } as never)).toBe(false);
+    expect(canChainProject({ myRole: "editor", status: "active", isPinned: false } as never)).toBe(true);
   });
 });
