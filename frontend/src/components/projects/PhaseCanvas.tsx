@@ -7,7 +7,8 @@ import { errorMessage } from "../../api/client";
 import { endpoints } from "../../api/endpoints";
 import { usePhaseShift, type ShiftOutcome } from "../../hooks/usePhaseShift";
 import { splitHidden, toFullIndex, type KanbanFilterState } from "../../lib/kanbanFilters";
-import { cardsOf, datedPhases, type Card, defaultOwnerId, moveIdTo, ownerOptions, subtaskPosition, subtasksByParent, taskIndexOfCard, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
+import { celebrate } from "../../lib/confetti";
+import { cardsOf, completesPhase, datedPhases, type Card, defaultOwnerId, moveIdTo, ownerOptions, subtaskPosition, subtasksByParent, taskIndexOfCard, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
 import { chainTargets, previewDependencyAdd } from "../../lib/phaseDependencies";
 import { useIsMobile } from "../../lib/responsive";
 import { useMe } from "../../queries/useAuth";
@@ -205,7 +206,10 @@ export function PhaseCanvas({
 
   /** Saves a task from its sheet (one undoable batch); a failure is shown in the sheet. */
   function saveTask(task: TaskDTO, changes: TaskUpdateInput) {
-    return updateTask.mutateAsync({ id: task.id, input: changes }).then((result) => writeToast(`Saved “${result.task.title}”`, result));
+    return updateTask.mutateAsync({ id: task.id, input: changes }).then((result) => {
+      if (completesPhase(tasks, task, changes)) celebrate();
+      writeToast(`Saved “${result.task.title}”`, result);
+    });
   }
 
   function patch(task: TaskDTO, input: TaskUpdateInput, message: string | null) {
@@ -213,6 +217,7 @@ export function PhaseCanvas({
       { id: task.id, input },
       {
         onSuccess: (result) => {
+          if (completesPhase(tasks, task, input)) celebrate();
           if (message || result.phaseChanges.length > 0 || result.exceedsProjectEnd || result.projectStartChange) writeToast(message ?? "Saved", result);
         },
         onError: fail,

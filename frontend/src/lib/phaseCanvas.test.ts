@@ -2,6 +2,8 @@ import type { PhaseDTO, PhaseListDTO, TaskDTO } from "@powerscape/shared";
 import { describe, expect, it } from "vitest";
 import {
   cardsOf,
+  completesPhase,
+  completesTask,
   datedPhases,
   defaultOwnerId,
   insertionIndex,
@@ -137,6 +139,36 @@ describe("phase canvas logic", () => {
     expect(toggledStatus("todo")).toBe("done");
     expect(toggledStatus("in_progress")).toBe("done");
     expect(toggledStatus("done")).toBe("todo");
+  });
+
+  it("celebrates only the edit that lands on Done from another status", () => {
+    expect(completesTask({ status: "todo" }, { status: "done" })).toBe(true);
+    expect(completesTask({ status: "in_progress" }, { status: "done" })).toBe(true);
+    expect(completesTask({ status: "done" }, { status: "done" })).toBe(false);
+    expect(completesTask({ status: "todo" }, { status: "in_progress" })).toBe(false);
+    expect(completesTask({ status: "todo" }, {})).toBe(false);
+  });
+
+  it("celebrates only when the last open task of the phase is completed", () => {
+    const tasks = [
+      task(10, 1, 0, { status: "done" }),
+      task(11, 1, 1, { status: "todo" }),
+      task(12, 1, 2, { status: "todo", parentId: 11 }),
+      task(13, 2, 0, { status: "todo" }),
+    ];
+    // Completing 11 leaves its sub-task 12 open, so the phase isn't complete.
+    expect(completesPhase(tasks, tasks[1]!, { status: "done" })).toBe(false);
+    // Completing the sub-task 12 as well lands the phase's last open task.
+    const after = tasks.map((t) => (t.id === 11 ? { ...t, status: "done" as const } : t));
+    expect(completesPhase(after, after[2]!, { status: "done" })).toBe(true);
+    // A phase with just this task is complete when it is.
+    expect(completesPhase([tasks[3]!], tasks[3]!, { status: "done" })).toBe(true);
+    // A save that isn't a completion, or that targets another (empty) phase, doesn't celebrate.
+    expect(completesPhase([tasks[3]!], tasks[3]!, {})).toBe(false);
+    expect(completesPhase([tasks[3]!], tasks[3]!, { status: "done", phaseId: 99 })).toBe(false);
+    expect(completesPhase(tasks, tasks[1]!, { status: "in_progress" })).toBe(false);
+    const done = { ...tasks[3]!, status: "done" as const };
+    expect(completesPhase([done], done, { status: "done" })).toBe(false);
   });
 
   it("finds the drop index from row midpoints", () => {

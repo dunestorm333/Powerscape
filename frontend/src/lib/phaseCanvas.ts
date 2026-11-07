@@ -212,6 +212,28 @@ export function toggledStatus(status: TaskStatus): TaskStatus {
   return status === "done" ? "todo" : "done";
 }
 
+/** True when an edit moves a task into Done from another status (the moment worth celebrating). */
+export function completesTask(before: Pick<TaskDTO, "status">, input: { status?: unknown }): boolean {
+  return input.status === "done" && before.status !== "done";
+}
+
+/**
+ * True when an edit takes a task into Done and, with it, lands the last open task of its phase, so
+ * the phase becomes complete (§5.3 completion confetti). The edited task counts as done itself;
+ * `phaseId` in the edit wins if the save also moves the task. A phase with no tasks never counts.
+ */
+export function completesPhase(
+  tasks: readonly Pick<TaskDTO, "id" | "phaseId" | "status">[],
+  task: Pick<TaskDTO, "id" | "phaseId" | "status">,
+  input: { status?: unknown; phaseId?: unknown },
+): boolean {
+  if (!completesTask(task, input)) return false;
+  const phaseId = typeof input.phaseId === "number" ? input.phaseId : task.phaseId;
+  const inPhase = tasks.filter((t) => t.phaseId === phaseId);
+  if (inPhase.length === 0) return false;
+  return inPhase.every((t) => t.id === task.id || t.status === "done");
+}
+
 /**
  * Where a dragged item lands among rows, from the pointer's Y and the vertical midpoints of the
  * rows it could land between (the dragged row itself excluded): before the first row whose

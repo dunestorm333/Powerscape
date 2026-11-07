@@ -661,6 +661,10 @@ Subtle haptic-style visual feedback (color pulse)
   - Layout animations for project repositioning (`layoutId` in Motion.dev).
   - Staggered animations for dependent project shifts.
   - Micro-interactions on hover, click, and completion.
+  - **Completion confetti**: the edit that lands a phase's last open task rains a short burst of
+    project-coloured confetti from the top edge of the screen, over whatever surface the task is
+    on (the canvas or the task sheet). It is one throwaway, pointer-transparent canvas that
+    removes itself when the last piece falls; with reduced motion it doesn't play.
   - **Focus, don't navigate**: drilling into something (a project, then a task) zooms it
     forward from where it sits and pushes its context back (desaturate, dim, recede), so users
     never lose their place. Closing reverses the same motion.
@@ -1931,11 +1935,12 @@ Phase 6 added: a low-power fallback that swaps the zoom for a short cross-fade w
 prefers reduced motion, the OS asks to reduce transparency, or the first transition is measured to
 drop frames (the flag is remembered for the session — `frontend/src/lib/lowPower.ts`); the roadmap
 stops animating while a project is focused; micro-interactions (bar/card/column hover lifts and a
-completion "pop" on the status stepper); a mobile (< 640px) read-only mode for the timeline, board
-and task views; and global keyboard shortcuts (`/` search, `n` new project, `?` help,
-`g` then `r`/`b`/`l`/`t`/`s` navigation; its hint sits where the task dock does, in the dock's
-style, slides the dock off screen for the five seconds it is up, then swaps back). See
-`frontend/src/lib/{responsive,shortcuts,microInteractions}.ts`.
+completion "pop" on the status stepper, plus a confetti burst from the top of the screen when the
+edit that lands a phase's last open task completes it — `frontend/src/lib/confetti.ts`); a mobile
+(< 640px) read-only mode for the timeline, board and task views; and global keyboard shortcuts
+(`/` search, `n` new project, `?` help, `g` then `r`/`b`/`l`/`t`/`s` navigation; its hint sits
+where the task dock does, in the dock's style, slides the dock off screen for the five seconds it
+is up, then swaps back). See `frontend/src/lib/{responsive,shortcuts,microInteractions}.ts`.
 
 ### Phase 6.4: Shared backlog replaces the quadrants (between Phases 6 and 6.5)
 
