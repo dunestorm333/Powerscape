@@ -1477,9 +1477,11 @@ a clearer card, roadmap blocks get borders, and a seed script builds a sample da
 - [x] Roadmap: every project block has a border in its colour (pinned stay dashed, conflicts
       red), and an expanded row shows up to six member avatars before the "+n" overflow, with
       names only for one or two members
-- [x] Seed script: `npm run seed -w @powerscape/backend` builds a sample database (users, projects,
-      phases, dependencies, tasks, sub-tasks) with the password `Password123`; it refuses to
-      replace an existing file unless forced (`-- --force` or `SEED_FORCE=1`)
+- [x] Seed script: `npm run seed` builds a realistic sample workspace (users, projects across
+      every status, phases and dependencies, tasks and sub-tasks, linked sub-tasks, tags,
+      personal boards, the shared backlog, subscribers, invitations, sessions and notifications)
+      with the password `Password123`; it refuses to replace an existing database unless forced
+      (`-- --force` or `SEED_FORCE=1`). See the README for connection-string examples.
 - [x] Tests: one level deep, same phase and project, moves and deletes with the parent (undo
       restores all), shared dates, only To do or Done, no due status or overdue notification,
       progress counts them; one owner, ownership transfer moves the flag, `isOwner` is rejected
@@ -2261,4 +2263,4 @@ is late, and anyone given or subscribed to a task is told, all configurable per 
 
 ---
 
-*Last updated: 2026-11-06*
+*Last updated: 2026-11-07*

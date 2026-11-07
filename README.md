@@ -71,13 +71,24 @@ admin in the terminal. After that, invite people from **Settings**.
 `localhost:5432`, and the API uses it unless `DATABASE_URL` says otherwise. Data lives in the
 `postgres-data` volume. The Vite dev server proxies `/api` to the API on port 8080 (`API_PORT`).
 
-To fill a database with sample projects, tasks and users (password `Password123`):
+To fill a database with a realistic sample workspace (eight users, six projects across every
+status, phases and dependencies, tags, linked sub-tasks, personal boards, the shared backlog,
+invitations and notifications; password `Password123`):
 
 ```bash
-npm run seed -w @powerscape/backend
+npm run seed
 ```
 
-It refuses a database that already has users; add `-- --force` to empty it first.
+It refuses a database that already has users; add `-- --force` to empty it first. Pass another
+connection string with `DATABASE_URL`, or to the workspace script:
+
+```bash
+DATABASE_URL=postgres://powerscape:powerscape@localhost:5432/powerscape_test npm run seed -- --force
+npm run seed -w @powerscape/backend -- postgres://powerscape:powerscape@localhost:5432/powerscape_test
+```
+
+Replace the example URL with your own. `postgres://...` by itself is only a placeholder and fails
+with `ENOTFOUND`, because the host is literally `...`.
 
 Other commands:
 
