@@ -1,8 +1,9 @@
 import type { PhaseDTO } from "@powerscape/shared";
-import { ArrowLeft, ArrowRight, Ban, CalendarRange, CircleCheck, Ellipsis, GripVertical, Link2, Pencil, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Ban, CalendarRange, CircleCheck, Ellipsis, GripVertical, Link2, Pencil, Trash2, TriangleAlert } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { insertionIndex, progressLabel, subtasksByParent, type Card } from "../../lib/phaseCanvas";
+import { progressLabel, subtasksByParent, type Card } from "../../lib/phaseCanvas";
+import { phaseMoveLabels, phaseSlot, taskSlot } from "../../lib/phaseLayout";
 import { shortDate } from "../../lib/timelineScale";
 import { ESC_LOCAL, Menu } from "../shared/Menu";
 import { PHASE_DRAG_TYPE, useCanvas } from "./canvasContext";
@@ -11,17 +12,28 @@ import { AddTaskRow } from "./TaskForm";
 import { TaskRow } from "./TaskRow";
 import { ChainHandle } from "./chain/ChainHandle";
 
-/** Thin insertion marker shown where a dragged task or phase would land. */
-function DropLine({ vertical = false }: { vertical?: boolean }) {
-  return vertical ? (
-    <div className="pointer-events-none absolute inset-y-2 w-1 rounded-full bg-indigo-400" aria-hidden />
+/**
+ * Thin insertion marker shown where a dragged task or phase would land. `phase` markers sit in the
+ * gap between columns (a vertical bar) or rows (a horizontal bar); task markers sit in the card
+ * list: a line between stacked cards, or a bar between cards running left to right.
+ */
+function DropLine({ kind, layout }: { kind: "task" | "phase"; layout: "horizontal" | "vertical" }) {
+  if (kind === "phase") {
+    return layout === "vertical" ? (
+      <div className="pointer-events-none absolute inset-x-2 h-1 rounded-full bg-indigo-400" aria-hidden />
+    ) : (
+      <div className="pointer-events-none absolute inset-y-2 w-1 rounded-full bg-indigo-400" aria-hidden />
+    );
+  }
+  return layout === "vertical" ? (
+    <li className="pointer-events-none -mx-1 w-0.5 shrink-0 self-stretch rounded-full bg-indigo-400" aria-hidden />
   ) : (
     <li className="pointer-events-none -my-1 h-0.5 rounded-full bg-indigo-400" aria-hidden />
   );
 }
 
 /**
- * One phase column: header (name, dates, progress, blocked/behind/complete state, actions) and
+ * One phase column (or, in the Vertical layout, a full-width row whose cards run left to right): header (name, dates, progress, blocked/behind/complete state, actions) and
  * its checklist of tasks, which is also the drop zone for dragged tasks.
  */
 export function PhaseLane({
@@ -33,12 +45,14 @@ export function PhaseLane({
   phase: PhaseDTO;
   /** The phase's cards the filters show (a linked sub-tasks card holds two tasks). */
   cards: Card[];
-  /** Position in the phase order, for Move left/right. */
+  /** Position in the phase order, for Move left/right (up/down in rows). */
   position: { index: number; count: number };
-  /** Where a dragged phase would land relative to this column. */
+  /** Where a dragged phase would land relative to this column (or row). */
   phaseDropEdge: "before" | "after" | null;
 }) {
   const c = useCanvas();
+  const vertical = c.layout === "vertical";
+  const moveLabels = phaseMoveLabels(c.layout);
   const subtasks = useMemo(() => subtasksByParent(c.tasks), [c.tasks]);
   const reduced = useReducedMotion() ?? false;
   const listRef = useRef<HTMLUListElement>(null);
@@ -90,11 +104,7 @@ export function PhaseLane({
       const rows = [...(listRef.current?.querySelectorAll<HTMLElement>(":scope > [data-task-row]") ?? [])].filter(
         (el) => Number(el.dataset.taskRow) !== drag.taskId,
       );
-      const mids = rows.map((el) => {
-        const r = el.getBoundingClientRect();
-        return r.top + r.height / 2;
-      });
-      const at = insertionIndex(mids, e.clientY);
+      const at = taskSlot(c.layout, rows.map((el) => el.getBoundingClientRect()), { x: e.clientX, y: e.clientY });
       if (c.drop?.kind !== "task" || c.drop.phaseId !== phase.id || c.drop.index !== at) {
         c.setDrop({ kind: "task", phaseId: phase.id, index: at });
       }
@@ -104,7 +114,7 @@ export function PhaseLane({
     } else {
       const r = sectionRef.current!.getBoundingClientRect();
       const others = c.phases.filter((p) => p.id !== drag.phaseId);
-      const at = others.findIndex((p) => p.id === phase.id) + (e.clientX > r.left + r.width / 2 ? 1 : 0);
+      const at = phaseSlot(c.layout, others.findIndex((p) => p.id === phase.id), r, { x: e.clientX, y: e.clientY });
       if (c.drop?.kind !== "phase" || c.drop.index !== at) c.setDrop({ kind: "phase", index: at });
     }
   }
@@ -143,7 +153,9 @@ export function PhaseLane({
         if (dropIndex !== null || c.drop?.kind === "phase") c.setDrop(null);
       }}
       onDrop={onDrop}
-      className={`relative flex max-h-full w-[min(320px,calc(100vw-5rem))] shrink-0 flex-col rounded-xl border bg-zinc-900/70 ${
+      className={`relative flex shrink-0 flex-col rounded-xl border bg-zinc-900/70 ${
+        vertical ? "w-full" : "max-h-full w-[min(320px,calc(100vw-5rem))]"
+      } ${
         complete ? "border-emerald-500/30" : phase.isBlocked ? "border-zinc-700 border-dashed" : "border-zinc-800"
       } ${c.drag?.kind === "phase" && c.drag.phaseId === phase.id ? "opacity-40" : ""} ${
         chainState === "over"
@@ -158,9 +170,15 @@ export function PhaseLane({
       }`}
     >
       {phaseDropEdge && (
-        // Centred in the gap between columns (gap-9 on the canvas).
-        <div className={`absolute inset-y-0 ${phaseDropEdge === "before" ? "-left-[20px]" : "-right-[20px]"}`}>
-          <DropLine vertical />
+        // Centred in the gap between columns or rows (gap-9 on the canvas).
+        <div
+          className={`absolute ${
+            vertical
+              ? `inset-x-0 ${phaseDropEdge === "before" ? "-top-[20px]" : "-bottom-[20px]"}`
+              : `inset-y-0 ${phaseDropEdge === "before" ? "-left-[20px]" : "-right-[20px]"}`
+          }`}
+        >
+          <DropLine kind="phase" layout={c.layout} />
         </div>
       )}
 
@@ -247,14 +265,14 @@ export function PhaseLane({
                 },
                 ...(c.personal ? [] : [{ label: "Schedule…", icon: <CalendarRange size={14} />, onSelect: () => c.openSchedule(phase.id) }]),
                 {
-                  label: "Move left",
-                  icon: <ArrowLeft size={14} />,
+                  label: moveLabels.back,
+                  icon: vertical ? <ArrowUp size={14} /> : <ArrowLeft size={14} />,
                   disabled: position.index === 0,
                   onSelect: () => c.placePhase(phase.id, position.index - 1),
                 },
                 {
-                  label: "Move right",
-                  icon: <ArrowRight size={14} />,
+                  label: moveLabels.forward,
+                  icon: vertical ? <ArrowDown size={14} /> : <ArrowRight size={14} />,
                   disabled: position.index >= position.count - 1,
                   onSelect: () => c.placePhase(phase.id, position.index + 1),
                 },
@@ -267,9 +285,9 @@ export function PhaseLane({
       </header>
 
       {/* Positioned so absolute children (screen-reader text) are clipped here, not left to stretch the canvas. */}
-      <div className="relative min-h-0 flex-1 overflow-y-auto p-2">
+      <div className={`relative p-2 ${vertical ? "" : "min-h-0 flex-1 overflow-y-auto"}`}>
         {/* Under the title and scrolling with the tasks: dates, progress and dependencies. */}
-        <div className="space-y-2 px-1 pt-1 pb-3">
+        <div className={vertical ? "flex flex-wrap items-center gap-x-6 gap-y-2 px-1 pt-1 pb-1" : "space-y-2 px-1 pt-1 pb-3"}>
         {!c.personal && dates && (
           c.canEdit ? (
             <button
@@ -284,7 +302,7 @@ export function PhaseLane({
             <div className="text-xs text-zinc-400 tabular-nums">{dates}</div>
           )
         )}
-      <div>
+      <div className={vertical ? "w-56 shrink-0" : undefined}>
         <div
           className="h-1.5 overflow-hidden rounded-full bg-zinc-800"
           role="progressbar"
@@ -325,30 +343,40 @@ export function PhaseLane({
         </div>
         <ul
           ref={listRef}
-          className={`flex min-h-10 flex-col gap-1.5 rounded-lg ${draggingTask && dropIndex !== null ? "bg-indigo-500/5" : ""}`}
+          className={`flex min-h-10 rounded-lg ${
+            vertical ? "-mx-2 flex-row items-start gap-3 overflow-x-auto px-3 pt-3 pb-4" : "flex-col gap-1.5"
+          } ${draggingTask && dropIndex !== null ? "bg-indigo-500/5" : ""}`}
           aria-label={`${phase.name} tasks`}
         >
           {cards.map((card, i) => {
             const slot = others.indexOf(card);
             return (
               <Fragment key={card.id}>
-                {slot !== -1 && dropIndex === slot && <DropLine />}
+                {slot !== -1 && dropIndex === slot && <DropLine kind="task" layout={c.layout} />}
                 <TaskRow card={card} index={i} count={cards.length} blocked={phase.isBlocked} subtasks={subtasks} />
               </Fragment>
             );
           })}
-          {dropIndex !== null && dropIndex >= others.length && <DropLine />}
+          {dropIndex !== null && dropIndex >= others.length && <DropLine kind="task" layout={c.layout} />}
           {cards.length === 0 && dropIndex === null && (
-            <li className="rounded-lg border border-dashed border-zinc-800 px-3 py-4 text-center text-xs text-zinc-500">
+            <li className={`rounded-lg border border-dashed border-zinc-800 px-3 py-4 text-center text-xs text-zinc-500 ${vertical ? "w-72 shrink-0" : ""}`}>
               {hidden > 0 ? "All tasks hidden by filters" : "No tasks yet"}
+            </li>
+          )}
+          {/* In rows, Add task ends the strip. */}
+          {vertical && c.canEdit && (
+            <li className="w-72 shrink-0 list-none">
+              <AddTaskRow phase={phase} />
             </li>
           )}
         </ul>
       </div>
       {/* The columns run under the floating task dock; this keeps Add task just above it. */}
-      <div className="border-t border-zinc-800 p-1 pb-14">
-        <AddTaskRow phase={phase} />
-      </div>
+      {!vertical && (
+        <div className="border-t border-zinc-800 p-1 pb-14">
+          <AddTaskRow phase={phase} />
+        </div>
+      )}
     </section>
   );
 }

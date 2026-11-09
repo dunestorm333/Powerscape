@@ -211,7 +211,7 @@ export function AddPhaseColumn({
   }
 
   return (
-    <div className="w-[min(280px,calc(100vw-5rem))] shrink-0">
+    <div className={c.layout === "vertical" ? "w-full shrink-0" : "w-[min(280px,calc(100vw-5rem))] shrink-0"}>
       {open ? (
         <form
           onSubmit={submit}

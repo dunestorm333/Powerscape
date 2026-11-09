@@ -2,7 +2,7 @@ import { isPhaseComplete, type PhaseDependencyDTO, type PhaseDTO } from "@powers
 import { Link2, Lock, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { assignLanes, routeLink, samplePolyline, type ColumnBox, type Point, type RoutedLink } from "../../../lib/phaseChain";
+import { assignLanes, routeLink, routeLinkVertical, samplePolyline, type Point, type RoutedLink, type RowBox } from "../../../lib/phaseChain";
 import { Menu } from "../../shared/Menu";
 import { useCanvas } from "../canvasContext";
 import { ChainBreak } from "./ChainBreak";
@@ -27,20 +27,21 @@ interface DrawnLink {
 }
 
 /**
- * Column positions in the scrolling canvas's content, from layout offsets (unaffected by the
+ * Column (or, in the Vertical layout, row) positions in the scrolling canvas's content, from layout offsets (unaffected by the
  * columns' entrance animation or by scrolling), re-measured whenever the canvas resizes.
  */
-function useColumnBoxes(container: HTMLElement | null, deps: unknown[]): Map<number, ColumnBox> {
-  const [boxes, setBoxes] = useState<Map<number, ColumnBox>>(new Map());
+function useColumnBoxes(container: HTMLElement | null, deps: unknown[]): Map<number, RowBox> {
+  const [boxes, setBoxes] = useState<Map<number, RowBox>>(new Map());
   useLayoutEffect(() => {
     if (!container) return;
     const measure = () => {
-      const next = new Map<number, ColumnBox>();
+      const next = new Map<number, RowBox>();
       for (const col of container.querySelectorAll<HTMLElement>(":scope > [data-phase-col]")) {
         next.set(Number(col.dataset.phaseCol), {
           left: col.offsetLeft,
           right: col.offsetLeft + col.offsetWidth,
           top: col.offsetTop,
+          bottom: col.offsetTop + col.offsetHeight,
           anchorY: col.offsetTop + ANCHOR_Y,
         });
       }
@@ -66,7 +67,8 @@ function useColumnBoxes(container: HTMLElement | null, deps: unknown[]): Map<num
 export function ChainLinks({ container }: { container: HTMLElement | null }) {
   const c = useCanvas();
   const reduced = useReducedMotion() ?? false;
-  const boxes = useColumnBoxes(container, [c.phases, c.dependencies]);
+  const vertical = c.layout === "vertical";
+  const boxes = useColumnBoxes(container, [c.phases, c.dependencies, c.layout]);
   const [hot, setHot] = useState<number | null>(null);
 
   // Outgoing links of a predecessor that just completed get the brief unlock highlight.
@@ -103,12 +105,12 @@ export function ChainLinks({ container }: { container: HTMLElement | null }) {
       dep,
       source,
       target,
-      route: routeLink(sb, tb, adjacent, lanes.get(dep.id) ?? 0),
+      route: (vertical ? routeLinkVertical : routeLink)(sb, tb, adjacent, lanes.get(dep.id) ?? 0),
       waiting: !isPhaseComplete(source.progress),
     });
   }
-  // Keyboard order follows the canvas: left to right, then top to bottom.
-  links.sort((a, b) => a.route.glyph.x - b.route.glyph.x || a.route.glyph.y - b.route.glyph.y);
+  // Keyboard order follows the canvas: left to right, then top to bottom (top to bottom in rows).
+  links.sort((a, b) => (vertical ? a.route.glyph.y - b.route.glyph.y || a.route.glyph.x - b.route.glyph.x : a.route.glyph.x - b.route.glyph.x || a.route.glyph.y - b.route.glyph.y));
 
   // A link removed while both its phases remain (Remove link, a chip's remove, an undo) breaks
   // apart where it was drawn. Links that go with a deleted phase just disappear.
@@ -142,7 +144,7 @@ export function ChainLinks({ container }: { container: HTMLElement | null }) {
       <motion.div
         className={`pointer-events-none absolute top-0 left-0 z-10 h-full transition-opacity duration-200 ${dragging ? "opacity-40" : ""}`}
         // Only the width follows the content. Matching scrollHeight too would hold the canvas at its tallest ever height and make it scroll.
-        style={{ width: container.scrollWidth }}
+        style={{ width: vertical ? "100%" : container.scrollWidth }}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1, transition: { delay: reduced ? 0 : 0.5, duration: 0.3 } }}
       >

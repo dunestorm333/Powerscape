@@ -10,6 +10,7 @@ import { splitHidden, toFullIndex, type KanbanFilterState } from "../../lib/kanb
 import { celebrate } from "../../lib/confetti";
 import { cardsOf, completesPhase, datedPhases, type Card, defaultOwnerId, moveIdTo, ownerOptions, subtaskPosition, subtasksByParent, taskIndexOfCard, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
 import { chainTargets, previewDependencyAdd } from "../../lib/phaseDependencies";
+import { readLayoutMode, resolveLayout, useWindowShape, writeLayoutMode, type LayoutMode } from "../../lib/phaseLayout";
 import type { ScheduleSaveInput } from "../../lib/phaseSchedule";
 import { useIsMobile } from "../../lib/responsive";
 import { useMe } from "../../queries/useAuth";
@@ -45,6 +46,10 @@ import { Button, ErrorText } from "../shared/ui";
 import { CanvasContext, type CanvasApi, type ChainDragState, type DragItem, type DropTarget } from "./canvasContext";
 import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog } from "./PhaseDialogs";
 import { PhaseScheduleDialog } from "./PhaseScheduleDialog";
+import { LayoutToggle } from "./LayoutToggle";
+
+const ACTION_CLASS =
+  "inline-flex items-center gap-1.5 rounded-full h-[22px] px-2.5 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-200 aria-pressed:bg-zinc-800 aria-pressed:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-400";
 import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
 import { TaskDock } from "./TaskDock";
@@ -85,6 +90,15 @@ export function PhaseCanvas({
     setSheetWidth(width);
     writeSheetWidth(browserStorage(), width);
   };
+  // Auto / Horizontal / Vertical, kept per user in this browser; Auto follows the window (not the panel).
+  const [layoutMode, setLayoutMode] = useState<LayoutMode>(() => readLayoutMode(browserStorage(), me.id));
+  const changeLayoutMode = (mode: LayoutMode) => {
+    setLayoutMode(mode);
+    writeLayoutMode(browserStorage(), me.id, mode);
+  };
+  const windowShape = useWindowShape();
+  const layout = resolveLayout(layoutMode, windowShape.width, windowShape.height);
+  const vertical = layout === "vertical";
   const { data: list, error, isLoading } = usePhaseList(projectId);
   const { data: subscribers = [] } = useProjectSubscribers(projectId, !personal);
   const { data: users = [] } = useUsers();
@@ -284,6 +298,7 @@ export function PhaseCanvas({
     canEdit,
     personal,
     backlog: false,
+    layout,
     hiddenCount: (phaseId) => shown.hidden.get(phaseId) ?? 0,
     phases,
     tasks,
@@ -486,6 +501,11 @@ export function PhaseCanvas({
       const header = document.querySelector(`[data-phase-col="${id}"] header`);
       if (!header) return null;
       const r = header.getBoundingClientRect();
+      if (vertical) {
+        // Rows are linked top to bottom: snap to the header's top edge below the handle, the row's bottom edge above it.
+        const rowBottom = header.parentElement?.getBoundingClientRect().bottom ?? r.bottom;
+        return { x: r.left + 28, y: r.top + r.height / 2 >= from.y ? r.top : rowBottom };
+      }
       return { x: r.left + r.width / 2 >= from.x ? r.left : r.right, y: r.top + 22 };
     },
     canLink: (id) => linkTargets?.get(id) === null,
@@ -515,39 +535,54 @@ export function PhaseCanvas({
                 members={personal ? undefined : owners}
                 addMember={!personal && project.myRole === "admin" && project.status !== "archived" ? { projectId, memberIds: detail.members.map((m) => m.userId) } : undefined}
               />
-              <div className="flex h-[34px] shrink-0 items-center gap-1">
+              <div className="flex h-[34px] shrink-0 items-center"><div role="group" aria-label="Canvas actions" className="inline-flex items-center rounded-2xl border border-zinc-700 bg-zinc-950/60 p-1">
+                <LayoutToggle mode={layoutMode} onChange={changeLayoutMode} />
                 {parentIds.length > 0 && (
-                  <Button
-                    variant="ghost"
-                    aria-pressed={allCollapsed}
-                    aria-label={allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}
-                    title={allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}
-                    onClick={() => setCollapsedSubtasks(allCollapsed ? new Set() : new Set(parentIds))}
-                  >
-                    {allCollapsed ? <ChevronsUpDown size={14} aria-hidden /> : <ChevronsDownUp size={14} aria-hidden />}
-                    <span className="hidden @min-[1100px]:inline">{allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}</span>
-                  </Button>
+                  <>
+                    <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
+                    <button
+                      type="button"
+                      aria-pressed={allCollapsed}
+                      aria-label={allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}
+                      title={allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}
+                      onClick={() => setCollapsedSubtasks(allCollapsed ? new Set() : new Set(parentIds))}
+                      className={ACTION_CLASS}
+                    >
+                      {allCollapsed ? <ChevronsUpDown size={14} aria-hidden /> : <ChevronsDownUp size={14} aria-hidden />}
+                      <span className="hidden @min-[1100px]:inline">{allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}</span>
+                    </button>
+                  </>
                 )}
                 {canEdit && !personal && (
-                  <Button variant="ghost" aria-label="Schedule" title="Schedule" onClick={() => setScheduling({ phaseId: null })}>
-                    <CalendarRange size={14} aria-hidden />
-                    <span className="hidden @min-[900px]:inline">Schedule</span>
-                  </Button>
+                  <>
+                    <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
+                    <button type="button" aria-label="Schedule" title="Schedule" onClick={() => setScheduling({ phaseId: null })} className={ACTION_CLASS}>
+                      <CalendarRange size={14} aria-hidden />
+                      <span className="hidden @min-[900px]:inline">Schedule</span>
+                    </button>
+                  </>
                 )}
                 {canEdit && (
-                  <Button
-                    variant="ghost"
-                    aria-label="Add phase"
-                    title="Add phase"
-                    onClick={() => {
-                      setAddingPhase(true);
-                      requestAnimationFrame(() => scrollRef.current?.scrollTo({ left: scrollRef.current.scrollWidth, behavior: "smooth" }));
-                    }}
-                  >
-                    <Plus size={14} aria-hidden />
-                    <span className="hidden @min-[900px]:inline">Add phase</span>
-                  </Button>
+                  <>
+                    <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
+                    <button
+                      type="button"
+                      aria-label="Add phase"
+                      title="Add phase"
+                      onClick={() => {
+                        setAddingPhase(true);
+                        requestAnimationFrame(() =>
+                          scrollRef.current?.scrollTo(vertical ? { top: scrollRef.current.scrollHeight, behavior: "smooth" } : { left: scrollRef.current.scrollWidth, behavior: "smooth" }),
+                        );
+                      }}
+                      className={ACTION_CLASS}
+                    >
+                      <Plus size={14} aria-hidden />
+                      <span className="hidden @min-[900px]:inline">Add phase</span>
+                    </button>
+                  </>
                 )}
+              </div>
               </div>
             </div>
           </div>
@@ -566,7 +601,12 @@ export function PhaseCanvas({
             scrollRef.current = el;
             setScroller(el);
           }}
-          className={`relative flex min-h-0 flex-1 items-stretch gap-9 overflow-x-auto overflow-y-hidden scroll-px-9 px-6 pb-3 ${skipsColumns ? "pt-8" : ""}`}
+          data-phase-layout={layout}
+          className={`relative flex min-h-0 flex-1 gap-9 ${
+            vertical
+              ? `flex-col overflow-x-hidden overflow-y-auto scroll-py-9 pr-6 pb-16 ${skipsColumns ? "pl-12" : "pl-6"}`
+              : `items-stretch overflow-x-auto overflow-y-hidden scroll-px-9 px-6 pb-3 ${skipsColumns ? "pt-8" : ""}`
+          }`}
         >
           {phases.map((phase, i) => {
             const slot = others.indexOf(phase);

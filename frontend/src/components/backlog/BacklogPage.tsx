@@ -125,6 +125,7 @@ export function BacklogPage() {
     canEdit: true,
     personal: false,
     backlog: true,
+    layout: "horizontal",
     phases: [phase],
     tasks,
     dependencies: [] as PhaseDependencyDTO[],

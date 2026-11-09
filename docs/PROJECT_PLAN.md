@@ -2181,6 +2181,55 @@ beforehand and when late, subscribers hear about them too, and being added to a 
 **Deliverable**: Owners and subscribers are warned before a task is due, when it is, and when it
 is late, and anyone given or subscribed to a task is told, all configurable per user.
 
+### Phase 6.6: Horizontal and vertical phase layouts (between Phases 6.55 and 7)
+
+The focus view always lays phases out as columns, which leaves tall or narrow windows with cramped
+columns and unused height. A three-way layout choice lets each viewer transpose it: phases stay
+across in Horizontal, or stack as rows in Vertical with their tasks running left to right. Both
+layouts offer the same actions.
+
+- [x] Layout toggle: a three-way Auto / Horizontal / Vertical control sits beside "Collapse
+      sub-tasks" in the phase canvas toolbar, so the project focus view and My board both get it
+      (the shared backlog has no phases and is unchanged). It is a segmented `radiogroup` with
+      arrow-key/Home/End support and the current mode marked; Auto is the default and the choice is
+      remembered per user in this browser (like the roadmap's move lock), starting at Auto when
+      storage is unavailable.
+- [x] Auto: lands on Horizontal when the window is at least as wide as it is tall and on Vertical
+      when it is taller than wide, and follows resize and orientation changes while Auto is
+      selected. It measures the window, not the panel, and a locked Horizontal or Vertical is never
+      overridden by a resize.
+- [x] Horizontal: today's layout, unchanged — phases as columns left to right under the date ruler,
+      each phase's tasks stacked top to bottom inside its column.
+- [x] Vertical: phases as full-width rows in phase order from the top. Each row keeps its header
+      (name, dates, progress, blocked/behind state, actions) and shows its cards in one
+      left-to-right strip that scrolls sideways, with the card that was topmost in Horizontal at the
+      far left and the rest in the same order. Sub-tasks stay stacked inside their card, linked
+      pairs stay one card, "Add task" sits at the end of the strip, and the add-phase control sits
+      below the last row (right of the last column in Horizontal).
+- [ ] Reordering and moving work in both layouts: a dragged phase shows its insertion line above or
+      below rows (left or right of columns) from the pointer's Y (or X) position, and a dragged task
+      lands at the card whose left-to-right midpoint it passes within that phase; the phase menu
+      says Move up / Move down in Vertical instead of Move left / Move right. With filters on, the
+      drop still maps back to the full card order.
+- [ ] The rest of the canvas works the same in Vertical: the date ruler stays a horizontal date axis
+      (it is the project's timeline, not the phase list) and clicking a bar, or a notification's
+      phase, scrolls its row into view; phase dependency chains (handle, arrows, blocked/waiting
+      badges), Schedule and rename dialogs, collapsed sub-tasks, the task sheet beside the canvas
+      and the task dock keep working.
+- [ ] Read-only views keep the toggle (viewers, archived projects, mobile), even though dragging and
+      moving are disabled there; on a phone Auto therefore opens Vertical, and a phase's cards stay a
+      sideways strip that can be scrolled without dragging.
+- [ ] Tests: the auto rule (wide → Horizontal, tall → Vertical, resize re-evaluating only in Auto),
+      the remembered choice and an invalid stored value falling back to Auto, card order left to
+      right matching the phase's task order, task drop slots from X midpoints and phase slots from Y
+      midpoints (including with filters), the up/down menu labels, and browser checks of both layouts
+      for dragging, dependency chains, ruler focus, add phase and the Auto switch as the window
+      changes shape.
+
+**Deliverable**: Each viewer can show a project's phases as horizontal columns or vertical rows,
+or let the window's shape choose, with every phase and task action working the same in both, and
+the choice remembered in their browser.
+
 ---
 
 ### Phase 7: Launch Prep
@@ -2286,4 +2335,4 @@ is late, and anyone given or subscribed to a task is told, all configurable per 
 
 ---
 
-*Last updated: 2026-11-07*
+*Last updated: 2026-11-09*

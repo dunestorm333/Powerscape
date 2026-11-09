@@ -3,6 +3,7 @@ import { createContext, useContext } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
 import type { KanbanFilterState } from "../../lib/kanbanFilters";
 import type { OwnerOption } from "../../lib/phaseCanvas";
+import type { PhaseLayout } from "../../lib/phaseLayout";
 
 /** What is being dragged on the phase canvas (HTML5 drag and drop). */
 export type DragItem =
@@ -28,6 +29,8 @@ export interface CanvasApi {
   personal: boolean;
   /** The canvas shows the workspace's shared backlog: no phases, dates or project inspector. */
   backlog: boolean;
+  /** Phases as columns with stacked cards (horizontal) or as rows with their cards left to right (vertical). */
+  layout: PhaseLayout;
   /** How many of a phase's tasks the filters hide. */
   hiddenCount: (phaseId: number) => number;
   /** Phases in order. */

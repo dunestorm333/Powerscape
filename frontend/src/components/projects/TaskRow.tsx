@@ -124,6 +124,8 @@ export function TaskRow({
       onDragEnd={c.endDrag}
       {...hover}
       className={`group overflow-hidden rounded-lg border-2 bg-zinc-900 transition-opacity ${
+        c.layout === "vertical" ? "w-72 shrink-0" : ""
+      } ${
         selected ? "border-indigo-400" : "border-zinc-600 hover:border-zinc-500"
       } ${stacked ? "stack-edge" : ""} ${dragging ? "opacity-40" : ""} ${c.canEdit ? "cursor-grab active:cursor-grabbing" : ""}`}
     >

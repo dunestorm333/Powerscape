@@ -340,3 +340,56 @@ export function sampleCubic(curve: Cubic, step: number): Point[] {
   const fine = Array.from({ length: 65 }, (_, i) => cubicAt(curve, i / 64));
   return samplePolyline(fine, step);
 }
+
+/** Where a phase row sits in the canvas content in the Vertical layout (px, relative to the scrolling container). */
+export interface RowBox {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  /** Height of the header's title row, where routed links attach. */
+  anchorY: number;
+}
+
+/** How far in from a row's left edge the link between neighbouring rows runs, in px. */
+const ROW_ANCHOR_X = 28;
+
+/**
+ * The compact connector between phase rows (Vertical layout), the transpose of `routeLink`:
+ * neighbouring rows get a short straight link down the gap between them (predecessor's bottom edge
+ * to the dependent's top edge); other pairs run out of the predecessor's left edge, down the gutter
+ * beside the rows in between, and into the dependent's left edge. `lane` stacks routed links.
+ */
+export function routeLinkVertical(source: RowBox, target: RowBox, adjacent: boolean, lane: number): RoutedLink {
+  if (adjacent && target.top >= source.bottom) {
+    const x = source.left + ROW_ANCHOR_X;
+    return {
+      d: `M${x},${source.bottom} L${x},${target.top}`,
+      points: [
+        { x, y: source.bottom },
+        { x, y: target.top },
+      ],
+      glyph: { x, y: (source.bottom + target.top) / 2 },
+    };
+  }
+  const laneX = Math.min(source.left, target.left) - ROUTE_INSET - lane * LANE_STEP;
+  const sy = source.anchorY;
+  const ty = target.anchorY;
+  const r = 4;
+  const dir = ty >= sy ? 1 : -1;
+  const d = [
+    `M${source.left},${sy}`,
+    `H${laneX + r}`,
+    `Q${laneX},${sy} ${laneX},${sy + r * dir}`,
+    `V${ty - r * dir}`,
+    `Q${laneX},${ty} ${laneX + r},${ty}`,
+    `H${target.left}`,
+  ].join(" ");
+  const points = [
+    { x: source.left, y: sy },
+    { x: laneX, y: sy },
+    { x: laneX, y: ty },
+    { x: target.left, y: ty },
+  ];
+  return { d, points, glyph: { x: laneX, y: (sy + ty) / 2 } };
+}
