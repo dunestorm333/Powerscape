@@ -114,14 +114,20 @@ function PhaseSubBar({
   const y = PHASE_BAR_Y;
   const clipId = `phase-clip-${phase.id}`;
   const end = geometry.x + geometry.width;
-  // Status icons then "Name · 80%" to the right of the bar.
-  let cursor = end + 8;
+  // Status icons then "Name · 80%": inside the bar when it's wide enough, otherwise to its right on a backing.
+  const percentText = ` · ${phase.progress.percent === null ? "No tasks" : `${phase.progress.percent}%`}`;
+  const keys = [phase.isBlocked && "lock", complete && "done", status.behind && "behind"].filter(Boolean) as string[];
+  const textWidth = (phase.name.length + percentText.length) * 7.2;
+  const labelWidth = keys.length * 18 + textWidth;
+  const inside = geometry.width >= labelWidth + 16;
+  const start = inside ? geometry.x + 8 : end + 16;
+  let cursor = start;
   const icons: { key: string; x: number }[] = [];
-  for (const key of [phase.isBlocked && "lock", complete && "done", status.behind && "behind"]) {
-    if (!key) continue;
+  for (const key of keys) {
     icons.push({ key, x: cursor });
     cursor += 18;
   }
+  const labelEnd = cursor + textWidth;
 
   return (
     <motion.g
@@ -140,7 +146,7 @@ function PhaseSubBar({
       <rect
         x={geometry.x - 6}
         y={0}
-        width={cursor - geometry.x + 6 + (phase.name.length + 10) * 6.5}
+        width={Math.max(end, labelEnd) - geometry.x + 12}
         height={PHASE_ROW_H}
         fill="transparent"
       />
@@ -173,6 +179,18 @@ function PhaseSubBar({
             strokeWidth={complete ? 1.5 : 1}
           />
         
+      {!inside && (
+        <rect
+          x={start - 6}
+          y={PHASE_ROW_H / 2 - 11}
+          width={labelEnd - start + 12}
+          height={22}
+          rx={5}
+          className="fill-zinc-950"
+          fillOpacity={0.5}
+          pointerEvents="none"
+        />
+      )}
       {icons.map(({ key, x }) =>
         key === "behind" ? (
           <BehindBadge key={key} x={x + 7} y={PHASE_ROW_H / 2} reason={status.reason} />
@@ -182,9 +200,12 @@ function PhaseSubBar({
           </g>
         ),
       )}
-      <text x={cursor} y={PHASE_ROW_H / 2 + 5} className="pointer-events-none fill-zinc-300 text-[13px]">
+      <text x={cursor} y={PHASE_ROW_H / 2 + 5} className={`pointer-events-none fill-zinc-300 text-[13px] ${inside ? "stroke-zinc-950/60 [paint-order:stroke]" : ""}`}
+        strokeWidth={inside ? 3 : 0}
+        strokeLinejoin="round"
+      >
         <tspan className="font-medium">{phase.name}</tspan>
-        <tspan className="fill-zinc-500 tabular-nums">{` · ${phase.progress.percent === null ? "No tasks" : `${phase.progress.percent}%`}`}</tspan>
+        <tspan className={inside ? "" : "fill-zinc-500 tabular-nums"}>{percentText}</tspan>
       </text>
     </motion.g>
   );
