@@ -98,6 +98,7 @@ export function TaskRow({
   const stacked = card.tasks.length > 1;
   const dimmed = dimmedSections(card, c.filters, subtasks);
   const dragging = c.drag?.kind === "task" && c.drag.taskId === top.id;
+  const selected = c.selectedTaskId !== null && card.tasks.some((t) => t.id === c.selectedTaskId);
 
   const hover = !reduced && c.canEdit
     ? { whileHover: { y: -2, scale: 1.005, boxShadow: "0 6px 16px rgb(0 0 0 / 0.25)" }, whileTap: { scale: 0.99 } }
@@ -108,6 +109,7 @@ export function TaskRow({
       data-task-row={top.id}
       data-card-id={top.id}
       data-stacked={stacked ? "" : undefined}
+      data-task-selected={selected ? "" : undefined}
       draggable={c.canEdit}
       onDragStart={(e) => {
         // motion.li types `onDragStart` as its drag-gesture handler, but it forwards the native
@@ -123,7 +125,7 @@ export function TaskRow({
       {...hover}
       className={`group overflow-hidden rounded-lg border-2 border-zinc-600 bg-zinc-900 transition-opacity hover:border-zinc-500 ${
         stacked ? "stack-edge" : ""
-      } ${dragging ? "opacity-40" : ""} ${c.canEdit ? "cursor-grab active:cursor-grabbing" : ""}`}
+      } ${selected ? "border-indigo-400 ring-2 ring-indigo-400/30" : ""} ${dragging ? "opacity-40" : ""} ${c.canEdit ? "cursor-grab active:cursor-grabbing" : ""}`}
     >
       {card.tasks.map((task, i) => (
         <TaskSection
@@ -203,6 +205,7 @@ function TaskSection({
   const otherPhases = c.phases.filter((p) => p.id !== task.phaseId);
   const assignTarget = useAssignTarget(task);
   const subDrag = useSubtaskDrag(task, subtasks);
+  const selected = c.selectedTaskId === task.id;
 
   const items: MenuEntry[] = [
     { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
@@ -253,10 +256,12 @@ function TaskSection({
     <div
       data-task-section={task.id}
       data-dimmed={dimmed ? "" : undefined}
+      data-task-selected={selected ? "" : undefined}
+      aria-current={selected ? "true" : undefined}
       {...assignTarget.handlers}
       className={`${section === 1 ? "border-t-[3px] border-zinc-600" : ""} ${dimmed ? "opacity-45" : ""} ${
-        assignTarget.over ? "bg-indigo-500/15 outline-2 -outline-offset-2 outline-indigo-400" : ""
-      }`}
+        selected ? "bg-indigo-500/10 outline-2 -outline-offset-2 outline-indigo-400/60" : ""
+      } ${assignTarget.over ? "bg-indigo-500/15 outline-2 -outline-offset-2 outline-indigo-400" : ""}`}
     >
       {/* The header: title and status on a tinted band, set off from the details below. */}
       <div className="flex items-start gap-2 border-b-2 border-zinc-600 bg-zinc-800 px-2 py-2">
@@ -506,6 +511,7 @@ function SubtaskRow({
   const done = task.status === "done";
   const owner = c.ownerName(task.ownerId);
   const assignTarget = useAssignTarget(task);
+  const selected = c.selectedTaskId === task.id;
   const items: MenuEntry[] = [
     { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
     ...(c.canEdit
@@ -529,6 +535,8 @@ function SubtaskRow({
     <div
       data-task-row={task.id}
       data-subtask-row={task.id}
+      data-task-selected={selected ? "" : undefined}
+      aria-current={selected ? "true" : undefined}
       draggable={c.canEdit}
       onDragStart={(e) => {
         // Its own drag, not the card's: the card (the outer draggable) must not start one too.
@@ -545,7 +553,9 @@ function SubtaskRow({
       {...assignTarget.handlers}
       className={`group/sub relative flex items-center gap-1.5 rounded-md py-0.5 pr-0.5 hover:bg-zinc-800/60 ${dimmed ? "opacity-45" : ""} ${
         dragging ? "opacity-40" : ""
-      } ${c.canEdit ? "cursor-grab active:cursor-grabbing" : ""} ${
+      } ${selected ? "bg-indigo-500/15 outline-2 -outline-offset-2 outline-indigo-400/60" : ""} ${
+        c.canEdit ? "cursor-grab active:cursor-grabbing" : ""
+      } ${
         assignTarget.over ? "bg-indigo-500/15 outline-2 -outline-offset-2 outline-indigo-400" : ""
       }`}
     >

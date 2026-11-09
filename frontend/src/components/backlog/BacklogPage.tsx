@@ -2,7 +2,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { BacklogTaskCreateInput, PhaseDTO, TaskDTO, TaskStatus, PhaseDependencyDTO } from "@powerscape/shared";
 import { Plus } from "lucide-react";
 import { AnimatePresence } from "motion/react";
-import { useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { useMemo, useRef, useState, type DragEvent, type FormEvent, useEffect } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
 import { cardsOf, moveSubtaskInList, subtaskPosition, subtasksByParent, type Card, type OwnerOption } from "../../lib/phaseCanvas";
 import { splitHidden, toFullIndex, type KanbanFilterState, initialFilters } from "../../lib/kanbanFilters";
@@ -73,6 +73,7 @@ export function BacklogPage() {
   const [drag, setDrag] = useState<DragItem | null>(null);
   const dragging = drag?.kind === "task" ? drag.taskId : null;
   const listRef = useRef<HTMLUListElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
 
   const tasks = data?.tasks ?? [];
   const phase: PhaseDTO = data ? { ...NO_PHASE, ...data.phase, startDate: null, endDate: null } : NO_PHASE;
@@ -86,6 +87,19 @@ export function BacklogPage() {
   const cards = useMemo(() => cardsOf(top), [top]);
   const shown = useMemo(() => splitHidden(cards, filters, subtasks).visible, [cards, filters, subtasks]);
   const selected = task === undefined ? undefined : tasks.find((t) => t.id === task);
+  const selectedTaskId = selected?.id ?? null;
+
+  // The sheet narrows the grid beside it. Bring the selected row back into view if the reflow
+  // moved it out of sight.
+  useEffect(() => {
+    if (selectedTaskId === null) return;
+    const frame = requestAnimationFrame(() => {
+      gridRef.current
+        ?.querySelector<HTMLElement>(`[data-task-row="${selectedTaskId}"]`)
+        ?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectedTaskId]);
 
   const ownerName = (id: number | null) => (id === null ? "Unassigned" : names.get(id) ?? "Unknown");
   const patch = (target: TaskDTO, input: Record<string, unknown>, message?: string) =>
@@ -124,6 +138,7 @@ export function BacklogPage() {
     setDrop: () => {},
     endDrag: () => setDrag(null),
     findTask: (id) => tasks.find((t) => t.id === id),
+    selectedTaskId,
     tick: (target) => void patch(target, { status: target.status === "done" ? "todo" : "done" }),
     setStatus: (target, status: TaskStatus) => {
       if (status !== target.status) void patch(target, { status });
@@ -255,7 +270,7 @@ export function BacklogPage() {
         {/* The grid narrows beside the task panel, as in the project focus view. */}
         <div className="flex min-h-0 flex-1">
           <div className="relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col">
-            <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-4 pb-28">
+            <div ref={gridRef} className="min-h-0 flex-1 overflow-y-auto px-6 pt-4 pb-28">
               <div className="mb-4 flex flex-wrap items-start gap-3">
                 <KanbanFilters value={filters} onChange={setFilters} members={owners} />
                 <NewBacklogTask

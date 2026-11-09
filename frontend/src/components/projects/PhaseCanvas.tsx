@@ -181,6 +181,18 @@ export function PhaseCanvas({
     requestAnimationFrame(() => focusPhase(phaseToFocus));
   }, [phaseToFocus, phases, setPhaseToFocus]);
 
+  // The sheet narrows the canvas beside it, which can leave the task it opened at its right edge
+  // clipped. Scroll just enough to keep the selected row in the visible area left of the panel.
+  useEffect(() => {
+    if (sheetTaskId === null) return;
+    const frame = requestAnimationFrame(() => {
+      scrollRef.current
+        ?.querySelector<HTMLElement>(`[data-task-row="${sheetTaskId}"]`)
+        ?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [sheetTaskId]);
+
   function openTask(task: TaskDTO) {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (personal) void navigate({ to: "/board", search: (prev) => ({ ...prev, task: task.id }) });
@@ -266,6 +278,7 @@ export function PhaseCanvas({
       setDrop(null);
     },
     findTask: (id) => tasks.find((t) => t.id === id),
+    selectedTaskId: sheetTaskId,
     collapsedSubtasks,
     toggleSubtasks: (id) =>
       setCollapsedSubtasks((prev) => {
@@ -531,7 +544,7 @@ export function PhaseCanvas({
             scrollRef.current = el;
             setScroller(el);
           }}
-          className={`relative flex min-h-0 flex-1 items-start gap-9 overflow-x-auto px-6 pb-28 ${skipsColumns ? "pt-8" : ""}`}
+          className={`relative flex min-h-0 flex-1 items-start gap-9 overflow-x-auto scroll-px-9 px-6 pb-28 ${skipsColumns ? "pt-8" : ""}`}
         >
           {phases.map((phase, i) => {
             const slot = others.indexOf(phase);

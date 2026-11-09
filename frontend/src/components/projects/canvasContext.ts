@@ -85,6 +85,8 @@ export interface CanvasApi {
   assign: (task: TaskDTO, what: "tag" | "member", id: number) => void;
   /** Removes one tag from a task, keeping its others. */
   removeTag: (task: TaskDTO, tagId: number) => void;
+  /** The task whose detail sheet is open, highlighted wherever it appears. */
+  selectedTaskId: number | null;
   /** Opens the task detail sheet. */
   openTask: (task: TaskDTO) => void;
   /** Deletes after a confirmation, unless `confirmed`; `onFailed` runs if it could not be deleted. */
