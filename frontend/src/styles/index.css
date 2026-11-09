@@ -134,6 +134,29 @@
     @apply rounded-xl border border-zinc-700 bg-zinc-900/[0.98] shadow-xl;
   }
 
+  /* The layer behind a focused search box: everything below the header frosts over while the search
+     UI above stays crisp — the header (z-40) out-ranks this layer (z-39), so it only shows through
+     the page. Click-transparent: a click passes through to the page and still dismisses the
+     search (SearchHud's outside-pointerdown), as it did before the layer. Always mounted (fading in
+     and out with opacity) because AnimatePresence doesn't render createPortal children, so the
+     element can't be unmounted to animate its exit. */
+  .search-scrim {
+    @apply pointer-events-none fixed inset-0 z-[39] bg-zinc-950/40 backdrop-blur-md;
+    opacity: 1;
+    transition: opacity 0.12s ease-out;
+  }
+  .search-scrim-closed {
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.12s ease-out, visibility 0s 0.12s;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .search-scrim,
+    .search-scrim-closed {
+      transition: none;
+    }
+  }
+
   /* The Pinned group in the sidebar: one red border that glows and pulses slowly (still when motion is reduced). */
   .pinned-glow {
     border-color: rgb(239 68 68 / 0.85);

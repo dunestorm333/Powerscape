@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import type { SearchScope } from "@powerscape/shared";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -117,127 +118,135 @@ export function SearchHud() {
 
   let offset = 0;
   return (
-    <div ref={rootRef} className="relative w-full max-w-md">
-      <div className="relative">
-        <Search size={15} aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-zinc-400" />
-        <input
-          ref={inputRef}
-          data-search-input
-          type="text"
-          role="combobox"
-          aria-label="Search tasks, tags, projects and phases"
-          aria-expanded={expanded}
-          aria-controls={listId}
-          aria-autocomplete="list"
-          aria-activedescendant={expanded && flat[active] ? `${uid}-opt-${flat[active]!.key}` : undefined}
-          autoComplete="off"
-          placeholder="Search tasks, tags, projects, phases"
-          title="Ctrl+X to search. Start with @ for members, # for tags, % for projects, ! for tasks"
-          value={input}
-          onChange={(e) => {
-            setInput(e.target.value);
-            show();
-          }}
-          onFocus={show}
-          onKeyDown={onKeyDown}
-          className="w-full rounded-md border border-zinc-700 bg-zinc-900 py-1.5 pr-3 pl-8 text-sm text-zinc-100 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
-        />
-      </div>
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={reduce ? false : { opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
-            transition={{ duration: reduce ? 0 : 0.12 }}
-            className="search-panel absolute inset-x-0 top-full z-30 mt-1 max-h-96 overflow-y-auto p-1"
-          >
-            <nav aria-label="Search scope" className="flex items-center gap-1 px-2 py-1.5 text-xs text-zinc-400">
-              <span>Search in</span>
-              {SEARCH_SCOPES.map((s, i) => (
-                <span key={s.scope} className="flex items-center gap-1">
-                  {i > 0 && <span aria-hidden>/</span>}
-                  <button
-                    type="button"
-                    aria-current={scope === s.scope ? "true" : undefined}
-                    onClick={() => {
-                      setScope(s.scope);
-                      inputRef.current?.focus();
-                    }}
-                    className={`rounded px-1.5 py-0.5 font-medium ${scope === s.scope ? "bg-zinc-800 text-zinc-50" : "text-zinc-300 underline-offset-2 hover:underline"}`}
-                  >
-                    {s.label}
-                  </button>
-                </span>
-              ))}
-            </nav>
-            <p className="px-2 pb-1 text-[11px] text-zinc-400">
-              <kbd>@</kbd> members · <kbd>#</kbd> tags · <kbd>%</kbd> projects · <kbd>!</kbd> tasks
-            </p>
-            {owners.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1 px-2 pb-1.5 text-xs text-zinc-400">
-                <span>Tasks owned by</span>
-                {owners.map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setMemberIds((ids) => toggleMember(ids, id))}
-                    aria-label={`Remove ${users.find((u) => u.id === id)?.displayName ?? "member"} from the filter`}
-                    className="flex items-center gap-1 rounded-full bg-zinc-800 px-2 py-0.5 text-zinc-100 hover:bg-zinc-700"
-                  >
-                    {users.find((u) => u.id === id)?.displayName ?? `#${id}`} <X size={11} aria-hidden />
-                  </button>
+    <>
+      {/* While the search box is focused (`open`), everything below the header frosts over. The scrim
+          is portalled to the body so its z-index is read against the header's (z-40) rather than
+          inside it — a child of the header would paint over the header's own background. It stays
+          mounted and fades via .search-scrim's transition (AnimatePresence can't render a
+          createPortal child), matching the timing of the results panel below. */}
+      {createPortal(<div aria-hidden className={`search-scrim ${open ? "" : "search-scrim-closed"}`} />, document.body)}
+      <div ref={rootRef} className="relative w-full max-w-md">
+        <div className="relative">
+          <Search size={15} aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-zinc-400" />
+          <input
+            ref={inputRef}
+            data-search-input
+            type="text"
+            role="combobox"
+            aria-label="Search tasks, tags, projects and phases"
+            aria-expanded={expanded}
+            aria-controls={listId}
+            aria-autocomplete="list"
+            aria-activedescendant={expanded && flat[active] ? `${uid}-opt-${flat[active]!.key}` : undefined}
+            autoComplete="off"
+            placeholder="Search tasks, tags, projects, phases"
+            title="Ctrl+X to search. Start with @ for members, # for tags, % for projects, ! for tasks"
+            value={input}
+            onChange={(e) => {
+              setInput(e.target.value);
+              show();
+            }}
+            onFocus={show}
+            onKeyDown={onKeyDown}
+            className="w-full rounded-md border border-zinc-700 bg-zinc-900 py-1.5 pr-3 pl-8 text-sm text-zinc-100 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
+          />
+        </div>
+        <AnimatePresence>
+          {open && (
+            <motion.div
+              initial={reduce ? false : { opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
+              transition={{ duration: reduce ? 0 : 0.12 }}
+              className="search-panel absolute inset-x-0 top-full z-30 mt-1 max-h-96 overflow-y-auto p-1"
+            >
+              <nav aria-label="Search scope" className="flex items-center gap-1 px-2 py-1.5 text-xs text-zinc-400">
+                <span>Search in</span>
+                {SEARCH_SCOPES.map((s, i) => (
+                  <span key={s.scope} className="flex items-center gap-1">
+                    {i > 0 && <span aria-hidden>/</span>}
+                    <button
+                      type="button"
+                      aria-current={scope === s.scope ? "true" : undefined}
+                      onClick={() => {
+                        setScope(s.scope);
+                        inputRef.current?.focus();
+                      }}
+                      className={`rounded px-1.5 py-0.5 font-medium ${scope === s.scope ? "bg-zinc-800 text-zinc-50" : "text-zinc-300 underline-offset-2 hover:underline"}`}
+                    >
+                      {s.label}
+                    </button>
+                  </span>
                 ))}
-              </div>
-            )}
-            {expanded && (
-              <>
-            <div role="status" className="sr-only">
-              {busy ? "Searching" : error ? "Search failed" : `${flat.length} results`}
-            </div>
-            <ul id={listId} role="listbox" aria-label="Search results">
-              {groups.map((g) => {
-                const start = offset;
-                offset += g.items.length;
-                return (
-                  <li key={g.key} role="presentation">
-                    <div role="presentation" className="px-2 pt-2 pb-1 text-xs font-semibold tracking-wide text-zinc-400 uppercase">
-                      {g.label}
-                    </div>
-                    <ul role="group" aria-label={g.label}>
-                      {g.items.map((item, i) => {
-                        const idx = start + i;
-                        return (
-                          <li
-                            key={item.key}
-                            id={`${uid}-opt-${item.key}`}
-                            role="option"
-                            aria-selected={idx === active}
-                            onPointerMove={() => idx !== active && setActive(idx)}
-                            onClick={() => choose(item)}
-                            className={`flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm ${idx === active ? "bg-zinc-700 text-zinc-50" : "text-zinc-200"}`}
-                          >
-                            {item.color && <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />}
-                            <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                            {item.detail && <span className="max-w-[45%] shrink-0 truncate text-xs text-zinc-400">{item.detail}</span>}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </li>
-                );
-              })}
-            </ul>
-            {flat.length === 0 && (
-              <p className="px-2 py-3 text-sm text-zinc-400">
-                {error ? "Search failed. Try again." : busy ? "Searching..." : "No results."}
+              </nav>
+              <p className="px-2 pb-1 text-[11px] text-zinc-400">
+                <kbd>@</kbd> members · <kbd>#</kbd> tags · <kbd>%</kbd> projects · <kbd>!</kbd> tasks
               </p>
-            )}
-              </>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+              {owners.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1 px-2 pb-1.5 text-xs text-zinc-400">
+                  <span>Tasks owned by</span>
+                  {owners.map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setMemberIds((ids) => toggleMember(ids, id))}
+                      aria-label={`Remove ${users.find((u) => u.id === id)?.displayName ?? "member"} from the filter`}
+                      className="flex items-center gap-1 rounded-full bg-zinc-800 px-2 py-0.5 text-zinc-100 hover:bg-zinc-700"
+                    >
+                      {users.find((u) => u.id === id)?.displayName ?? `#${id}`} <X size={11} aria-hidden />
+                    </button>
+                  ))}
+                </div>
+              )}
+              {expanded && (
+                <>
+              <div role="status" className="sr-only">
+                {busy ? "Searching" : error ? "Search failed" : `${flat.length} results`}
+              </div>
+              <ul id={listId} role="listbox" aria-label="Search results">
+                {groups.map((g) => {
+                  const start = offset;
+                  offset += g.items.length;
+                  return (
+                    <li key={g.key} role="presentation">
+                      <div role="presentation" className="px-2 pt-2 pb-1 text-xs font-semibold tracking-wide text-zinc-400 uppercase">
+                        {g.label}
+                      </div>
+                      <ul role="group" aria-label={g.label}>
+                        {g.items.map((item, i) => {
+                          const idx = start + i;
+                          return (
+                            <li
+                              key={item.key}
+                              id={`${uid}-opt-${item.key}`}
+                              role="option"
+                              aria-selected={idx === active}
+                              onPointerMove={() => idx !== active && setActive(idx)}
+                              onClick={() => choose(item)}
+                              className={`flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm ${idx === active ? "bg-zinc-700 text-zinc-50" : "text-zinc-200"}`}
+                            >
+                              {item.color && <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />}
+                              <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                              {item.detail && <span className="max-w-[45%] shrink-0 truncate text-xs text-zinc-400">{item.detail}</span>}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </li>
+                  );
+                })}
+              </ul>
+              {flat.length === 0 && (
+                <p className="px-2 py-3 text-sm text-zinc-400">
+                  {error ? "Search failed. Try again." : busy ? "Searching..." : "No results."}
+                </p>
+              )}
+                </>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </>
   );
 }
