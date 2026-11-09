@@ -566,7 +566,7 @@ export function PhaseCanvas({
             scrollRef.current = el;
             setScroller(el);
           }}
-          className={`relative flex min-h-0 flex-1 items-start gap-9 overflow-x-auto scroll-px-9 px-6 pb-28 ${skipsColumns ? "pt-8" : ""}`}
+          className={`relative flex min-h-0 flex-1 items-stretch gap-9 overflow-x-auto overflow-y-hidden scroll-px-9 px-6 pb-3 ${skipsColumns ? "pt-8" : ""}`}
         >
           {phases.map((phase, i) => {
             const slot = others.indexOf(phase);

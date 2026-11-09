@@ -266,7 +266,8 @@ export function PhaseLane({
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+      {/* Positioned so absolute children (screen-reader text) are clipped here, not left to stretch the canvas. */}
+      <div className="relative min-h-0 flex-1 overflow-y-auto p-2">
         {/* Under the title and scrolling with the tasks: dates, progress and dependencies. */}
         <div className="space-y-2 px-1 pt-1 pb-3">
         {!c.personal && dates && (
@@ -344,7 +345,8 @@ export function PhaseLane({
           )}
         </ul>
       </div>
-      <div className="border-t border-zinc-800 p-2">
+      {/* The columns run under the floating task dock; this keeps Add task just above it. */}
+      <div className="border-t border-zinc-800 p-1 pb-14">
         <AddTaskRow phase={phase} />
       </div>
     </section>

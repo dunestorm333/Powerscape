@@ -140,8 +140,9 @@ export function ChainLinks({ container }: { container: HTMLElement | null }) {
     <>
       {breaking}
       <motion.div
-        className={`pointer-events-none absolute top-0 left-0 z-10 transition-opacity duration-200 ${dragging ? "opacity-40" : ""}`}
-        style={{ width: container.scrollWidth, height: container.scrollHeight }}
+        className={`pointer-events-none absolute top-0 left-0 z-10 h-full transition-opacity duration-200 ${dragging ? "opacity-40" : ""}`}
+        // Only the width follows the content. Matching scrollHeight too would hold the canvas at its tallest ever height and make it scroll.
+        style={{ width: container.scrollWidth }}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1, transition: { delay: reduced ? 0 : 0.5, duration: 0.3 } }}
       >
