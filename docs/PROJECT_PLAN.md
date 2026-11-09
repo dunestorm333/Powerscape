@@ -1645,6 +1645,13 @@ dragging phases on the roadmap is turned off.
       keeping its length in working days. It also pulls overlapping phases apart and doesn't
       touch phase dependencies. It fills the calendar for review (it can run past the project's
       end, which is flagged and blocks Save) and nothing is saved until Save dates
+- [x] Expand: an "Expand phases" button next to Compact stretches the phases across the project
+      in their order: it splits the project's span, from its start to its end, into consecutive
+      blocks of equal calendar days (weekends counted), so the first phase starts when the project
+      starts and the last ends when it ends. A span that doesn't divide evenly gives the spare day
+      to the earlier phases; when there are more phases than days every phase still gets one day
+      and the overflow past the project's end is flagged and blocks Save, as with Compact. It
+      doesn't touch phase dependencies, and nothing is saved until Save dates
 - [x] Per-phase date fields removed: the "Edit dates" dialog and the date picker of the new-phase
       form are gone (the phase menu only links to the Schedule calendar). A new phase is still
       created with the default dates (starting and ending the working day after the previous
@@ -1664,9 +1671,11 @@ dragging phases on the roadmap is turned off.
 - [x] Tests: the schedule endpoint applies several phases as one step (and its undo), dependents
       pushed with their reminders, pinned phases never pushed, refusal naming the earliest start,
       project end and start effects, no-op edits, body validation, other projects' phases,
-      viewer and outsider access; the shared preview and schema; compacting (gaps, overlaps, weekends, lengths kept); pinning a start or an end
-      (dragging the other end along), the months the calendar spans, the phases covering a day,
-      changed-pin detection, inline validation, and the schedule confirmation in the frontend helpers
+      viewer and outsider access; the shared preview and schema; compacting (gaps, overlaps,
+      weekends, lengths kept); expanding evenly (the spare day going early, a lone phase and none,
+      more phases than days overflowing the project); pinning a start or an end (dragging the
+      other end along), the months the calendar spans, the phases covering a day, changed-pin
+      detection, inline validation, and the schedule confirmation in the frontend helpers
 
 **Deliverable**: A project's phase dates are pinned together on one Schedule calendar instead of
 per-phase date fields or dragging on the roadmap.

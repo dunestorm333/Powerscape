@@ -1,11 +1,11 @@
 import { addDays, defaultCalendar, todayISO, type ISODate, type PhaseDateEdit, type PhaseDTO, type ProjectDTO } from "@powerscape/shared";
-import { CalendarRange, Flag, Play, Rows3, TriangleAlert } from "lucide-react";
+import { CalendarRange, Flag, Info, Play, Rows3, StretchHorizontal, TriangleAlert } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { barSpring } from "../../lib/animations";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
 import { monthGrid, monthLabel, rangeLabel } from "../../lib/dateRange";
-import { calendarMonths, changedRows, compactRows, neededProjectEnd, phasesOnDay, pinDay, rowErrors, workingDaysOf, type PinMode, type ScheduleRow } from "../../lib/phaseSchedule";
+import { calendarMonths, changedRows, compactRows, expandRows, neededProjectEnd, phasesOnDay, pinDay, rowErrors, workingDaysOf, type PinMode, type ScheduleRow } from "../../lib/phaseSchedule";
 import { Button, ErrorText, formatDate, Modal } from "../shared/ui";
 
 const cal = defaultCalendar;
@@ -92,6 +92,10 @@ function ScheduleForm({
     setDraft((rows) => compactRows(rows, cal));
   }
 
+  function expand() {
+    setDraft((rows) => expandRows(rows, project));
+  }
+
   function select(id: number) {
     setSelectedId(id);
     setMode("start");
@@ -116,10 +120,22 @@ function ScheduleForm({
     <form onSubmit={submit} className="space-y-4">
       <div className="grid gap-4 md:grid-cols-[17rem_1fr]">
         <div className="space-y-2">
-        <Button disabled={draft.length < 2} onClick={compact} className="w-full">
-          <Rows3 size={14} aria-hidden /> Compact phases
-        </Button>
-        <p className="text-xs text-zinc-500">Each phase starts the working day after the previous one ends, keeping its length. Review it, then save.</p>
+        <div className="grid gap-2">
+          <Button disabled={draft.length < 2} onClick={compact} className="w-full">
+            <Rows3 size={14} aria-hidden /> Compact phases
+          </Button>
+          <Button disabled={draft.length === 0} onClick={expand} className="w-full">
+            <StretchHorizontal size={14} aria-hidden /> Expand phases
+          </Button>
+        </div>
+        <div role="note" className="flex items-start gap-1.5 rounded-md border border-zinc-700/70 bg-zinc-800/50 px-3 py-2 text-xs text-zinc-400">
+          <Info size={13} className="mt-0.5 shrink-0" aria-hidden />
+          <div className="space-y-2">
+            <p>Compact starts each phase the working day after the previous one ends, keeping its length.</p>
+            <div className="h-px bg-zinc-700/70" aria-hidden />
+            <p>Expand splits the project's dates evenly between the phases, from its start to its end.</p>
+          </div>
+        </div>
         <ul className="space-y-1.5" aria-label="Phases">
           {draft.map((r, i) => {
             const was = saved.find((s) => s.id === r.id);

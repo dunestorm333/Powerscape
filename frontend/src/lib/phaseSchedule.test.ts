@@ -1,6 +1,6 @@
 import { defaultCalendar as cal } from "@powerscape/shared";
 import { describe, expect, it } from "vitest";
-import { calendarMonths, changedRows, compactRows, neededProjectEnd, phasesOnDay, pinDay, rowErrors, workingDaysOf, type ScheduleRow } from "./phaseSchedule";
+import { calendarMonths, changedRows, compactRows, expandRows, neededProjectEnd, phasesOnDay, pinDay, rowErrors, workingDaysOf, type ScheduleRow } from "./phaseSchedule";
 
 // 2026-11-02 is a Monday.
 const rows: ScheduleRow[] = [
@@ -84,5 +84,46 @@ describe("schedule rows", () => {
     expect(compactRows(rows, cal)).toEqual(rows);
     const overlap: ScheduleRow[] = [rows[0]!, { id: 2, name: "b", startDate: "2026-11-04", endDate: "2026-11-10" }];
     expect(compactRows(overlap, cal)[1]).toMatchObject({ startDate: "2026-11-09", endDate: "2026-11-13" });
+  });
+
+  it("expands the phases into equal calendar-day blocks from the project's start to its end", () => {
+    const expanded = expandRows(rows, project);
+    // 60 calendar days (2 Nov–31 Dec) over 3 phases is 20 each, weekends included.
+    expect(expanded.map((r) => [r.startDate, r.endDate])).toEqual([
+      ["2026-11-02", "2026-11-21"],
+      ["2026-11-22", "2026-12-11"],
+      ["2026-12-12", "2026-12-31"],
+    ]);
+    expect(expanded.map((r) => r.name)).toEqual(rows.map((r) => r.name));
+    expect(rows[0]).toEqual({ id: 1, name: "Research", startDate: "2026-11-02", endDate: "2026-11-06" });
+  });
+
+  it("gives the spare day to the earlier phases when the span doesn't divide evenly", () => {
+    const ten: ScheduleRow[] = [
+      { id: 1, name: "a", startDate: "2026-11-02", endDate: "2026-11-03" },
+      { id: 2, name: "b", startDate: "2026-11-04", endDate: "2026-11-05" },
+      { id: 3, name: "c", startDate: "2026-11-06", endDate: "2026-11-06" },
+    ];
+    expect(expandRows(ten, { startDate: "2026-11-02", predictedEndDate: "2026-11-11" }).map((r) => [r.startDate, r.endDate])).toEqual([
+      ["2026-11-02", "2026-11-05"],
+      ["2026-11-06", "2026-11-08"],
+      ["2026-11-09", "2026-11-11"],
+    ]);
+  });
+
+  it("stretches a lone phase over the whole project and leaves no phases alone", () => {
+    expect(expandRows([rows[0]!], project)[0]).toMatchObject({ startDate: "2026-11-02", endDate: "2026-12-31" });
+    expect(expandRows([], project)).toEqual([]);
+  });
+
+  it("gives every phase one day and runs past the project when there are more phases than days", () => {
+    const many: ScheduleRow[] = Array.from({ length: 5 }, (_, i) => ({ id: i + 1, name: `${i + 1}`, startDate: "2026-11-02", endDate: "2026-11-02" }));
+    expect(expandRows(many, { startDate: "2026-11-02", predictedEndDate: "2026-11-04" }).map((r) => [r.startDate, r.endDate])).toEqual([
+      ["2026-11-02", "2026-11-02"],
+      ["2026-11-03", "2026-11-03"],
+      ["2026-11-04", "2026-11-04"],
+      ["2026-11-05", "2026-11-05"],
+      ["2026-11-06", "2026-11-06"],
+    ]);
   });
 });
