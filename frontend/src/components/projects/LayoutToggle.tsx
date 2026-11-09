@@ -8,6 +8,10 @@ const OPTIONS: Record<LayoutMode, { label: string; hint: string; icon: ReactNode
   vertical: { label: "Vertical", hint: "Vertical: phases as rows", icon: <Rows3 size={14} aria-hidden /> },
 };
 
+/** The mode labels and icons, shared with the collapsed "…" menu that carries the same actions. */
+export const LAYOUT_OPTIONS = OPTIONS;
+export { LAYOUT_MODES };
+
 /**
  * The phase canvas's layout choice (Auto / Horizontal / Vertical): a segmented radiogroup with a
  * roving tab stop, arrow keys moving (and selecting) between the three, and Home / End.

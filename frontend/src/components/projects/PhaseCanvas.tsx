@@ -1,16 +1,17 @@
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { defaultCalendar, type PhaseDTO, type ProjectDetailDTO, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
-import { CalendarRange, ChevronsDownUp, ChevronsUpDown, Plus } from "lucide-react";
-import { AnimatePresence } from "motion/react";
+import { CalendarRange, ChevronsDownUp, ChevronsUpDown, Ellipsis, Plus } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { endpoints } from "../../api/endpoints";
+import { crossFade, pageIn, pageOut } from "../../lib/animations";
 import { usePhaseShift, type ShiftOutcome } from "../../hooks/usePhaseShift";
 import { splitHidden, toFullIndex, type KanbanFilterState } from "../../lib/kanbanFilters";
 import { celebrate } from "../../lib/confetti";
 import { cardsOf, completesPhase, datedPhases, type Card, defaultOwnerId, moveIdTo, ownerOptions, subtaskPosition, subtasksByParent, taskIndexOfCard, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
 import { chainTargets, previewDependencyAdd } from "../../lib/phaseDependencies";
-import { readLayoutMode, resolveLayout, useWindowShape, writeLayoutMode, type LayoutMode } from "../../lib/phaseLayout";
+import { readLayoutMode, resolveLayout, useWindowShape, writeLayoutMode, type LayoutMode, type PhaseLayout } from "../../lib/phaseLayout";
 import type { ScheduleSaveInput } from "../../lib/phaseSchedule";
 import { useIsMobile } from "../../lib/responsive";
 import { useMe } from "../../queries/useAuth";
@@ -43,10 +44,11 @@ import {
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText } from "../shared/ui";
-import { CanvasContext, type CanvasApi, type ChainDragState, type DragItem, type DropTarget } from "./canvasContext";
+import { CanvasContext, useCanvas, type CanvasApi, type ChainDragState, type DragItem, type DropTarget } from "./canvasContext";
+import { Menu, type MenuEntry } from "../shared/Menu";
 import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog } from "./PhaseDialogs";
 import { PhaseScheduleDialog } from "./PhaseScheduleDialog";
-import { LayoutToggle } from "./LayoutToggle";
+import { LAYOUT_MODES, LAYOUT_OPTIONS, LayoutToggle } from "./LayoutToggle";
 
 const ACTION_CLASS =
   "inline-flex items-center gap-1.5 rounded-full h-[22px] px-2.5 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-200 aria-pressed:bg-zinc-800 aria-pressed:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-400";
@@ -55,6 +57,19 @@ import { PhaseRuler } from "./PhaseRuler";
 import { TaskDock } from "./TaskDock";
 import { TaskSheet } from "./TaskSheet";
 import { centreOf, ChainDrag, ChainLinks, idUnder, type ChainTargeting } from "./chain";
+import type { ReactNode } from "react";
+
+/**
+ * The layout switch's leaving subtree keeps reading the canvas context while it fades out, so it
+ * would otherwise pick up the new layout mid-fade and morph into it instead of simply fading away.
+ * This scope pins the layout to what the subtree was created with; everything else stays live, so
+ * drags, ticks and selection changes still land in the leaving view until it's gone.
+ */
+function CanvasLayoutScope({ layout, children }: { layout: PhaseLayout; children: ReactNode }) {
+  const api = useCanvas();
+  const value = useMemo(() => ({ ...api, layout }), [api, layout]);
+  return <CanvasContext.Provider value={value}>{children}</CanvasContext.Provider>;
+}
 
 /**
  * The focus view's main area (§5.5): a date ruler, then the project's phases in order as columns,
@@ -99,6 +114,8 @@ export function PhaseCanvas({
   const windowShape = useWindowShape();
   const layout = resolveLayout(layoutMode, windowShape.width, windowShape.height);
   const vertical = layout === "vertical";
+  // The layout switch is a cheap crossfade, so it only respects the OS reduced-motion preference.
+  const motionReduced = useReducedMotion() ?? false;
   const { data: list, error, isLoading } = usePhaseList(projectId);
   const { data: subscribers = [] } = useProjectSubscribers(projectId, !personal);
   const { data: users = [] } = useUsers();
@@ -168,6 +185,13 @@ export function PhaseCanvas({
   }, [groups, filters, subtaskMap]);
   const parentIds = useMemo(() => [...new Set(tasks.filter((t) => t.parentId !== null).map((t) => t.parentId!))], [tasks]);
   const allCollapsed = parentIds.length > 0 && parentIds.every((id) => collapsedSubtasks.has(id));
+  // Opens the new-phase form and brings it (the last column or row) into view.
+  const openAddingPhase = () => {
+    setAddingPhase(true);
+    requestAnimationFrame(() =>
+      scrollRef.current?.scrollTo(vertical ? { top: scrollRef.current.scrollHeight, behavior: "smooth" } : { left: scrollRef.current.scrollWidth, behavior: "smooth" }),
+    );
+  };
   const owners = useMemo(() => {
     const options = ownerOptions(detail.members, subscribers);
     // A personal board belongs to its owner alone.
@@ -526,7 +550,8 @@ export function PhaseCanvas({
       <div className="flex h-full min-h-0">
       <div className="relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col">
         <div data-filter-bounds className="shrink-0 space-y-3 px-6 pt-4 pb-3">
-          {/* One row: the filters take the room the buttons leave (chips overflow into lists); the buttons sit at the right and drop their labels when the canvas is narrow. */}
+          {/* One row: the filters get priority for the width (chips overflow into lists); the canvas actions
+              sit at the right, and when the row is too tight for them they collapse into one "…" menu. */}
           <div className="@container">
             <div className="flex items-start gap-3">
               <KanbanFilters
@@ -535,54 +560,18 @@ export function PhaseCanvas({
                 members={personal ? undefined : owners}
                 addMember={!personal && project.myRole === "admin" && project.status !== "archived" ? { projectId, memberIds: detail.members.map((m) => m.userId) } : undefined}
               />
-              <div className="flex h-[34px] shrink-0 items-center"><div role="group" aria-label="Canvas actions" className="inline-flex items-center rounded-2xl border border-zinc-700 bg-zinc-950/60 p-1">
-                <LayoutToggle mode={layoutMode} onChange={changeLayoutMode} />
-                {parentIds.length > 0 && (
-                  <>
-                    <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
-                    <button
-                      type="button"
-                      aria-pressed={allCollapsed}
-                      aria-label={allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}
-                      title={allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}
-                      onClick={() => setCollapsedSubtasks(allCollapsed ? new Set() : new Set(parentIds))}
-                      className={ACTION_CLASS}
-                    >
-                      {allCollapsed ? <ChevronsUpDown size={14} aria-hidden /> : <ChevronsDownUp size={14} aria-hidden />}
-                      <span className="hidden @min-[1100px]:inline">{allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}</span>
-                    </button>
-                  </>
-                )}
-                {canEdit && !personal && (
-                  <>
-                    <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
-                    <button type="button" aria-label="Schedule" title="Schedule" onClick={() => setScheduling({ phaseId: null })} className={ACTION_CLASS}>
-                      <CalendarRange size={14} aria-hidden />
-                      <span className="hidden @min-[900px]:inline">Schedule</span>
-                    </button>
-                  </>
-                )}
-                {canEdit && (
-                  <>
-                    <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
-                    <button
-                      type="button"
-                      aria-label="Add phase"
-                      title="Add phase"
-                      onClick={() => {
-                        setAddingPhase(true);
-                        requestAnimationFrame(() =>
-                          scrollRef.current?.scrollTo(vertical ? { top: scrollRef.current.scrollHeight, behavior: "smooth" } : { left: scrollRef.current.scrollWidth, behavior: "smooth" }),
-                        );
-                      }}
-                      className={ACTION_CLASS}
-                    >
-                      <Plus size={14} aria-hidden />
-                      <span className="hidden @min-[900px]:inline">Add phase</span>
-                    </button>
-                  </>
-                )}
-              </div>
+              <div className="flex h-[34px] shrink-0 items-center">
+                <CanvasActionsMenu
+                  personal={personal}
+                  canEdit={canEdit}
+                  layoutMode={layoutMode}
+                  changeLayoutMode={changeLayoutMode}
+                  parentIds={parentIds}
+                  allCollapsed={allCollapsed}
+                  onSetCollapsedSubtasks={setCollapsedSubtasks}
+                  onSchedule={() => setScheduling({ phaseId: null })}
+                  onAddPhase={openAddingPhase}
+                />
               </div>
             </div>
           </div>
@@ -596,44 +585,68 @@ export function PhaseCanvas({
           )}
         </div>
 
-        <div
-          ref={(el) => {
-            scrollRef.current = el;
-            setScroller(el);
-          }}
-          data-phase-layout={layout}
-          className={`relative flex min-h-0 flex-1 gap-9 ${
-            vertical
-              ? `flex-col overflow-x-hidden overflow-y-auto scroll-py-9 pr-6 pb-16 ${skipsColumns ? "pl-12" : "pl-6"}`
-              : `items-stretch overflow-x-auto overflow-y-hidden scroll-px-9 px-6 pb-3 ${skipsColumns ? "pt-8" : ""}`
-          }`}
-        >
-          {phases.map((phase, i) => {
-            const slot = others.indexOf(phase);
-            const edge =
-              phaseDrop === null || slot === -1
-                ? null
-                : phaseDrop === slot
-                  ? "before"
-                  : slot === others.length - 1 && phaseDrop === others.length
-                    ? "after"
-                    : null;
-            return (
-              <PhaseLane
-                key={phase.id}
-                phase={phase}
-                cards={shown.visible.get(phase.id) ?? []}
-                position={{ index: i, count: phases.length }}
-                phaseDropEdge={edge}
-              />
-            );
-          })}
-          <AddPhaseColumn
-            open={addingPhase}
-            onOpenChange={setAddingPhase}
-            onCreate={(name) => createPhase.mutateAsync({ name }).then((result) => writeToast(`Added phase ${name}`, result))}
-          />
-          <ChainLinks container={scroller} />
+        {/* The layout switch crossfades like the Phases ↔ Details tabs (§5.3): the current layout lifts
+            away and the next rises into place; with reduced motion it is a short cross-fade with no
+            travel. Frozen while exiting, so the canvas can't be interacted with mid-fade. The wrapper
+            holds the space while the scroller (ref'd, tracked for menus and chains) remounts. */}
+        <div className="relative min-h-0 flex-1">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={layout}
+              className="absolute inset-0"
+              initial={motionReduced ? { opacity: 0 } : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={
+                motionReduced
+                  ? { opacity: 0, pointerEvents: "none", transition: crossFade }
+                  : { opacity: 0, y: -8, pointerEvents: "none", transition: pageOut }
+              }
+              transition={motionReduced ? crossFade : pageIn}
+            >
+              <CanvasLayoutScope layout={layout}>
+                <div
+                  ref={(el) => {
+                    scrollRef.current = el;
+                    setScroller(el);
+                  }}
+                  data-phase-layout={layout}
+                  className={`relative flex h-full gap-9 ${
+                    vertical
+                      ? /* pb keeps the last element one row gap (36px) above the floating dock (it sits 16px up and is ~44px tall) */
+                        `flex-col overflow-x-hidden overflow-y-auto scroll-py-9 pr-6 pb-24 ${skipsColumns ? "pl-12" : "pl-6"}`
+                      : `items-stretch overflow-x-auto overflow-y-hidden scroll-px-9 px-6 pb-3 ${skipsColumns ? "pt-8" : ""}`
+                  }`}
+                >
+                  {phases.map((phase, i) => {
+                    const slot = others.indexOf(phase);
+                    const edge =
+                      phaseDrop === null || slot === -1
+                        ? null
+                        : phaseDrop === slot
+                          ? "before"
+                          : slot === others.length - 1 && phaseDrop === others.length
+                            ? "after"
+                            : null;
+                    return (
+                      <PhaseLane
+                        key={phase.id}
+                        phase={phase}
+                        cards={shown.visible.get(phase.id) ?? []}
+                        position={{ index: i, count: phases.length }}
+                        phaseDropEdge={edge}
+                      />
+                    );
+                  })}
+                  <AddPhaseColumn
+                    open={addingPhase}
+                    onOpenChange={setAddingPhase}
+                    onCreate={(name) => createPhase.mutateAsync({ name }).then((result) => writeToast(`Added phase ${name}`, result))}
+                  />
+                  <ChainLinks container={scroller} />
+                </div>
+              </CanvasLayoutScope>
+            </motion.div>
+          </AnimatePresence>
         </div>
         <TaskDock />
         {/* A slight shade over the canvas while a task is open beside it; it runs on under the panel so its rounded corners show shade, not a square notch. */}
@@ -736,6 +749,110 @@ export function PhaseCanvas({
         />
       )}
     </CanvasContext.Provider>
+  );
+}
+
+/** Full canvas width where the actions pill still fits before collapsing into a menu (§6.6). */
+const ACTIONS_MIN_WIDTH = "900px";
+
+/**
+ * The canvas actions (§6.6): a pill of controls beside the Kanban filters. The filters get priority
+ * for the width; when the container is too tight for the whole pill it collapses into one "…"
+ * menu carrying the same actions, so the filter bar keeps as much room as possible.
+ */
+function CanvasActionsMenu({
+  personal,
+  canEdit,
+  layoutMode,
+  changeLayoutMode,
+  parentIds,
+  allCollapsed,
+  onSetCollapsedSubtasks,
+  onSchedule,
+  onAddPhase,
+}: {
+  personal: boolean;
+  canEdit: boolean;
+  layoutMode: LayoutMode;
+  changeLayoutMode: (mode: LayoutMode) => void;
+  parentIds: number[];
+  allCollapsed: boolean;
+  onSetCollapsedSubtasks: (ids: ReadonlySet<number>) => void;
+  onSchedule: () => void;
+  onAddPhase: () => void;
+}) {
+  const items: MenuEntry[] = [
+    { heading: "Phase layout" },
+    ...LAYOUT_MODES.map((m) => ({
+      label: `${m === layoutMode ? "✓ " : ""}${LAYOUT_OPTIONS[m].label}`,
+      icon: LAYOUT_OPTIONS[m].icon,
+      onSelect: () => changeLayoutMode(m),
+    })),
+  ];
+  if (parentIds.length > 0) {
+    items.push(
+      "separator",
+      {
+        label: allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks",
+        icon: allCollapsed ? <ChevronsUpDown size={14} aria-hidden /> : <ChevronsDownUp size={14} aria-hidden />,
+        onSelect: () => onSetCollapsedSubtasks(allCollapsed ? new Set() : new Set(parentIds)),
+      },
+    );
+  }
+  if (canEdit && !personal) {
+    items.push({ label: "Schedule…", icon: <CalendarRange size={14} aria-hidden />, onSelect: onSchedule });
+  }
+  if (canEdit) {
+    items.push({ label: "Add phase…", icon: <Plus size={14} aria-hidden />, onSelect: onAddPhase });
+  }
+
+  return (
+    <>
+      <div role="group" aria-label="Canvas actions" className="hidden @min-[900px]:inline-flex items-center rounded-2xl border border-zinc-700 bg-zinc-950/60 p-1">
+        <LayoutToggle mode={layoutMode} onChange={changeLayoutMode} />
+        {parentIds.length > 0 && (
+          <>
+            <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
+            <button
+              type="button"
+              aria-pressed={allCollapsed}
+              aria-label={allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}
+              title={allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}
+              onClick={() => onSetCollapsedSubtasks(allCollapsed ? new Set() : new Set(parentIds))}
+              className={ACTION_CLASS}
+            >
+              {allCollapsed ? <ChevronsUpDown size={14} aria-hidden /> : <ChevronsDownUp size={14} aria-hidden />}
+              <span className="hidden @min-[1100px]:inline">{allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}</span>
+            </button>
+          </>
+        )}
+        {canEdit && !personal && (
+          <>
+            <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
+            <button type="button" aria-label="Schedule" title="Schedule" onClick={onSchedule} className={ACTION_CLASS}>
+              <CalendarRange size={14} aria-hidden />
+              <span className="hidden @min-[900px]:inline">Schedule</span>
+            </button>
+          </>
+        )}
+        {canEdit && (
+          <>
+            <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
+            <button type="button" aria-label="Add phase" title="Add phase" onClick={onAddPhase} className={ACTION_CLASS}>
+              <Plus size={14} aria-hidden />
+              <span className="hidden @min-[900px]:inline">Add phase</span>
+            </button>
+          </>
+        )}
+      </div>
+      {/* The collapsed view: everything above in one menu, shown only when the pill is hidden. */}
+      <Menu
+        label="Canvas actions"
+        trigger={<Ellipsis size={14} aria-hidden />}
+        items={items}
+        className="hidden @max-[899px]:inline-flex size-7 items-center justify-center rounded-full border border-zinc-700 bg-zinc-950/60 text-zinc-400 transition-colors hover:text-zinc-200"
+      />
+    </>
   );
 }
 

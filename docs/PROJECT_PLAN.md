@@ -2201,7 +2201,14 @@ layouts offer the same actions.
       (the shared backlog has no phases and is unchanged). It is a segmented `radiogroup` with
       arrow-key/Home/End support and the current mode marked; Auto is the default and the choice is
       remembered per user in this browser (like the roadmap's move lock), starting at Auto when
-      storage is unavailable.
+      storage is unavailable. The whole toolbar gives the Kanban filters priority for the width:
+      on a canvas narrower than 900 px it collapses into one "…" overflow menu carrying the same
+      actions (including the mark for the current mode), and reappears as the pill when there's
+      room again. Switching layouts animates like the Phases ↔ Details tabs: the
+      current layout lifts away and the next rises into place, with reduced motion falling back to
+      a short cross-fade. The leaving subtree keeps its own layout while it fades (a pinned
+      context scope, so chains and cards don't morph into the new layout mid-fade), and the
+      dependency chains fade in only after the phases and cards have risen in.
 - [x] Auto: lands on Horizontal when the window is at least as wide as it is tall and on Vertical
       when it is taller than wide, and follows resize and orientation changes while Auto is
       selected. It measures the window, not the panel, and a locked Horizontal or Vertical is never
@@ -2213,7 +2220,9 @@ layouts offer the same actions.
       left-to-right strip that scrolls sideways, with the card that was topmost in Horizontal at the
       far left and the rest in the same order. Sub-tasks stay stacked inside their card, linked
       pairs stay one card, "Add task" sits at the end of the strip, and the add-phase control sits
-      below the last row (right of the last column in Horizontal).
+      below the last row (right of the last column in Horizontal). It is one column-width strip in
+    both layouts — 280 px, never the full row width — and slimmer in Vertical (h-12), so it
+    reserves no empty band of height there.
 - [ ] Reordering and moving work in both layouts: a dragged phase shows its insertion line above or
       below rows (left or right of columns) from the pointer's Y (or X) position, and a dragged task
       lands at the card whose left-to-right midpoint it passes within that phase; the phase menu
