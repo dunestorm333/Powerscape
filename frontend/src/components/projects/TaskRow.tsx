@@ -123,9 +123,9 @@ export function TaskRow({
       }}
       onDragEnd={c.endDrag}
       {...hover}
-      className={`group overflow-hidden rounded-lg border-2 border-zinc-600 bg-zinc-900 transition-opacity hover:border-zinc-500 ${
-        stacked ? "stack-edge" : ""
-      } ${selected ? "border-indigo-400 ring-2 ring-indigo-400/30" : ""} ${dragging ? "opacity-40" : ""} ${c.canEdit ? "cursor-grab active:cursor-grabbing" : ""}`}
+      className={`group overflow-hidden rounded-lg border-2 bg-zinc-900 transition-opacity ${
+        selected ? "border-indigo-400" : "border-zinc-600 hover:border-zinc-500"
+      } ${stacked ? "stack-edge" : ""} ${dragging ? "opacity-40" : ""} ${c.canEdit ? "cursor-grab active:cursor-grabbing" : ""}`}
     >
       {card.tasks.map((task, i) => (
         <TaskSection
@@ -260,7 +260,7 @@ function TaskSection({
       aria-current={selected ? "true" : undefined}
       {...assignTarget.handlers}
       className={`${section === 1 ? "border-t-[3px] border-zinc-600" : ""} ${dimmed ? "opacity-45" : ""} ${
-        selected ? "bg-indigo-500/10 outline-2 -outline-offset-2 outline-indigo-400/60" : ""
+        selected ? "bg-indigo-500/10" : ""
       } ${assignTarget.over ? "bg-indigo-500/15 outline-2 -outline-offset-2 outline-indigo-400" : ""}`}
     >
       {/* The header: title and status on a tinted band, set off from the details below. */}

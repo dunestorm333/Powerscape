@@ -146,6 +146,15 @@
     0 10px 0 -3px var(--color-zinc-700);
 }
 
+/* The open task's card: its stacked edges take the coloured border too. */
+.stack-edge[data-task-selected] {
+  box-shadow:
+    0 4px 0 -1px var(--color-zinc-900),
+    0 5px 0 -1px var(--color-indigo-400),
+    0 9px 0 -3px var(--color-zinc-900),
+    0 10px 0 -3px var(--color-indigo-400);
+}
+
 @keyframes pinned-pulse {
   0%,
   100% {
