@@ -264,34 +264,36 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
               animate={{ opacity: 1, y: 0, transition: { delay: reduced ? 0 : 0.28, duration: 0.3 } }}
               exit={{ opacity: 0, transition: { duration: 0.1 } }}
             >
+              {/* One slim row. As the panel narrows the details drop out: role, owner, dates, then progress. */}
               <header
-                className="flex shrink-0 flex-wrap items-start justify-between gap-4 px-6 py-5"
+                className="@container flex shrink-0 items-center px-4 py-1.5"
                 style={{ background: color, color: onColor }}
               >
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold tracking-wide uppercase opacity-70">Project</div>
-                  <Dialog.Title className="truncate text-2xl font-semibold">{project?.name ?? "Loading…"}</Dialog.Title>
+                <div className="flex min-w-0 flex-1 items-center gap-x-3">
+                  <Dialog.Title className="min-w-0 truncate text-base font-semibold" title={project?.name}>
+                    {project?.name ?? "Loading…"}
+                  </Dialog.Title>
                   {project && (
-                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm opacity-85">
-                      <span className="rounded-full bg-black/15 px-2 py-0.5 text-xs font-semibold">
+                    <>
+                      <span className="shrink-0 rounded-full bg-black/15 px-2 py-0.5 text-xs font-semibold whitespace-nowrap">
                         {STATUS_LABEL[project.status]}
                       </span>
                       {project.isPinned && (
-                        <span className="inline-flex items-center gap-1">
-                          <Pin size={13} /> Pinned
+                        <span className="inline-flex shrink-0 items-center gap-1 text-xs opacity-85" title="Pinned">
+                          <Pin size={13} aria-label="Pinned" />
                         </span>
                       )}
-                      <span>
+                      <span className="hidden shrink-0 text-xs whitespace-nowrap opacity-85 @min-[900px]:inline">
                         {formatDate(project.startDate)} – {formatDate(project.predictedEndDate)}
                       </span>
-                      {owner && <span>Owner: {owner.displayName}</span>}
-                      <span>Your role: {project.myRole}</span>
-                    </div>
+                      {owner && <span className="hidden shrink-0 text-xs whitespace-nowrap opacity-85 @min-[1040px]:inline">Owner: {owner.displayName}</span>}
+                      <span className="hidden shrink-0 text-xs whitespace-nowrap opacity-85 @min-[1160px]:inline">Your role: {project.myRole}</span>
+                    </>
                   )}
                   {phaseList && (
-                    <div className="mt-3 flex max-w-md items-center gap-3 text-sm">
+                    <div className="hidden shrink-0 items-center gap-2 text-xs @min-[660px]:flex">
                       <div
-                        className="h-2 flex-1 overflow-hidden rounded-full bg-black/20"
+                        className="h-1.5 w-24 overflow-hidden rounded-full bg-black/20"
                         role="progressbar"
                         aria-label="Project progress"
                         aria-valuemin={0}
@@ -307,59 +309,56 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
                           transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 200, damping: 30 }}
                         />
                       </div>
-                      <span className="shrink-0 font-semibold tabular-nums">
+                      <span className="font-semibold whitespace-nowrap tabular-nums">
                         {phaseList.progress.percent === null ? "No tasks" : `${phaseList.progress.percent}%`}
                       </span>
                     </div>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
+                <div role="tablist" aria-label="Project view" className="ml-3 flex shrink-0 gap-0.5">
+                  {(["phases", "details"] as const).map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      role="tab"
+                      id={`focus-tab-${v}`}
+                      aria-selected={view === v}
+                      aria-controls={`focus-panel-${v}`}
+                      onClick={() => {
+                        setView(v);
+                        // The task sheet lives on the phase canvas: leaving it closes the task, so
+                        // the URL doesn't name a task that isn't shown (and Back/Esc stay right).
+                        if (v !== "phases" && taskId) {
+                          void navigate({ to: "/projects/$projectId", params: { projectId: String(projectId) } });
+                        }
+                      }}
+                      className={`relative rounded-md px-2.5 py-1 text-sm font-medium transition-opacity ${
+                        view === v ? "opacity-100" : "opacity-70 hover:opacity-100"
+                      }`}
+                    >
+                      {/* One pill that slides between the tabs, like the zoom switch on the roadmap. */}
+                      {view === v && (
+                        <motion.span
+                          layoutId="focus-view-pill"
+                          aria-hidden
+                          className="absolute inset-0 rounded-md bg-black/15"
+                          transition={motionReduced ? instant : barSpring}
+                        />
+                      )}
+                      <span className="relative">{v === "phases" ? "Phases" : "Details"}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="ml-3 flex shrink-0 items-center gap-1.5">
                   {project?.myRole === "admin" && project.status !== "archived" && <ArchiveButton project={project} />}
                   <Dialog.Close
-                    className="rounded-md p-1.5 opacity-80 transition hover:bg-black/15 hover:opacity-100"
+                    className="rounded-md p-1 opacity-80 transition hover:bg-black/15 hover:opacity-100"
                     aria-label="Close project"
                   >
-                    <X size={20} />
+                    <X size={18} />
                   </Dialog.Close>
                 </div>
               </header>
-
-              <div role="tablist" aria-label="Project view" className={`flex shrink-0 gap-1 border-b border-zinc-800 px-6 pt-2 transition-colors duration-300 motion-reduce:transition-none ${
-                  taskId && view === "phases" ? "bg-black/[0.07]" : ""
-                }`}>
-                {(["phases", "details"] as const).map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    role="tab"
-                    id={`focus-tab-${v}`}
-                    aria-selected={view === v}
-                    aria-controls={`focus-panel-${v}`}
-                    onClick={() => {
-                      setView(v);
-                      // The task sheet lives on the phase canvas: leaving it closes the task, so
-                      // the URL doesn't name a task that isn't shown (and Back/Esc stay right).
-                      if (v !== "phases" && taskId) {
-                        void navigate({ to: "/projects/$projectId", params: { projectId: String(projectId) } });
-                      }
-                    }}
-                    className={`relative -mb-px px-3 py-2 text-sm font-medium transition-colors ${
-                      view === v ? "text-zinc-100" : "text-zinc-400 hover:text-zinc-200"
-                    }`}
-                  >
-                    {/* One underline that slides between the tabs, like the zoom switch on the roadmap. */}
-                    {view === v && (
-                      <motion.span
-                        layoutId="focus-view-underline"
-                        aria-hidden
-                        className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-indigo-500"
-                        transition={motionReduced ? instant : barSpring}
-                      />
-                    )}
-                    <span className="relative">{v === "phases" ? "Phases" : "Details"}</span>
-                  </button>
-                ))}
-              </div>
 
               <div
                 ref={setPortal}
