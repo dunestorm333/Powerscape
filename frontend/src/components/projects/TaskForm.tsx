@@ -1,7 +1,9 @@
 import type { PhaseDTO, TaskDTO, TaskStatus } from "@powerscape/shared";
 import { Plus } from "lucide-react";
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
+import { crossFade, pageIn } from "../../lib/animations";
 import { fromInputValue } from "../../lib/reminder";
 import { Button, ErrorText } from "../shared/ui";
 import { ESC_LOCAL } from "../shared/Menu";
@@ -14,6 +16,24 @@ export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   review: "Review",
   done: "Done",
 };
+
+/**
+ * An "Add…" button and its form in one place: the button folds away as the form unfolds, and
+ * back. Reduced motion gets a plain fade.
+ */
+function AddRowSwap({ open, form, button }: { open: boolean; form: ReactNode; button: ReactNode }) {
+  const reduced = useReducedMotion() ?? false;
+  const hidden = reduced ? { opacity: 0 } : { opacity: 0, height: 0 };
+  const shown = reduced ? { opacity: 1 } : { opacity: 1, height: "auto" };
+  const reveal = { className: "overflow-hidden", initial: hidden, animate: shown, exit: hidden, transition: reduced ? crossFade : pageIn };
+  return (
+    <AnimatePresence initial={false} mode={reduced ? "wait" : "sync"}>
+      <motion.div key={open ? "form" : "button"} {...reveal}>
+        {open ? form : button}
+      </motion.div>
+    </AnimatePresence>
+  );
+}
 
 /** Inline "Add task" at the bottom of a phase: title, owner (defaults to me) and an optional reminder. */
 export function AddTaskRow({ phase }: { phase: PhaseDTO }) {
@@ -68,63 +88,65 @@ export function AddTaskRow({ phase }: { phase: PhaseDTO }) {
     }
   };
 
-  if (!open) {
-    return (
-      <button
-        ref={openButton}
-        data-add-task
-        type="button"
-        onClick={start}
-        className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
-      >
-        <Plus size={14} /> Add task
-      </button>
-    );
-  }
-
   return (
-    <form onSubmit={submit} onKeyDown={onKeyDown} {...ESC_LOCAL} className="space-y-2 rounded-lg border border-zinc-700 bg-zinc-900 p-2">
-      <input
-        ref={titleRef}
-        autoFocus
-        className="input py-1.5"
-        placeholder="Task title"
-        aria-label="Task title"
-        maxLength={300}
-        value={form.title}
-        onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-      />
-      <select
-        className="input py-1.5"
-        aria-label="Owner"
-        value={form.ownerId}
-        onChange={(e) => setForm((f) => ({ ...f, ownerId: Number(e.target.value) }))}
-      >
-        {c.owners.map((o) => (
-          <option key={o.id} value={o.id}>
-            {o.name}
-          </option>
-        ))}
-      </select>
-      <label className="block text-xs text-zinc-400">
-        Reminder (optional)
-        <input
-          type="datetime-local"
-          className="input mt-1 py-1.5"
-          value={form.reminderAt}
-          onChange={(e) => setForm((f) => ({ ...f, reminderAt: e.target.value }))}
-        />
-      </label>
-      {error && <ErrorText error={new Error(error)} />}
-      <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={cancel}>
-          Cancel
-        </Button>
-        <Button type="submit" variant="primary" disabled={!form.title.trim() || busy}>
-          {busy ? "Adding…" : "Add"}
-        </Button>
-      </div>
-    </form>
+    <AddRowSwap
+      open={open}
+      form={
+        <form onSubmit={submit} onKeyDown={onKeyDown} {...ESC_LOCAL} className="space-y-2 rounded-lg border border-zinc-700 bg-zinc-900 p-2">
+          <input
+            ref={titleRef}
+            autoFocus
+            className="input py-1.5"
+            placeholder="Task title"
+            aria-label="Task title"
+            maxLength={300}
+            value={form.title}
+            onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+          />
+          <select
+            className="input py-1.5"
+            aria-label="Owner"
+            value={form.ownerId}
+            onChange={(e) => setForm((f) => ({ ...f, ownerId: Number(e.target.value) }))}
+          >
+            {c.owners.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+          <label className="block text-xs text-zinc-400">
+            Reminder (optional)
+            <input
+              type="datetime-local"
+              className="input mt-1 py-1.5"
+              value={form.reminderAt}
+              onChange={(e) => setForm((f) => ({ ...f, reminderAt: e.target.value }))}
+            />
+          </label>
+          {error && <ErrorText error={new Error(error)} />}
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={cancel}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" disabled={!form.title.trim() || busy}>
+              {busy ? "Adding…" : "Add"}
+            </Button>
+          </div>
+        </form>
+      }
+      button={
+        <button
+          ref={openButton}
+          data-add-task
+          type="button"
+          onClick={start}
+          className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100 focus-visible:-outline-offset-2"
+        >
+          <Plus size={14} /> Add task
+        </button>
+      }
+    />
   );
 }
 
@@ -176,47 +198,49 @@ export function AddSubtaskRow({ parent }: { parent: TaskDTO }) {
     }
   }
 
-  if (!open) {
-    return (
-      <button
-        ref={openButton}
-        type="button"
-        onClick={() => setOpen(true)}
-        className="mt-0.5 flex w-full items-center gap-1.5 rounded-md py-0.5 pr-1 text-left text-xs text-zinc-500 transition-colors hover:bg-zinc-800/70 hover:text-zinc-200"
-      >
-        <SubtaskArrow className="opacity-60" />
-        <Plus size={12} /> Add sub-task
-      </button>
-    );
-  }
-
   return (
-    <form
-      onSubmit={submit}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.preventDefault();
-          close();
-        }
-      }}
-      {...ESC_LOCAL}
-      className="mt-1 flex items-start gap-1.5"
-    >
-      <SubtaskArrow className="opacity-60" />
-      <div className="min-w-0 flex-1 space-y-1">
-      <input
-        ref={inputRef}
-        autoFocus
-        className="input py-1 text-[13px]"
-        placeholder="Sub-task title, Enter to add"
-        aria-label={`New sub-task of ${parent.title}`}
-        maxLength={300}
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        onBlur={() => !title.trim() && !busy && close()}
-      />
-      {error && <ErrorText error={new Error(error)} />}
-      </div>
-    </form>
+    <AddRowSwap
+      open={open}
+      form={
+        <form
+          onSubmit={submit}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              close();
+            }
+          }}
+          {...ESC_LOCAL}
+          className="mt-1 flex items-start gap-1.5"
+        >
+          <SubtaskArrow className="opacity-60" />
+          <div className="min-w-0 flex-1 space-y-1">
+            <input
+              ref={inputRef}
+              autoFocus
+              className="input py-1 text-[13px]"
+              placeholder="Sub-task title, Enter to add"
+              aria-label={`New sub-task of ${parent.title}`}
+              maxLength={300}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              onBlur={() => !title.trim() && !busy && close()}
+            />
+            {error && <ErrorText error={new Error(error)} />}
+          </div>
+        </form>
+      }
+      button={
+        <button
+          ref={openButton}
+          type="button"
+          onClick={() => setOpen(true)}
+          className="mt-0.5 flex w-full items-center gap-1.5 rounded-md py-0.5 pr-1 text-left text-xs text-zinc-500 transition-colors hover:bg-zinc-800/70 hover:text-zinc-200 focus-visible:-outline-offset-2"
+        >
+          <SubtaskArrow className="opacity-60" />
+          <Plus size={12} /> Add sub-task
+        </button>
+      }
+    />
   );
 }
