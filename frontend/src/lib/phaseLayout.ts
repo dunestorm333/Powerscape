@@ -3,7 +3,7 @@
  * full-width rows with their cards running left to right (Vertical). The viewer picks Auto,
  * Horizontal or Vertical; Auto follows the window's shape. The choice is remembered per user in this
  * browser, like the roadmap's move lock: storage can be missing or throw, in which case reads say
- * "auto" and writes are dropped.
+ * "horizontal" (the default) and writes are dropped.
  */
 import { useEffect, useState } from "react";
 import type { Store } from "./expandedProjects";
@@ -13,16 +13,17 @@ export type LayoutMode = "auto" | "horizontal" | "vertical";
 export type PhaseLayout = "horizontal" | "vertical";
 
 export const LAYOUT_MODES: readonly LayoutMode[] = ["auto", "horizontal", "vertical"];
+export const DEFAULT_LAYOUT_MODE: LayoutMode = "horizontal";
 export const LAYOUT_KEY = "powerscape-phase-layout";
 
 export function isLayoutMode(value: unknown): value is LayoutMode {
   return value === "auto" || value === "horizontal" || value === "vertical";
 }
 
-/** Auto: Horizontal when the window is at least as wide as it is tall, Vertical when taller than wide. A locked mode is kept as is. */
+/** Auto: Vertical when the window is at least as wide as it is tall, Horizontal when taller than wide. A locked mode is kept as is. */
 export function resolveLayout(mode: LayoutMode, width: number, height: number): PhaseLayout {
   if (mode !== "auto") return mode;
-  return width >= height ? "horizontal" : "vertical";
+  return width >= height ? "vertical" : "horizontal";
 }
 
 function readAll(storage: Store | undefined): Record<string, unknown> {
@@ -35,10 +36,10 @@ function readAll(storage: Store | undefined): Record<string, unknown> {
   }
 }
 
-/** The user's remembered mode; Auto when nothing (or something invalid) is stored. */
+/** The user's remembered mode; Horizontal (the default) when nothing (or something invalid) is stored. */
 export function readLayoutMode(storage: Store | undefined, userId: number): LayoutMode {
   const stored = readAll(storage)[String(userId)];
-  return isLayoutMode(stored) ? stored : "auto";
+  return isLayoutMode(stored) ? stored : DEFAULT_LAYOUT_MODE;
 }
 
 export function writeLayoutMode(storage: Store | undefined, userId: number, mode: LayoutMode): void {
@@ -47,7 +48,7 @@ export function writeLayoutMode(storage: Store | undefined, userId: number, mode
     all[String(userId)] = mode;
     storage?.setItem(LAYOUT_KEY, JSON.stringify(all));
   } catch {
-    // Not fatal: the canvas just starts at Auto next time.
+    // Not fatal: the canvas just starts at Horizontal next time.
   }
 }
 
