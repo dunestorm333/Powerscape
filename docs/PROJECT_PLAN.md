@@ -575,7 +575,7 @@ startup (`schema_migrations`, one transaction per file, under an advisory lock).
 | View | Description |
 |------|-------------|
 | **Roadmap (Timeline)** | Primary view — horizontal scrollable Gantt chart with project bars, dependency arrows, and drag handles. Each project row is a label block to the left of its bar: colour dot, title, and up to three lines of description when one is set (§2.1). |
-| **Project Focus** | Opening a project zooms its bar out into a large panel over the roadmap, in the project's colour, with the roadmap dimmed and desaturated behind it (§5.5). Shows the project's phases laid out across its dates, each with its tasks as a checklist (progress bar and percentage, "Waiting on" badges, phase dependencies, quadrant badges, due status), overall project progress, the project's Eisenhower grid, and an inspector for details, members, **subscribers (project + task level)** and project dependencies. Replaces a separate project page. |
+| **Project Focus** | Opening a project zooms its bar out into a view that fills the window below the header, in the project's colour, covering the roadmap (§5.5). Shows the project's phases laid out across its dates, each with its tasks as a checklist (progress bar and percentage, "Waiting on" badges, phase dependencies, quadrant badges, due status), overall project progress, the project's Eisenhower grid, and an inspector for details, members, **subscribers (project + task level)** and project dependencies. Replaces a separate project page. |
 | **Task Board** | Kanban-style board filtered by project or across all projects. |
 | **Team Overview** | Per-user workload view (open tasks assigned, tasks per project). |
 | **Settings** | Account, appearance, SSO configuration, team management. |
@@ -591,15 +591,16 @@ a new action is added to both together. This is also written in `AGENTS.md`.
 ```
 User clicks a project bar (or its name in the sidebar, or presses Enter on it)
   ↓
-The bar lifts and expands from its exact position into a large panel; its colour
-floods the panel, then settles into a tinted surface with a header in the project colour
+The bar lifts and expands from its exact position into a full-screen view under the
+header; its colour floods it, then settles into a tinted surface with a header in
+the project colour
   ↓
-At the same time the roadmap behind dims, desaturates and recedes slightly
+At the same time the roadmap behind is covered by the opaque view
   ↓
-The panel's contents fade in, staggered: header → phases (left to right) → tasks
+The view's contents fade in, staggered: header → phases (left to right) → tasks
   ↓
-Esc, the close button, a click on the dimmed roadmap or browser Back reverses it:
-the panel shrinks back into the bar and the roadmap comes back into focus
+Esc, the close button or browser Back reverses it:
+the view shrinks back into the bar and the roadmap comes back into focus
 ```
 
 #### Timeline Dragging
@@ -725,38 +726,38 @@ App
 ### 5.5 Project Focus View
 
 Opening a project doesn't navigate away from the roadmap. The project **zooms forward out of
-its bar** into a large working panel, and the roadmap stays visible behind it, out of focus.
+its bar** into a working view that fills the whole window under the header.
 
 #### Transition
 
-- **Zoom from the bar.** The panel is a shared-element transition from the project's bar
-  (Motion `layoutId`): it starts at the bar's exact on-screen rectangle and springs out to the
-  panel's size and position (~450 ms, slight overshoot). Closing runs it in reverse into the
+- **Zoom from the bar.** The view is a shared-element transition from the project's bar
+  (Motion `layoutId`): it starts at the bar's exact on-screen rectangle and springs out to its
+  full size under the header (~450 ms, slight overshoot). Closing runs it in reverse into the
   bar's *current* position (it may have moved); if the bar is off-screen, the timeline scrolls
-  it into view first, or the panel simply fades out if it can't be shown.
-- **Inherit the colour.** At the start of the zoom the panel is the bar's solid colour; as it
+  it into view first, or the view simply fades out if it can't be shown.
+- **Inherit the colour.** At the start of the zoom the view is the bar's solid colour; as it
   grows, the colour settles into:
   - a header band in the project colour (title text in white or near-black, whichever
     contrasts better with that colour);
-  - a panel surface tinted with the project colour (≈6–10% mixed into the theme's surface
+  - a surface tinted with the project colour (≈6–10% mixed into the theme's surface
     colour, so it works in light and dark themes);
   - the project colour as the accent for progress bars, checkboxes, focus rings and
-    phase/task highlights inside the panel.
-- **Defocus the roadmap.** While the panel is open the roadmap behind it is desaturated
-  (≈20–30% saturation) and dimmed slightly, all animated together with the zoom — no blur, so
-  the backdrop stays cheap and the roadmap keeps its legibility. The roadmap stays mounted but
-  is inert (no hover, drag or keyboard focus) and stops animating while defocused.
+    phase/task highlights inside the view.
+- **Cover the roadmap.** While the view is open it covers the whole roadmap (it is opaque, so
+  there is no dimming), and the header above it stays visible and usable (§5.3). The header
+  itself takes the project's colour while the view is open, so the titlebar reads as the top
+  edge of the view; the roadmap stays mounted but is inert (no hover, drag or keyboard focus)
+  and stops animating.
 - **Contents arrive after the shape.** Header, then phases left to right, then tasks fade and
-  rise in with a short stagger once the panel has nearly reached full size, so the zoom stays
+  rise in with a short stagger once the view has nearly reached full size, so the zoom stays
   smooth.
-- **Direct links** (`/projects/:id` loaded from a bookmark) open with the roadmap already
-  defocused and the panel fading/scaling in, since there's no bar on screen to zoom from yet.
+- **Direct links** (`/projects/:id` loaded from a bookmark) open with the view fading/scaling
+  in, since there's no bar on screen to zoom from yet.
 
 #### Layout
 
-The panel takes almost the whole viewport (e.g. 24–32 px inset on desktop, up to ~1600 px
-wide), leaving a sliver of dimmed roadmap visible around it as context and as the click
-target to close. Inside:
+The view fills the whole window under the app header, full width and from the header's
+bottom edge to the window's bottom edge, so the phases canvas uses all the space there is (§5.3). Inside:
 
 - **Header** (project colour): name, status, dates, owner, overall progress (bar + "64%"),
   pinned/conflict badges, phase-escalation summary, and actions (Edit,
@@ -784,26 +785,33 @@ target to close. Inside:
 
 Opening a task repeats the same pattern one level deeper: the task card zooms into a task
 detail sheet inside the panel, and the phase canvas behind it defocuses. Closing reverses it.
+When the window is too narrow to sit the panel beside a usable canvas (under 900 px), the
+sheet covers the whole view instead.
 
 #### Behaviour
 
-- The panel is a modal dialog (`role="dialog"`, `aria-modal`): focus moves into it, is trapped
-  while it's open, and returns to the project bar on close. Esc closes the innermost level
-  first (task → project).
+- The view is a non-modal dialog (`role="dialog"`): focus moves into it, and Esc closes the
+  innermost level first (task → project). It isn't modal, because the search box in the header
+  above it stays usable while it's open (§5.3) — focus isn't trapped and clicks outside it
+  aren't blocked.
 - The URL reflects the focus state (`/projects/:id`, `/projects/:id/tasks/:taskId`), so
   Back/Forward and links work. The roadmap is rendered underneath these routes rather than
   being a separate page.
 - Data in the panel and in the roadmap is the same cache, so changes made inside the panel
   (dates, progress) are already reflected on the bar it closes back into.
-- **Tablet:** the panel goes full-screen with a smaller inset. **Mobile:** a full-screen sheet
-  that slides up (no zoom), read-only per §9 Phase 6.
+- **Tablet/mobile:** the view is full-screen at every width. **Mobile:** it could slide up as
+  a read-only sheet (no zoom) per §9 Phase 6.
 
 #### Performance
 
-- The dim + desaturate backdrop is a single fixed `backdrop-filter` element; the roadmap's
-  own animations and live drag previews are paused while defocused.
+- The roadmap's own animations and live drag previews are paused while the view is open; the
+  zoom transition itself is the only heavy animation.
 - If a device can't hold 60 fps during the transition (measured on first use, or when the
-  OS asks to reduce transparency), fall back to dim only.
+  OS asks to reduce transparency), fall back to a light cross-fade instead of the zoom. The
+  measurement only runs on the first zoom that actually plays (a visit that opens as a
+  cross-fade has nothing to protect, and page load stalls aren't the transition's fault), and
+  it needs repeated dropped frames — a single first-rasterisation hiccup must not switch the
+  zoom off for the session.
 
 ---
 

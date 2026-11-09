@@ -9,6 +9,8 @@ export const DEFAULT_SHEET_WIDTH = 576;
 export const MIN_SHEET_WIDTH = 384;
 /** Room always left for the canvas beside the panel. */
 export const MIN_CANVAS_WIDTH = 320;
+/** Below this window width the panel can't sit beside the canvas comfortably: it covers the whole view instead. */
+export const SHEET_FULLSCREEN_BELOW = 900;
 
 export type Store = Pick<Storage, "getItem" | "setItem">;
 

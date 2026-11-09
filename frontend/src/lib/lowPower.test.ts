@@ -45,14 +45,27 @@ describe("detectDroppedFrames", () => {
     expect(await run(16)).toBe(false);
   });
 
-  it("reports a drop when a frame gap exceeds the threshold", async () => {
-    // A single 50ms gap means a dropped frame.
+  it("ignores a single slow frame (first-rasterisation warm-up hiccup)", async () => {
+    // One 50ms gap alone must not switch the zoom off for the session.
     let t = 0;
     let calls = 0;
     const raf = (cb: (t: number) => void) => {
       calls += 1;
-      // Second frame comes 50ms late.
+      // Second frame comes 50ms late, everything else smooth.
       t += calls === 2 ? 50 : 16;
+      cb(t);
+      return 0;
+    };
+    expect(await detectDroppedFrames({ frames: 10, raf, now: () => t, thresholdMs: 29 })).toBe(false);
+  });
+
+  it("reports a drop when two frame gaps exceed the threshold", async () => {
+    // Repeated late frames mean the transition can't hold 60fps.
+    let t = 0;
+    let calls = 0;
+    const raf = (cb: (t: number) => void) => {
+      calls += 1;
+      t += calls === 2 || calls === 3 ? 50 : 16;
       cb(t);
       return 0;
     };

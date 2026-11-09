@@ -1,12 +1,14 @@
 import type { ReactNode } from "react";
 import type { PinnedTaskDTO } from "@powerscape/shared";
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { GanttChart, Inbox, KanbanSquare, LogOut, Pin, Settings, Users } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { crossFade, pageIn, pageOut } from "../../lib/animations";
+import { contrastText } from "../../lib/color";
 import { pageTab } from "../../lib/pageTab";
 import { useMe, useLogout } from "../../queries/useAuth";
 import { usePinnedTasks } from "../../queries/usePhases";
+import { useProjects } from "../../queries/useProjects";
 import { NotificationBell } from "../notifications/NotificationBell";
 import { PersonalBoardPage } from "../board/PersonalBoardPage";
 import { BacklogPage } from "../backlog/BacklogPage";
@@ -35,13 +37,44 @@ const PAGES: Record<ReturnType<typeof pageTab>, React.ComponentType> = {
   settings: SettingsPage,
 };
 
+/**
+ * While the project focus view is open (/projects/:id, §5.5) the header takes the project's
+ * colour, so the titlebar reads as the top edge of the view. Null (no focus URL, project not
+ * in the list yet — a personal project can't open here) keeps the header in the theme colour.
+ */
+function useFocusColor(): string | null {
+  const { projectId } = useParams({ strict: false }) as { projectId?: string };
+  const { data: list } = useProjects();
+  if (projectId === undefined) return null;
+  const id = Number(projectId);
+  if (Number.isNaN(id)) return null;
+  // The same source as the focus view: the list entry, kept in step when the colour is edited
+  // while the view is open (useProjects).
+  const project = list?.projects.find((p) => p.id === id);
+  return project?.colorTag ?? null;
+}
+
+/** Background is the project colour, text is whatever contrasts, the border a darker mix of it. */
+function headerStyle(color: string | null): React.CSSProperties | undefined {
+  if (!color) return undefined;
+  return {
+    background: color,
+    color: contrastText(color),
+    borderColor: `color-mix(in oklab, ${color} 78%, black)`,
+  };
+}
+
 export function AppShell() {
+  const focusColor = useFocusColor();
   return (
     <div className="flex h-full flex-col">
-      {/* The titlebar: the app's name on the left, search in the middle, notifications on the right, across the whole window. */}
+      {/* The titlebar: the app's name on the left, search in the middle, notifications on the right, across the whole
+          window. While a project's focus view is open (§5.5) the header takes the project's colour, so it reads as the
+          top edge of the view; the search box (§5.3) stays usable above it. The colour eases in and out. */}
       <header
         data-app-header
-        className="relative z-40 grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-zinc-800 bg-zinc-950 px-4 py-2"
+        className={`relative z-40 grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-zinc-800 bg-zinc-950 px-4 py-2 transition-colors duration-300 ${focusColor ? "project-colour-header" : ""}`}
+        style={headerStyle(focusColor)}
       >
         <div className="flex min-w-0 items-center gap-2.5">
           <img src="/favicon.svg" alt="" className="size-7 shrink-0" />

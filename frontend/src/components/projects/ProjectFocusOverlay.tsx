@@ -20,14 +20,12 @@ import { HEADER_H, LABEL_W } from "../timeline/TimelineView";
 import { ArchiveButton, ProjectSections } from "./ProjectDetail";
 
 /*
- * Project focus view (PROJECT_PLAN.md §5.5): the project's bar zooms out into a large panel
- * that inherits the project colour, while the roadmap behind dims and desaturates.
- * Mounted by the roadmap layout inside <AnimatePresence>, so closing (by route change)
- * plays the zoom in reverse back into the bar.
+ * Project focus view (PROJECT_PLAN.md §5.5): the project's bar zooms out into a view that fills
+ * the window below the app header (which stays visible and usable above it) and inherits the
+ * project colour. Mounted by the roadmap layout inside <AnimatePresence>, so closing (by route
+ * change) plays the zoom in reverse back into the bar.
  */
 
-const INSET = 24;
-const MAX_WIDTH = 1600;
 const FALLBACK_COLOR = "#6366f1";
 
 /** Dropped-frame sampling runs once per module load, on the first time the focus view opens. */
@@ -40,12 +38,11 @@ interface Rect {
   height: number;
 }
 
-/** Below the app's header (the search box), which stays visible and usable above the focus view. */
-function panelRect(): Rect {
-  const width = Math.min(window.innerWidth - INSET * 2, MAX_WIDTH);
+/** The whole window under the app's header (the search box), which stays visible and usable above it. */
+function fullRect(): Rect {
   const headerBottom = document.querySelector("[data-app-header]")?.getBoundingClientRect().bottom ?? 0;
-  const top = Math.max(INSET, headerBottom + INSET / 2);
-  return { left: (window.innerWidth - width) / 2, top, width, height: window.innerHeight - top - INSET };
+  const top = Math.max(0, headerBottom);
+  return { left: 0, top, width: window.innerWidth, height: window.innerHeight - top };
 }
 
 /** The visible part of a project's bar on the timeline, or null if it isn't on screen. */
@@ -76,7 +73,7 @@ const panelVariants: Variants = {
   bar: ({ projectId, reduced }: ZoomContext) => {
     const from = reduced ? null : barRect(projectId);
     if (!from) return { x: 0, y: 0, scaleX: 0.97, scaleY: 0.97, opacity: 0, transition: { duration: 0.2 } };
-    const to = panelRect();
+    const to = fullRect();
     return {
       x: from.left + from.width / 2 - (to.left + to.width / 2),
       y: from.top + from.height / 2 - (to.top + to.height / 2),
@@ -102,22 +99,38 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
   // Measure dropped frames once on the first open and remember the result, so a single hiccup
   // keeps the focus view on the light cross-fade for the rest of the session.
   const [measuredDropped, setMeasuredDropped] = useState(false);
+  // Measure dropped frames once, during the first zoom that actually plays, and remember the
+  // result. A visit that opens as a cross-fade (direct link, bar off-screen) has no zoom to
+  // protect, and one that starts while the page is still loading measures compile/fetch
+  // stalls, not the transition — neither may switch the zoom off for the rest of the session.
   useEffect(() => {
-    if (measured || typeof window === "undefined") return;
+    if (measured || lowPower || barRect(projectId) === null) return;
     measured = true;
-    void detectDroppedFrames().then((dropped) => {
-      if (dropped) {
-        rememberDroppedFrames(true);
-        setMeasuredDropped(true);
-      }
-    });
+    const start = () => {
+      void detectDroppedFrames().then((dropped) => {
+        if (dropped) {
+          rememberDroppedFrames(true);
+          setMeasuredDropped(true);
+        }
+      });
+    };
+    if (document.readyState === "complete") start();
+    else {
+      const onLoad = () => {
+        window.removeEventListener("load", onLoad);
+        start();
+      };
+      window.addEventListener("load", onLoad);
+      return () => window.removeEventListener("load", onLoad);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const reduced = lowPower || measuredDropped;
   // The Phases/Details switch is a cheap crossfade, so it only respects the OS reduced-motion
   // preference. The low-power fallback (dropped frames / reduced transparency) is for the heavy
   // panel zoom, and must not turn this switch into an instant swap for the rest of the session.
   const motionReduced = useReducedMotion() ?? false;
-  const [rect, setRect] = useState(panelRect);
+  const [rect, setRect] = useState(fullRect);
   const { data: list } = useProjects();
   const { data: detail, error, isLoading } = useProject(projectId);
   const { data: users = [] } = useUsers();
@@ -165,10 +178,11 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
     return () => setToastHost(null);
   }, [toastHost, setToastHost]);
 
-  // The panel sits below the app header. On a direct visit to a project the header isn't in the page yet
-  // when this first renders, so measure again once it is, and whenever the window or the header changes size.
+  // The full-screen view sits below the app header. On a direct visit to a project the header isn't in the
+  // page yet when this first renders, so measure again once it is, and whenever the window or the header
+  // changes size.
   useLayoutEffect(() => {
-    const onResize = () => setRect(panelRect());
+    const onResize = () => setRect(fullRect());
     onResize();
     window.addEventListener("resize", onResize);
     const header = document.querySelector("[data-app-header]");
@@ -188,21 +202,10 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
   const zoom: ZoomContext = { projectId, reduced };
 
   // Not modal, so the search box in the header above it keeps working (a modal dialog traps focus and
-  // blocks clicks outside it); the dimming still catches clicks elsewhere and closes the panel.
+  // blocks clicks outside it).
   return (
     <Dialog.Root open modal={false} onOpenChange={(open) => !open && close()}>
       <Dialog.Portal forceMount>
-        {/* Recede the roadmap behind with a dark shade (the header stays above it). Radix renders its own
-            Dialog.Overlay only for modal dialogs, so this is a plain element; a click on it is outside the
-            panel and closes it. */}
-        <motion.div
-          aria-hidden
-          className="fixed inset-0 z-30 bg-black/[0.15]"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1, transition: { duration: reduced ? 0.15 : 0.35 } }}
-          exit={{ opacity: 0, transition: { duration: reduced ? 0.15 : 0.3 } }}
-        />
-
         <Dialog.Content
           asChild
           forceMount
@@ -243,7 +246,7 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
             exit="bar"
           >
             {/* The block: starts as the bar's solid colour, then settles into a tinted surface. */}
-            <div className="absolute inset-0 overflow-hidden rounded-2xl bg-zinc-950 shadow-2xl ring-1 ring-zinc-50/10">
+            <div className="absolute inset-0 overflow-hidden bg-zinc-950">
               <div
                 className="absolute inset-0"
                 style={{ background: "color-mix(in oklab, var(--project-color) 9%, var(--color-zinc-950))" }}
@@ -259,12 +262,12 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
 
             {/* Contents arrive once the shape has nearly settled, and leave first. */}
             <motion.div
-              className="relative flex h-full flex-col overflow-hidden rounded-2xl"
+              className="relative flex h-full flex-col overflow-hidden"
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0, transition: { delay: reduced ? 0 : 0.28, duration: 0.3 } }}
               exit={{ opacity: 0, transition: { duration: 0.1 } }}
             >
-              {/* One slim row. As the panel narrows the details drop out: role, owner, dates, then progress. */}
+              {/* One slim row. As the window narrows the details drop out: role, owner, dates, then progress. */}
               <header
                 className="@container flex shrink-0 items-center px-4 py-1.5"
                 style={{ background: color, color: onColor }}

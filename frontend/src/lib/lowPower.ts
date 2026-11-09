@@ -30,19 +30,24 @@ export function prefersReducedTransparency(mql?: { matches: boolean }): boolean 
 }
 
 /**
- * Samples animation frames and resolves true if any inter-frame gap exceeds the threshold, meaning
- * a frame was dropped and the device can't hold 60fps. `raf` and `now` are injectable so tests can
- * drive it synchronously; by default it uses the browser's requestAnimationFrame / performance.now.
- * It is async so the real requestAnimationFrame has time to deliver frames before the result lands.
+ * Samples animation frames and resolves true if at least `drops` inter-frame gaps exceed the
+ * threshold, meaning the animation repeatedly dropped frames and the device can't hold 60fps.
+ * A single gap is ignored: the transition's first rasterisation regularly stalls once even on
+ * fast devices, and that one-off hiccup must not disable the zoom for the whole session.
+ * `raf` and `now` are injectable so tests can drive it synchronously; by default it uses the
+ * browser's requestAnimationFrame / performance.now. It is async so the real
+ * requestAnimationFrame has time to deliver frames before the result lands.
  */
 export function detectDroppedFrames(opts?: {
   frames?: number;
   raf?: (cb: (t: number) => void) => number;
   now?: () => number;
   thresholdMs?: number;
+  drops?: number;
 }): Promise<boolean> {
   const frames = opts?.frames ?? 24;
   const thresholdMs = opts?.thresholdMs ?? 29;
+  const dropsNeeded = opts?.drops ?? 2;
   const now = opts?.now ?? (() => (typeof performance === "undefined" ? Date.now() : performance.now()));
   const raf =
     opts?.raf ??
@@ -52,14 +57,16 @@ export function detectDroppedFrames(opts?: {
   return new Promise((resolve) => {
     let last = now();
     let count = 0;
+    let drops = 0;
 
     const step = () => {
       const t = now();
       const gap = t - last;
       last = t;
       count += 1;
-      if (gap > thresholdMs || count >= frames) {
-        resolve(gap > thresholdMs);
+      if (gap > thresholdMs) drops += 1;
+      if (drops >= dropsNeeded || count >= frames) {
+        resolve(drops >= dropsNeeded);
         return;
       }
       raf(step);

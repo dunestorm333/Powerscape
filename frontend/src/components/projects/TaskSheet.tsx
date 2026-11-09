@@ -3,7 +3,8 @@ import { ArrowDown, ArrowUp, CornerUpRight, Copy, Forward, Inbox, Layers, Layers
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { subtaskPosition } from "../../lib/phaseCanvas";
-import { clampSheetWidth } from "../../lib/sheetWidth";
+import { useWindowShape } from "../../lib/phaseLayout";
+import { clampSheetWidth, SHEET_FULLSCREEN_BELOW } from "../../lib/sheetWidth";
 import { useWriteToast } from "../../queries/usePhases";
 import { useSetTaskTags } from "../../queries/useTags";
 import { ESC_LOCAL } from "../shared/Menu";
@@ -44,8 +45,9 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 /**
  * The task detail sheet (§5.5 "Drilling further: tasks"): a panel beside the phase canvas, which
  * narrows to the space left of it (nothing sits behind the panel) and keeps scrolling. Its left edge
- * can be dragged to resize it. Shows and edits every field, its due status, and the task's
- * subscribers. Esc or the close button closes just the sheet.
+ * can be dragged to resize it. When the window is too narrow to fit the panel and a usable canvas
+ * side by side, it covers the whole view instead. Shows and edits every field, its due status, and
+ * the task's subscribers. Esc or the close button closes just the sheet.
  */
 export function TaskSheet({
   taskId,
@@ -67,6 +69,9 @@ export function TaskSheet({
   onSave: (task: TaskDTO, changes: TaskUpdateInput) => Promise<unknown>;
 }) {
   const reduced = useReducedMotion() ?? false;
+  // Too narrow for the panel and a usable canvas beside it (what 640px was, but a canvas narrower
+  // than its own minimum is barely usable): the sheet covers the whole view instead.
+  const fullscreen = useWindowShape().width < SHEET_FULLSCREEN_BELOW;
   const ref = useRef<HTMLDivElement>(null);
   const c = useCanvas();
 
@@ -91,14 +96,16 @@ export function TaskSheet({
             onClose();
           }
         }}
-        style={{ width }}
-        className="relative flex shrink-0 flex-col overflow-hidden rounded-l-2xl border-l border-zinc-800 bg-zinc-900 outline-none max-sm:rounded-none max-sm:absolute max-sm:inset-0 max-sm:z-20 max-sm:!w-full"
+        style={fullscreen ? undefined : { width }}
+        className={`relative flex flex-col overflow-hidden border-l border-zinc-800 bg-zinc-900 outline-none ${
+          fullscreen ? "absolute inset-0 z-20 rounded-none" : "shrink-0 rounded-l-2xl"
+        }`}
         initial={reduced ? { opacity: 0 } : { opacity: 0, x: 32, scale: 0.98 }}
         animate={{ opacity: 1, x: 0, scale: 1 }}
         exit={reduced ? { opacity: 0 } : { opacity: 0, x: 32, scale: 0.98 }}
         transition={reduced ? { duration: 0.15 } : { type: "spring", stiffness: 380, damping: 34 }}
       >
-        <ResizeHandle width={width} onChange={onWidthChange} />
+        {!fullscreen && <ResizeHandle width={width} onChange={onWidthChange} />}
         {/* The panel stays put when another task is picked (so the canvas never resizes); only its content changes. */}
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
@@ -156,7 +163,7 @@ function ResizeHandle({ width, onChange }: { width: number; onChange: (width: nu
       onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
       onPointerMove={drag}
       onKeyDown={onKeyDown}
-      className="absolute inset-y-0 left-0 z-30 w-2 cursor-col-resize touch-none transition-colors hover:bg-indigo-400/40 focus-visible:bg-indigo-400/60 focus-visible:outline-none max-sm:hidden"
+      className="absolute inset-y-0 left-0 z-30 w-2 cursor-col-resize touch-none transition-colors hover:bg-indigo-400/40 focus-visible:bg-indigo-400/60 focus-visible:outline-none"
     />
   );
 }

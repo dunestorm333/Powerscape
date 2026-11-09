@@ -108,6 +108,7 @@ export function NotificationBell() {
       <button
         ref={buttonRef}
         type="button"
+        data-app-bell
         aria-label={bellLabel(unread)}
         aria-haspopup="dialog"
         aria-expanded={open}

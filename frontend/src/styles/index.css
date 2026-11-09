@@ -89,6 +89,21 @@
   --color-indigo-300: color-mix(in oklab, var(--project-color) 65%, black);
 }
 
+/*
+ * The header takes the project's colour while a focus view is open (§5.5). Its bell reads like a
+ * control on the focus view's own header band: on-colour text over a dark translucent hover. The
+ * rule is scoped to the bell only, so the notifications popover (rendered inside the header) keeps
+ * its own zinc surfaces. Unlayered, so it wins over the bell's grey utilities.
+ */
+.project-colour-header [data-app-bell] {
+  color: inherit;
+}
+
+.project-colour-header [data-app-bell]:hover {
+  background-color: rgb(0 0 0 / 0.15);
+  color: inherit;
+}
+
 @layer base {
   html,
   body,
