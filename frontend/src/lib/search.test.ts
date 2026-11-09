@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SearchResultsDTO } from "@powerscape/shared";
-import { debounce, flattenGroups, groupResults, limitToScope, moveIndex, scopeForPath, SEARCH_SCOPES, isEditableTarget, isSearchShortcut, parseSearch, targetFor, toggleMember } from "./search";
+import { debounce, flattenGroups, groupResults, limitToScope, moveIndex, cycleScope, DEFAULT_SEARCH_SCOPE, scopeForShortcut, SEARCH_SCOPES, isEditableTarget, isSearchShortcut, parseSearch, targetFor, toggleMember } from "./search";
 
 const results: SearchResultsDTO = {
   tasks: [
@@ -71,23 +71,36 @@ describe("search helpers", () => {
 });
 
 describe("search scope", () => {
-  it("lists Roadmap and My board crumbs", () => {
-    expect(SEARCH_SCOPES.map((s) => s.label)).toEqual(["Roadmap", "My board"]);
+  it("lists All, Roadmap, My board and Backlog crumbs, starting in All on every page", () => {
+    expect(SEARCH_SCOPES.map((s) => s.label)).toEqual(["All", "Roadmap", "My board", "Backlog"]);
+    expect(DEFAULT_SEARCH_SCOPE).toBe("all");
   });
 
-  it("follows the current view: My board on the board, Roadmap everywhere else", () => {
-    expect(scopeForPath("/board")).toBe("board");
-    expect(scopeForPath("/board/")).toBe("board");
-    for (const path of ["/", "/projects/7", "/projects/7/tasks/1", "/team", "/settings", "/boardroom"]) {
-      expect(scopeForPath(path)).toBe("roadmap");
-    }
+  it("cycles with Tab and Shift+Tab, wrapping", () => {
+    expect(cycleScope("all", 1)).toBe("roadmap");
+    expect(cycleScope("roadmap", 1)).toBe("board");
+    expect(cycleScope("board", 1)).toBe("backlog");
+    expect(cycleScope("backlog", 1)).toBe("all");
+    expect(cycleScope("all", -1)).toBe("backlog");
+  });
+
+  it("jumps with Alt+0-3 and ignores other chords", () => {
+    const e = (code: string, mods: object = { altKey: true }) => ({ code, key: code.slice(-1), ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
+    expect([0, 1, 2, 3].map((n) => scopeForShortcut(e(`Digit${n}`)))).toEqual(["all", "roadmap", "board", "backlog"]);
+    expect(scopeForShortcut(e("Digit1", {}))).toBeNull();
+    expect(scopeForShortcut(e("Digit1", { altKey: true, ctrlKey: true }))).toBeNull();
+    expect(scopeForShortcut(e("Digit4"))).toBeNull();
   });
 
   it("keeps only the active scope's results, so board results never reach the Roadmap or the reverse", () => {
     const mixed: SearchResultsDTO = { ...results, tags: [{ id: 9, name: "x", color: "#000" }] };
     const road = limitToScope(mixed, "roadmap");
-    expect(road.tasks.map((t) => t.id)).toEqual([1, 3]);
-    expect(road.tasks.every((t) => !t.isPersonal)).toBe(true);
+    expect(road.tasks.map((t) => t.id)).toEqual([1]);
+    expect(road.tasks.every((t) => !t.isPersonal && !t.isBacklog)).toBe(true);
+    const backlog = limitToScope(mixed, "backlog");
+    expect(backlog.tasks.map((t) => t.id)).toEqual([3]);
+    expect(backlog.projects).toEqual([]);
+    expect(limitToScope(mixed, "all")).toEqual(mixed);
     expect(road.projects).toEqual(mixed.projects);
     expect(road.phases).toEqual(mixed.phases);
     expect(road.tags).toEqual(mixed.tags);

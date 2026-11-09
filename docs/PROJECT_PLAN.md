@@ -1788,6 +1788,11 @@ a fix for tag searches that land on the wrong view.
 - [x] Shortcut: Ctrl+X focuses the search box (selecting its text) from anywhere in the app. It
       does nothing while typing in a text field, a text area or a dropdown, where Ctrl+X still
       cuts, and it needs no other modifier (on macOS it is the Control key, not Command)
+- [x] Search scopes: All (the default, on every page), Roadmap, My board and Backlog. The Backlog
+      is its own scope and no longer part of Roadmap; All searches all three. Tab / Shift+Tab step
+      through the scopes while the results are open, and Alt+0 (All), Alt+1 (Roadmap), Alt+2 (My
+      board) and Alt+3 (Backlog) jump straight to one; the crumbs show the keys. A tag picked in
+      Backlog scope opens the backlog filtered by it
 - [x] Tests: results limited to the active scope for tasks, tags, projects and phases (and My
       board results never leaking into Roadmap scope or the reverse), the breadcrumb following
       the current view and switching scope, a tag result from Roadmap scope filtering the roadmap

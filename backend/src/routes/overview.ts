@@ -16,7 +16,7 @@ export function overviewRoutes(app: FastifyInstance, { db }: { db: DB }): void {
       db,
       requireUser(req),
       typeof req.query.q === "string" ? req.query.q : "",
-      req.query.scope === "roadmap" || req.query.scope === "board" ? req.query.scope : undefined,
+      req.query.scope === "all" || req.query.scope === "roadmap" || req.query.scope === "board" || req.query.scope === "backlog" ? req.query.scope : undefined,
       typeof req.query.owners === "string" && req.query.owners !== "" ? req.query.owners.split(",").map(Number) : [],
       typeof req.query.kinds === "string" ? req.query.kinds.split(",").filter((k): k is SearchKind => KINDS.includes(k)) : undefined,
     ),

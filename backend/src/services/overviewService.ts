@@ -85,11 +85,14 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 /**
  * `scope` limits the results: "roadmap" covers roadmap tasks, projects and phases the user can see
- * and the tags in use on them; "board" covers only the user's own personal board (its tasks and the
- * tags on them). Without a scope, both are searched. Matching is case-insensitive.
+ * and the tags in use on them; "backlog" covers the shared backlog's tasks and their tags; "board"
+ * covers only the user's own personal board (its tasks and the tags on them). Without a scope, or
+ * with "all", all three are searched. Matching is case-insensitive.
  */
-export async function search(db: DB, user: UserRow, rawQuery: string, scope?: SearchScope, owners: readonly number[] = [], kinds?: readonly SearchKind[]): Promise<SearchResultsDTO> {
+export async function search(db: DB, user: UserRow, rawQuery: string, searchScope?: SearchScope, owners: readonly number[] = [], kinds?: readonly SearchKind[]): Promise<SearchResultsDTO> {
   const q = rawQuery.trim();
+  // "all" is the same as no scope: the roadmap, the backlog and the user's board together.
+  const scope = searchScope === "all" ? undefined : searchScope;
   const empty: SearchResultsDTO = { tasks: [], tags: [], projects: [], phases: [], members: [] };
   // Owners narrow the roadmap's tasks; the board only ever holds the user's own.
   const ownerIds = scope === "board" ? [] : [...new Set(owners)].filter((id) => Number.isInteger(id) && id > 0 && id <= 2 ** 31 - 1);
@@ -101,8 +104,9 @@ export async function search(db: DB, user: UserRow, rawQuery: string, scope?: Se
   const escaped = escapeLike(q);
   const contains = `%${escaped}%`;
   const prefix = `${escaped}%`;
-  const roadmap = scope !== "board";
-  const board = scope !== "roadmap";
+  const roadmap = scope === undefined || scope === "roadmap";
+  const backlog = scope === undefined || scope === "backlog";
+  const board = scope === undefined || scope === "board";
   // Prefix matches first, then alphabetical (case-insensitive), then id for stability.
 
   return readTransaction(db, async (db) => {
@@ -115,7 +119,8 @@ export async function search(db: DB, user: UserRow, rawQuery: string, scope?: Se
           JOIN projects p ON p.id = t.project_id
           JOIN project_phases ph ON ph.id = t.phase_id
           WHERE t.title ILIKE ${contains}
-            AND ((${roadmap}::boolean AND t.project_id IN (${taskProjects(db, user)}))
+            AND ((${roadmap}::boolean AND NOT p.is_backlog AND t.project_id IN (${taskProjects(db, user)}))
+                 OR (${backlog}::boolean AND p.is_backlog AND t.project_id IN (${taskProjects(db, user)}))
                  OR (${board}::boolean AND p.personal_owner_id = ${user.id}))
             ${ownerIds.length > 0 ? db`AND t.owner_id = ANY(${ownerIds}::int[])` : db``}
           ORDER BY t.title NOT ILIKE ${prefix}, lower(t.title), t.id LIMIT ${SEARCH_LIMIT}`;
@@ -125,10 +130,11 @@ export async function search(db: DB, user: UserRow, rawQuery: string, scope?: Se
       : await db<{ id: number; name: string; color: string }[]>`
           SELECT id, name::text AS name, color FROM tags
           WHERE name ILIKE ${contains}
-            AND (${!scope}::boolean OR EXISTS (
+            AND (${scope === undefined}::boolean OR EXISTS (
                   SELECT 1 FROM task_tags tt JOIN tasks t ON t.id = tt.task_id JOIN projects p ON p.id = t.project_id
                   WHERE tt.tag_id = tags.id
-                    AND ((${roadmap}::boolean AND t.project_id IN (${taskProjects(db, user)}))
+                    AND ((${roadmap}::boolean AND NOT p.is_backlog AND t.project_id IN (${taskProjects(db, user)}))
+                         OR (${backlog}::boolean AND p.is_backlog AND t.project_id IN (${taskProjects(db, user)}))
                          OR (${board}::boolean AND p.personal_owner_id = ${user.id}))))
           ORDER BY name NOT ILIKE ${prefix}, lower(name), id LIMIT ${SEARCH_LIMIT}`;
 

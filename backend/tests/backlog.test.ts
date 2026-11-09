@@ -154,8 +154,12 @@ describe("the shared backlog", () => {
 
   it("appears in search and the team overview under its owner", async () => {
     await backlogTask(ctx.admin, { title: "Shared needle", ownerId: 1 });
-    const found = await get<SearchResultsDTO>(ctx.admin, "/api/search?q=needle&scope=roadmap");
-    expect(found.tasks.map((t) => [t.title, t.isBacklog])).toEqual([["Shared needle", true]]);
+    for (const scope of ["backlog", "all"]) {
+      const found = await get<SearchResultsDTO>(ctx.admin, `/api/search?q=needle&scope=${scope}`);
+      expect(found.tasks.map((t) => [t.title, t.isBacklog])).toEqual([["Shared needle", true]]);
+    }
+    // The backlog is its own scope: the Roadmap scope no longer lists its tasks.
+    expect((await get<SearchResultsDTO>(ctx.admin, "/api/search?q=needle&scope=roadmap")).tasks).toEqual([]);
     const overview = await get<TeamOverviewDTO>(ctx.admin, "/api/overview/team");
     expect(overview.users.find((u) => u.userId === 1)!.openByProject.some((p) => p.projectName === "Backlog")).toBe(true);
     // The hidden backlog project never shows on the roadmap itself.

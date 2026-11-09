@@ -42,14 +42,28 @@ export type SearchTarget =
   /** A member picked in the search panel: narrows the task results to their tasks. */
   | { to: "member-filter"; memberId: number };
 
-export const SEARCH_SCOPES: { scope: SearchScope; label: string }[] = [
-  { scope: "roadmap", label: "Roadmap" },
-  { scope: "board", label: "My board" },
+/** The scopes in Tab order. `key` is the digit that jumps straight to one with Alt (Alt+0 is All). */
+export const SEARCH_SCOPES: { scope: SearchScope; label: string; key: string }[] = [
+  { scope: "all", label: "All", key: "0" },
+  { scope: "roadmap", label: "Roadmap", key: "1" },
+  { scope: "board", label: "My board", key: "2" },
+  { scope: "backlog", label: "Backlog", key: "3" },
 ];
 
-/** The scope a search starts in: My board on the personal board, the Roadmap everywhere else. */
-export function scopeForPath(pathname: string): SearchScope {
-  return pathname === "/board" || pathname.startsWith("/board/") ? "board" : "roadmap";
+/** A search always starts in All, whichever page is open. */
+export const DEFAULT_SEARCH_SCOPE: SearchScope = "all";
+
+/** The scope after Tab (delta 1) or Shift+Tab (-1); wraps around. */
+export function cycleScope(current: SearchScope, delta: 1 | -1): SearchScope {
+  const i = SEARCH_SCOPES.findIndex((s) => s.scope === current);
+  return SEARCH_SCOPES[(i + delta + SEARCH_SCOPES.length) % SEARCH_SCOPES.length]!.scope;
+}
+
+/** The scope Alt+digit selects, or null for any other key. Uses `code` so Option+digit on macOS still matches. */
+export function scopeForShortcut(e: Pick<KeyboardEvent, "code" | "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): SearchScope | null {
+  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return null;
+  const digit = /^Digit(\d)$/.exec(e.code)?.[1] ?? (/^\d$/.test(e.key) ? e.key : undefined);
+  return SEARCH_SCOPES.find((s) => s.key === digit)?.scope ?? null;
 }
 
 /**
@@ -57,9 +71,10 @@ export function scopeForPath(pathname: string): SearchScope {
  * cached response for the other scope from ever showing (the personal board is private).
  */
 export function limitToScope(r: SearchResultsDTO, scope: SearchScope): SearchResultsDTO {
+  if (scope === "all") return r;
+  if (scope === "backlog") return { ...r, tasks: r.tasks.filter((t) => t.isBacklog), projects: [], phases: [] };
   if (scope === "board") return { tasks: r.tasks.filter((t) => t.isPersonal), tags: r.tags, projects: [], phases: [], members: [] };
-  // The shared backlog belongs to the Roadmap scope (it is not private to anyone).
-  return { ...r, tasks: r.tasks.filter((t) => !t.isPersonal) };
+  return { ...r, tasks: r.tasks.filter((t) => !t.isPersonal && !t.isBacklog) };
 }
 
 /** Trailing-edge debounce with cancel. */
@@ -145,7 +160,9 @@ export function targetFor(item: SearchItem, scope: SearchScope = "roadmap"): Sea
     case "members":
       return { to: "member-filter", memberId: item.id };
     case "tags":
-      return scope === "board" ? { to: "/board", search: { tag: item.id } } : { to: "roadmap-tag", tagId: item.id };
+      if (scope === "board") return { to: "/board", search: { tag: item.id } };
+      if (scope === "backlog") return { to: "/backlog", search: { tag: item.id } };
+      return { to: "roadmap-tag", tagId: item.id };
   }
 }
 

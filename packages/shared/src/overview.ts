@@ -67,8 +67,8 @@ export interface SearchMemberHit {
 /** The kinds of result a search returns; a search can be limited to some of them. */
 export type SearchKind = "tasks" | "members" | "tags" | "projects" | "phases";
 
-/** Where a search runs: the shared roadmap, or the user's own private board. */
-export type SearchScope = "roadmap" | "board";
+/** Where a search runs: everywhere, the shared roadmap, the user's own private board, or the shared backlog. */
+export type SearchScope = "all" | "roadmap" | "board" | "backlog";
 
 /** Results of GET /api/search?q=, limited to what the signed-in user can access. */
 export interface SearchResultsDTO {

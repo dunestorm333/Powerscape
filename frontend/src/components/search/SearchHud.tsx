@@ -4,7 +4,7 @@ import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import type { SearchScope } from "@powerscape/shared";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Search, X } from "lucide-react";
-import { flattenGroups, groupResults, isEditableTarget, isSearchShortcut, parseSearch, limitToScope, moveIndex, scopeForPath, SEARCH_SCOPES, targetFor, toggleMember, type SearchItem } from "../../lib/search";
+import { cycleScope, DEFAULT_SEARCH_SCOPE, flattenGroups, groupResults, isEditableTarget, isSearchShortcut, parseSearch, limitToScope, moveIndex, scopeForShortcut, SEARCH_SCOPES, targetFor, toggleMember, type SearchItem } from "../../lib/search";
 import { useUsers } from "../../queries/useTeam";
 import { useSearch } from "../../queries/useSearch";
 import { useUiStore } from "../../stores/uiStore";
@@ -25,13 +25,12 @@ export function SearchHud() {
   const setFocusTagId = useUiStore((s) => s.setFocusTagId);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { projectId: focusedProject } = useParams({ strict: false }) as { projectId?: string };
-  const viewScope = scopeForPath(pathname);
-  // The scope follows the current view each time the box opens; the crumbs change it for this search.
-  const [scope, setScope] = useState<SearchScope>(viewScope);
+  // Each search starts in All; Tab, Alt+0-3 or the crumbs narrow it to one area for this search.
+  const [scope, setScope] = useState<SearchScope>(DEFAULT_SEARCH_SCOPE);
 
-  // Members whose tasks the roadmap results are narrowed to (not offered on the private board).
+  // Members whose tasks the results are narrowed to (not offered on the private board).
   const [memberIds, setMemberIds] = useState<number[]>([]);
-  const owners = scope === "roadmap" ? memberIds : [];
+  const owners = scope === "board" ? [] : memberIds;
   const { data: users = [] } = useUsers();
   const { data, isFetching, error, q, pending } = useSearch(input, scope, owners);
   const groups = useMemo(() => groupResults(q && data ? limitToScope(data, scope) : undefined), [data, q, scope]);
@@ -41,7 +40,7 @@ export function SearchHud() {
   const expanded = open && (hasQuery || owners.length > 0);
 
   function show() {
-    if (!open) setScope(viewScope);
+    if (!open) setScope(DEFAULT_SEARCH_SCOPE);
     setOpen(true);
   }
   const busy = pending || isFetching;
@@ -101,7 +100,16 @@ export function SearchHud() {
   }
 
   function onKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "Escape") {
+    const jump = scopeForShortcut(e.nativeEvent);
+    if (jump) {
+      e.preventDefault();
+      setScope(jump);
+      setOpen(true);
+    } else if (e.key === "Tab" && open && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      // While the results are open Tab steps through the scopes rather than leaving the box.
+      e.preventDefault();
+      setScope((s) => cycleScope(s, e.shiftKey ? -1 : 1));
+    } else if (e.key === "Escape") {
       if (open) {
         e.preventDefault();
         setOpen(false);
@@ -140,7 +148,7 @@ export function SearchHud() {
             aria-activedescendant={expanded && flat[active] ? `${uid}-opt-${flat[active]!.key}` : undefined}
             autoComplete="off"
             placeholder="Search tasks, tags, projects, phases"
-            title="Ctrl+X to search. Start with @ for members, # for tags, % for projects, ! for tasks"
+            title="Ctrl+X to search. Tab or Alt+0-3 to change where. Start with @ for members, # for tags, % for projects, ! for tasks"
             value={input}
             onChange={(e) => {
               setInput(e.target.value);
@@ -160,14 +168,15 @@ export function SearchHud() {
               transition={{ duration: reduce ? 0 : 0.12 }}
               className="search-panel absolute inset-x-0 top-full z-30 mt-1 max-h-96 overflow-y-auto p-1"
             >
-              <nav aria-label="Search scope" className="flex items-center gap-1 px-2 py-1.5 text-xs text-zinc-400">
-                <span>Search in</span>
+              <nav aria-label="Search scope (Tab or Alt+0 to 3 to change)" className="flex items-center gap-0.5 border-b border-zinc-800 px-2 py-1.5 text-xs whitespace-nowrap text-zinc-400">
+                <span className="mr-1">Search in</span>
                 {SEARCH_SCOPES.map((s, i) => (
-                  <span key={s.scope} className="flex items-center gap-1">
+                  <span key={s.scope} className="flex items-center gap-0.5">
                     {i > 0 && <span aria-hidden>/</span>}
                     <button
                       type="button"
                       aria-current={scope === s.scope ? "true" : undefined}
+                      title={`Alt+${s.key}`}
                       onClick={() => {
                         setScope(s.scope);
                         inputRef.current?.focus();
@@ -175,13 +184,11 @@ export function SearchHud() {
                       className={`rounded px-1.5 py-0.5 font-medium ${scope === s.scope ? "bg-zinc-800 text-zinc-50" : "text-zinc-300 underline-offset-2 hover:underline"}`}
                     >
                       {s.label}
+                      <kbd aria-hidden className="ml-1 text-[10px] font-normal text-zinc-400">{s.key}</kbd>
                     </button>
                   </span>
                 ))}
               </nav>
-              <p className="px-2 pb-1 text-[11px] text-zinc-400">
-                <kbd>@</kbd> members · <kbd>#</kbd> tags · <kbd>%</kbd> projects · <kbd>!</kbd> tasks
-              </p>
               {owners.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1 px-2 pb-1.5 text-xs text-zinc-400">
                   <span>Tasks owned by</span>
@@ -243,6 +250,9 @@ export function SearchHud() {
               )}
                 </>
               )}
+              <p className="sticky bottom-0 mt-1 border-t border-zinc-800 bg-zinc-900 px-2 pt-1.5 pb-1 text-[11px] text-zinc-400">
+                <kbd>@</kbd> members · <kbd>#</kbd> tags · <kbd>%</kbd> projects · <kbd>!</kbd> tasks
+              </p>
             </motion.div>
           )}
         </AnimatePresence>
