@@ -1560,9 +1560,10 @@ their shared sub-task rows and per-card statuses, are replaced by a simpler stac
 holds two tasks.
 
 - [x] Phase dates: a phase has its own start and end date, edited in the phase's dialog and by
-      dragging its block on the roadmap, and no longer follows its tasks. Defaults: General
-      spans the project's dates; a new phase starts the working day after the previous phase ends
-      and lasts 10 working days. A phase must still sit within its project's dates (with the
+      dragging its block on the roadmap, and no longer follows its tasks. Defaults: a new project
+      has no phases (they are added manually); a first phase starts on the project's start, and a
+      later phase starts and ends on the working day after the previous phase ends. A phase must
+      still sit within its project's dates (with the
       existing offer to extend the project), moving its end still shifts dependent phases with the
       "this will move N phases" confirmation and undo, and the *behind* marker uses the phase's
       own dates. Empty phases keep their dates
@@ -1646,8 +1647,8 @@ dragging phases on the roadmap is turned off.
       end, which is flagged and blocks Save) and nothing is saved until Save dates
 - [x] Per-phase date fields removed: the "Edit dates" dialog and the date picker of the new-phase
       form are gone (the phase menu only links to the Schedule calendar). A new phase is still
-      created with the default dates (the working day after the previous phase ends, 10 working
-      days) and pinned on the calendar afterwards
+      created with the default dates (starting and ending the working day after the previous
+      phase ends) and pinned on the calendar afterwards
 - [x] Phases can't be moved from the roadmap: the phase sub-bars on the roadmap only open the
       project's focus view at that phase, with no dragging
 - [x] Apply as entered: the dates pinned are applied as given. Phases that wait on a pinned phase

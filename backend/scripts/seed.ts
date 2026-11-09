@@ -872,28 +872,18 @@ async function build(spec: ProjectSpec): Promise<BuiltProject> {
 
   const phaseIds: number[] = [];
   const taskIds = new Map<string, number>();
-  for (const [i, phase] of spec.phases.entries()) {
+  for (const phase of spec.phases) {
     const startDate = day(phase.start);
     const endDate = day(phase.end);
-    let phaseId: number;
-    if (i === 0) {
-      // The project starts with a "General" phase: reuse it for the first real phase.
-      const [general] = await sql<{ id: number }[]>`
-        UPDATE project_phases
-        SET name = ${phase.name}, description = ${phase.description ?? ""}, start_date = ${startDate}, end_date = ${endDate}
-        WHERE id = (SELECT id FROM project_phases WHERE project_id = ${created.id} ORDER BY order_index LIMIT 1)
-        RETURNING id`;
-      phaseId = general!.id;
-    } else {
-      phaseId = (
-        await createPhase(sql, admin, created.id, {
-          name: phase.name,
-          description: phase.description ?? "",
-          startDate,
-          endDate,
-        })
-      ).id;
-    }
+    // Projects start without phases (as in the app), so each one is created explicitly.
+    const phaseId = (
+      await createPhase(sql, admin, created.id, {
+        name: phase.name,
+        description: phase.description ?? "",
+        startDate,
+        endDate,
+      })
+    ).id;
     phaseIds.push(phaseId);
 
     for (const [index, task] of phase.tasks.entries()) {

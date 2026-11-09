@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
   defaultCalendar,
-  DEFAULT_PHASE_WORKING_DAYS,
   defaultPhaseDates,
   isPhaseBehind,
   incompleteUpstream,
@@ -331,13 +330,13 @@ export async function createPhase(db: DB, user: UserRow, projectId: number, inpu
     let startDate = PERSONAL_PHASE_START;
     let endDate: string | null = null;
     if (!personal) {
-      // By default a phase starts the working day after the previous phase ends and lasts 10 working days.
+      // By default a phase starts and ends on the working day after the previous phase ends.
       const [lastPhase] = await tx<{ end_date: string | null }[]>`
         SELECT end_date FROM project_phases WHERE project_id = ${projectId} ORDER BY order_index DESC, id DESC LIMIT 1`;
       const last = lastPhase?.end_date ?? null;
       const defaults = defaultPhaseDates(last ?? project.start_date, cal);
       startDate = data.startDate ?? (last ? defaults.startDate : project.start_date);
-      endDate = data.endDate ?? (data.startDate !== undefined || !last ? cal.addWorkingDays(startDate, DEFAULT_PHASE_WORKING_DAYS - 1) : defaults.endDate);
+      endDate = data.endDate ?? startDate;
       if (endDate < startDate) throw badRequest("End date must be on or after the start date");
     }
     const [row] = await tx<PhaseRow[]>`
@@ -354,13 +353,6 @@ export async function createPhase(db: DB, user: UserRow, projectId: number, inpu
       projectStartChange,
     };
   });
-}
-
-/** The General phase every project starts with (spec §2.4): it spans the project's dates. Called inside createProject's transaction. */
-export async function createGeneralPhase(db: DB, projectId: number, startDate: string, endDate: string): Promise<void> {
-  await db`
-    INSERT INTO project_phases (project_id, name, order_index, start_date, end_date)
-    VALUES (${projectId}, 'General', 0, ${startDate}, ${endDate})`;
 }
 
 export async function updatePhase(db: DB, user: UserRow, phaseId: number, input: unknown): Promise<PhaseDTO & { batchId: string }> {

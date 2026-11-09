@@ -60,6 +60,24 @@ export async function createUser(
   return { cookie: sessionCookie(res.headers["set-cookie"]), id: (res.json() as { id: number }).id };
 }
 
+/** Adds a phase (the app creates none with a project, so tests add the ones they need). */
+export async function createPhase(
+  ctx: TestContext,
+  cookie: string,
+  projectId: number,
+  name: string,
+  startDate: string,
+  endDate: string,
+): Promise<number> {
+  const res = await as(ctx, cookie, {
+    method: "POST",
+    url: `/api/projects/${projectId}/phases`,
+    payload: { name, startDate, endDate },
+  });
+  if (res.statusCode !== 201) throw new Error(`createPhase failed: ${res.body}`);
+  return (res.json() as { id: number }).id;
+}
+
 export async function createProject(
   ctx: TestContext,
   cookie: string,
@@ -74,7 +92,10 @@ export async function createProject(
     payload: { name, startDate, predictedEndDate, ...extra },
   });
   if (res.statusCode !== 201) throw new Error(`createProject failed: ${res.body}`);
-  return (res.json() as { id: number }).id;
+  const id = (res.json() as { id: number }).id;
+  // Most tests need a column to work in; the app itself leaves new projects phase-less.
+  await createPhase(ctx, cookie, id, "General", startDate, predictedEndDate);
+  return id;
 }
 
 /** The first column of the first row (or undefined), for short assertions. */

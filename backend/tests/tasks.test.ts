@@ -42,7 +42,7 @@ const patch = (id: number, payload: Record<string, unknown>, cookie = ctx.admin)
   as(ctx, cookie, { method: "PATCH", url: `/api/tasks/${id}`, payload });
 
 describe("phases", () => {
-  it("creates a General phase with every new project", async () => {
+  it("lists the project's General phase with its dates and progress", async () => {
     const list = await phases(pid);
     expect(list.phases).toHaveLength(1);
     expect(list.phases[0]).toMatchObject({ name: "General", startDate: "2030-01-07", endDate: "2030-03-29", orderIndex: 0 });
@@ -54,8 +54,8 @@ describe("phases", () => {
     const created = await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "Design" } });
     expect(created.statusCode).toBe(201);
     const design = created.json() as PhaseDTO;
-    // General spans the project (ends Fri 29 Mar), so Design starts the next working day and lasts 10 working days.
-    expect(design).toMatchObject({ startDate: "2030-04-01", endDate: "2030-04-12", orderIndex: 1 });
+    // General spans the project (ends Fri 29 Mar), so Design starts and ends the next working day.
+    expect(design).toMatchObject({ startDate: "2030-04-01", endDate: "2030-04-01", orderIndex: 1 });
 
     const renamed = await as(ctx, ctx.admin, { method: "PATCH", url: `/api/phases/${design.id}`, payload: { name: "Design 2", description: "d" } });
     expect(renamed.json()).toMatchObject({ name: "Design 2", description: "d" });
@@ -79,8 +79,8 @@ describe("phases", () => {
     const dated = await create({ name: "X", startDate: "2030-02-04", endDate: "2030-02-15" });
     expect(dated.statusCode).toBe(201);
     expect(dated.json()).toMatchObject({ startDate: "2030-02-04", endDate: "2030-02-15" });
-    // Start only: it lasts 10 working days.
-    expect((await create({ name: "Y", startDate: "2030-02-04" })).json()).toMatchObject({ endDate: "2030-02-15" });
+    // Start only: it starts and ends that day.
+    expect((await create({ name: "Y", startDate: "2030-02-04" })).json()).toMatchObject({ endDate: "2030-02-04" });
     expect((await create({ name: "Z", startDate: "2030-02-15", endDate: "2030-02-04" })).statusCode).toBe(400);
     expect((await create({ name: "Z", endDate: "2030-01-02" })).statusCode).toBe(400);
     expect((await patch2(general, { endDate: "2030-02-01" })).statusCode).toBe(400);
@@ -97,7 +97,7 @@ describe("phases", () => {
     const list = await phases(pid);
     expect(list.phases.map((p) => p.id)).toEqual([other]);
     // The remaining phase keeps its own dates.
-    expect(list.phases[0]).toMatchObject({ startDate: "2030-04-01", endDate: "2030-04-12", orderIndex: 0 });
+    expect(list.phases[0]).toMatchObject({ startDate: "2030-04-01", endDate: "2030-04-01", orderIndex: 0 });
     expect(list.tasks[0]!.phaseId).toBe(other);
 
     expect((await as(ctx, ctx.admin, { method: "DELETE", url: `/api/phases/${other}` })).statusCode).toBe(409);
@@ -139,7 +139,7 @@ describe("phases", () => {
     const list = await phases(pid);
     expect(list.phases.map((p) => [p.id, p.startDate, p.endDate])).toEqual([
       [general, "2030-01-07", "2030-03-29"],
-      [other, "2030-04-01", "2030-04-12"],
+      [other, "2030-04-01", "2030-04-01"],
     ]);
     expect(list.tasks[0]).toMatchObject({ id: t.task.id, phaseId: general });
   });
@@ -195,7 +195,7 @@ describe("phase dates", () => {
     const other = await newPhase();
     const t = await mkTask(other);
     await as(ctx, ctx.admin, { method: "DELETE", url: `/api/tasks/${t.task.id}` });
-    expect(await phase(other)).toMatchObject({ startDate: "2030-04-01", endDate: "2030-04-12" });
+    expect(await phase(other)).toMatchObject({ startDate: "2030-04-01", endDate: "2030-04-01" });
   });
 
   it("flags a new phase that ends after the project, and a task-free project start extension", async () => {
@@ -370,9 +370,24 @@ describe("tasks", () => {
     expect(((await as(ctx, ctx.admin, { method: "GET", url: `/api/tasks/${t.id}` })).json() as TaskDTO).title).toBe("New");
   });
 
-  it("creating a project via the API also creates its General phase from the project start", async () => {
-    const p2 = await createProject(ctx, ctx.admin, "Gamma", "2030-05-06", "2030-06-28");
-    expect((await phases(p2)).phases[0]).toMatchObject({ name: "General", startDate: "2030-05-06" });
+  it("creates a project without phases; they are added manually", async () => {
+    const res = await as(ctx, ctx.admin, {
+      method: "POST",
+      url: "/api/projects",
+      payload: { name: "Gamma", startDate: "2030-05-06", predictedEndDate: "2030-06-28" },
+    });
+    expect(res.statusCode).toBe(201);
+    const p2 = (res.json() as { id: number }).id;
+    expect((await phases(p2)).phases).toHaveLength(0);
+
+    const added = await as(ctx, ctx.admin, {
+      method: "POST",
+      url: `/api/projects/${p2}/phases`,
+      payload: { name: "General" },
+    });
+    expect(added.statusCode).toBe(201);
+    // The first phase starts and ends on the project's start day.
+    expect((await phases(p2)).phases[0]).toMatchObject({ name: "General", startDate: "2030-05-06", endDate: "2030-05-06" });
   });
 
   it("re-checks project access on undo and redo", async () => {

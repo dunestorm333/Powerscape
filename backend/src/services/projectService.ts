@@ -19,7 +19,6 @@ import { rejectPersonalProject, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { notifyProjectStatusChange } from "./notificationService.js";
-import { createGeneralPhase } from "./phaseService.js";
 
 export interface ProjectRow {
   id: number;
@@ -166,7 +165,6 @@ export async function createProject(db: DB, user: UserRow, input: ProjectCreateI
     // The owner is always a project admin; so is the creator, so they can keep managing it.
     await upsertMember(tx, id, ownerId, "admin");
     if (user.id !== ownerId) await upsertMember(tx, id, user.id, "admin");
-    await createGeneralPhase(tx, id, data.startDate, data.predictedEndDate);
     const row = await getProjectRow(tx, id);
     await writeAudit(tx, user.id, randomUUID(), "project_created", "project", id, null, toProjectDTO(row, "admin"));
     return toProjectDTO(row, await requireProjectRole(tx, user, id, "viewer"));

@@ -164,8 +164,8 @@ export function DelegateDialog({
 }
 
 /**
- * The last column of the canvas: add a phase. It gets the default dates (the working day after
- * the previous phase ends, for 10 working days); the Schedule dialog sets them afterwards.
+ * The last column of the canvas: add a phase. It gets the default dates (starting and ending on
+ * the working day after the previous phase ends); the Schedule dialog sets them afterwards.
  */
 export function AddPhaseColumn({
   open,

@@ -66,11 +66,11 @@ describe("progress", () => {
 });
 
 describe("default phase dates", () => {
-  it("start the working day after the previous phase ends and last 10 working days", () => {
-    // Friday 2026-01-16 -> Monday 19th to Friday 30th.
-    expect(defaultPhaseDates("2026-01-16", cal)).toEqual({ startDate: "2026-01-19", endDate: "2026-01-30" });
-    // Wednesday -> Thursday to the Wednesday after next.
-    expect(defaultPhaseDates("2026-01-14", cal)).toEqual({ startDate: "2026-01-15", endDate: "2026-01-28" });
+  it("start and end on the working day after the previous phase ends", () => {
+    // Friday 2026-01-16 -> Monday 19th (both start and end).
+    expect(defaultPhaseDates("2026-01-16", cal)).toEqual({ startDate: "2026-01-19", endDate: "2026-01-19" });
+    // Wednesday -> Thursday, the same day.
+    expect(defaultPhaseDates("2026-01-14", cal)).toEqual({ startDate: "2026-01-15", endDate: "2026-01-15" });
   });
 });
 

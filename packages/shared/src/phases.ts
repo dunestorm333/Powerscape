@@ -63,16 +63,13 @@ export function incompleteUpstream(
   return out.sort((a, b) => Number(b.direct) - Number(a.direct));
 }
 
-/** A new phase lasts this many working days unless given an end date. */
-export const DEFAULT_PHASE_WORKING_DAYS = 10;
-
 /**
- * Dates of a new phase: it starts the working day after the previous phase ends and lasts
- * {@link DEFAULT_PHASE_WORKING_DAYS} working days (start day included).
+ * Dates of a new phase: it starts the working day after the previous phase ends and, by default,
+ * starts and ends on that same day. The Schedule dialog sets its dates afterwards.
  */
 export function defaultPhaseDates(previousEnd: ISODate, cal: WorkingCalendar): { startDate: ISODate; endDate: ISODate } {
   const startDate = cal.addWorkingDays(previousEnd, 1);
-  return { startDate, endDate: cal.addWorkingDays(startDate, DEFAULT_PHASE_WORKING_DAYS - 1) };
+  return { startDate, endDate: startDate };
 }
 
 /**
