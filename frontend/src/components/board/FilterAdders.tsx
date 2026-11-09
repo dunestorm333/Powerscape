@@ -34,7 +34,7 @@ function AddPopover({ label, align = "left", children }: { label: string; align?
   }, [open]);
 
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={rootRef} className="relative flex">
       <button
         ref={buttonRef}
         type="button"
@@ -44,7 +44,7 @@ function AddPopover({ label, align = "left", children }: { label: string; align?
         title={label}
         onClick={() => setOpen((o) => !o)}
         // Same box as a chip: its padding, border and line height.
-        className="relative mx-0.5 inline-flex items-center rounded-full border border-dashed border-zinc-600 px-2.5 py-0.5 text-xs text-zinc-400 transition-colors hover:border-zinc-400 hover:text-zinc-100"
+        className="relative mx-0.5 inline-flex items-center rounded-full border border-dashed border-zinc-600 px-1.5 py-0.5 text-xs text-zinc-400 transition-colors hover:border-zinc-400 hover:text-zinc-100"
       >
         <span className="flex h-4 items-center">
           <Plus size={12} aria-hidden />
