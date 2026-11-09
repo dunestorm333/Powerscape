@@ -359,12 +359,19 @@ describe("previewPhaseSchedule", () => {
 
   it("the schedule body needs full, ordered, unique phase dates", () => {
     const ok = { id: 1, startDate: "2026-01-05", endDate: "2026-01-07" };
+    const project = { startDate: "2026-01-05", predictedEndDate: "2026-01-30" };
     expect(phaseScheduleSchema.safeParse({ phases: [ok] }).success).toBe(true);
     expect(phaseScheduleSchema.safeParse({ phases: [] }).success).toBe(false);
     expect(phaseScheduleSchema.safeParse({ phases: [{ id: 1, startDate: "2026-01-05" }] }).success).toBe(false);
     expect(phaseScheduleSchema.safeParse({ phases: [{ ...ok, endDate: "2026-01-04" }] }).success).toBe(false);
     expect(phaseScheduleSchema.safeParse({ phases: [ok, ok] }).success).toBe(false);
     expect(phaseScheduleSchema.safeParse({ phases: [{ ...ok, name: "x" }] }).success).toBe(false);
+    // The project's own dates may come with the phases, or on their own.
+    expect(phaseScheduleSchema.safeParse({ phases: [ok], project }).success).toBe(true);
+    expect(phaseScheduleSchema.safeParse({ phases: [], project }).success).toBe(true);
+    expect(phaseScheduleSchema.safeParse({ phases: [], project: { ...project, predictedEndDate: "2026-01-04" } }).success).toBe(false);
+    expect(phaseScheduleSchema.safeParse({ phases: [], project: { ...project, extra: true } }).success).toBe(false);
+    expect(phaseScheduleSchema.safeParse({ phases: [], extra: true }).success).toBe(false);
   });
 });
 

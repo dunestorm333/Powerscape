@@ -41,10 +41,10 @@ export function ShiftConfirmDialog({
     <Modal open={open} onOpenChange={(o) => !o && !busy && onCancel()} title={title} description={confirmation?.summary} wide returnFocus={returnFocus}>
       {confirmation && (
         <div className="space-y-4">
-          {confirmation.rows.length > 0 && (
-            <ul className="divide-y divide-zinc-800 overflow-hidden rounded-lg border border-zinc-800" aria-label="Phases that move">
+          {(confirmation.rows.length > 0 || confirmation.projectRows.length > 0) && (
+            <ul className="divide-y divide-zinc-800 overflow-hidden rounded-lg border border-zinc-800" aria-label="Phases and projects that move">
               {confirmation.rows.map((r) => (
-                <li key={r.phaseId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2">
+                <li key={`phase-${r.phaseId}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2">
                   <span className="min-w-0 truncate font-medium">
                     {r.name}
                     {r.isSubject && <span className="ml-1.5 text-xs font-normal text-zinc-500">({kind === "schedule" ? "set by you" : "the phase you moved"})</span>}
@@ -64,6 +64,25 @@ export function ShiftConfirmDialog({
                         <TriangleAlert size={12} aria-hidden /> after project end
                       </span>
                     )}
+                  </span>
+                </li>
+              ))}
+              {confirmation.projectRows.map((r) => (
+                <li key={`project-${r.projectId}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2">
+                  <span className="min-w-0 truncate font-medium">
+                    {r.name}
+                    <span className="ml-1.5 text-xs font-normal text-zinc-500">(dependent project)</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2 text-xs text-zinc-400 tabular-nums">
+                    <span>
+                      <span className="sr-only">from </span>
+                      {range(r.oldStart, r.oldEnd)}
+                    </span>
+                    <ArrowRight size={12} aria-hidden />
+                    <span className="text-zinc-100">
+                      <span className="sr-only">to </span>
+                      {range(r.newStart, r.newEnd)}
+                    </span>
                   </span>
                 </li>
               ))}

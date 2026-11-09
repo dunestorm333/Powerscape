@@ -229,10 +229,18 @@ export const phaseScheduleSchema = z
           .strict()
           .refine((v) => v.endDate >= v.startDate, { message: "End date must be on or after the start date", path: ["endDate"] }),
       )
-      .min(1)
       .refine((list) => new Set(list.map((p) => p.id)).size === list.length, "A phase can only be listed once"),
+    /** The project's own dates, when the dialog changes them in the same save. */
+    project: z
+      .object({ startDate: isoDate, predictedEndDate: isoDate })
+      .strict()
+      .refine(dateRange, dateRangeMessage)
+      .optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => v.phases.length > 0 || v.project !== undefined, {
+    message: "List at least one phase or the project's dates",
+  });
 
 export const phaseReorderSchema = z.object({ phaseIds: z.array(positiveId).min(1) }).strict();
 

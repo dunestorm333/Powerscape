@@ -36,6 +36,7 @@ export function Modal({
   description,
   children,
   wide = false,
+  fill = false,
   returnFocus,
 }: {
   open: boolean;
@@ -44,6 +45,11 @@ export function Modal({
   description?: string;
   children: ReactNode;
   wide?: boolean;
+  /**
+   * A large dialog that fits the viewport: from the md breakpoint it never scrolls as a whole, so
+   * its content must be a `flex-1 min-h-0` element that scrolls its own parts.
+   */
+  fill?: boolean;
   /**
    * Where focus goes when the modal closes, when what opened it is gone (e.g. a menu item):
    * otherwise it would fall to the page body, outside any surrounding dialog.
@@ -79,13 +85,13 @@ export function Modal({
               }}
             >
               <motion.div
-                className={`fixed top-1/2 left-1/2 z-50 max-h-[85vh] w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-900 p-6 shadow-2xl ${wide ? "max-w-xl" : "max-w-md"}`}
+                className={`fixed top-1/2 left-1/2 z-50 w-[calc(100vw-2rem)] rounded-xl border border-zinc-800 bg-zinc-900 p-6 shadow-2xl ${fill ? "flex max-h-[92dvh] max-w-[min(58rem,calc(100vw-2rem))] flex-col overflow-y-auto md:overflow-hidden" : `max-h-[85vh] overflow-y-auto ${wide ? "max-w-[min(36rem,calc(100vw-2rem))]" : "max-w-[min(28rem,calc(100vw-2rem))]"}`}`}
                 initial={{ opacity: 0, scale: 0.96, x: "-50%", y: "-48%" }}
                 animate={{ opacity: 1, scale: 1, x: "-50%", y: "-50%" }}
                 exit={{ opacity: 0, scale: 0.96, x: "-50%", y: "-48%" }}
                 transition={{ type: "spring", stiffness: 420, damping: 32 }}
               >
-                <div className="mb-4 flex items-start justify-between gap-4">
+                <div className="mb-4 flex shrink-0 items-start justify-between gap-4">
                   <div>
                     <Dialog.Title className="text-base font-semibold">{title}</Dialog.Title>
                     {description && (

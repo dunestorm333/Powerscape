@@ -78,8 +78,26 @@ export function expandRows(
   });
 }
 
-export type PinMode = "start" | "end";
+/**
+ * The phases moved by `days` working days (both ends), as when the project's start moves and its
+ * phases go with it. Zero days returns the same rows untouched.
+ */
+export function shiftRows(rows: readonly ScheduleRow[], days: number, cal: WorkingCalendar): ScheduleRow[] {
+  if (days === 0) return [...rows];
+  return rows.map((r) => ({
+    ...r,
+    startDate: cal.addWorkingDays(r.startDate, days),
+    endDate: cal.addWorkingDays(r.endDate, days),
+  }));
+}
 
+/** What the Schedule dialog saves: the phases it changed, and the project's dates when it changed them. */
+export interface ScheduleSaveInput {
+  phases: PhaseDateEdit[];
+  project?: { startDate: ISODate; predictedEndDate: ISODate };
+}
+
+export type PinMode = "start" | "end";
 /**
  * Pins a day as a phase's start or end. Pinning the start past the end drags the end to the same
  * day, and pinning the end before the start drags the start back, so the range never inverts.
@@ -96,13 +114,22 @@ export function neededProjectEnd(rows: readonly ScheduleRow[], project: { predic
   return latest > project.predictedEndDate ? latest : null;
 }
 
-/** The months (first day of each) a calendar of the rows and the project spans, in order, plus `extraMonths` after the last so a later end can be pinned. */
-export function calendarMonths(rows: readonly ScheduleRow[], project: { startDate: ISODate; predictedEndDate: ISODate }, extraMonths = 0): ISODate[] {
+/** The phases that have dates, as schedule rows. */
+export function scheduleRowsOf(phases: readonly { id: number; name: string; startDate: ISODate | null; endDate: ISODate | null }[]): ScheduleRow[] {
+  return phases.flatMap((p) => (p.startDate && p.endDate ? [{ id: p.id, name: p.name, startDate: p.startDate, endDate: p.endDate }] : []));
+}
+
+/** The months (first day of each) a calendar of the rows and the project spans, in order, plus `extraMonths` after the last so a later end can be pinned and `earlierMonths` before the first so an earlier start can. */
+export function calendarMonths(rows: readonly ScheduleRow[], project: { startDate: ISODate; predictedEndDate: ISODate }, extraMonths = 0, earlierMonths = 0): ISODate[] {
   const first = rows.reduce((d, r) => (r.startDate < d ? r.startDate : d), project.startDate).slice(0, 7);
   const last = rows.reduce((d, r) => (r.endDate > d ? r.endDate : d), project.predictedEndDate).slice(0, 7);
   const months: ISODate[] = [];
   let year = Number(first.slice(0, 4));
-  let month = Number(first.slice(5, 7));
+  let month = Number(first.slice(5, 7)) - earlierMonths;
+  while (month <= 0) {
+    month += 12;
+    year--;
+  }
   let remaining = extraMonths;
   while (`${year}-${String(month).padStart(2, "0")}` <= last || remaining-- > 0) {
     months.push(`${year}-${String(month).padStart(2, "0")}-01`);

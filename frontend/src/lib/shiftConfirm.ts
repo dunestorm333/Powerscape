@@ -4,7 +4,7 @@
  * (offering to extend it), and whether the change needs confirming at all. Pure, so it is
  * unit-tested; the dialog only renders it.
  */
-import type { ISODate, PhaseDateChange, PhaseDTO } from "@powerscape/shared";
+import type { ISODate, PhaseDateChange, PhaseDTO, ProjectChangeDTO } from "@powerscape/shared";
 
 /** What a preview (server or client-side) says a change would do. */
 export interface ShiftPreview {
@@ -12,6 +12,8 @@ export interface ShiftPreview {
   phaseChanges: readonly PhaseDateChange[];
   /** Phases the change touches as they would be afterwards. */
   phases?: readonly Pick<PhaseDTO, "id" | "startDate" | "endDate">[];
+  /** Dependent projects the change also moves (the Schedule dialog can set the project's dates too). */
+  projectChanges?: readonly ProjectChangeDTO[];
 }
 
 /**
@@ -33,8 +35,19 @@ export interface ShiftRow {
   pastProjectEnd: boolean;
 }
 
+export interface ShiftProjectRow {
+  projectId: number;
+  name: string;
+  oldStart: ISODate;
+  oldEnd: ISODate;
+  newStart: ISODate;
+  newEnd: ISODate;
+}
+
 export interface ShiftConfirmation {
   rows: ShiftRow[];
+  /** Dependent projects the change also moves, in schedule order. */
+  projectRows: ShiftProjectRow[];
   /** Phases moved, including a directly moved phase. */
   movedCount: number;
   /** Phases moved only because they depend on the change. */
@@ -64,12 +77,16 @@ export function shiftConfirmation(input: {
   /** The project's phases as they are now. */
   phases: readonly Pick<PhaseDTO, "id" | "name" | "startDate" | "endDate">[];
   projectEnd: ISODate;
+  /** The project whose phases are being changed: its own date change is the user's, not a shift. */
+  projectId?: number;
+  /** Names for the dependent projects the change moves. */
+  projectNameOf?: (id: number) => string;
   /** For a phase move: the phase being moved. */
   subjectPhaseId?: number;
   /** For a schedule: the phases whose dates were set directly; the others only move because they wait on them. */
   editedPhaseIds?: readonly number[];
 }): ShiftConfirmation {
-  const { kind, preview, phases, projectEnd, subjectPhaseId, editedPhaseIds = [] } = input;
+  const { kind, preview, phases, projectEnd, projectId, projectNameOf, subjectPhaseId, editedPhaseIds = [] } = input;
   const names = new Map(phases.map((p) => [p.id, p.name]));
 
   // Every phase as it would be afterwards: now, then touched phases, then moves.
@@ -98,19 +115,32 @@ export function shiftConfirmation(input: {
 
   const movedCount = rows.length;
   const dependentCount = rows.filter((r) => !r.isSubject).length;
+  // The user's own project date change is not a shift; only other projects that move are listed.
+  const projectRows: ShiftProjectRow[] = (preview.projectChanges ?? [])
+    .filter((c) => c.projectId !== projectId)
+    .map((c) => ({
+      projectId: c.projectId,
+      name: projectNameOf?.(c.projectId) ?? `Project #${c.projectId}`,
+      oldStart: c.oldStart,
+      oldEnd: c.oldEnd,
+      newStart: c.newStart,
+      newEnd: c.newEnd,
+    }));
   const parts =
     kind === "schedule"
       ? [dependentCount > 0 ? `This also pushes ${plural(dependentCount, "phase")} waiting on the ones you changed.` : "No other phases move."]
       : [movedCount > 0 ? `This will move ${plural(movedCount, "phase")}.` : "No other phases move."];
+  if (projectRows.length > 0) parts.push(`This also moves ${plural(projectRows.length, "dependent project")}.`);
   if (extension) parts.push("A phase would end after the project.");
 
   return {
     rows,
+    projectRows,
     movedCount,
     dependentCount,
     summary: parts.join(" "),
     extension,
-    needsConfirmation: dependentCount > 0 || extension !== null,
+    needsConfirmation: dependentCount > 0 || projectRows.length > 0 || extension !== null,
   };
 }
 

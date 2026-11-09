@@ -1,24 +1,36 @@
-import { addDays, defaultCalendar, todayISO, type ISODate, type PhaseDateEdit, type PhaseDTO, type ProjectDTO } from "@powerscape/shared";
-import { CalendarRange, Flag, Info, Play, Rows3, StretchHorizontal, TriangleAlert } from "lucide-react";
-import { motion } from "motion/react";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { barSpring } from "../../lib/animations";
+import { defaultCalendar, type ISODate, type PhaseDTO, type ProjectDTO } from "@powerscape/shared";
+import { CalendarRange, Info, Rows3, StretchHorizontal, TriangleAlert } from "lucide-react";
+import { useState, type FormEvent } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
-import { monthGrid, monthLabel, rangeLabel } from "../../lib/dateRange";
-import { calendarMonths, changedRows, compactRows, expandRows, neededProjectEnd, phasesOnDay, pinDay, rowErrors, workingDaysOf, type PinMode, type ScheduleRow } from "../../lib/phaseSchedule";
+import { rangeLabel } from "../../lib/dateRange";
+import {
+  changedRows,
+  compactRows,
+  expandRows,
+  neededProjectEnd,
+  pinDay,
+  rowErrors,
+  scheduleRowsOf,
+  shiftRows,
+  workingDaysOf,
+  type PinMode,
+  type ScheduleRow,
+  type ScheduleSaveInput,
+} from "../../lib/phaseSchedule";
 import { Button, ErrorText, formatDate, Modal } from "../shared/ui";
+import { colorOf, PinModeToggle, ScheduleCalendar } from "./ScheduleCalendar";
 
 const cal = defaultCalendar;
-const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
-/** One colour per phase, in order, so each can be told apart where phases overlap. */
-const PALETTE = ["#818cf8", "#34d399", "#fbbf24", "#f472b6", "#38bdf8", "#a78bfa", "#fb923c", "#2dd4bf"];
-const colorOf = (index: number) => PALETTE[index % PALETTE.length]!;
+
+/** What the dialog pins: a phase, or the project's own dates. */
+type Target = number | "project";
 
 /**
  * The project's Schedule dialog (PROJECT_PLAN.md Phase 4.6): one calendar spanning the whole
- * project with every phase drawn on it as a coloured band. Pick a phase, then click days to pin
- * its start and its end. Nothing is saved until Save dates, which applies every pin as one step
- * (through the shift confirmation when phases waiting on the edited ones are pushed).
+ * project with every phase drawn on it as a coloured band. Pick a phase or the project's own
+ * dates, then click days to pin its start and its end. Moving the project's start carries its
+ * phases with it. Nothing is saved until Save dates, which applies every pin (and the project's
+ * dates) as one step, through the shift confirmation when phases or other projects move.
  */
 export function PhaseScheduleDialog({
   open,
@@ -26,25 +38,29 @@ export function PhaseScheduleDialog({
   project,
   phases,
   onSave,
+  initialPhaseId = null,
 }: {
   open: boolean;
   onClose: () => void;
+  /** The phase to open on, when the dialog was opened from that phase. */
+  initialPhaseId?: number | null;
   project: ProjectDTO;
   phases: readonly PhaseDTO[];
-  onSave: (edits: PhaseDateEdit[]) => Promise<ShiftOutcome>;
+  onSave: (change: ScheduleSaveInput) => Promise<ShiftOutcome>;
 }) {
-  const rows = phases.flatMap((p) => (p.startDate && p.endDate ? [{ id: p.id, name: p.name, startDate: p.startDate, endDate: p.endDate }] : []));
+  const rows = scheduleRowsOf(phases);
   // Remount (dropping unsaved pins) when the saved dates change underneath, e.g. after an undo.
-  const key = `${project.startDate}|${project.predictedEndDate}|${rows.map((r) => `${r.id}:${r.startDate}:${r.endDate}`).join(",")}`;
+  // Also when reopened on another phase before the closing animation has finished with this form.
+  const key = `${initialPhaseId}|${project.startDate}|${project.predictedEndDate}|${rows.map((r) => `${r.id}:${r.startDate}:${r.endDate}`).join(",")}`;
   return (
     <Modal
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title={`Schedule of ${project.name}`}
-      description="Pin each phase's start and end on the calendar. Phases that wait on a phase you change are pushed later if needed; their reminders move with them."
-      wide
+      description="Pin each phase's start and end on the calendar, or the project's own dates. Phases that wait on a phase you change are pushed later if needed; their reminders move with them."
+      fill
     >
-      {open && <ScheduleForm key={key} project={project} saved={rows} onClose={onClose} onSave={onSave} />}
+      {open && <ScheduleForm key={key} project={project} saved={rows} initialPhaseId={initialPhaseId} onClose={onClose} onSave={onSave} />}
     </Modal>
   );
 }
@@ -52,36 +68,45 @@ export function PhaseScheduleDialog({
 function ScheduleForm({
   project,
   saved,
+  initialPhaseId,
   onClose,
   onSave,
 }: {
   project: ProjectDTO;
   saved: ScheduleRow[];
+  initialPhaseId: number | null;
   onClose: () => void;
-  onSave: (edits: PhaseDateEdit[]) => Promise<ShiftOutcome>;
+  onSave: (change: ScheduleSaveInput) => Promise<ShiftOutcome>;
 }) {
   const [draft, setDraft] = useState<ScheduleRow[]>(saved);
-  const [selectedId, setSelectedId] = useState<number | null>(saved[0]?.id ?? null);
+  const [projectDraft, setProjectDraft] = useState({ startDate: project.startDate, endDate: project.predictedEndDate });
+  const [selectedId, setSelectedId] = useState<Target>(saved.find((r) => r.id === initialPhaseId)?.id ?? saved[0]?.id ?? "project");
   const [mode, setMode] = useState<PinMode>("start");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const [laterMonths, setLaterMonths] = useState(3);
-  const scroller = useRef<HTMLDivElement>(null);
 
-  const selected = draft.find((r) => r.id === selectedId) ?? null;
+  const selected = typeof selectedId === "number" ? (draft.find((r) => r.id === selectedId) ?? null) : null;
   const edits = changedRows(saved, draft);
-  const errors = rowErrors(draft, project);
-  const months = calendarMonths(draft, project, laterMonths);
-  const extendTo = neededProjectEnd(draft, project);
-  const today = todayISO();
-
-  // Bring the selected phase's start month into view when it is picked.
-  useEffect(() => {
-    const start = saved.find((r) => r.id === selectedId)?.startDate;
-    if (start) scroller.current?.querySelector(`[data-month="${start.slice(0, 7)}"]`)?.scrollIntoView({ block: "start" });
-  }, [selectedId, saved]);
+  const errors = rowErrors(draft, { startDate: projectDraft.startDate, predictedEndDate: projectDraft.endDate });
+  // A phase ending after the project's pinned end extends it on save; the phase wins, as elsewhere.
+  const extension = neededProjectEnd(draft, { predictedEndDate: projectDraft.endDate });
+  const projectPinned = projectDraft.startDate !== project.startDate || projectDraft.endDate !== project.predictedEndDate;
+  const projectEnd = extension !== null && (edits.length > 0 || projectPinned) ? extension : projectDraft.endDate;
+  const projectChanged = projectDraft.startDate !== project.startDate || projectEnd !== project.predictedEndDate;
+  const dirty = edits.length > 0 || projectChanged;
+  // The calendar opens on the target's saved start, so pinning a day doesn't move it.
+  const focusStart = selectedId === "project" ? project.startDate : saved.find((r) => r.id === selectedId)?.startDate;
 
   function pin(day: ISODate) {
+    if (selectedId === "project") {
+      const { row, next } = pinDay({ id: 0, name: "Project", startDate: projectDraft.startDate, endDate: projectDraft.endDate }, mode, day);
+      const days = cal.workingDaysBetween(projectDraft.startDate, row.startDate);
+      setProjectDraft({ startDate: row.startDate, endDate: row.endDate });
+      // The project's phases go with it, keeping their relative spacing.
+      if (days !== 0) setDraft((rows) => shiftRows(rows, days, cal));
+      setMode(next);
+      return;
+    }
     if (!selected) return;
     const { row, next } = pinDay(selected, mode, day);
     setDraft((rows) => rows.map((r) => (r.id === row.id ? row : r)));
@@ -93,22 +118,26 @@ function ScheduleForm({
   }
 
   function expand() {
-    setDraft((rows) => expandRows(rows, project));
+    setDraft((rows) => expandRows(rows, { startDate: projectDraft.startDate, predictedEndDate: projectEnd }));
   }
 
-  function select(id: number) {
+  function select(id: Target) {
     setSelectedId(id);
     setMode("start");
   }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (edits.length === 0 || errors.size > 0) return;
+    if (!dirty || errors.size > 0) return;
     setBusy(true);
     setError(null);
     try {
+      const change: ScheduleSaveInput = {
+        phases: edits,
+        ...(projectChanged ? { project: { startDate: projectDraft.startDate, predictedEndDate: projectEnd } } : {}),
+      };
       // Backing out of the shift confirmation keeps the dialog and its pins.
-      if ((await onSave(edits)) !== "cancelled") onClose();
+      if ((await onSave(change)) !== "cancelled") onClose();
     } catch (err) {
       setError(err);
     } finally {
@@ -117,26 +146,46 @@ function ScheduleForm({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4">
-      <div className="grid gap-4 md:grid-cols-[17rem_1fr]">
+    <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className="grid min-h-0 flex-1 gap-4 md:grid-cols-[17rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]">
+        <div className="flex min-h-0 flex-col gap-3">
         <div className="space-y-2">
-        <div className="grid gap-2">
-          <Button disabled={draft.length < 2} onClick={compact} className="w-full">
-            <Rows3 size={14} aria-hidden /> Compact phases
-          </Button>
-          <Button disabled={draft.length === 0} onClick={expand} className="w-full">
-            <StretchHorizontal size={14} aria-hidden /> Expand phases
-          </Button>
-        </div>
-        <div role="note" className="flex items-start gap-1.5 rounded-md border border-zinc-700/70 bg-zinc-800/50 px-3 py-2 text-xs text-zinc-400">
-          <Info size={13} className="mt-0.5 shrink-0" aria-hidden />
-          <div className="space-y-2">
-            <p>Compact starts each phase the working day after the previous one ends, keeping its length.</p>
-            <div className="h-px bg-zinc-700/70" aria-hidden />
-            <p>Expand splits the project's dates evenly between the phases, from its start to its end.</p>
+          <div className="grid grid-cols-2 gap-2">
+            <Button disabled={draft.length < 2} onClick={compact} className="w-full !px-2 text-xs whitespace-nowrap">
+              <Rows3 size={14} aria-hidden /> Compact phases
+            </Button>
+            <Button disabled={draft.length === 0} onClick={expand} className="w-full !px-2 text-xs whitespace-nowrap">
+              <StretchHorizontal size={14} aria-hidden /> Expand phases
+            </Button>
+          </div>
+          <div role="note" className="flex items-start gap-2 rounded-lg bg-zinc-800/40 px-3 py-2 text-[11px] leading-relaxed text-zinc-400">
+            <Info size={13} className="mt-0.5 shrink-0 text-zinc-500" aria-hidden />
+            <div className="space-y-1">
+              <p><strong className="font-medium text-zinc-300">Compact</strong> starts each phase the working day after the previous one ends, keeping its length.</p>
+              <p><strong className="font-medium text-zinc-300">Expand</strong> splits the project's dates evenly between the phases.</p>
+            </div>
           </div>
         </div>
-        <ul className="space-y-1.5" aria-label="Phases">
+        <ul className="min-h-0 flex-1 space-y-2 md:overflow-y-auto" aria-label="Phases and the project">
+          <li>
+            <button
+              type="button"
+              aria-pressed={selectedId === "project"}
+              onClick={() => select("project")}
+              className={`w-full rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                selectedId === "project" ? "border-emerald-400/70 bg-emerald-400/10" : "border-zinc-800 hover:border-zinc-700 hover:bg-zinc-800/60"
+              }`}
+            >
+              <span className="flex items-center gap-2 font-medium">
+                <CalendarRange size={13} className="shrink-0 text-emerald-300" aria-hidden />
+                <span className="truncate">Project dates</span>
+                {projectChanged && <span className="ml-auto text-xs font-normal text-emerald-300">edited</span>}
+              </span>
+              <span className="mt-0.5 block text-xs text-zinc-400 tabular-nums">
+                {rangeLabel({ start: projectDraft.startDate, end: projectEnd })} · {workingDaysOf({ startDate: projectDraft.startDate, endDate: projectEnd }, cal)} working days
+              </span>
+            </button>
+          </li>
           {draft.map((r, i) => {
             const was = saved.find((s) => s.id === r.id);
             const changed = was !== undefined && (was.startDate !== r.startDate || was.endDate !== r.endDate);
@@ -148,8 +197,8 @@ function ScheduleForm({
                   type="button"
                   aria-pressed={active}
                   onClick={() => select(r.id)}
-                  className={`w-full rounded-lg border px-3 py-2 text-left transition-colors ${
-                    active ? "border-indigo-400 bg-zinc-800" : "border-zinc-800 hover:bg-zinc-800/60"
+                  className={`w-full rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                    active ? "border-indigo-400/70 bg-indigo-400/10" : "border-zinc-800 hover:border-zinc-700 hover:bg-zinc-800/60"
                   }`}
                 >
                   <span className="flex items-center gap-2 font-medium">
@@ -169,10 +218,14 @@ function ScheduleForm({
         </ul>
         </div>
 
-        <div className="min-w-0 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-h-0 min-w-0 flex-col gap-3">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-zinc-300" aria-live="polite">
-              {selected ? (
+              {selectedId === "project" ? (
+                <>
+                  Click a day to pin the <strong>project</strong>'s <strong>{mode}</strong>.
+                </>
+              ) : selected ? (
                 <>
                   Click a day to pin <strong>{selected.name}</strong>'s <strong>{mode}</strong>.
                 </>
@@ -180,154 +233,50 @@ function ScheduleForm({
                 "Pick a phase to pin its dates."
               )}
             </p>
-            <div role="group" aria-label="Pin" className="flex overflow-hidden rounded-md border border-zinc-700 text-xs">
-              {(["start", "end"] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  aria-pressed={mode === m}
-                  disabled={!selected}
-                  onClick={() => setMode(m)}
-                  className={`relative flex items-center gap-1 px-2.5 py-1 capitalize disabled:opacity-50 ${mode === m ? "text-white" : "text-zinc-300 hover:bg-zinc-800"}`}
-                >
-                  {mode === m && <motion.span layoutId="pin-mode-pill" className="absolute inset-0 bg-indigo-500" transition={barSpring} />}
-                  <span className="relative flex items-center gap-1">
-                    {m === "start" ? <Play size={11} aria-hidden /> : <Flag size={11} aria-hidden />} {m}
-                  </span>
-                </button>
-              ))}
-            </div>
+            <PinModeToggle mode={mode} onChange={setMode} />
           </div>
-          <div ref={scroller} className="max-h-[55vh] overflow-y-auto rounded-lg border border-zinc-800" role="application" aria-label="Project calendar">
-            {months.map((month) => (
-              <MonthBlock key={month} month={month} rows={draft} selected={selected} project={project} today={today} onPin={pin} />
-            ))}
-          </div>
-          <Button onClick={() => setLaterMonths((n) => n + 3)} className="w-full">
-            Show 3 more months
-          </Button>
-          {extendTo && (
-            <p role="status" className="flex items-start gap-1.5 rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+          <ScheduleCalendar
+            className="min-h-0 flex-1 max-md:max-h-[55vh]"
+            rows={draft}
+            selected={selected}
+            projectSelected={selectedId === "project"}
+            projectRange={{ startDate: projectDraft.startDate, endDate: projectEnd }}
+            onPin={pin}
+            scrollTo={focusStart}
+            scrollKey={selectedId}
+          />
+          {extension && (
+            <p role="status" className="flex shrink-0 items-start gap-1.5 rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
               <TriangleAlert size={13} className="mt-0.5 shrink-0" aria-hidden />
               <span>
-                A phase ends after the project ({formatDate(project.predictedEndDate)}). Saving will extend the project to {formatDate(extendTo)}.
+                A phase ends after the project ({formatDate(projectDraft.endDate)}). Saving will extend the project to {formatDate(extension)}.
               </span>
             </p>
           )}
-          <p className="text-xs text-zinc-500">
-            Days before the project starts ({formatDate(project.startDate)}) can't be pinned. Days after it ends ({formatDate(project.predictedEndDate)}) can, which extends the project. Weekends are shaded.
+          <p className="shrink-0 text-xs text-zinc-500">
+            Phases can't be pinned before the project starts ({formatDate(projectDraft.startDate)}). Pinning the project's own
+            start moves its phases by the same working days. Weekends are shaded.
           </p>
         </div>
       </div>
 
       <ErrorText error={error} />
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex shrink-0 items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-xs text-zinc-500">
-          <CalendarRange size={13} aria-hidden /> {edits.length === 0 ? "No changes" : `${edits.length} phase${edits.length === 1 ? "" : "s"} changed`}
+          <CalendarRange size={13} aria-hidden />{" "}
+          {!dirty
+            ? "No changes"
+            : [edits.length > 0 ? `${edits.length} phase${edits.length === 1 ? "" : "s"}` : null, projectChanged ? "project dates" : null]
+                .filter(Boolean)
+                .join(" · ") + " changed"}
         </span>
         <div className="flex gap-2">
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" disabled={edits.length === 0 || errors.size > 0 || busy}>
+          <Button type="submit" variant="primary" disabled={!dirty || errors.size > 0 || busy}>
             {busy ? "Checking…" : "Save dates"}
           </Button>
         </div>
       </div>
     </form>
-  );
-}
-
-function MonthBlock({
-  month,
-  rows,
-  selected,
-  project,
-  today,
-  onPin,
-}: {
-  month: ISODate;
-  rows: readonly ScheduleRow[];
-  selected: ScheduleRow | null;
-  project: ProjectDTO;
-  today: ISODate;
-  onPin: (day: ISODate) => void;
-}) {
-  const [focusDay, setFocusDay] = useState<ISODate | null>(null);
-
-  function onKeyDown(e: KeyboardEvent<HTMLButtonElement>, day: ISODate) {
-    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
-    if (step === undefined) return;
-    e.preventDefault();
-    const target = addDays(day, step);
-    const el = e.currentTarget.closest("[role=application]")?.querySelector<HTMLElement>(`[data-day="${target}"]`);
-    if (el && !(el as HTMLButtonElement).disabled) {
-      setFocusDay(target);
-      el.focus();
-    }
-  }
-
-  return (
-    <section data-month={month.slice(0, 7)} aria-label={monthLabel(month)}>
-      <h3 className="sticky top-0 z-10 border-b border-zinc-800 bg-zinc-900 px-3 py-1.5 text-sm font-semibold">{monthLabel(month)}</h3>
-      <div className="grid grid-cols-7 px-2 pt-1 text-center text-[11px] text-zinc-500" aria-hidden>
-        {WEEKDAYS.map((d) => (
-          <span key={d}>{d}</span>
-        ))}
-      </div>
-      <div className="px-2 pb-3">
-        {monthGrid(month).map((week) => (
-          <div key={week[0]} className="grid grid-cols-7">
-            {week.map((day) => {
-              if (day.slice(0, 7) !== month.slice(0, 7)) return <span key={day} />;
-              const covering = phasesOnDay(rows, day);
-              const outside = day < project.startDate;
-              const afterEnd = day > project.predictedEndDate;
-              const weekend = !cal.isWorkingDay(day);
-              const isStart = selected?.startDate === day;
-              const isEnd = selected?.endDate === day;
-              const inSelected = selected !== null && selected.startDate <= day && day <= selected.endDate;
-              const label = [
-                formatDate(day) + (afterEnd ? " (after the project's end)" : ""),
-                ...covering.map((r) => r.name + (r.startDate === day ? " starts" : "") + (r.endDate === day ? " ends" : "")),
-              ].join(", ");
-              return (
-                <button
-                  key={day}
-                  type="button"
-                  data-day={day}
-                  disabled={outside || selected === null}
-                  tabIndex={day === (focusDay ?? selected?.startDate) || (focusDay === null && selected === null) ? 0 : -1}
-                  aria-label={label}
-                  aria-current={day === today ? "date" : undefined}
-                  onClick={() => {
-                    setFocusDay(day);
-                    onPin(day);
-                  }}
-                  onKeyDown={(e) => onKeyDown(e, day)}
-                  className={`relative flex h-11 flex-col items-center justify-start rounded-md pt-0.5 text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 disabled:cursor-not-allowed ${
-                    outside ? "opacity-25" : "hover:bg-zinc-700/60"
-                  } ${weekend ? "bg-zinc-800/50" : ""} ${afterEnd ? "border border-dashed border-amber-400/30" : ""} ${inSelected ? "bg-indigo-500/20" : ""} ${day === today ? "ring-1 ring-inset ring-zinc-500" : ""}`}
-                >
-                  <span className={isStart || isEnd ? "font-bold text-white" : "text-zinc-200"}>{Number(day.slice(8, 10))}</span>
-                  <span className="mt-auto mb-0.5 flex w-full flex-col gap-px px-0.5" aria-hidden>
-                    {covering.slice(0, 3).map((r) => (
-                      <span
-                        key={r.id}
-                        className={`block rounded-sm ${r.id === selected?.id ? "h-1.5" : "h-1 opacity-70"}`}
-                        style={{ backgroundColor: colorOf(rows.indexOf(r)) }}
-                      />
-                    ))}
-                  </span>
-                  {(isStart || isEnd) && (
-                    <span className="absolute right-0.5 top-0.5 text-[9px] font-bold leading-none text-indigo-200" aria-hidden>
-                      {isStart && isEnd ? "S·E" : isStart ? "S" : "E"}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </div>
-    </section>
   );
 }

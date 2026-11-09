@@ -1,6 +1,6 @@
 import { defaultCalendar as cal } from "@powerscape/shared";
 import { describe, expect, it } from "vitest";
-import { calendarMonths, changedRows, compactRows, expandRows, neededProjectEnd, phasesOnDay, pinDay, rowErrors, workingDaysOf, type ScheduleRow } from "./phaseSchedule";
+import { calendarMonths, changedRows, compactRows, expandRows, neededProjectEnd, phasesOnDay, pinDay, rowErrors, shiftRows, workingDaysOf, type ScheduleRow } from "./phaseSchedule";
 
 // 2026-11-02 is a Monday.
 const rows: ScheduleRow[] = [
@@ -40,6 +40,7 @@ describe("schedule rows", () => {
     expect(neededProjectEnd(late, project)).toBe("2027-01-05");
     expect(neededProjectEnd(rows, project)).toBeNull();
     expect(calendarMonths(rows, { startDate: "2026-11-02", predictedEndDate: "2026-11-30" }, 2)).toEqual(["2026-11-01", "2026-12-01", "2027-01-01"]);
+    expect(calendarMonths(rows, project, 0, 2)).toEqual(["2026-09-01", "2026-10-01", "2026-11-01", "2026-12-01"]);
   });
 
   it("pinning a start past the end drags the end along, and moves on to the end", () => {
@@ -125,5 +126,15 @@ describe("schedule rows", () => {
       ["2026-11-05", "2026-11-05"],
       ["2026-11-06", "2026-11-06"],
     ]);
+  });
+
+  it("shifts the phases with the project, weekends skipped, and leaves them put for zero days", () => {
+    expect(shiftRows(rows, 2, cal).map((r) => [r.startDate, r.endDate])).toEqual([
+      ["2026-11-04", "2026-11-10"],
+      ["2026-11-11", "2026-11-24"],
+      ["2026-11-25", "2026-12-01"],
+    ]);
+    expect(shiftRows(rows, 0, cal)).toEqual(rows);
+    expect(shiftRows(rows, 0, cal)).not.toBe(rows);
   });
 });

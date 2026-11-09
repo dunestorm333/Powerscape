@@ -147,4 +147,26 @@ describe("shift confirmation", () => {
     expect(tight.extension).toEqual({ from: "2026-11-27", to: "2026-11-30" });
     expect(tight.needsConfirmation).toBe(true);
   });
+
+  it("lists the dependent projects a project date change also moves, not the project the user set", () => {
+    const vm = shiftConfirmation({
+      kind: "schedule",
+      projectId: 7,
+      projectNameOf: (id) => (id === 8 ? "Beta" : "Other"),
+      projectEnd: "2027-01-01",
+      phases,
+      preview: {
+        phaseChanges: [],
+        projectChanges: [
+          { projectId: 7, oldStart: "2026-11-02", oldEnd: "2026-12-31", newStart: "2026-11-02", newEnd: "2027-01-01" },
+          { projectId: 8, oldStart: "2027-01-04", oldEnd: "2027-02-26", newStart: "2027-01-18", newEnd: "2027-03-12" },
+        ],
+      },
+    });
+    expect(vm.projectRows).toEqual([
+      { projectId: 8, name: "Beta", oldStart: "2027-01-04", oldEnd: "2027-02-26", newStart: "2027-01-18", newEnd: "2027-03-12" },
+    ]);
+    expect(vm.summary).toBe("No other phases move. This also moves 1 dependent project.");
+    expect(vm.needsConfirmation).toBe(true);
+  });
 });

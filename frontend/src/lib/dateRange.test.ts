@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, monthGrid, monthLabel, pickDay, previewRange, rangeDays, rangeLabel, shiftMonth } from "./dateRange";
+import { addMonths, monthGrid, monthLabel, rangeLabel } from "./dateRange";
 
 describe("monthGrid", () => {
   it("covers the month in whole Monday-first weeks", () => {
@@ -24,40 +24,6 @@ describe("addMonths", () => {
     expect(addMonths("2026-01-31", -1)).toBe("2025-12-01");
     expect(monthLabel("2026-11-20")).toBe("November 2026");
   });
-
-  it("shifts a day by months, clamping to the shorter month", () => {
-    expect(shiftMonth("2026-10-31", 1)).toBe("2026-11-30");
-    expect(shiftMonth("2026-03-31", -1)).toBe("2026-02-28");
-    expect(shiftMonth("2026-12-15", 1)).toBe("2027-01-15");
-  });
-});
-
-describe("pickDay", () => {
-  it("starts a range on the first click and finishes it on the second", () => {
-    const first = pickDay(null, "2026-11-04");
-    expect(first).toEqual({ anchor: "2026-11-04", range: null });
-    expect(pickDay(first.anchor, "2026-11-09")).toEqual({ anchor: null, range: { start: "2026-11-04", end: "2026-11-09" } });
-  });
-
-  it("makes a one-day range when the same day is clicked twice", () => {
-    expect(pickDay("2026-11-04", "2026-11-04").range).toEqual({ start: "2026-11-04", end: "2026-11-04" });
-  });
-
-  it("restarts from an earlier day instead of swapping", () => {
-    expect(pickDay("2026-11-04", "2026-11-02")).toEqual({ anchor: "2026-11-02", range: null });
-  });
-});
-
-describe("previewRange", () => {
-  const range = { start: "2026-11-01", end: "2026-11-02" };
-  it("shows the saved range when nothing is pending", () => {
-    expect(previewRange(range, null, "2026-11-20")).toBe(range);
-  });
-  it("runs from the anchor to the hovered day, never backwards", () => {
-    expect(previewRange(range, "2026-11-04", "2026-11-08")).toEqual({ start: "2026-11-04", end: "2026-11-08" });
-    expect(previewRange(range, "2026-11-04", "2026-11-01")).toEqual({ start: "2026-11-04", end: "2026-11-04" });
-    expect(previewRange(range, "2026-11-04", null)).toEqual({ start: "2026-11-04", end: "2026-11-04" });
-  });
 });
 
 describe("labels", () => {
@@ -65,6 +31,5 @@ describe("labels", () => {
     expect(rangeLabel({ start: "2026-11-04", end: "2026-11-05" })).toBe("4 Nov – 5 Nov 2026");
     expect(rangeLabel({ start: "2026-11-04", end: "2026-11-04" })).toBe("4 Nov 2026");
     expect(rangeLabel({ start: "2026-12-30", end: "2027-01-02" })).toBe("30 Dec 2026 – 2 Jan 2027");
-    expect(rangeDays({ start: "2026-11-04", end: "2026-11-05" })).toBe(2);
   });
 });

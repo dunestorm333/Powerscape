@@ -411,6 +411,12 @@ describe("scheduling several phases at once", () => {
     post(`/api/projects/${projectId}/phases/schedule`, { phases }, cookie);
   const preview = (phases: { id: number; startDate: string; endDate: string }[], cookie = ctx.admin, projectId = pid) =>
     post(`/api/projects/${projectId}/phases/schedule/preview`, { phases }, cookie);
+  const projectDates = async (id = pid) =>
+    (
+      (await as(ctx, ctx.admin, { method: "GET", url: `/api/projects/${id}` })).json() as {
+        project: { startDate: string; predictedEndDate: string };
+      }
+    ).project;
 
   beforeEach(async () => {
     B = await mkPhase("B", "2030-01-14"); // Mon 14 .. Fri 18
@@ -523,6 +529,59 @@ describe("scheduling several phases at once", () => {
       expect((await schedule(edits, cookie)).statusCode).toBe(code);
     }
     expect((await phase(A)).startDate).toBe("2030-01-07");
+  });
+
+  it("sets the project's own dates in the same save, moving its phases with it, and undoes as one step", async () => {
+    const before = await dates();
+    const beforeProject = await projectDates();
+    // The project starts two working days earlier; its phases (and reminders) go with it.
+    const edits = [
+      { id: A, startDate: "2030-01-03", endDate: "2030-01-07" },
+      { id: B, startDate: "2030-01-10", endDate: "2030-01-14" },
+      { id: C, startDate: "2030-01-17", endDate: "2030-01-21" },
+    ];
+    const body = { phases: edits, project: { startDate: "2030-01-03", predictedEndDate: "2030-03-29" } };
+    const planned = (await post(`/api/projects/${pid}/phases/schedule/preview`, body)).json() as PhaseMoveResult & {
+      projectChanges: { projectId: number }[];
+    };
+    expect(await projectDates()).toEqual(beforeProject);
+
+    const res = await post(`/api/projects/${pid}/phases/schedule`, body);
+    expect(res.statusCode).toBe(200);
+    const applied = res.json() as PhaseMoveResult & { projectChanges: { projectId: number }[]; batchId: string };
+    expect(applied.projectChanges.map((c) => c.projectId)).toEqual([pid]);
+    expect(applied).toMatchObject({ projectChanges: planned.projectChanges });
+    expect(await projectDates()).toMatchObject({ startDate: "2030-01-03", predictedEndDate: "2030-03-29" });
+    expect(await phase(A)).toMatchObject({ startDate: "2030-01-03", endDate: "2030-01-07" });
+    expect(await phase(B)).toMatchObject({ startDate: "2030-01-10", endDate: "2030-01-14" });
+    expect(await phase(C)).toMatchObject({ startDate: "2030-01-17", endDate: "2030-01-21" });
+    expect(await task(a1.id)).toMatchObject({ reminderAt: "2030-01-09T09:00" });
+
+    expect((await undo(applied.batchId)).statusCode).toBe(200);
+    expect(await projectDates()).toMatchObject({ startDate: beforeProject.startDate, predictedEndDate: beforeProject.predictedEndDate });
+    expect(await dates()).toEqual(before);
+    expect(await task(a1.id)).toMatchObject({ reminderAt: "2030-01-11T09:00" });
+  });
+
+  it("also pushes dependent projects when the project's dates change, in the same batch", async () => {
+    const beta = await createProject(ctx, ctx.admin, "Beta", "2030-04-01", "2030-04-30");
+    expect((await post(`/api/projects/${beta}/dependencies`, { predecessorId: pid })).statusCode).toBe(201);
+    const beforeBeta = await projectDates(beta);
+
+    // Moving Alpha's end past Beta's start violates finish -> start, so Beta is pushed later.
+    const res = await post(`/api/projects/${pid}/phases/schedule`, {
+      phases: [],
+      project: { startDate: "2030-01-07", predictedEndDate: "2030-04-12" },
+    });
+    expect(res.statusCode).toBe(200);
+    const applied = res.json() as PhaseMoveResult & { projectChanges: { projectId: number }[]; batchId: string };
+    expect(applied.projectChanges.map((c) => c.projectId)).toEqual([pid, beta]);
+    expect(await projectDates()).toMatchObject({ startDate: "2030-01-07", predictedEndDate: "2030-04-12" });
+    expect((await projectDates(beta)).startDate > "2030-04-12").toBe(true);
+
+    expect((await undo(applied.batchId)).statusCode).toBe(200);
+    expect(await projectDates()).toMatchObject({ startDate: "2030-01-07", predictedEndDate: "2030-03-29" });
+    expect(await projectDates(beta)).toMatchObject({ startDate: beforeBeta.startDate, predictedEndDate: beforeBeta.predictedEndDate });
   });
 });
 

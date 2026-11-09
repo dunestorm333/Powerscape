@@ -1,5 +1,5 @@
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { defaultCalendar, type PhaseDateEdit, type PhaseDTO, type ProjectDetailDTO, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
+import { defaultCalendar, type PhaseDTO, type ProjectDetailDTO, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
 import { CalendarRange, ChevronsDownUp, ChevronsUpDown, Plus } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -10,6 +10,7 @@ import { splitHidden, toFullIndex, type KanbanFilterState } from "../../lib/kanb
 import { celebrate } from "../../lib/confetti";
 import { cardsOf, completesPhase, datedPhases, type Card, defaultOwnerId, moveIdTo, ownerOptions, subtaskPosition, subtasksByParent, taskIndexOfCard, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
 import { chainTargets, previewDependencyAdd } from "../../lib/phaseDependencies";
+import type { ScheduleSaveInput } from "../../lib/phaseSchedule";
 import { useIsMobile } from "../../lib/responsive";
 import { useMe } from "../../queries/useAuth";
 import { browserStorage } from "../../lib/expandedProjects";
@@ -115,7 +116,8 @@ export function PhaseCanvas({
   const [delegating, setDelegating] = useState<{ task: TaskDTO; linked: boolean } | null>(null);
   const [boarding, setBoarding] = useState<TaskDTO | null>(null);
   const [backlogging, setBacklogging] = useState<TaskDTO | null>(null);
-  const [scheduling, setScheduling] = useState(false);
+  /** The Schedule dialog: closed, or open on a phase (null: the first phase). */
+  const [scheduling, setScheduling] = useState<{ phaseId: number | null } | null>(null);
   const [roadmapping, setRoadmapping] = useState<TaskDTO | null>(null);
   const [deleting, setDeleting] = useState<PhaseDTO | null>(null);
   const [addingPhase, setAddingPhase] = useState(false);
@@ -238,23 +240,43 @@ export function PhaseCanvas({
   }
 
   /**
-   * Saves the Schedule dialog: the phases whose dates were edited, as entered. Phases that wait
-   * on them and would be pushed, or a project that would be outgrown, are confirmed first
-   * (usePhaseShift); a refusal because the edits break a dependency is shown in the dialog.
+   * Saves the Schedule dialog: the phases whose dates were edited and, when it changed them, the
+   * project's own dates, all as entered. Phases that wait on them and would be pushed, or other
+   * projects that would move, are confirmed first (usePhaseShift); a refusal because the edits
+   * break a dependency is shown in the dialog.
    */
-  function saveSchedule(edits: PhaseDateEdit[]): Promise<ShiftOutcome> {
-    const edited = new Set(edits.map((e) => e.id));
+  function saveSchedule(change: ScheduleSaveInput): Promise<ShiftOutcome> {
+    const edited = new Set(change.phases.map((e) => e.id));
+    const project = change.project;
+    const count = change.phases.length;
+    const title = project
+      ? count > 0
+        ? `Save the project's dates and ${count} phase${count === 1 ? "" : "s"}?`
+        : "Save the project's dates?"
+      : `Save new dates for ${count} phase${count === 1 ? "" : "s"}?`;
     return shift.request({
       kind: "schedule",
       editedPhaseIds: [...edited],
-      title: `Save new dates for ${edits.length} phase${edits.length === 1 ? "" : "s"}?`,
-      preview: () => endpoints.previewPhaseSchedule(projectId, { phases: edits }),
-      apply: () => schedulePhases.mutateAsync({ phases: edits }),
-      onApplied: (result) =>
-        writeToast(`Updated the dates of ${edits.length} phase${edits.length === 1 ? "" : "s"}`, {
+      projectEnd: project?.predictedEndDate,
+      title,
+      preview: () => endpoints.previewPhaseSchedule(projectId, change),
+      apply: () => schedulePhases.mutateAsync(change),
+      onApplied: (result) => {
+        const moved = result.projectChanges?.filter((c) => c.projectId !== projectId).length ?? 0;
+        const what =
+          count > 0 && project
+            ? `Updated the project's dates and ${count} phase${count === 1 ? "" : "s"}`
+            : count > 0
+              ? `Updated the dates of ${count} phase${count === 1 ? "" : "s"}`
+              : "Updated the project's dates";
+        const message = [what, moved > 0 ? `${moved} dependent project${moved === 1 ? "" : "s"} moved` : null]
+          .filter((part): part is string => part !== null)
+          .join(" · ");
+        writeToast(message, {
           ...result,
           phaseChanges: result.phaseChanges.filter((c) => !edited.has(c.phaseId)),
-        }),
+        });
+      },
     });
   }
 
@@ -419,7 +441,7 @@ export function PhaseCanvas({
       return "applied" as const;
     },
     renamePhase: (phase, name) => updatePhase.mutate({ id: phase.id, name }, { onError: fail }),
-    openSchedule: () => setScheduling(true),
+    openSchedule: (phaseId) => setScheduling({ phaseId }),
     placePhase: (phaseId, index) => {
       const ids = phases.map((p) => p.id);
       const next = moveIdTo(ids, phaseId, index);
@@ -507,7 +529,7 @@ export function PhaseCanvas({
                   </Button>
                 )}
                 {canEdit && !personal && (
-                  <Button variant="ghost" aria-label="Schedule" title="Schedule" onClick={() => setScheduling(true)}>
+                  <Button variant="ghost" aria-label="Schedule" title="Schedule" onClick={() => setScheduling({ phaseId: null })}>
                     <CalendarRange size={14} aria-hidden />
                     <span className="hidden @min-[900px]:inline">Schedule</span>
                   </Button>
@@ -643,8 +665,9 @@ export function PhaseCanvas({
       />
       {!personal && (
         <PhaseScheduleDialog
-          open={scheduling}
-          onClose={() => setScheduling(false)}
+          open={scheduling !== null}
+          initialPhaseId={scheduling?.phaseId ?? null}
+          onClose={() => setScheduling(null)}
           project={project}
           phases={phases}
           onSave={saveSchedule}

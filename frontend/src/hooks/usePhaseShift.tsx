@@ -1,7 +1,8 @@
-import type { PhaseDTO, ProjectDTO } from "@powerscape/shared";
+import type { ISODate, PhaseDTO, ProjectDTO } from "@powerscape/shared";
 import { useRef, useState } from "react";
 import { ShiftConfirmDialog } from "../components/projects/ShiftConfirmDialog";
 import { shiftConfirmation, type ShiftConfirmation, type ShiftKind, type ShiftPreview } from "../lib/shiftConfirm";
+import { useProjects } from "../queries/useProjects";
 import { useMoveProject } from "./useMoveProject";
 
 export interface ShiftRequest<R> {
@@ -14,6 +15,8 @@ export interface ShiftRequest<R> {
   scope?: { project: ProjectDTO; phases: readonly PhaseDTO[] };
   /** Dialog title, e.g. "Move Design to start 16 Nov?". */
   title: string;
+  /** The project end the change is measured against, if it is set by the change itself (the Schedule dialog). */
+  projectEnd?: ISODate;
   /** What the change would do: the server's preview endpoint, or the shared scheduler. */
   preview: () => Promise<ShiftPreview>;
   /** Applies the change (the endpoint the preview mirrors). */
@@ -49,6 +52,8 @@ export function usePhaseShift(defaultProject?: ProjectDTO, defaultPhases: readon
   // Kept past `pending`: focus is restored after the dialog's exit animation.
   const lastOpener = useRef<HTMLElement | null>(null);
   const moveProject = useMoveProject();
+  const { data: projectList } = useProjects();
+  const projectNameOf = (id: number) => projectList?.projects.find((p) => p.id === id)?.name ?? `Project #${id}`;
 
   async function request<R>(req: ShiftRequest<R>): Promise<ShiftOutcome> {
     // What had focus when the change was asked for, to return to after the dialog.
@@ -66,7 +71,9 @@ export function usePhaseShift(defaultProject?: ProjectDTO, defaultPhases: readon
         editedPhaseIds: req.editedPhaseIds,
         preview,
         phases,
-        projectEnd: project.predictedEndDate,
+        projectEnd: req.projectEnd ?? project.predictedEndDate,
+        projectId: project.id,
+        projectNameOf,
       });
     } finally {
       setChecking(false);

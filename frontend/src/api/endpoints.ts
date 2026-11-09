@@ -18,6 +18,7 @@ import type {
   PhaseDependencyDTO,
   PhaseDateChange,
   PhaseScheduleInput,
+  ProjectChangeDTO,
   ReminderChange,
   PhaseDTO,
   PhaseListDTO,
@@ -66,6 +67,8 @@ export interface PhaseWriteResultDTO {
   exceedsProjectEnd: boolean;
   /** Set when a phase now starts before the project, which moved its start earlier to match. */
   projectStartChange?: { oldStart: string; newStart: string } | null;
+  /** Projects the change also moved (the Schedule dialog can set the project's dates too). */
+  projectChanges?: ProjectChangeDTO[];
   batchId: string;
 }
 

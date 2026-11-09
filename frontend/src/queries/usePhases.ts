@@ -4,7 +4,7 @@ import { errorMessage } from "../api/client";
 import { endpoints, type PhaseWriteResultDTO } from "../api/endpoints";
 import { moveSubtaskInList, moveTaskInList, patchLinked, patchTask, removeTask, reorderPhasesInList } from "../lib/phaseCanvas";
 import { useUiStore } from "../stores/uiStore";
-import { projectKeys } from "./useProjects";
+import { projectKeys, useApplyDateChanges } from "./useProjects";
 
 /*
  * Phases and their tasks for the focus view's phase canvas (§5.5). One query per project
@@ -250,8 +250,13 @@ export function useUpdateTask(projectId: number) {
 /** Sets several phases' dates at once (their tasks' reminders move too, and dependents are pushed later). */
 export function useSchedulePhases(projectId: number) {
   const qc = useQueryClient();
+  const applyDates = useApplyDateChanges();
   return useMutation({
     mutationFn: (body: PhaseScheduleInput) => endpoints.schedulePhases(projectId, body),
+    onSuccess: (result) => {
+      // The dialog can set the project's own dates too: write them into the project caches at once.
+      if (result.projectChanges && result.projectChanges.length > 0) applyDates(result.projectChanges);
+    },
     onSettled: () => invalidateProject(qc, projectId),
   });
 }

@@ -156,6 +156,8 @@ export interface CompleteOptions {
   shiftFrom?: Iterable<number>;
   /** A shift the caller already applied (phase move), merged into the result. */
   applied?: PhaseShiftResult;
+  /** The caller set the project's start explicitly, so a phase before it must not pull it earlier. */
+  keepProjectStart?: boolean;
 }
 
 /**
@@ -186,7 +188,7 @@ export async function completePhaseWrite(w: PhaseWrite, options: CompleteOptions
   }
 
   const transitioned = await reconcileBlocking(w);
-  const projectStartChange = await extendProjectStart(db, w.userId, w.batchId, projectId);
+  const projectStartChange = options.keepProjectStart ? null : await extendProjectStart(db, w.userId, w.batchId, projectId);
 
   const ids = new Set([...touched, ...phaseChanges.map((c) => c.phaseId), ...transitioned]);
   const projectEnd = (await getProjectRow(db, projectId)).predicted_end_date;

@@ -4,7 +4,9 @@ import { Archive, Crown, Link2, Trash2, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { useMoveProject } from "../../hooks/useMoveProject";
+import { scheduleRowsOf } from "../../lib/phaseSchedule";
 import { chainedTo } from "../../lib/projectChain";
+import { usePhaseList } from "../../queries/usePhases";
 import {
   useAddDependency,
   useAddMember,
@@ -17,9 +19,9 @@ import {
 } from "../../queries/useProjects";
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
-import { DateRangePicker } from "../shared/DateRangePicker";
 import { Badge, Button, ErrorText, Field, STATUS_LABEL } from "../shared/ui";
 import { ColorPicker } from "./CreateProjectDialog";
+import { ProjectDatesField } from "./ScheduleCalendar";
 import { ProjectSubscribersCard } from "./Subscribers";
 
 const DEPENDENCY_LABEL: Record<DependencyType, string> = {
@@ -170,6 +172,9 @@ function ScheduleCard({ project, canEdit }: { project: ProjectDTO; canEdit: bool
     setEnd(project.predictedEndDate);
   }
   const dirty = start !== project.startDate || end !== project.predictedEndDate;
+
+  const { data: phases } = usePhaseList(project.id);
+
   return (
     <form
       className="card space-y-4"
@@ -183,14 +188,14 @@ function ScheduleCard({ project, canEdit }: { project: ProjectDTO; canEdit: bool
         <p className="text-xs text-zinc-500">Changing dates shifts dependent projects. You'll see what moves before it happens.</p>
       </div>
       <fieldset disabled={!canEdit}>
-        <DateRangePicker
-          label="Dates"
-          endLabel="predicted end"
-          value={{ start, end }}
-          onChange={(r) => {
-            setStart(r.start);
-            setEnd(r.end);
+        <ProjectDatesField
+          value={{ startDate: start, endDate: end }}
+          onChange={(v) => {
+            setStart(v.startDate);
+            setEnd(v.endDate);
           }}
+          rows={scheduleRowsOf(phases?.phases ?? [])}
+          scrollTo={project.startDate}
         />
       </fieldset>
       {canEdit && (

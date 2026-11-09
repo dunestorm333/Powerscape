@@ -5,18 +5,23 @@ import {
   phaseDependencyCreateSchema,
   phaseMoveSchema,
   phaseScheduleSchema,
+  previewMove,
   previewPhaseMove,
   previewPhaseSchedule,
   wouldCreateCycle,
   type PhaseDTO,
   type PhaseDependencyDTO,
   type PhaseMoveResultDTO,
+  type ProjectChangeDTO,
 } from "@powerscape/shared";
 import { transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, notFound } from "../errors.js";
 import { rejectPersonalProject, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
+import { notifyProjectsDelayed } from "./notificationService.js";
+import { carryProjectContents } from "./projectCarry.js";
+import { applyDateChanges, conflictError, loadSchedule, toChangeList } from "./projectMove.js";
 import {
   applyPhaseShift,
   beginPhaseWrite,
@@ -27,6 +32,7 @@ import {
   type PhaseScheduleResult,
 } from "./phaseSchedule.js";
 import { getPhaseRow, type PhaseRow } from "./phaseService.js";
+import { getProjectRow } from "./projectService.js";
 
 const cal = defaultCalendar;
 
@@ -128,9 +134,39 @@ export async function schedulePhases(db: DB, user: UserRow, projectId: number, i
         { earliestStart: blocked[0]!.earliestStart, blocked },
       );
     }
+
+    // The project's own dates, when the dialog sets them in the same save. Its phases are already
+    // given in full above (they moved with it in the dialog), so only dependent projects are
+    // pushed and carried; the project's own contents are not shifted a second time.
+    const projectNow = await getProjectRow(tx, projectId);
+    const projectMoved =
+      data.project !== undefined &&
+      (data.project.startDate !== projectNow.start_date || data.project.predictedEndDate !== projectNow.predicted_end_date);
+    let projectChanges: ProjectChangeDTO[] = [];
+    if (projectMoved) {
+      const { projects, dependencies } = await loadSchedule(tx);
+      const plan = previewMove(projectId, data.project!.startDate, data.project!.predictedEndDate, projects, dependencies, cal);
+      if (plan.conflicts.length > 0) throw conflictError(plan);
+      projectChanges = toChangeList(plan.changes);
+    }
+
     await applyPhaseShift(tx, user.id, batchId, shift);
-    const result = await completePhaseWrite(w, { touched: shift.phaseChanges.map((c) => c.phaseId), applied: shift });
-    return { ...result, batchId };
+    if (projectChanges.length > 0) {
+      await applyDateChanges(tx, user.id, batchId, projectChanges);
+      await carryProjectContents(
+        tx,
+        user.id,
+        batchId,
+        projectChanges.filter((c) => c.projectId !== projectId),
+      );
+      await notifyProjectsDelayed(tx, user.id, projectChanges, await getProjectRow(tx, projectId), projectId);
+    }
+    const result = await completePhaseWrite(w, {
+      touched: shift.phaseChanges.map((c) => c.phaseId),
+      applied: shift,
+      keepProjectStart: projectMoved,
+    });
+    return { ...result, projectChanges, batchId };
   });
 }
 

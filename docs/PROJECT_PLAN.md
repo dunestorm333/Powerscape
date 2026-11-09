@@ -1628,7 +1628,7 @@ calendar shows every phase of the project and lets you pin each one's start and 
 dragging phases on the roadmap is turned off.
 
 - [x] Schedule calendar: a "Schedule" button in the project focus view (and "Schedule…" in a phase's
-      menu, or a click on its dates) opens one dialog with a single scrolling calendar of whole
+      menu, or a click on its dates, which open on that phase) opens one dialog with a single scrolling calendar of whole
       months from the project's start to its end (wider if a phase already lies outside).
       Every phase is drawn on it as a coloured band (up to three stacked on a day, the selected
       phase thicker), with the selected phase's start and end days marked S and E. Weekends are
@@ -1652,6 +1652,13 @@ dragging phases on the roadmap is turned off.
       to the earlier phases; when there are more phases than days every phase still gets one day
       and the overflow past the project's end is flagged and blocks Save, as with Compact. It
       doesn't touch phase dependencies, and nothing is saved until Save dates
+- [x] Project dates in the dialog: the list starts with the project's own dates. Selecting it and
+      clicking days pins its start and end on the same calendar (marked PS and PE). Moving the
+      start carries every phase with it by the same working days, keeping their spacing. Project
+      dates and phase pins are saved together by Save dates as one undoable step: the project move
+      previews and pushes dependent projects (listed in the confirmation), its own phases are taken
+      as pinned rather than shifted again, and a phase ending after the pinned end extends the
+      project in the same save. A project with no phases can still have its dates set
 - [x] Per-phase date fields removed: the "Edit dates" dialog and the date picker of the new-phase
       form are gone (the phase menu only links to the Schedule calendar). A new phase is still
       created with the default dates (starting and ending the working day after the previous
@@ -1673,9 +1680,15 @@ dragging phases on the roadmap is turned off.
       project end and start effects, no-op edits, body validation, other projects' phases,
       viewer and outsider access; the shared preview and schema; compacting (gaps, overlaps,
       weekends, lengths kept); expanding evenly (the spare day going early, a lone phase and none,
-      more phases than days overflowing the project); pinning a start or an end (dragging the
-      other end along), the months the calendar spans, the phases covering a day, changed-pin
-      detection, inline validation, and the schedule confirmation in the frontend helpers
+      more phases than days overflowing the project); setting the project's dates with the phases
+      (phases carried with its start, reminders moved, dependent projects pushed, project-only
+      dates, one undo); pinning a start or an end (dragging the other end along), the months the
+      calendar spans, the phases covering a day, changed-pin detection, inline validation, and the
+      schedule confirmation in the frontend helpers
+- [x] Same calendar everywhere: the project's Schedule card opens this calendar (`ScheduleCalendar`)
+      under its Dates field, with the phases drawn on it and Start/End pinning as in the dialog.
+      Reschedule still previews and moves only the project's dates, so its phases stay put. The
+      New project dialog shows it beside the form, in place of the old month-at-a-time picker
 
 **Deliverable**: A project's phase dates are pinned together on one Schedule calendar instead of
 per-phase date fields or dragging on the roadmap.

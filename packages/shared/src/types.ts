@@ -164,6 +164,8 @@ export interface PhaseMoveResultDTO {
   reminderChanges: ReminderChange[];
   /** True when the move pushes a phase past the project's end, so the UI offers to extend it. */
   exceedsProjectEnd: boolean;
+  /** Projects the change also moves (the Schedule dialog can set the project's dates too). */
+  projectChanges?: ProjectChangeDTO[];
   /** Set when the move was applied; pass to the undo endpoint. */
   batchId?: string;
 }
