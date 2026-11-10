@@ -36,7 +36,8 @@ const GO_ARIA_LABEL = `Go mode: press ${DESTINATIONS.map((d) => `${d.k} for ${d.
  * the five sections, and toggle this help dialog. While a `g` chord is armed it shows an on-screen
  * "go mode" hint for five seconds, styled like the task dock and swapping places with it (the dock
  * slides off screen while the hint is up). The matcher already ignores events while typing and any
- * key with a modifier, so it never fights the Ctrl+X search shortcut in SearchHud.
+ * key with a modifier; the search hotkeys (Ctrl+F and "/") are handled by SearchHud itself, since
+ * which key was pressed decides the scope a search starts in.
  */
 export function KeyboardShortcuts() {
   const navigate = useNavigate();
@@ -76,15 +77,9 @@ export function KeyboardShortcuts() {
       disarmGoMode();
 
       if (action === null) return;
-      // Handled: stop the browser from acting on the key too (e.g. Firefox's quick-find on "/").
+      // Handled: stop the browser from acting on the key too (e.g. the quick-find on plain keys).
       e.preventDefault();
       switch (action) {
-        case "search": {
-          const input = document.querySelector<HTMLInputElement>("[data-search-input]");
-          input?.focus();
-          input?.select();
-          break;
-        }
         case "new-project":
           setCreateProjectOpen(true);
           break;
@@ -116,7 +111,8 @@ export function KeyboardShortcuts() {
     <>
       <Modal open={helpOpen} onOpenChange={setHelpOpen} title="Keyboard shortcuts">
         <dl className="divide-y divide-zinc-800">
-          <Shortcut keys={<Kbd>/</Kbd>} label="Focus search" />
+          <Shortcut keys={<><Kbd>Ctrl</Kbd>+<Kbd>F</Kbd></>} label="Search (this view)" />
+          <Shortcut keys={<Kbd>/</Kbd>} label="Search (All)" />
           <Shortcut keys={<Kbd>n</Kbd>} label="New project" />
           {DESTINATIONS.map((d) => (
             <Shortcut

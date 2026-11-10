@@ -4,7 +4,7 @@ import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import type { SearchScope } from "@powerscape/shared";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Search, X } from "lucide-react";
-import { cycleScope, defaultScopeFor, flattenGroups, groupResults, isEditableTarget, isSearchShortcut, parseSearch, limitToScope, moveIndex, scopeForShortcut, SEARCH_SCOPES, targetFor, toggleMember, type SearchItem } from "../../lib/search";
+import { cycleScope, defaultScopeFor, flattenGroups, groupResults, isEditableTarget, isSearchAllShortcut, isSearchShortcut, parseSearch, limitToScope, moveIndex, scopeForShortcut, SEARCH_SCOPES, targetFor, toggleMember, type SearchItem } from "../../lib/search";
 import { useUsers } from "../../queries/useTeam";
 import { useSearch } from "../../queries/useSearch";
 import { useUiStore } from "../../stores/uiStore";
@@ -25,7 +25,8 @@ export function SearchHud() {
   const setFocusTagId = useUiStore((s) => s.setFocusTagId);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { projectId: focusedProject } = useParams({ strict: false }) as { projectId?: string };
-  // Each search starts in the current view; Tab, Alt+0-3 or the crumbs change it for this search.
+  // A search starts in the current view when opened with Ctrl+F, on All when opened with "/"; Tab,
+  // Alt+0-3 or the crumbs change it for this search.
   const [scope, setScope] = useState<SearchScope>(() => defaultScopeFor(pathname));
 
   // Members whose tasks the results are narrowed to (not offered on the private board).
@@ -47,13 +48,18 @@ export function SearchHud() {
 
   useEffect(() => setActive(-1), [flat, scope]);
 
-  // Ctrl+X focuses the search box from anywhere. Not while typing in a field, where it still cuts.
+  // Ctrl+F focuses the search box from anywhere, starting in the current view's scope; "/" starts
+  // it on All instead. Neither fires while typing in a field, where the usual cut and typing a
+  // slash keep their meaning.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!isSearchShortcut(e) || isEditableTarget(e.target)) return;
+      if (!isSearchShortcut(e) && !isSearchAllShortcut(e)) return;
+      if (isEditableTarget(e.target)) return;
       e.preventDefault();
+      // onFocus's show() resets the scope to the current view; override it for "/" afterwards.
       inputRef.current?.focus();
       inputRef.current?.select();
+      if (isSearchAllShortcut(e)) setScope("all");
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -148,7 +154,7 @@ export function SearchHud() {
             aria-activedescendant={expanded && flat[active] ? `${uid}-opt-${flat[active]!.key}` : undefined}
             autoComplete="off"
             placeholder="Search tasks, tags, projects, phases"
-            title="Ctrl+X to search. Tab or Alt+0-3 to change where. Start with @ for members, # for tags, % for projects, ! for tasks"
+            title="Ctrl+F to search this view, / to search All. Tab or Alt+0-3 to change where. Start with @ for members, # for tags, % for projects, ! for tasks"
             value={input}
             onChange={(e) => {
               setInput(e.target.value);

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SearchResultsDTO } from "@powerscape/shared";
-import { debounce, flattenGroups, groupResults, limitToScope, moveIndex, cycleScope, defaultScopeFor, scopeForShortcut, SEARCH_SCOPES, isEditableTarget, isSearchShortcut, parseSearch, targetFor, toggleMember } from "./search";
+import { debounce, flattenGroups, groupResults, limitToScope, moveIndex, cycleScope, defaultScopeFor, scopeForShortcut, SEARCH_SCOPES, isEditableTarget, isSearchAllShortcut, isSearchShortcut, parseSearch, targetFor, toggleMember } from "./search";
 
 const results: SearchResultsDTO = {
   tasks: [
@@ -141,14 +141,23 @@ describe("search scope", () => {
     expect(parseSearch("plain @ann")).toEqual({ term: "plain @ann", kind: null, prefix: "" });
   });
 
-  it("recognises Ctrl+X alone as the search shortcut", () => {
-    const key = { key: "x", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false };
+  it("recognises Ctrl+F alone as the search shortcut", () => {
+    const key = { key: "f", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false };
     expect(isSearchShortcut(key)).toBe(true);
-    expect(isSearchShortcut({ ...key, key: "X" })).toBe(true);
+    expect(isSearchShortcut({ ...key, key: "F" })).toBe(true);
     expect(isSearchShortcut({ ...key, ctrlKey: false })).toBe(false);
     expect(isSearchShortcut({ ...key, metaKey: true })).toBe(false);
     expect(isSearchShortcut({ ...key, shiftKey: true })).toBe(false);
-    expect(isSearchShortcut({ ...key, key: "c" })).toBe(false);
+    expect(isSearchShortcut({ ...key, key: "x" })).toBe(false);
     expect(isEditableTarget(null)).toBe(false);
+  });
+
+  it("recognises / alone as the search-everywhere shortcut", () => {
+    const key = { key: "/", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false };
+    expect(isSearchAllShortcut(key)).toBe(true);
+    expect(isSearchAllShortcut({ ...key, ctrlKey: true })).toBe(false);
+    expect(isSearchAllShortcut({ ...key, metaKey: true })).toBe(false);
+    expect(isSearchAllShortcut({ ...key, altKey: true })).toBe(false);
+    expect(isSearchAllShortcut({ ...key, key: "?" })).toBe(false);
   });
 });

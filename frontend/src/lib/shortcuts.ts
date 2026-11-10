@@ -1,7 +1,9 @@
 /**
  * Keyboard shortcuts (PROJECT_PLAN.md §9 Phase 6). Global, so they only fire while focus is not
- * in an editable element and no modifier is held. Single keys are `/` (search), `n` (new project)
- * and `?` (shortcuts help); Gmail-style chords are `g` then `r`/`b`/`l`/`t`/`s` for the five sections.
+ * in an editable element and no modifier is held. Single keys are `n` (new project) and `?`
+ * (shortcuts help); Gmail-style chords are `g` then `r`/`b`/`l`/`t`/`s` for the five sections.
+ * The search hotkeys (`/` and Ctrl+F) are not routed here: the SearchHud handles them itself,
+ * because which key was pressed decides the scope a search starts in.
  *
  * The matcher is a small state machine so the `g` chord can be tested with an injectable clock. It
  * also reports whether a chord is currently armed (`pending`), which the caller uses to show an
@@ -9,7 +11,6 @@
  */
 
 export type ShortcutAction =
-  | "search"
   | "new-project"
   | "help"
   | "roadmap"
@@ -27,7 +28,6 @@ export interface KeyLike {
 }
 
 const SINGLE: Record<string, ShortcutAction> = {
-  "/": "search",
   n: "new-project",
   "?": "help",
 };

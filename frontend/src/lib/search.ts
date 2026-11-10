@@ -50,7 +50,11 @@ export const SEARCH_SCOPES: { scope: SearchScope; label: string; key: string }[]
   { scope: "backlog", label: "Backlog", key: "3" },
 ];
 
-/** A search starts in the current view: My board and Backlog on their pages, the Roadmap on it and on a project's pages, All elsewhere. */
+/**
+ * A search opened with Ctrl+F starts in the current view — My board and Backlog on their pages,
+ * the Roadmap on it and on a project's pages, All elsewhere. `/` starts on All instead (the HUD
+ * overrides after focus).
+ */
 export function defaultScopeFor(pathname: string): SearchScope {
   if (pathname === "/board" || pathname.startsWith("/board/")) return "board";
   if (pathname === "/backlog" || pathname.startsWith("/backlog/")) return "backlog";
@@ -196,12 +200,17 @@ export function parseSearch(input: string): ParsedSearch {
   return { term: text.slice(1).trim(), kind, prefix: text.charAt(0) };
 }
 
-/** Ctrl+X, with no other modifier (on macOS this is the Control key, not Command). */
+/** Ctrl+F, with no other modifier (on macOS this is the Control key, not Command). */
 export function isSearchShortcut(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): boolean {
-  return e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "x";
+  return e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f";
 }
 
-/** A text field (or anything editable), where Ctrl+X keeps its usual meaning. */
+/** "/" with no modifier: the search-everywhere hotkey (it opens the search on All). */
+export function isSearchAllShortcut(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): boolean {
+  return e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+}
+
+/** A text field (or anything editable), where Ctrl+F and "/" keep their usual meaning. */
 export function isEditableTarget(target: EventTarget | null): boolean {
   if (typeof HTMLElement === "undefined" || !(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);

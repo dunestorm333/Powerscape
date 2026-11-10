@@ -27,7 +27,8 @@ describe("isTyping", () => {
 describe("shortcut matcher", () => {
   it("resolves single-key shortcuts", () => {
     const m = createShortcutMatcher();
-    expect(act(m, "/")).toBe("search");
+    // "/" is not here: the SearchHud owns the search hotkeys (Ctrl+F and "/").
+    expect(act(m, "/")).toBe(null);
     expect(act(m, "n")).toBe("new-project");
     expect(act(m, "?")).toBe("help");
   });

@@ -1785,23 +1785,26 @@ a fix for tag searches that land on the wrong view.
       another as filter chips; picking anything else opens it as usual. Phases have no prefix and
       are only found without one. A hint line in the panel lists the prefixes. Default: only a
       prefix at the very start counts, so "plain @ann" is an ordinary search
-- [x] Shortcut: Ctrl+X focuses the search box (selecting its text) from anywhere in the app. It
-      does nothing while typing in a text field, a text area or a dropdown, where Ctrl+X still
-      cuts, and it needs no other modifier (on macOS it is the Control key, not Command)
+- [x] Shortcut: Ctrl+F focuses the search box (selecting its text) from anywhere in the app and
+      starts the search in the current view's scope; `/` also focuses it but starts the search on
+      All. Neither does anything while typing in a text field, a text area or a dropdown, where
+      cutting and typing keep their usual meaning, and neither needs another modifier (on macOS
+      Ctrl+F is the Control key, not Command)
 - [x] Search scopes: All, Roadmap, My board and Backlog. The Backlog
       is its own scope and no longer part of Roadmap; All searches all three. Tab / Shift+Tab step
       through the scopes while the results are open, and Alt+0 (All), Alt+1 (Roadmap), Alt+2 (My
       board) and Alt+3 (Backlog) jump straight to one; the crumbs show the keys. A tag picked in
-      Backlog scope opens the backlog filtered by it. A search starts in the current view (Roadmap, My
-      board or Backlog on their pages and a project's; All on other pages)
+      Backlog scope opens the backlog filtered by it. A search opened with Ctrl+F starts in the
+      current view (Roadmap, My board or Backlog on their pages and a project's; All on other
+      pages), and one opened with `/` starts on All
 - [x] Tests: results limited to the active scope for tasks, tags, projects and phases (and My
       board results never leaking into Roadmap scope or the reverse), the breadcrumb following
       the current view and switching scope, a tag result from Roadmap scope filtering the roadmap
       and not navigating to My board, a tag result from My board scope filtering the board, member
       results and the owner filter (one, several, an empty query, never on the board), each
       prefix limiting results to its kind (and a bare prefix listing it, a prefix mid-text being
-      ordinary), the Ctrl+X shortcut (alone, not in text fields), and the
-      panel's text contrast in both themes
+      ordinary), the Ctrl+F and `/` shortcuts (alone, not in text fields, and their starting
+      scopes), and the panel's text contrast in both themes
 
 **Deliverable**: Search shows whether it covers the Roadmap or My board, can be narrowed to
 chosen members, stays readable over the page behind it, and opens tag results in the right view.
