@@ -610,11 +610,11 @@ export function PhaseCanvas({
                     setScroller(el);
                   }}
                   data-phase-layout={layout}
-                  className={`relative flex h-full gap-9 ${
+                  className={`relative flex h-full gap-6 ${
                     vertical
-                      ? /* pb keeps the last element one row gap (36px) above the floating dock (it sits 16px up and is ~44px tall) */
-                        `flex-col overflow-x-hidden overflow-y-auto scroll-py-9 pr-6 pb-24 ${skipsColumns ? "pl-12" : "pl-6"}`
-                      : `items-stretch overflow-x-auto overflow-y-hidden scroll-px-9 px-6 pb-3 ${skipsColumns ? "pt-8" : ""}`
+                      ? /* pb keeps the last element one row gap (24px) above the floating dock (it sits 16px up and is ~44px tall) */
+                        `flex-col overflow-x-hidden overflow-y-auto scroll-py-6 pr-6 pt-6 pb-21 ${skipsColumns ? "pl-12" : "pl-6"}`
+                      : `items-stretch overflow-x-auto overflow-y-hidden scroll-px-6 px-6 pt-6 pb-3 ${skipsColumns ? "pt-8" : ""}`
                   }`}
                 >
                   {phases.map((phase, i) => {

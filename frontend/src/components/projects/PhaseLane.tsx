@@ -170,12 +170,12 @@ export function PhaseLane({
       }`}
     >
       {phaseDropEdge && (
-        // Centred in the gap between columns or rows (gap-9 on the canvas).
+        // Centred in the gap between columns or rows (gap-6 on the canvas).
         <div
           className={`absolute ${
             vertical
-              ? `inset-x-0 ${phaseDropEdge === "before" ? "-top-[20px]" : "-bottom-[20px]"}`
-              : `inset-y-0 ${phaseDropEdge === "before" ? "-left-[20px]" : "-right-[20px]"}`
+              ? `inset-x-0 ${phaseDropEdge === "before" ? "-top-[10px]" : "-bottom-[10px]"}`
+              : `inset-y-0 ${phaseDropEdge === "before" ? "-left-[10px]" : "-right-[10px]"}`
           }`}
         >
           <DropLine kind="phase" layout={c.layout} />

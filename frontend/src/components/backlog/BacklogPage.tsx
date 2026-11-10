@@ -296,7 +296,7 @@ export function BacklogPage() {
         {/* The grid narrows beside the task panel, as in the project focus view. */}
         <div className="flex min-h-0 flex-1">
           <div className="relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col">
-            <div ref={gridRef} className="min-h-0 flex-1 overflow-y-auto px-6 pb-28">
+            <div ref={gridRef} className="min-h-0 flex-1 overflow-y-auto px-6 pt-6 pb-28">
               {error ? (
                 <ErrorText error={error} />
               ) : isLoading ? (
@@ -313,7 +313,7 @@ export function BacklogPage() {
                     if (dragging !== null) e.preventDefault();
                   }}
                   onDrop={onDrop}
-                  className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3"
+                  className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-6"
                 >
                   {shown.flatMap((card: Card) =>
                     card.tasks.map((t, i) => (
