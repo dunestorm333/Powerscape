@@ -10,6 +10,7 @@ import { resolveTags } from "../../lib/tags";
 import { useMe } from "../../queries/useAuth";
 import { useTags } from "../../queries/useTags";
 import { Menu, type MenuEntry } from "../shared/Menu";
+import { RichText } from "../shared/RichText";
 import { TagChip } from "../tags/TagChip";
 import { SUBTASK_DRAG_TYPE, TASK_DRAG_TYPE, useCanvas, type CanvasApi } from "./canvasContext";
 import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
@@ -280,9 +281,9 @@ function TaskSection({
           </button>
           {task.description.trim() && (
             // A few lines of the description; the full text is in the task sheet.
-            <p className="mt-1 line-clamp-3 text-xs leading-snug break-words whitespace-pre-line text-zinc-400" title={task.description}>
-              {task.description}
-            </p>
+            <div className="mt-1 line-clamp-3 text-xs leading-snug break-words whitespace-pre-line text-zinc-400" title={task.description}>
+              <RichText text={task.description} />
+            </div>
           )}
           <div className="mt-2">
             <StatusStepper

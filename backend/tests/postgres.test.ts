@@ -85,8 +85,12 @@ describe("startup", () => {
 });
 
 describe("the 1.0 schema", () => {
-  it("is one migration, recorded once", async () => {
-    expect(await column(ctx.db`SELECT name FROM schema_migrations ORDER BY name`)).toEqual(["001_init.sql"]);
+  it("is the init migration plus later ones, each recorded once", async () => {
+    expect(await column(ctx.db`SELECT name FROM schema_migrations ORDER BY name`)).toEqual([
+      "001_init.sql",
+      "002_checkbox_subtasks.sql",
+      "003_drop_checkbox_subtasks.sql",
+    ]);
   });
 
   it("uses native types", async () => {

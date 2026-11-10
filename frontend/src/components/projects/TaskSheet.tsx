@@ -1,5 +1,5 @@
 import { BACKLOG_REMINDER_NOTE, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
-import { ArrowDown, ArrowUp, CornerUpRight, Copy, Forward, Inbox, Layers, Layers2, Lock, Pin, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, CornerUpRight, Copy, Forward, Inbox, Layers, Layers2, Link, Lock, Pin, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { subtaskPosition } from "../../lib/phaseCanvas";
@@ -14,6 +14,8 @@ import { MoveToRoadmapButton } from "../board/MoveToRoadmapDialog";
 import { useMe } from "../../queries/useAuth";
 import { TagPicker } from "../tags/TagPicker";
 import { formatReminder, fromInputValue, toInputValue } from "../../lib/reminder";
+import { linksIn } from "../../lib/richText";
+import { RichTextEditor } from "../shared/RichTextEditor";
 import { useCanvas } from "./canvasContext";
 import { TaskSubscribers } from "./Subscribers";
 import { DueBadge } from "./TaskBadges";
@@ -211,6 +213,8 @@ function TaskSheetBody({
   }
 
   const set = <K extends keyof Values>(key: K, value: Values[K]) => setForm((f) => ({ ...f, [key]: value }));
+  const links = linksIn(form.description);
+
   const changes = Object.fromEntries(KEYS.filter((k) => form[k] !== current[k]).map((k) => [k, form[k]])) as TaskUpdateInput;
   const dirty = Object.keys(changes).length > 0;
   const phase = c.phases.find((p) => p.id === task.phaseId);
@@ -320,9 +324,31 @@ function TaskSheetBody({
           <Field label="Title">
             <input className="input" required maxLength={300} value={form.title} onChange={(e) => set("title", e.target.value)} />
           </Field>
-          <Field label="Description">
-            <textarea className="input min-h-24" maxLength={10_000} value={form.description} onChange={(e) => set("description", e.target.value)} />
-          </Field>
+          <RichTextEditor
+            label="Description"
+            maxLength={10_000}
+            value={form.description}
+            onChange={(v) => set("description", v)}
+            disabled={!c.canEdit}
+          />
+          {links.length > 0 && (
+            <ol aria-label="Links in the description" className="-mt-2 flex flex-col items-start gap-1.5">
+              {links.map((href, i) => (
+                <li key={href} className="flex max-w-full min-w-0 items-center gap-2">
+                  <span className="shrink-0 text-xs text-zinc-500">[{i + 1}]</span>
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex min-w-0 items-center gap-1.5 rounded-md border border-zinc-700 px-2 py-1 text-xs text-indigo-300 hover:border-indigo-400 hover:text-indigo-200"
+                  >
+                    <Link size={12} className="shrink-0" aria-hidden />
+                    <span className="truncate">{href}</span>
+                  </a>
+                </li>
+              ))}
+            </ol>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Owner">
               <select

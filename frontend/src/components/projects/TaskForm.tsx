@@ -1,9 +1,10 @@
 import type { PhaseDTO, TaskDTO, TaskStatus } from "@powerscape/shared";
 import { Plus } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
 import { crossFade, pageIn } from "../../lib/animations";
+import { checklistItems, type ChecklistItem } from "../../lib/checklist";
 import { fromInputValue } from "../../lib/reminder";
 import { Button, ErrorText } from "../shared/ui";
 import { ESC_LOCAL } from "../shared/Menu";
@@ -174,28 +175,42 @@ export function AddSubtaskRow({ parent }: { parent: TaskDTO }) {
     requestAnimationFrame(() => openButton.current?.focus());
   }
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!title.trim() || busy) return;
+  // Creates the sub-tasks in order; stops at the first failure, keeping the ones already made.
+  async function addSubtasks(items: ChecklistItem[]) {
     setBusy(true);
     setError(null);
     try {
-      const outcome = await c.createTask({
-        phaseId: parent.phaseId,
-        parentId: parent.id,
-        title: title.trim(),
-        ownerId: parent.ownerId ?? undefined,
-      });
-      if (outcome === "applied") {
-        // Stay open for the next one.
-        setTitle("");
-        inputRef.current?.focus();
+      for (const item of items) {
+        await c.createTask({
+          phaseId: parent.phaseId,
+          parentId: parent.id,
+          title: item.title,
+          status: item.done ? "done" : "todo",
+          ownerId: parent.ownerId ?? undefined,
+        });
       }
+      // Stay open for the next one.
+      setTitle("");
+      inputRef.current?.focus();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!title.trim() || busy) return;
+    await addSubtasks([{ title: title.trim(), done: false }]);
+  }
+
+  // A pasted Markdown checklist becomes one sub-task per checkbox line, ticked ones Done.
+  function paste(e: ClipboardEvent<HTMLInputElement>) {
+    const items = checklistItems(e.clipboardData.getData("text/plain"));
+    if (items.length === 0) return;
+    e.preventDefault();
+    if (!busy) void addSubtasks(items);
   }
 
   return (
@@ -224,6 +239,7 @@ export function AddSubtaskRow({ parent }: { parent: TaskDTO }) {
               maxLength={300}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
+              onPaste={paste}
               onBlur={() => !title.trim() && !busy && close()}
             />
             {error && <ErrorText error={new Error(error)} />}
