@@ -1,6 +1,7 @@
 import { Columns3, Rows3, WandSparkles } from "lucide-react";
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { LAYOUT_MODES, modeForKey, type LayoutMode } from "../../lib/phaseLayout";
+import { PILL_ITEM } from "../shared/ui";
 
 const OPTIONS: Record<LayoutMode, { label: string; hint: string; icon: ReactNode }> = {
   auto: { label: "Auto", hint: "Auto: columns in a wide window, rows in a tall one", icon: <WandSparkles size={14} aria-hidden /> },
@@ -45,7 +46,7 @@ export function LayoutToggle({ mode, onChange }: { mode: LayoutMode; onChange: (
             title={OPTIONS[m].hint}
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(m)}
-            className={`inline-flex items-center gap-1 rounded-full h-[22px] px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-400 ${
+            className={`${PILL_ITEM} ${
               on ? "bg-zinc-800 text-zinc-100" : "text-zinc-500 hover:text-zinc-200"
             }`}
           >

@@ -43,7 +43,7 @@ import {
 } from "../../queries/usePhases";
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
-import { Button, ErrorText } from "../shared/ui";
+import { Button, ErrorText, PILL_GROUP, PILL_ITEM } from "../shared/ui";
 import { CanvasContext, useCanvas, type CanvasApi, type ChainDragState, type DragItem, type DropTarget } from "./canvasContext";
 import { Menu, type MenuEntry } from "../shared/Menu";
 import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog } from "./PhaseDialogs";
@@ -51,7 +51,7 @@ import { PhaseScheduleDialog } from "./PhaseScheduleDialog";
 import { LAYOUT_MODES, LAYOUT_OPTIONS, LayoutToggle } from "./LayoutToggle";
 
 const ACTION_CLASS =
-  "inline-flex items-center gap-1.5 rounded-full h-[22px] px-2.5 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-200 aria-pressed:bg-zinc-800 aria-pressed:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-400";
+  PILL_ITEM + " text-zinc-500 hover:text-zinc-200 aria-pressed:bg-zinc-800 aria-pressed:text-zinc-100";
 import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
 import { TaskDock } from "./TaskDock";
@@ -808,7 +808,7 @@ function CanvasActionsMenu({
 
   return (
     <>
-      <div role="group" aria-label="Canvas actions" className="hidden @min-[900px]:inline-flex items-center rounded-2xl border border-zinc-700 bg-zinc-950/60 p-1">
+      <div role="group" aria-label="Canvas actions" className={`hidden @min-[900px]:inline-flex ${PILL_GROUP}`}>
         <LayoutToggle mode={layoutMode} onChange={changeLayoutMode} />
         {parentIds.length > 0 && (
           <>

@@ -29,6 +29,18 @@ export function Button({
   );
 }
 
+/**
+ * Header toolbar chrome, shared by every view's header so they all look the same (the header rule
+ * in AGENTS.md): controls sit in dark bordered pill groups (`PILL_GROUP`) whose items are quiet
+ * rounded buttons (`PILL_ITEM`), separated by `h-4 w-px bg-zinc-700` dividers, with a view's
+ * primary CTA as the group's filled `bg-indigo-500` item. `PILL_GROUP` carries no display, so
+ * each site adds its own `flex` / `inline-flex` (the canvas pill collapses to a menu below its
+ * container query breakpoint).
+ */
+export const PILL_GROUP = "items-center rounded-2xl border border-zinc-700 bg-zinc-950/60 p-1";
+export const PILL_ITEM =
+  "inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-400";
+
 export function Modal({
   open,
   onOpenChange,

@@ -29,7 +29,7 @@ import { errorMessage } from "../../api/client";
 import { useTags } from "../../queries/useTags";
 import { useUiStore } from "../../stores/uiStore";
 import { useIsMobile } from "../../lib/responsive";
-import { Button, ErrorText } from "../shared/ui";
+import { Button, ErrorText, PILL_GROUP, PILL_ITEM } from "../shared/ui";
 import { TagChip } from "../tags/TagChip";
 import { TaggedTaskList } from "./TaggedTaskList";
 import { centreOf, ChainBreak, ChainDrag, idUnder, type ChainTargeting } from "../projects/chain";
@@ -161,19 +161,20 @@ function TimelineControls({ onToday, onCreate, projectIds, isMobile }: { onToday
   // Collapse all while any project shows its phases, otherwise expand all.
   const anyExpanded = projectIds.some((id) => expanded.has(id));
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 px-6 py-3">
-      <div>
-        <h1 className="text-lg font-semibold">Roadmap</h1>
-        <p className="text-xs text-zinc-500">
-          {isMobile
-            ? "Projects are read-only on mobile."
-            : locked
-              ? "Roadmap locked. Unlock it to move projects."
-              : "Drag a project to reschedule it. Dependent projects follow."}
-        </p>
-      </div>
-      <div className="flex items-center gap-2">
-        <div role="radiogroup" aria-label="Zoom" className="flex rounded-md border border-zinc-800 bg-zinc-900 p-0.5">
+    <div className="flex flex-wrap items-center gap-3 border-b border-zinc-800 px-6 py-3">
+      {/* Left: the title and the zoom pill, styled like the board's Canvas actions pill. */}
+      <div className="flex items-center gap-4">
+        <div>
+          <h1 className="text-lg font-semibold">Roadmap</h1>
+          <p className="text-xs text-zinc-500">
+            {isMobile
+              ? "Projects are read-only on mobile."
+              : locked
+                ? "Roadmap locked. Unlock it to move projects."
+                : "Drag a project to reschedule it. Dependent projects follow."}
+          </p>
+        </div>
+        <div role="radiogroup" aria-label="Zoom" className={`flex shrink-0 ${PILL_GROUP}`}>
           {(["week", "month", "quarter"] as Zoom[]).map((z) => (
             <button
               key={z}
@@ -181,35 +182,48 @@ function TimelineControls({ onToday, onCreate, projectIds, isMobile }: { onToday
               role="radio"
               aria-checked={zoom === z}
               onClick={() => setZoom(z)}
-              className={`relative rounded px-3 py-1 text-xs font-medium capitalize transition-colors ${zoom === z ? "text-zinc-50" : "text-zinc-400 hover:text-zinc-200"}`}
+              className={`${PILL_ITEM} capitalize ${zoom === z ? "bg-zinc-800 text-zinc-100" : "text-zinc-500 hover:text-zinc-200"}`}
             >
-              {zoom === z && <motion.span layoutId="zoom-pill" className="absolute inset-0 rounded bg-zinc-700" transition={barSpring} />}
-              <span className="relative">{z}</span>
+              {z}
             </button>
           ))}
         </div>
+      </div>
+      {/* Right: the actions in their own pill, styled like the zoom pill; ml-auto keeps it on the right even when it wraps to its own row. */}
+      <div className={`ml-auto flex shrink-0 ${PILL_GROUP}`}>
         <button
           type="button"
           aria-pressed={locked}
-          onClick={toggleMoveLock}
           title={locked ? "Unlock project moves" : "Lock project moves to avoid accidental drags"}
-          className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
-            locked
-              ? "border-indigo-400/60 bg-indigo-500/15 text-indigo-200"
-              : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
-          }`}
+          onClick={toggleMoveLock}
+          className={`${PILL_ITEM} ${locked ? "bg-indigo-500/15 text-indigo-200" : "text-zinc-500 hover:text-zinc-200"}`}
         >
           {locked ? <Lock size={14} aria-hidden /> : <LockOpen size={14} aria-hidden />}
           {locked ? "Locked" : "Lock moves"}
         </button>
-        <Button onClick={() => setExpandedProjects(anyExpanded ? [] : projectIds)} disabled={projectIds.length === 0}>
+        <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
+        <button
+          type="button"
+          onClick={() => setExpandedProjects(anyExpanded ? [] : projectIds)}
+          disabled={projectIds.length === 0}
+          className={`${PILL_ITEM} text-zinc-500 hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-50`}
+        >
           {anyExpanded ? <ChevronsDownUp size={14} aria-hidden /> : <ChevronsUpDown size={14} aria-hidden />}
           {anyExpanded ? "Collapse all" : "Expand all"}
-        </Button>
-        <Button onClick={onToday}>Today</Button>
-        <Button variant="primary" onClick={onCreate}>
-          <Plus size={14} /> New project
-        </Button>
+        </button>
+        <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
+        <button type="button" onClick={onToday} className={`${PILL_ITEM} text-zinc-500 hover:text-zinc-200`}>
+          Today
+        </button>
+        <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
+        <button
+          type="button"
+          onClick={onCreate}
+          className={`${PILL_ITEM} bg-indigo-500 text-[color:var(--on-accent,#fff)] hover:bg-indigo-400`}
+        >
+          <Plus size={14} aria-hidden />
+          New project
+        </button>
       </div>
     </div>
   );
