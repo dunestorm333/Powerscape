@@ -4,7 +4,7 @@ import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import type { SearchScope } from "@powerscape/shared";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Search, X } from "lucide-react";
-import { cycleScope, DEFAULT_SEARCH_SCOPE, flattenGroups, groupResults, isEditableTarget, isSearchShortcut, parseSearch, limitToScope, moveIndex, scopeForShortcut, SEARCH_SCOPES, targetFor, toggleMember, type SearchItem } from "../../lib/search";
+import { cycleScope, defaultScopeFor, flattenGroups, groupResults, isEditableTarget, isSearchShortcut, parseSearch, limitToScope, moveIndex, scopeForShortcut, SEARCH_SCOPES, targetFor, toggleMember, type SearchItem } from "../../lib/search";
 import { useUsers } from "../../queries/useTeam";
 import { useSearch } from "../../queries/useSearch";
 import { useUiStore } from "../../stores/uiStore";
@@ -25,8 +25,8 @@ export function SearchHud() {
   const setFocusTagId = useUiStore((s) => s.setFocusTagId);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { projectId: focusedProject } = useParams({ strict: false }) as { projectId?: string };
-  // Each search starts in All; Tab, Alt+0-3 or the crumbs narrow it to one area for this search.
-  const [scope, setScope] = useState<SearchScope>(DEFAULT_SEARCH_SCOPE);
+  // Each search starts in the current view; Tab, Alt+0-3 or the crumbs change it for this search.
+  const [scope, setScope] = useState<SearchScope>(() => defaultScopeFor(pathname));
 
   // Members whose tasks the results are narrowed to (not offered on the private board).
   const [memberIds, setMemberIds] = useState<number[]>([]);
@@ -40,7 +40,7 @@ export function SearchHud() {
   const expanded = open && (hasQuery || owners.length > 0);
 
   function show() {
-    if (!open) setScope(DEFAULT_SEARCH_SCOPE);
+    if (!open) setScope(defaultScopeFor(pathname));
     setOpen(true);
   }
   const busy = pending || isFetching;

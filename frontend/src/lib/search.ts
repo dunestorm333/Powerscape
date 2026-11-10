@@ -50,8 +50,13 @@ export const SEARCH_SCOPES: { scope: SearchScope; label: string; key: string }[]
   { scope: "backlog", label: "Backlog", key: "3" },
 ];
 
-/** A search always starts in All, whichever page is open. */
-export const DEFAULT_SEARCH_SCOPE: SearchScope = "all";
+/** A search starts in the current view: My board and Backlog on their pages, the Roadmap on it and on a project's pages, All elsewhere. */
+export function defaultScopeFor(pathname: string): SearchScope {
+  if (pathname === "/board" || pathname.startsWith("/board/")) return "board";
+  if (pathname === "/backlog" || pathname.startsWith("/backlog/")) return "backlog";
+  if (pathname === "/" || pathname.startsWith("/projects")) return "roadmap";
+  return "all";
+}
 
 /** The scope after Tab (delta 1) or Shift+Tab (-1); wraps around. */
 export function cycleScope(current: SearchScope, delta: 1 | -1): SearchScope {

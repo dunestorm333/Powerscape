@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SearchResultsDTO } from "@powerscape/shared";
-import { debounce, flattenGroups, groupResults, limitToScope, moveIndex, cycleScope, DEFAULT_SEARCH_SCOPE, scopeForShortcut, SEARCH_SCOPES, isEditableTarget, isSearchShortcut, parseSearch, targetFor, toggleMember } from "./search";
+import { debounce, flattenGroups, groupResults, limitToScope, moveIndex, cycleScope, defaultScopeFor, scopeForShortcut, SEARCH_SCOPES, isEditableTarget, isSearchShortcut, parseSearch, targetFor, toggleMember } from "./search";
 
 const results: SearchResultsDTO = {
   tasks: [
@@ -71,9 +71,18 @@ describe("search helpers", () => {
 });
 
 describe("search scope", () => {
-  it("lists All, Roadmap, My board and Backlog crumbs, starting in All on every page", () => {
+  it("lists All, Roadmap, My board and Backlog crumbs", () => {
     expect(SEARCH_SCOPES.map((s) => s.label)).toEqual(["All", "Roadmap", "My board", "Backlog"]);
-    expect(DEFAULT_SEARCH_SCOPE).toBe("all");
+  });
+
+  it("starts in the current view", () => {
+    expect(defaultScopeFor("/")).toBe("roadmap");
+    expect(defaultScopeFor("/projects/3")).toBe("roadmap");
+    expect(defaultScopeFor("/projects/3/tasks/9")).toBe("roadmap");
+    expect(defaultScopeFor("/board")).toBe("board");
+    expect(defaultScopeFor("/backlog")).toBe("backlog");
+    expect(defaultScopeFor("/team")).toBe("all");
+    expect(defaultScopeFor("/settings")).toBe("all");
   });
 
   it("cycles with Tab and Shift+Tab, wrapping", () => {
