@@ -29,13 +29,17 @@ Project plan and decisions: `docs/PROJECT_PLAN.md`.
   row accepts the drop (a tag is added to the task, a member becomes its owner); the task sheet's
   Tags picker and Owner field stay the keyboard-accessible fallback.
 
-- **Every view's header controls share one pill style, and a header change in one view is made in
-  the others.** The header toolbars are the roadmap's `TimelineControls` (`TimelineView.tsx`) and
-  the canvas actions pill (`PhaseCanvas.tsx`, which also serves My board; `LayoutToggle.tsx` is
-  its segmented control). They are built from the shared `PILL_GROUP` and `PILL_ITEM` classes in
-  `components/shared/ui.tsx`: controls sit in dark bordered pill groups (`rounded-2xl
-  border-zinc-700 bg-zinc-950/60 p-1`) whose items are quiet rounded `h-[22px] px-2.5 text-xs`
-  buttons separated by `h-4 w-px` dividers, with a view's primary CTA as the group's filled
-  `bg-indigo-500` item. When you add, remove, move or restyle a header control in one view, make
-  the same change in the others in the same change, using those shared classes rather than
-  restyling by hand.
+- **Every view's header controls share one pill style, stay anchored to the top of the view, and
+  a header change in one view is made in the others.** The header toolbars are the roadmap's
+  `TimelineControls` (`TimelineView.tsx`) and the canvas actions pill (`PhaseCanvas.tsx`, which
+  also serves My board; `LayoutToggle.tsx` is its segmented control). They are built from the
+  shared `PILL_GROUP` and `PILL_ITEM` classes in `components/shared/ui.tsx`: controls sit in dark
+  bordered pill groups (`rounded-2xl border-zinc-700 bg-zinc-950/60 p-1`) whose items are quiet
+  rounded `h-[22px] px-2.5 text-xs` buttons separated by `h-4 w-px` dividers, with a view's primary
+  CTA as the group's filled `bg-indigo-500` item. A toolbar always sits in a band whose bottom edge
+  carries the same grey outline as the view's title band (`border-b border-zinc-800`), so the
+  controls read as part of the view's header. A toolbar must always be visible while its view
+  scrolls: it sits outside the scrolling content, or is `sticky top-0` inside it with an opaque
+  background, so it stays anchored to the top of the view. When you add, remove, move or restyle a
+  header control in one view, make the same change in the others in the same change, using those
+  shared classes rather than restyling by hand.

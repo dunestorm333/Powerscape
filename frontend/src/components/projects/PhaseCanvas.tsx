@@ -549,7 +549,7 @@ export function PhaseCanvas({
       {/* The canvas and, beside it, the task panel: the canvas narrows to the space left of the panel. */}
       <div className="flex h-full min-h-0">
       <div className="relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col">
-        <div data-filter-bounds className="shrink-0 space-y-3 px-6 pt-4 pb-3">
+        <div data-filter-bounds className="shrink-0 space-y-3 border-b border-zinc-800 px-6 pt-4 pb-3">
           {/* One row: the filters get priority for the width (chips overflow into lists); the canvas actions
               sit at the right, and when the row is too tight for them they collapse into one "…" menu. */}
           <div className="@container">

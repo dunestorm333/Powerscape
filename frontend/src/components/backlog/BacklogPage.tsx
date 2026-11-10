@@ -23,7 +23,7 @@ import { DelegateDialog } from "../projects/PhaseDialogs";
 import { TaskDock } from "../projects/TaskDock";
 import { TaskSheet } from "../projects/TaskSheet";
 import { TaskRow } from "../projects/TaskRow";
-import { Button, ErrorText } from "../shared/ui";
+import { Button, ErrorText, PILL_GROUP, PILL_ITEM } from "../shared/ui";
 import { errorMessage } from "../../api/client";
 
 const NO_PHASE: PhaseDTO = {
@@ -65,6 +65,7 @@ export function BacklogPage() {
   }
   const [sheetWidth, setSheetWidth] = useState(() => readSheetWidth(browserStorage()));
   const [collapsedSubtasks, setCollapsedSubtasks] = useState<ReadonlySet<number>>(new Set());
+  const [adding, setAdding] = useState(false);
   const [delegating, setDelegating] = useState<{ task: TaskDTO; linked: boolean } | null>(null);
   const [boarding, setBoarding] = useState<TaskDTO | null>(null);
   const [roadmapping, setRoadmapping] = useState<TaskDTO | null>(null);
@@ -268,17 +269,34 @@ export function BacklogPage() {
           <h1 className="text-lg font-semibold">Backlog</h1>
           <p className="text-sm text-zinc-400">Unscheduled tasks for the whole workspace. Anyone can pick one up and move it onto the roadmap or their board.</p>
         </header>
+        {/* The filter row stays above the scrolling grid so it is anchored to the top of the view
+            while tasks scroll (the header rule in AGENTS.md). The filters get priority for the width;
+            the view's CTA sits at the right as the pill's filled item, like the canvas actions pill. */}
+        <div className="shrink-0 border-b border-zinc-800 px-6 pt-4 pb-3">
+          <div className="flex items-start gap-3">
+            <KanbanFilters value={filters} onChange={setFilters} members={owners} />
+            <div className="flex h-[34px] shrink-0 items-center">
+              {!adding && (
+                <div className={`flex ${PILL_GROUP}`}>
+                  <button
+                    type="button"
+                    onClick={() => setAdding(true)}
+                    className={`${PILL_ITEM} bg-indigo-500 text-[color:var(--on-accent,#fff)] hover:bg-indigo-400`}
+                  >
+                    <Plus size={14} aria-hidden /> New task
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+          {adding && (
+            <NewBacklogTaskForm owners={owners} onCancel={() => setAdding(false)} onCreate={(input) => createTask.mutateAsync(input).then(() => undefined)} />
+          )}
+        </div>
         {/* The grid narrows beside the task panel, as in the project focus view. */}
         <div className="flex min-h-0 flex-1">
           <div className="relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col">
-            <div ref={gridRef} className="min-h-0 flex-1 overflow-y-auto px-6 pt-4 pb-28">
-              <div className="mb-4 flex flex-wrap items-start gap-3">
-                <KanbanFilters value={filters} onChange={setFilters} members={owners} />
-                <NewBacklogTask
-                  owners={owners}
-                  onCreate={(input) => createTask.mutateAsync(input).then(() => undefined)}
-                />
-              </div>
+            <div ref={gridRef} className="min-h-0 flex-1 overflow-y-auto px-6 pb-28">
               {error ? (
                 <ErrorText error={error} />
               ) : isLoading ? (
@@ -380,19 +398,11 @@ export function BacklogPage() {
   );
 }
 
-function NewBacklogTask({ owners, onCreate }: { owners: OwnerOption[]; onCreate: (input: BacklogTaskCreateInput) => Promise<void> }) {
-  const [open, setOpen] = useState(false);
+/** The expanded new-task form, shown beneath the filter row while the view's CTA is open. */
+function NewBacklogTaskForm({ owners, onCreate, onCancel }: { owners: OwnerOption[]; onCreate: (input: BacklogTaskCreateInput) => Promise<void>; onCancel: () => void }) {
   const [title, setTitle] = useState("");
   const [ownerId, setOwnerId] = useState<number | "">("");
   const [busy, setBusy] = useState(false);
-
-  if (!open) {
-    return (
-      <Button onClick={() => setOpen(true)}>
-        <Plus size={14} aria-hidden /> New task
-      </Button>
-    );
-  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -408,7 +418,7 @@ function NewBacklogTask({ owners, onCreate }: { owners: OwnerOption[]; onCreate:
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 p-2">
+    <form onSubmit={submit} className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 p-2">
       <input
         autoFocus
         className="input py-1.5"
@@ -425,7 +435,7 @@ function NewBacklogTask({ owners, onCreate }: { owners: OwnerOption[]; onCreate:
         ))}
       </select>
       <Button type="submit" variant="primary" disabled={!title.trim() || busy}>{busy ? "Adding…" : "Add"}</Button>
-      <Button onClick={() => setOpen(false)}>Cancel</Button>
+      <Button onClick={onCancel}>Cancel</Button>
     </form>
   );
 }
