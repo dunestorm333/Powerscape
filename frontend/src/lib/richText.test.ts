@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linksIn, parseBlocks, parseRich, toggleMark } from "./richText";
+import { parseBlocks, parseRich, toggleMark } from "./richText";
 
 describe("parseBlocks", () => {
   it("parses headers by their number of #", () => {
@@ -113,14 +113,12 @@ describe("images", () => {
     expect(parseRich("![x](javascript:alert)")).toEqual([{ kind: "text", text: "![x](javascript:alert)" }]);
   });
 
-  it("does not number an image as a link", () => {
-    expect(linksIn("![a](https://x.com/a.png) and https://b.com")).toEqual(["https://b.com"]);
-  });
-});
-
-describe("linksIn", () => {
-  it("lists distinct URLs in order, including ones inside marks", () => {
-    expect(linksIn("https://a.com and **https://b.com** and https://a.com")).toEqual(["https://a.com", "https://b.com"]);
+  it("renders the app's own uploaded images, and keeps other relative paths as text", () => {
+    expect(parseRich("![shot](/api/images/ab12.png) and ![x](docs/pic.png)")).toEqual([
+      { kind: "image", alt: "shot", src: "/api/images/ab12.png" },
+      { kind: "text", text: " and " },
+      { kind: "text", text: "![x](docs/pic.png)" },
+    ]);
   });
 });
 

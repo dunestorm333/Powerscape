@@ -65,6 +65,7 @@ export function BacklogPage() {
   }
   const [sheetWidth, setSheetWidth] = useState(() => readSheetWidth(browserStorage()));
   const [collapsedSubtasks, setCollapsedSubtasks] = useState<ReadonlySet<number>>(new Set());
+  const [descriptionsOpen, setDescriptionsOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [delegating, setDelegating] = useState<{ task: TaskDTO; linked: boolean } | null>(null);
   const [boarding, setBoarding] = useState<TaskDTO | null>(null);
@@ -84,6 +85,7 @@ export function BacklogPage() {
   );
   const names = useMemo(() => new Map(users.map((u) => [u.id, u.displayName])), [users]);
   const top = useMemo(() => tasks.filter((t) => t.parentId === null), [tasks]);
+  const parentIds = useMemo(() => [...new Set(tasks.filter((t) => t.parentId !== null).map((t) => t.parentId!))], [tasks]);
   const subtasks = useMemo(() => subtasksByParent(tasks), [tasks]);
   const cards = useMemo(() => cardsOf(top), [top]);
   const shown = useMemo(() => splitHidden(cards, filters, subtasks).visible, [cards, filters, subtasks]);
@@ -195,6 +197,13 @@ export function BacklogPage() {
         if (!next.delete(id)) next.add(id);
         return next;
       }),
+    descriptionsOpen,
+    // Opening shows every description and unfolds every sub-task list; closing folds them all.
+    toggleDescriptions: () => {
+      const open = !descriptionsOpen;
+      setDescriptionsOpen(open);
+      setCollapsedSubtasks(open ? new Set() : new Set(parentIds));
+    },
     assign: (target, what, id) => {
       if (what === "member") {
         if (id !== target.ownerId) void patch(target, { ownerId: id }, `Assigned “${target.title}” to ${ownerName(id)}`);

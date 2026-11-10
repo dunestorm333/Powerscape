@@ -5,13 +5,14 @@ import rateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
 import { ZodError } from "zod";
-import type { ApiErrorDTO } from "@powerscape/shared";
+import { MAX_IMAGE_BYTES, type ApiErrorDTO } from "@powerscape/shared";
 import type { Config } from "./config.js";
 import type { Sql } from "./db/postgres.js";
 import { HttpError } from "./errors.js";
 import { registerAuth } from "./middleware/auth.js";
 import { authRoutes } from "./routes/auth.js";
 import { backlogRoutes } from "./routes/backlog.js";
+import { imageRoutes } from "./routes/images.js";
 import { notificationRoutes } from "./routes/notifications.js";
 import { notificationStreamRoutes } from "./services/notificationStream.js";
 import { overviewRoutes } from "./routes/overview.js";
@@ -50,6 +51,14 @@ export async function buildApp(
   await app.register(cookie, { secret: config.sessionSecret });
   await app.register(rateLimit, { global: false });
 
+  // Image uploads send the raw file bytes; a little over the limit so oversized files reach the
+  // service's own size check and get a readable error.
+  app.addContentTypeParser(
+    "application/octet-stream",
+    { parseAs: "buffer", bodyLimit: MAX_IMAGE_BYTES + 1024 * 1024 },
+    (_req, body, done) => done(null, body),
+  );
+
   app.setErrorHandler((err, req, reply) => {
     let status = 500;
     let body: ApiErrorDTO = { error: "Something went wrong" };
@@ -79,6 +88,7 @@ export async function buildApp(
   });
 
   authRoutes(app, { config, db });
+  imageRoutes(app, { config, db });
   teamRoutes(app, { config, db });
   projectRoutes(app, { db });
   phaseRoutes(app, { db });

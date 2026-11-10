@@ -136,8 +136,8 @@ export function parseRich(text: string): RichNode[] {
     const groups = match.groups!;
     if (groups.code !== undefined) nodes.push({ kind: "code", text: groups.code });
     else if (groups.src !== undefined) {
-      // Only web addresses are loaded; anything else stays as the text it was written as.
-      nodes.push(/^https?:\/\//i.test(groups.src) ? { kind: "image", alt: groups.alt ?? "", src: groups.src } : { kind: "text", text: match[0] });
+      // Only web addresses and this app's own image paths are loaded; anything else stays as the text it was written as.
+      nodes.push(/^(https?:\/\/|\/api\/images\/)/i.test(groups.src) ? { kind: "image", alt: groups.alt ?? "", src: groups.src } : { kind: "text", text: match[0] });
     } else if (groups.bold !== undefined) nodes.push({ kind: "bold", children: parseRich(groups.bold) });
     else if (groups.underline !== undefined) nodes.push({ kind: "underline", children: parseRich(groups.underline) });
     else nodes.push({ kind: "italic", children: parseRich(groups.italic!) });
@@ -149,19 +149,6 @@ export function parseRich(text: string): RichNode[] {
 
 function leaves(text: string): RichNode[] {
   return linkParts(text);
-}
-
-/** The distinct URLs in a description, in order of appearance: link N is the Nth entry. */
-export function linksIn(text: string): string[] {
-  const seen = new Set<string>();
-  const walk = (nodes: RichNode[]) => {
-    for (const node of nodes) {
-      if (node.kind === "link") seen.add(node.href);
-      else if (node.kind === "bold" || node.kind === "italic" || node.kind === "underline") walk(node.children);
-    }
-  };
-  walk(parseRich(text));
-  return [...seen];
 }
 
 /** The text with its marker pair removed, when the selection is already wrapped in that mark. */

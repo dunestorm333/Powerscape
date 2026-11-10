@@ -153,6 +153,7 @@ export function PhaseCanvas({
   const [deleting, setDeleting] = useState<PhaseDTO | null>(null);
   const [addingPhase, setAddingPhase] = useState(false);
   const [collapsedSubtasks, setCollapsedSubtasks] = useState<ReadonlySet<number>>(new Set());
+  const [descriptionsOpen, setDescriptionsOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
@@ -184,7 +185,14 @@ export function PhaseCanvas({
     return { visible, hidden };
   }, [groups, filters, subtaskMap]);
   const parentIds = useMemo(() => [...new Set(tasks.filter((t) => t.parentId !== null).map((t) => t.parentId!))], [tasks]);
-  const allCollapsed = parentIds.length > 0 && parentIds.every((id) => collapsedSubtasks.has(id));
+  // The board-wide expand control shows when there is something to expand: sub-tasks or descriptions.
+  const expandable = useMemo(() => tasks.some((t) => t.parentId !== null || t.description.trim() !== ""), [tasks]);
+  // Opening shows every description and unfolds every sub-task list; closing folds them all.
+  const toggleDescriptions = () => {
+    const open = !descriptionsOpen;
+    setDescriptionsOpen(open);
+    setCollapsedSubtasks(open ? new Set() : new Set(parentIds));
+  };
   // Opens the new-phase form and brings it (the last column or row) into view.
   const openAddingPhase = () => {
     setAddingPhase(true);
@@ -347,6 +355,8 @@ export function PhaseCanvas({
         if (!next.delete(id)) next.add(id);
         return next;
       }),
+    descriptionsOpen,
+    toggleDescriptions,
     filters,
     chain,
     chainTargets: linkTargets,
@@ -566,9 +576,9 @@ export function PhaseCanvas({
                   canEdit={canEdit}
                   layoutMode={layoutMode}
                   changeLayoutMode={changeLayoutMode}
-                  parentIds={parentIds}
-                  allCollapsed={allCollapsed}
-                  onSetCollapsedSubtasks={setCollapsedSubtasks}
+                  expandable={expandable}
+                  descriptionsOpen={descriptionsOpen}
+                  onToggleDescriptions={toggleDescriptions}
                   onSchedule={() => setScheduling({ phaseId: null })}
                   onAddPhase={openAddingPhase}
                 />
@@ -765,9 +775,9 @@ function CanvasActionsMenu({
   canEdit,
   layoutMode,
   changeLayoutMode,
-  parentIds,
-  allCollapsed,
-  onSetCollapsedSubtasks,
+  expandable,
+  descriptionsOpen,
+  onToggleDescriptions,
   onSchedule,
   onAddPhase,
 }: {
@@ -775,9 +785,10 @@ function CanvasActionsMenu({
   canEdit: boolean;
   layoutMode: LayoutMode;
   changeLayoutMode: (mode: LayoutMode) => void;
-  parentIds: number[];
-  allCollapsed: boolean;
-  onSetCollapsedSubtasks: (ids: ReadonlySet<number>) => void;
+  /** Whether any card has a description or sub-tasks to expand. */
+  expandable: boolean;
+  descriptionsOpen: boolean;
+  onToggleDescriptions: () => void;
   onSchedule: () => void;
   onAddPhase: () => void;
 }) {
@@ -789,15 +800,12 @@ function CanvasActionsMenu({
       onSelect: () => changeLayoutMode(m),
     })),
   ];
-  if (parentIds.length > 0) {
-    items.push(
-      "separator",
-      {
-        label: allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks",
-        icon: allCollapsed ? <ChevronsUpDown size={14} aria-hidden /> : <ChevronsDownUp size={14} aria-hidden />,
-        onSelect: () => onSetCollapsedSubtasks(allCollapsed ? new Set() : new Set(parentIds)),
-      },
-    );
+  if (expandable) {
+    items.push("separator", {
+      label: descriptionsOpen ? "Collapse tasks" : "Expand tasks",
+      icon: descriptionsOpen ? <ChevronsDownUp size={14} aria-hidden /> : <ChevronsUpDown size={14} aria-hidden />,
+      onSelect: onToggleDescriptions,
+    });
   }
   if (canEdit && !personal) {
     items.push({ label: "Schedule…", icon: <CalendarRange size={14} aria-hidden />, onSelect: onSchedule });
@@ -810,19 +818,19 @@ function CanvasActionsMenu({
     <>
       <div role="group" aria-label="Canvas actions" className={`hidden @min-[900px]:inline-flex ${PILL_GROUP}`}>
         <LayoutToggle mode={layoutMode} onChange={changeLayoutMode} />
-        {parentIds.length > 0 && (
+        {expandable && (
           <>
             <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
             <button
               type="button"
-              aria-pressed={allCollapsed}
-              aria-label={allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}
-              title={allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}
-              onClick={() => onSetCollapsedSubtasks(allCollapsed ? new Set() : new Set(parentIds))}
+              aria-pressed={descriptionsOpen}
+              aria-label={descriptionsOpen ? "Collapse tasks" : "Expand tasks"}
+              title={descriptionsOpen ? "Collapse tasks" : "Expand tasks"}
+              onClick={onToggleDescriptions}
               className={ACTION_CLASS}
             >
-              {allCollapsed ? <ChevronsUpDown size={14} aria-hidden /> : <ChevronsDownUp size={14} aria-hidden />}
-              <span className="hidden @min-[1100px]:inline">{allCollapsed ? "Expand sub-tasks" : "Collapse sub-tasks"}</span>
+              {descriptionsOpen ? <ChevronsDownUp size={14} aria-hidden /> : <ChevronsUpDown size={14} aria-hidden />}
+              <span className="hidden @min-[1100px]:inline">{descriptionsOpen ? "Collapse tasks" : "Expand tasks"}</span>
             </button>
           </>
         )}

@@ -1,3 +1,6 @@
+import { Link } from "lucide-react";
+import { useState } from "react";
+import { createPortal } from "react-dom";
 import { parseBlocks, type RichNode } from "../../lib/richText";
 
 function textOf(nodes: RichNode[]): string {
@@ -22,9 +25,10 @@ function renderNodes(nodes: RichNode[]) {
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => e.stopPropagation()}
-          className="text-indigo-300 underline underline-offset-2 hover:text-indigo-200"
+          className="inline-flex min-w-0 max-w-full items-baseline gap-1 overflow-hidden rounded-md border border-zinc-700 px-1.5 py-0.5 align-middle text-xs text-indigo-300 hover:border-indigo-400 hover:text-indigo-200"
         >
-          {node.text}
+          <Link size={11} className="shrink-0 self-center" aria-hidden />
+          <span className="break-all">{node.text}</span>
         </a>
       );
     if (node.kind === "code")
@@ -33,8 +37,7 @@ function renderNodes(nodes: RichNode[]) {
           {node.text}
         </code>
       );
-    if (node.kind === "image")
-      return <img key={i} src={node.src} alt={node.alt} loading="lazy" referrerPolicy="no-referrer" className="my-1 max-h-48 max-w-full rounded-md" />;
+    if (node.kind === "image") return <PreviewImage key={i} src={node.src} alt={node.alt} />;
     if (node.kind === "bold") return <strong key={i}>{renderNodes(node.children)}</strong>;
     if (node.kind === "italic") return <em key={i}>{renderNodes(node.children)}</em>;
     return (
@@ -51,6 +54,56 @@ const HEADINGS: Record<number, { tag: "h2" | "h3" | "h4"; className: string }> =
   2: { tag: "h3", className: "text-sm font-semibold" },
 };
 const DEEP_HEADING = { tag: "h4", className: "font-semibold" } as const;
+
+/**
+ * A description image: clicking it shows the picture large over the whole screen (ported to the
+ * body, so no card or sheet clipping applies). Clicking it again, or the dark area behind, closes.
+ */
+function PreviewImage({ src, alt }: { src: string; alt: string }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Show image full screen"
+        title="Click to enlarge"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen(true);
+        }}
+        className="my-1 block max-w-full cursor-zoom-in"
+      >
+        <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" className="max-h-48 max-w-full rounded-md" />
+      </button>
+      {open &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-label="Image preview"
+            data-image-lightbox
+            className="fixed inset-0 z-[60] grid place-items-center bg-zinc-950/85 p-8"
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen(false);
+            }}
+          >
+            <img
+              src={src}
+              alt=""
+              referrerPolicy="no-referrer"
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpen(false);
+              }}
+              className="max-h-full max-w-full cursor-zoom-out rounded-lg object-contain shadow-2xl"
+            />
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
 
 /** A task description with its headers, lists, checkboxes, code, bold, italic and underline, and its links, which open in a new window. */
 export function RichText({ text }: { text: string }) {

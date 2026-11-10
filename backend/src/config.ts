@@ -15,6 +15,8 @@ export interface Config {
   bcryptCost: number;
   /** IANA time zone that decides what "today" is for due status (default UTC). */
   workspaceTimezone: string;
+  /** Directory that holds the images uploaded into descriptions (STORAGE_DIR). */
+  storageDir: string;
 }
 
 /** The database `npm run dev` uses: the one docker-compose.yml starts. */
@@ -48,5 +50,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     initialAdminEmail: env.INITIAL_ADMIN_EMAIL?.trim().toLowerCase() || null,
     bcryptCost: Number(env.BCRYPT_COST ?? 12),
     workspaceTimezone: env.WORKSPACE_TIMEZONE?.trim() || "UTC",
+    storageDir: env.STORAGE_DIR?.trim() || "data/images",
   };
 }

@@ -84,6 +84,10 @@ export interface CanvasApi {
   collapsedSubtasks: ReadonlySet<number>;
   /** Folds or unfolds one task's sub-tasks. */
   toggleSubtasks: (taskId: number) => void;
+  /** Whether every card shows its whole description, with its sub-tasks unfolded (board-wide). */
+  descriptionsOpen: boolean;
+  /** Expands or collapses the whole board: every description and its sub-tasks at once. */
+  toggleDescriptions: () => void;
   /** Gives a task a tag (kept alongside its others) or a new owner, as when a filter chip is dropped on it. */
   assign: (task: TaskDTO, what: "tag" | "member", id: number) => void;
   /** Removes one tag from a task, keeping its others. */

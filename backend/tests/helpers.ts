@@ -1,4 +1,7 @@
 import type { FastifyInstance, InjectOptions } from "fastify";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import type { Sql } from "../src/db/postgres.js";
@@ -29,7 +32,13 @@ export async function setup(): Promise<TestContext> {
 
 /** An app on `db`, configured for tests. */
 export function testApp(db: Sql): Promise<FastifyInstance> {
-  const config = { ...loadConfig({ NODE_ENV: "test" }), bcryptCost: 4, publicUrl: "http://localhost:8080" };
+  const config = {
+    ...loadConfig({ NODE_ENV: "test" }),
+    bcryptCost: 4,
+    publicUrl: "http://localhost:8080",
+    // Uploaded images go to a throwaway directory the test run leaves behind.
+    storageDir: mkdtempSync(join(tmpdir(), "powerscape-images-")),
+  };
   return buildApp(config, db);
 }
 

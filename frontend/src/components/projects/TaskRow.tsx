@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import type { TaskDTO } from "@powerscape/shared";
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerUpRight, Copy, Ellipsis, Forward, GripVertical, Inbox, KanbanSquare, Layers, Layers2, Milestone, Pencil, Pin, Trash2, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
@@ -255,6 +255,24 @@ function TaskSection({
     { label: "Eliminate task…", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.eliminate(task) },
   ];
 
+  // The header's expand button opens or closes the whole board: every description, every sub-task list.
+  const descriptionsOpen = c.descriptionsOpen;
+  // Clicking a description flips just this card's: open in full, or back to a few lines. The flip
+  // is dropped when the whole board is expanded or collapsed, so every card follows the board again.
+  const [flipped, setFlipped] = useState(false);
+  const [boardOpen, setBoardOpen] = useState(descriptionsOpen);
+  if (boardOpen !== descriptionsOpen) {
+    setBoardOpen(descriptionsOpen);
+    setFlipped(false);
+  }
+  const descriptionOpen = descriptionsOpen !== flipped;
+  const toggleDescription = (e: MouseEvent) => {
+    // Links and images in the description keep their own clicks, and selecting text isn't a click.
+    if (e.target instanceof Element && e.target.closest("a, button, img, [data-image-lightbox]")) return;
+    if (window.getSelection()?.isCollapsed === false) return;
+    setFlipped((f) => !f);
+  };
+
   return (
     <div
       data-task-section={task.id}
@@ -266,47 +284,33 @@ function TaskSection({
         selected ? "bg-indigo-500/10" : ""
       } ${assignTarget.over ? "bg-indigo-500/15 outline-2 -outline-offset-2 outline-indigo-400" : ""}`}
     >
-      {/* The header: title and status on a tinted band, set off from the details below. */}
-      <div className="flex items-start gap-2 border-b-2 border-zinc-600 bg-zinc-800 px-2 py-2">
-        {c.canEdit && <GripVertical size={14} className="mt-0.5 -ml-1 shrink-0 text-zinc-600 group-hover:text-zinc-400" aria-hidden />}
-        <div className="min-w-0 flex-1">
-          <button
-            type="button"
-            data-task-open
-            aria-haspopup="dialog"
-            onClick={() => c.openTask(task)}
-            className={`block w-full text-left leading-snug break-words hover:text-indigo-300 ${done ? "text-zinc-500 line-through" : "text-zinc-100"}`}
-          >
-            {task.title}
-          </button>
-          {task.description.trim() && (
-            // A few lines of the description; the full text is in the task sheet.
-            <div className="mt-1 line-clamp-3 text-xs leading-snug break-words whitespace-pre-line text-zinc-400" title={task.description}>
-              <RichText text={task.description} />
-            </div>
-          )}
-          <div className="mt-2">
-            <StatusStepper
-              status={task.status}
-              disabled={!c.canEdit}
-              lockedReason={blocked ? "This phase is waiting on another phase" : undefined}
-              doneBlockedReason={subtasks.some((s) => s.status !== "done") ? "Complete all sub-tasks first" : undefined}
-              label={`Status of ${task.title}`}
-              onChange={(s) => c.setStatus(task, s)}
-            />
+      {/* The header: title and status on a tinted band, set off from the details below. The
+          description gets its own full-width row, so it isn't cramped beside the band's buttons. */}
+      <div className="border-b-2 border-zinc-600 bg-zinc-800">
+        <div className="flex items-start gap-2 px-2 pb-1 pt-2">
+          {c.canEdit && <GripVertical size={14} className="mt-0.5 -ml-1 shrink-0 text-zinc-600 group-hover:text-zinc-400" aria-hidden />}
+          <div className="min-w-0 flex-1">
+            <button
+              type="button"
+              data-task-open
+              aria-haspopup="dialog"
+              onClick={() => c.openTask(task)}
+              className={`block w-full text-left font-bold leading-snug break-words hover:text-indigo-300 ${done ? "text-zinc-500 line-through" : "text-zinc-100"}`}
+            >
+              {task.title}
+            </button>
           </div>
-        </div>
 
-        {subtasks.length > 0 && (
+          {(task.description.trim() || subtasks.length > 0) && (
           <button
             type="button"
-            aria-expanded={!folded}
-            aria-label={`${folded ? "Expand" : "Collapse"} sub-tasks of ${task.title}`}
-            title={folded ? "Expand sub-tasks" : "Collapse sub-tasks"}
-            onClick={() => c.toggleSubtasks(task.id)}
+            aria-expanded={descriptionsOpen}
+            aria-label={`${descriptionsOpen ? "Collapse" : "Expand"} tasks on the board`}
+            title={descriptionsOpen ? "Collapse all tasks" : "Expand all tasks"}
+            onClick={() => c.toggleDescriptions()}
             className="shrink-0 rounded p-0.5 text-zinc-400 hover:bg-zinc-700 hover:text-zinc-100"
           >
-            {folded ? <ChevronsUpDown size={16} aria-hidden /> : <ChevronsDownUp size={16} aria-hidden />}
+            {descriptionsOpen ? <ChevronsDownUp size={16} aria-hidden /> : <ChevronsUpDown size={16} aria-hidden />}
           </button>
         )}
         {c.canEdit && (
@@ -331,6 +335,37 @@ function TaskSection({
             className="-mr-1 shrink-0 rounded p-0.5 text-zinc-500 opacity-70 hover:bg-zinc-800 hover:text-zinc-200 group-hover:opacity-100 focus-visible:opacity-100"
           />
         )}
+      </div>
+      {task.description.trim() && (
+          // Four lines of the description, across the band's full width; clicking it expands the
+          // card to show all of it, and clicking it again collapses it. On hover it gains a border,
+          // marking it as its own target beside the card's header.
+          <div className={`pb-2 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"}`}>
+            <div
+              data-task-description
+              data-expanded={descriptionOpen ? "" : undefined}
+              title={descriptionOpen ? "Click to collapse" : "Click to expand"}
+              onClick={toggleDescription}
+              className="-m-1 cursor-pointer rounded-md border border-transparent p-1 text-xs leading-snug break-words whitespace-pre-line text-zinc-400 transition-colors hover:border-zinc-600 hover:bg-zinc-800/40"
+            >
+              {/* The clamp sits on an unpadded inner box: padding on the clamped box itself would
+                  let the top of the next line show through below the last one. */}
+              <div className={descriptionOpen ? "" : "line-clamp-4"}>
+                <RichText text={task.description} />
+              </div>
+            </div>
+          </div>
+        )}
+        <div className={`pb-2 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"} ${task.description.trim() ? "" : "pt-2"}`}>
+          <StatusStepper
+            status={task.status}
+            disabled={!c.canEdit}
+            lockedReason={blocked ? "This phase is waiting on another phase" : undefined}
+            doneBlockedReason={subtasks.some((s) => s.status !== "done") ? "Complete all sub-tasks first" : undefined}
+            label={`Status of ${task.title}`}
+            onChange={(s) => c.setStatus(task, s)}
+          />
+        </div>
       </div>
       <div className={`py-2 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"}`}>
         <div className="flex flex-wrap items-center gap-1.5">

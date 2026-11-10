@@ -1,4 +1,5 @@
 import type {
+  ApiErrorDTO,
   BacklogDTO,
   BacklogTaskCreateInput,
   DependencyCreateInput,
@@ -7,6 +8,7 @@ import type {
   InvitationCreateInput,
   InvitationDTO,
   InvitationLookupDTO,
+  ImageUploadDTO,
   LoginInput,
   MemberAddInput,
   MemberDTO,
@@ -53,7 +55,7 @@ import type {
   UserDTO,
   UserUpdateInput,
 } from "@powerscape/shared";
-import { api } from "./client";
+import { api, ApiError } from "./client";
 
 /**
  * What every phase/task write returns (backend PhaseScheduleResult): the phases it touched as
@@ -93,6 +95,25 @@ export interface PhaseDependencyWriteDTO extends PhaseWriteResultDTO {
 
 export interface TaskSubscriberWriteDTO extends TaskSubscriberListDTO {
   batchId: string | null;
+}
+
+/**
+ * POST /api/tasks/:id/images: uploads the file's raw bytes for a task's description. Not `api()`,
+ * which JSON-encodes the body; the image goes over as application/octet-stream.
+ */
+export async function uploadTaskImage(taskId: number, file: File): Promise<ImageUploadDTO> {
+  const res = await fetch(`/api/tasks/${taskId}/images?name=${encodeURIComponent(file.name)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream" },
+    body: file,
+    credentials: "same-origin",
+  });
+  const data = (await res.json().catch(() => null)) as ImageUploadDTO | ApiErrorDTO | null;
+  if (!res.ok) {
+    const err = data as ApiErrorDTO | null;
+    throw new ApiError(res.status, err?.error ?? res.statusText);
+  }
+  return data as ImageUploadDTO;
 }
 
 export const endpoints = {

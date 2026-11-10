@@ -1,5 +1,5 @@
 import { Bold, Italic, Underline } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FocusEvent, type KeyboardEvent } from "react";
 import { toggleMark, type Mark } from "../../lib/richText";
 import { RichText } from "./RichText";
 
@@ -13,6 +13,10 @@ const TOOLS: { mark: Mark; label: string; key: string; Icon: typeof Bold }[] = [
  * Shows the text formatted, and becomes a plain-text editor with bold, italic and underline buttons
  * when clicked. It switches back to the formatted view when focus leaves it. Ctrl or ⌘ with B, I or
  * U wraps the selection from the keyboard. Links in the formatted view open in a new window.
+ *
+ * With `onUploadImage`, pasting or dropping an image file uploads it — at the cursor while editing,
+ * appended to the very bottom from the formatted view — with a dashed drop placeholder while a
+ * drag is over the box. Upload failures go to `onUploadError`.
  */
 export function RichTextEditor({
   label,
@@ -20,16 +24,22 @@ export function RichTextEditor({
   onChange,
   maxLength,
   disabled = false,
+  onUploadImage,
+  onUploadError,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   maxLength?: number;
   disabled?: boolean;
+  onUploadImage?: (file: File) => Promise<string>;
+  onUploadError?: (error: unknown) => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const pending = useRef<[number, number] | null>(null);
   const [editing, setEditing] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -70,6 +80,61 @@ export function RichTextEditor({
     apply(tool.mark);
   };
 
+  /** Uploads each image and puts its markdown in the text: at the cursor while editing, or
+   * appended to the very bottom from the formatted view. Tracks `latest` so a run of several
+   * uploads in a row builds on the previous one, not on the same stale value. */
+  const uploadFiles = async (files: File[], at: "cursor" | "end") => {
+    const images = files.filter((f) => f.type.startsWith("image/"));
+    if (!onUploadImage || images.length === 0) return;
+    setUploading(true);
+    let latest = value;
+    try {
+      for (const file of images) {
+        const url = await onUploadImage(file);
+        const snippet = `![${file.name}](${url})\n`;
+        if (at === "end") {
+          latest = (latest === "" || latest.endsWith("\n") ? latest : `${latest}\n`) + snippet;
+        } else {
+          const el = ref.current;
+          const cursor = el && el.selectionStart !== null ? el.selectionStart : latest.length;
+          latest = latest.slice(0, cursor) + snippet + latest.slice(cursor);
+          pending.current = [cursor + snippet.length, cursor + snippet.length];
+        }
+        onChange(latest);
+      }
+    } catch (err) {
+      onUploadError?.(err);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const dragStarts = (e: DragEvent) => {
+    if (!onUploadImage || disabled || ![...e.dataTransfer.items].some((item) => item.kind === "file")) return false;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    setDragOver(true);
+    return true;
+  };
+
+  const onDragOver = (e: DragEvent) => void dragStarts(e);
+
+  const onDragLeave = (e: DragEvent) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false);
+  };
+
+  const onDrop = (e: DragEvent, at: "cursor" | "end") => {
+    if (!dragStarts(e)) return;
+    setDragOver(false);
+    void uploadFiles([...e.dataTransfer.files], at);
+  };
+
+  const onPaste = (e: ClipboardEvent, at: "cursor" | "end") => {
+    if (!onUploadImage || disabled || e.clipboardData.files.length === 0) return;
+    e.preventDefault();
+    void uploadFiles([...e.clipboardData.files], at);
+  };
+
   const onBlur = (e: FocusEvent<HTMLDivElement>) => {
     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setEditing(false);
   };
@@ -79,6 +144,7 @@ export function RichTextEditor({
       {/* A fixed-height row for the label and, while editing, the toolbar, so editing doesn't move the box. */}
       <div className="flex h-7 items-end justify-between gap-2">
         <span className="label">{label}</span>
+        {uploading && <span className="mb-1 text-xs text-zinc-500">Uploading image…</span>}
         {editing && (
           <div className="mb-1 inline-flex items-center gap-0.5 rounded-md border border-zinc-700 bg-zinc-950/60 p-0.5" role="toolbar" aria-label="Formatting">
             {TOOLS.map(({ mark, label: toolLabel, key, Icon }) => (
@@ -97,39 +163,55 @@ export function RichTextEditor({
           </div>
         )}
       </div>
-      {editing ? (
-        <>
+      <div className="relative mt-1">
+        {editing ? (
           <textarea
             ref={ref}
             aria-label={label}
-            className="input mt-1 min-h-24 resize-none overflow-hidden"
+            className="input min-h-24 resize-none overflow-hidden"
             maxLength={maxLength}
             value={value}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={onKeyDown}
+            onPaste={(e) => onPaste(e, "cursor")}
+            onDrop={(e) => onDrop(e, "cursor")}
+            onDragOver={onDragOver}
+            onDragLeave={onDragLeave}
           />
-        </>
-      ) : (
-        <div
-          role={disabled ? undefined : "button"}
-          tabIndex={disabled ? undefined : 0}
-          aria-label={disabled ? undefined : `Edit ${label.toLowerCase()}`}
-          onClick={edit}
-          onKeyDown={(e) => {
-            if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
-              e.preventDefault();
-              edit();
-            }
-          }}
-          className={`input mt-1 min-h-24 break-words whitespace-pre-line ${disabled ? "" : "cursor-text focus-visible:border-indigo-400 focus-visible:outline-none"}`}
-        >
-          {value.trim() !== "" ? (
-            <RichText text={value} />
-          ) : (
-            !disabled && <span className="text-zinc-500">Add a description…</span>
-          )}
-        </div>
-      )}
+        ) : (
+          <div
+            role={disabled ? undefined : "button"}
+            tabIndex={disabled ? undefined : 0}
+            aria-label={disabled ? undefined : `Edit ${label.toLowerCase()}`}
+            onClick={edit}
+            onKeyDown={(e) => {
+              if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                e.preventDefault();
+                edit();
+              }
+            }}
+            onPaste={(e) => onPaste(e, "end")}
+            onDrop={(e) => onDrop(e, "end")}
+            onDragOver={onDragOver}
+            onDragLeave={onDragLeave}
+            className={`input min-h-24 break-words whitespace-pre-line ${disabled ? "" : "cursor-text focus-visible:border-indigo-400 focus-visible:outline-none"}`}
+          >
+            {value.trim() !== "" ? (
+              <RichText text={value} />
+            ) : (
+              !disabled && <span className="text-zinc-500">Add a description…</span>
+            )}
+          </div>
+        )}
+        {dragOver && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-md border-2 border-dashed border-indigo-400 bg-indigo-500/10 text-xs font-medium text-indigo-200"
+          >
+            Drop image to upload
+          </div>
+        )}
+      </div>
     </div>
   );
 }

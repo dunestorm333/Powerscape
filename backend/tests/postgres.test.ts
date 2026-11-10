@@ -90,6 +90,7 @@ describe("the 1.0 schema", () => {
       "001_init.sql",
       "002_checkbox_subtasks.sql",
       "003_drop_checkbox_subtasks.sql",
+      "004_attachments.sql",
     ]);
   });
 

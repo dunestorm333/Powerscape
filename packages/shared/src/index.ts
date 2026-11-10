@@ -2,6 +2,7 @@ export * from "./backlog.js";
 export * from "./calendar.js";
 export * from "./duplicate.js";
 export * from "./eisenhower.js";
+export * from "./images.js";
 export * from "./overview.js";
 export * from "./personalBoard.js";
 export * from "./phases.js";
