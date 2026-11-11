@@ -156,7 +156,7 @@ export function AppShell() {
         </div>
         <Breadcrumb />
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          <div className="w-[min(24rem,35vw)]">
+          <div className="w-[min(28rem,40vw)]">
             <SearchHud />
           </div>
           <NotificationBell />

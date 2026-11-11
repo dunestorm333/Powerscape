@@ -175,7 +175,7 @@ export function SearchHud() {
               animate={{ opacity: 1, y: 0 }}
               exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
               transition={{ duration: reduce ? 0 : 0.12 }}
-              className="search-panel absolute inset-x-0 top-full z-30 mt-1 max-h-96 overflow-y-auto p-1"
+              className="search-panel absolute top-full right-0 z-30 w-[max(100%,28rem)] max-w-[calc(100vw-2rem)] mt-1 max-h-96 overflow-y-auto p-1"
             >
               <nav aria-label="Search scope (Tab or Alt+0 to 3 to change)" className="flex items-center gap-0.5 border-b border-zinc-800 px-2 py-1.5 text-xs whitespace-nowrap text-zinc-400">
                 <span className="mr-1">Search in</span>
@@ -199,7 +199,7 @@ export function SearchHud() {
                 ))}
               </nav>
               {owners.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1 px-2 pb-1.5 text-xs text-zinc-400">
+                <div className="flex flex-wrap items-center gap-1 px-2 py-1.5 text-xs text-zinc-400">
                   <span>Tasks owned by</span>
                   {owners.map((id) => (
                     <button
