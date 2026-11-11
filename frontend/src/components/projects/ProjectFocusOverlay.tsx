@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useState, type CSSProperties } from "react"
 import { contrastText } from "../../lib/color";
 import { barSpring, crossFade, instant, pageIn, pageOut } from "../../lib/animations";
 import { initialFilters, NO_FILTERS, type KanbanFilterState } from "../../lib/kanbanFilters";
-import { detectDroppedFrames, rememberDroppedFrames, useLowPower } from "../../lib/lowPower";
+import { useLowPower } from "../../lib/lowPower";
 import { progressLabel } from "../../lib/phaseCanvas";
 import { usePersonalProject } from "../../queries/usePersonalBoard";
 import { usePhaseList } from "../../queries/usePhases";
@@ -28,9 +28,6 @@ import { ArchiveButton, ProjectSections } from "./ProjectDetail";
 
 const FALLBACK_COLOR = "#6366f1";
 
-/** Dropped-frame sampling runs once per module load, on the first time the focus view opens. */
-let measured = false;
-
 interface Rect {
   left: number;
   top: number;
@@ -42,7 +39,9 @@ interface Rect {
 function fullRect(): Rect {
   const headerBottom = document.querySelector("[data-app-header]")?.getBoundingClientRect().bottom ?? 0;
   const top = Math.max(0, headerBottom);
-  return { left: 0, top, width: window.innerWidth, height: window.innerHeight - top };
+  // The sidebar stays visible beside the view, so it starts at the sidebar's right edge.
+  const left = Math.max(0, document.querySelector("[data-app-sidebar]")?.getBoundingClientRect().right ?? 0);
+  return { left, top, width: window.innerWidth - left, height: window.innerHeight - top };
 }
 
 /** The visible part of a project's bar on the timeline, or null if it isn't on screen. */
@@ -66,7 +65,7 @@ interface ZoomContext {
   reduced: boolean;
 }
 
-const zoomSpring: Transition = { type: "spring", stiffness: 260, damping: 30, mass: 0.9 };
+const zoomSpring: Transition = { type: "spring", stiffness: 170, damping: 27, mass: 1 };
 
 const panelVariants: Variants = {
   // Evaluated on open and again on close, so closing zooms into the bar's current position.
@@ -96,39 +95,13 @@ const panelVariants: Variants = {
 export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
   const navigate = useNavigate();
   const lowPower = useLowPower();
-  // Measure dropped frames once on the first open and remember the result, so a single hiccup
-  // keeps the focus view on the light cross-fade for the rest of the session.
-  const [measuredDropped, setMeasuredDropped] = useState(false);
-  // Measure dropped frames once, during the first zoom that actually plays, and remember the
-  // result. A visit that opens as a cross-fade (direct link, bar off-screen) has no zoom to
-  // protect, and one that starts while the page is still loading measures compile/fetch
-  // stalls, not the transition — neither may switch the zoom off for the rest of the session.
-  useEffect(() => {
-    if (measured || lowPower || barRect(projectId) === null) return;
-    measured = true;
-    const start = () => {
-      void detectDroppedFrames().then((dropped) => {
-        if (dropped) {
-          rememberDroppedFrames(true);
-          setMeasuredDropped(true);
-        }
-      });
-    };
-    if (document.readyState === "complete") start();
-    else {
-      const onLoad = () => {
-        window.removeEventListener("load", onLoad);
-        start();
-      };
-      window.addEventListener("load", onLoad);
-      return () => window.removeEventListener("load", onLoad);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const reduced = lowPower || measuredDropped;
+  // The zoom only falls back to a fade when the OS asks for reduced motion or transparency.
+  // (A frame-drop heuristic used to switch it off for the session; it fired on ordinary one-off
+  // stalls, so the zoom silently never played.)
+  const reduced = lowPower;
   // The Phases/Details switch is a cheap crossfade, so it only respects the OS reduced-motion
-  // preference. The low-power fallback (dropped frames / reduced transparency) is for the heavy
-  // panel zoom, and must not turn this switch into an instant swap for the rest of the session.
+  // preference. The low-power fallback (reduced transparency) is for the heavy panel zoom, and
+  // must not turn this switch into an instant swap.
   const motionReduced = useReducedMotion() ?? false;
   const [rect, setRect] = useState(fullRect);
   const { data: list } = useProjects();
@@ -186,8 +159,10 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
     onResize();
     window.addEventListener("resize", onResize);
     const header = document.querySelector("[data-app-header]");
-    const observer = header ? new ResizeObserver(onResize) : null;
+    const sidebar = document.querySelector("[data-app-sidebar]");
+    const observer = header || sidebar ? new ResizeObserver(onResize) : null;
     if (header) observer?.observe(header);
+    if (sidebar) observer?.observe(sidebar);
     return () => {
       window.removeEventListener("resize", onResize);
       observer?.disconnect();
@@ -226,8 +201,12 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
           }}
           // Toasts render inside the panel while it's open; this guards any shown before it opened.
           onInteractOutside={(e) => {
-            if ((e.target as HTMLElement | null)?.closest?.("[data-toaster], [data-app-header]")) e.preventDefault();
+            if ((e.target as HTMLElement | null)?.closest?.("[data-toaster], [data-app-header], [data-app-sidebar]")) e.preventDefault();
           }}
+          // Focus leaving the panel never closes it. Clicking a link in the collapsed sidebar's pinned
+          // panel unmounts the link, which drops focus to <body>; that counted as an outside interaction
+          // and raced the link's own navigation by sending the user to the roadmap.
+          onFocusOutside={(e) => e.preventDefault()}
         >
           <motion.div
             className="project-accent fixed z-[35] outline-none"
@@ -269,13 +248,11 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
             >
               {/* One slim row. As the window narrows the details drop out: role, owner, dates, then progress. */}
               <header
-                className="@container flex shrink-0 items-center px-4 py-1.5"
-                style={{ background: color, color: onColor }}
+                className="@container flex shrink-0 items-center border-b border-zinc-800 px-4 py-1.5"
               >
                 <div className="flex min-w-0 flex-1 items-center gap-x-3">
-                  <Dialog.Title className="min-w-0 truncate text-base font-semibold" title={project?.name}>
-                    {project?.name ?? "Loading…"}
-                  </Dialog.Title>
+                  {/* The name is in the breadcrumb in the app header, so it is only read out here. */}
+                  <Dialog.Title className="sr-only">{project?.name ?? "Loading…"}</Dialog.Title>
                   {project && (
                     <>
                       <span className="shrink-0 rounded-full bg-black/15 px-2 py-0.5 text-xs font-semibold whitespace-nowrap">
@@ -306,7 +283,7 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
                       >
                         <motion.div
                           className="h-full rounded-full"
-                          style={{ background: onColor }}
+                          style={{ background: color }}
                           initial={false}
                           animate={{ width: `${phaseList.progress.percent ?? 0}%` }}
                           transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 200, damping: 30 }}

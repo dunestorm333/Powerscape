@@ -75,22 +75,14 @@ export function detectDroppedFrames(opts?: {
   });
 }
 
-function readStored(): boolean {
-  try {
-    return sessionStorage.getItem(LOW_POWER_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
 /**
- * React hook combining reduced motion, reduced transparency and the persisted dropped-frames flag.
+ * React hook combining reduced motion and reduced transparency. The dropped-frames flag is no longer
+ * consulted: it turned the zoom off for the whole session after one-off stalls.
  * Returns false outside a DOM (tests, SSR) so no fallback is forced.
  */
 export function useLowPower(): boolean {
   const reducedMotion = useReducedMotion() ?? false;
   const [transparency, setTransparency] = useState(() => prefersReducedTransparency());
-  const [stored, setStored] = useState(() => readStored());
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
@@ -101,7 +93,7 @@ export function useLowPower(): boolean {
     return () => media.removeEventListener?.("change", onChange);
   }, []);
 
-  return shouldUseFallback({ reducedMotion, reducedTransparency: transparency, droppedFrames: stored });
+  return shouldUseFallback({ reducedMotion, reducedTransparency: transparency, droppedFrames: false });
 }
 
 /** Persists the dropped-frames flag so later mounts of the hook see it. Exported for the caller. */
