@@ -165,7 +165,7 @@ function ResizeHandle({ width, onChange }: { width: number; onChange: (width: nu
       onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
       onPointerMove={drag}
       onKeyDown={onKeyDown}
-      className="absolute inset-y-0 left-0 z-30 w-2 cursor-col-resize touch-none transition-colors hover:bg-indigo-400/40 focus-visible:bg-indigo-400/60 focus-visible:outline-none"
+      className="absolute inset-y-0 left-0 z-30 w-2 cursor-col-resize touch-none bg-indigo-400/40 transition-colors hover:bg-indigo-400 focus-visible:bg-indigo-400 focus-visible:outline-none"
     />
   );
 }

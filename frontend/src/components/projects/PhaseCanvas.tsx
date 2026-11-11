@@ -652,13 +652,6 @@ export function PhaseCanvas({
           </AnimatePresence>
         </div>
         <TaskDock />
-        {/* A slight shade over the canvas while a task is open beside it; it runs on under the panel so its rounded corners show shade, not a square notch. */}
-        <div
-          aria-hidden
-          className={`pointer-events-none absolute inset-y-0 left-0 -right-6 z-[16] bg-black/[0.07] transition-opacity duration-300 motion-reduce:transition-none ${
-            sheetTaskId !== null ? "opacity-100" : "opacity-0"
-          }`}
-        />
       </div>
       <AnimatePresence>
         {sheetTaskId !== null && (
