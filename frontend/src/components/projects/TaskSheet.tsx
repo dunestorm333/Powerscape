@@ -244,7 +244,17 @@ function TaskSheetBody({
   }
 
   return (
-    <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+    <form
+      onSubmit={submit}
+      onKeyDown={(e) => {
+        // Ctrl/Cmd+Enter saves from anywhere in the panel, including the description editor.
+        if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && c.canEdit && dirty && !busy) {
+          e.preventDefault();
+          e.currentTarget.requestSubmit();
+        }
+      }}
+      className="flex min-h-0 flex-1 flex-col"
+    >
       <header className="flex items-start justify-between gap-3 border-b border-zinc-800 px-6 py-4">
         <div className="min-w-0">
           <div className="text-xs font-semibold tracking-wide text-zinc-500 uppercase">

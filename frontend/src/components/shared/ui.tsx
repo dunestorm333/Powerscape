@@ -187,7 +187,7 @@ export function Toaster() {
       data-toaster
       role="region"
       aria-label="Notifications"
-      className={`pointer-events-none ${host ? "absolute" : "fixed"} right-4 bottom-4 z-50 flex flex-col items-end gap-2`}
+      className={`pointer-events-none ${host ? "absolute" : "fixed"} top-4 right-4 z-50 flex flex-col items-end gap-2`}
       onFocus={(e) => {
         const from = e.relatedTarget as HTMLElement | null;
         if (from && !e.currentTarget.contains(from)) returnFocus.current = from;
@@ -205,7 +205,7 @@ export function Toaster() {
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) resume(t.id, "focus");
             }}
             layout
-            initial={{ opacity: 0, y: 16, scale: 0.96 }}
+            initial={{ opacity: 0, y: -16, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, x: 24 }}
             transition={{ type: "spring", stiffness: 420, damping: 32 }}
