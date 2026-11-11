@@ -100,7 +100,6 @@ export async function setTaskTags(db: DB, user: UserRow, taskId: number, input: 
     const next = [...new Set(tagIds)].sort((a, b) => a - b);
     await requireTagsExist(tx, next);
     let batchId: string | null = null;
-    // A linked sub-tasks card's sections each have their own tags.
     const before = await currentTagIds(tx, task.id);
     if (!sameSet(before, next)) {
       batchId = randomUUID();

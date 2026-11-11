@@ -51,17 +51,17 @@ export interface CanvasApi {
   tick: (task: TaskDTO) => void;
   /** Sets a task's status (the card's stepped slider). */
   setStatus: (task: TaskDTO, status: TaskStatus) => void;
-  /** Moves a task (its whole card) to `index` among the other cards on screen in `phaseId`. */
+  /** Moves a task to `index` among the other cards on screen in `phaseId`. */
   moveTask: (task: TaskDTO, phaseId: number, index: number) => void;
   /**
    * Moves a sub-task to `index` among its parent's other sub-tasks (the API's `orderIndex`); it
-   * never leaves its parent. One undoable step with no toast; a linked card's mirrors follow.
+   * never leaves its parent. One undoable step with no toast; a linked task's mirrors follow.
    */
   moveSubtask: (task: TaskDTO, index: number) => void;
   /** Where the task's card sits among the cards shown in its phase (index -1 when filtered out), for Move up / Move down. */
   cardPosition: (task: TaskDTO) => { index: number; count: number };
-  /** Pins/unpins a task; pinning also makes the signed-in user its owner. `linked` (a dock drop) applies to both sections. */
-  setPinned: (task: TaskDTO, pinned: boolean, opts?: { linked?: boolean }) => void;
+  /** Pins/unpins a task; pinning also makes the signed-in user its owner. */
+  setPinned: (task: TaskDTO, pinned: boolean) => void;
   /** Opens the owner picker to hand the task to someone else; `linked` applies to both sections of a card. */
   delegate: (task: TaskDTO, opts?: { linked?: boolean }) => void;
   /** Opens the "Move to the backlog?" confirmation for a task. */
@@ -76,9 +76,9 @@ export interface CanvasApi {
   duplicateTask: (task: TaskDTO) => void;
   /** Promotes a sub-task to a top-level task, placed after its parent; shows an Undo toast. */
   promoteTask: (task: TaskDTO) => void;
-  /** Copies a top-level task into a second section of the same card ("Create linked sub-tasks"); shows an Undo toast. */
+  /** Opens the linking menu: pick another top-level task on the board to share this task's sub-task list with. */
   linkSubtasks: (task: TaskDTO) => void;
-  /** Unlinks sub-tasks: splits a linked sub-tasks card into two adjacent cards; shows an Undo toast. */
+  /** Unlinks the task from its partner (each keeps its own copy of the sub-tasks); shows an Undo toast. */
   unlinkSubtasks: (task: TaskDTO) => void;
   /** Parent tasks whose sub-task list is folded away. */
   collapsedSubtasks: ReadonlySet<number>;
@@ -103,7 +103,7 @@ export interface CanvasApi {
   renamePhase: (phase: PhaseDTO, name: string) => void;
   /** Opens the project's Schedule dialog, where every phase's dates are set, on this phase. */
   openSchedule: (phaseId: number) => void;
-  /** The Kanban filters, which dim the section of a linked sub-tasks card that doesn't match. */
+  /** The Kanban filters,  */
   filters: KanbanFilterState;
   /** Moves a phase to `index` in the order. */
   placePhase: (phaseId: number, index: number) => void;

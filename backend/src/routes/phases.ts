@@ -23,7 +23,7 @@ import {
   promoteTask,
   updateTask,
 } from "../services/taskService.js";
-import { linkSubtasks, unlinkSubtasks } from "../services/linkedSubtasksService.js";
+import { linkSubtasks, linkCandidates, unlinkSubtasks } from "../services/linkedSubtasksService.js";
 
 function parseId(value: string): number {
   const id = Number(value);
@@ -125,13 +125,15 @@ export function phaseRoutes(app: FastifyInstance, { db }: { db: DB }): void {
     return result;
   });
 
-  app.post<{ Params: { id: string } }>("/api/tasks/:id/linked-sub-tasks", async (req, reply) => {
-    const result = await linkSubtasks(db, requireUser(req), parseId(req.params.id));
-    reply.code(201);
-    return result;
-  });
+  app.get<{ Params: { id: string }; Querystring: { q?: string } }>("/api/tasks/:id/link-candidates", async (req) =>
+    linkCandidates(db, requireUser(req), parseId(req.params.id), req.query),
+  );
 
-  app.post<{ Params: { id: string } }>("/api/tasks/:id/unlink", async (req) =>
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/link-subtasks", async (req) =>
+    linkSubtasks(db, requireUser(req), parseId(req.params.id), req.body),
+  );
+
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/unlink-subtasks", async (req) =>
     unlinkSubtasks(db, requireUser(req), parseId(req.params.id)),
   );
 

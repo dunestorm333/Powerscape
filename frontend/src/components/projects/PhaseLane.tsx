@@ -1,8 +1,8 @@
-import type { PhaseDTO } from "@powerscape/shared";
+import type { PhaseDTO, TaskDTO } from "@powerscape/shared";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Ban, CalendarRange, CircleCheck, Ellipsis, GripVertical, Link2, Pencil, Trash2, TriangleAlert } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { progressLabel, subtasksByParent, type Card } from "../../lib/phaseCanvas";
+import { progressLabel, subtasksByParent } from "../../lib/phaseCanvas";
 import { phaseMoveLabels, phaseSlot, taskSlot } from "../../lib/phaseLayout";
 import { shortDate } from "../../lib/timelineScale";
 import { ESC_LOCAL, Menu } from "../shared/Menu";
@@ -38,13 +38,13 @@ function DropLine({ kind, layout }: { kind: "task" | "phase"; layout: "horizonta
  */
 export function PhaseLane({
   phase,
-  cards,
+  tasks,
   position,
   phaseDropEdge,
 }: {
   phase: PhaseDTO;
-  /** The phase's cards the filters show (a linked sub-tasks card holds two tasks). */
-  cards: Card[];
+  /** The phase's top-level tasks the filters show, one card each. */
+  tasks: TaskDTO[];
   /** Position in the phase order, for Move left/right (up/down in rows). */
   position: { index: number; count: number };
   /** Where a dragged phase would land relative to this column (or row). */
@@ -92,7 +92,7 @@ export function PhaseLane({
   const draggingTask = c.drag?.kind === "task" ? c.drag : null;
   // Drop slots count the other tasks only: the dragged row stays (faded) where it was, so the
   // drag keeps its source element, but it isn't a slot of its own.
-  const others = draggingTask ? cards.filter((card) => card.id !== draggingTask.taskId) : cards;
+  const others = draggingTask ? tasks.filter((t) => t.id !== draggingTask.taskId) : tasks;
   const dropIndex = c.drop?.kind === "task" && c.drop.phaseId === phase.id ? c.drop.index : null;
 
   function onDragOver(e: DragEvent) {
@@ -348,17 +348,17 @@ export function PhaseLane({
           } ${draggingTask && dropIndex !== null ? "bg-indigo-500/5" : ""}`}
           aria-label={`${phase.name} tasks`}
         >
-          {cards.map((card, i) => {
-            const slot = others.indexOf(card);
+          {tasks.map((task, i) => {
+            const slot = others.indexOf(task);
             return (
-              <Fragment key={card.id}>
+              <Fragment key={task.id}>
                 {slot !== -1 && dropIndex === slot && <DropLine kind="task" layout={c.layout} />}
-                <TaskRow card={card} index={i} count={cards.length} blocked={phase.isBlocked} subtasks={subtasks} />
+                <TaskRow task={task} index={i} count={tasks.length} blocked={phase.isBlocked} subtasks={subtasks} />
               </Fragment>
             );
           })}
           {dropIndex !== null && dropIndex >= others.length && <DropLine kind="task" layout={c.layout} />}
-          {cards.length === 0 && dropIndex === null && (
+          {tasks.length === 0 && dropIndex === null && (
             <li className={`rounded-lg border border-dashed border-zinc-800 px-3 py-4 text-center text-xs text-zinc-500 ${vertical ? "w-72 shrink-0" : ""}`}>
               {hidden > 0 ? "All tasks hidden by filters" : "No tasks yet"}
             </li>

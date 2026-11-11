@@ -1,5 +1,5 @@
 import { BACKLOG_REMINDER_NOTE, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
-import { ArrowDown, ArrowUp, CornerUpRight, Copy, Forward, Inbox, Layers, Layers2, Lock, Pin, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, CornerUpRight, Copy, Forward, Inbox, Link2, Link2Off, Lock, Pin, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { subtaskPosition } from "../../lib/phaseCanvas";
@@ -464,7 +464,7 @@ function TaskSheetBody({
               )}
             </>
           )}
-          {c.canEdit && task.parentId !== null && (c.findTask(task.parentId)?.linkedId ?? null) === null && (
+          {c.canEdit && task.parentId !== null && (c.findTask(task.parentId)?.linkedWithId ?? null) === null && (
             <Button onClick={() => c.promoteTask(task)} disabled={busy}>
               <CornerUpRight size={14} aria-hidden /> Make this a task
             </Button>
@@ -474,14 +474,14 @@ function TaskSheetBody({
               <Copy size={14} aria-hidden /> Duplicate
             </Button>
           )}
-          {c.canEdit && task.parentId === null && task.linkedId === null && (
+          {c.canEdit && task.parentId === null && task.linkedWithId === null && (
             <Button onClick={() => c.linkSubtasks(task)} disabled={busy}>
-              <Layers size={14} aria-hidden /> Create linked sub-tasks
+              <Link2 size={14} aria-hidden /> Link sub-tasks…
             </Button>
           )}
-          {c.canEdit && task.linkedId !== null && (
+          {c.canEdit && task.parentId === null && task.linkedWithId !== null && (
             <Button onClick={() => c.unlinkSubtasks(task)} disabled={busy}>
-              <Layers2 size={14} aria-hidden /> Unlink sub-tasks
+              <Link2Off size={14} aria-hidden /> Unlink sub-tasks
             </Button>
           )}
           {c.canEdit && (c.personal || c.backlog) && task.parentId === null && <MoveToRoadmapButton task={task} onMoved={onClose} />}

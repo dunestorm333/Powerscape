@@ -55,7 +55,6 @@ export function useSetTaskTags(projectId: number) {
       const key = phaseKeys.list(projectId);
       await qc.cancelQueries({ queryKey: key });
       const previous = qc.getQueryData<PhaseListDTO>(key);
-      // Each section of a linked sub-tasks card has its own tags.
       if (previous) qc.setQueryData(key, patchTask(previous, taskId, { tagIds }));
       return { previous };
     },

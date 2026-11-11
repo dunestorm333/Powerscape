@@ -1,11 +1,11 @@
 import { useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import type { TaskDTO } from "@powerscape/shared";
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerUpRight, Copy, Ellipsis, Forward, GripVertical, Inbox, KanbanSquare, Layers, Layers2, Milestone, Pencil, Pin, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerUpRight, Copy, Ellipsis, Forward, GripVertical, Inbox, KanbanSquare, Link2, Link2Off, Milestone, Pencil, Pin, Trash2, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { dimmedSections, isSubtaskDimmed } from "../../lib/kanbanFilters";
+import { isSubtaskDimmed } from "../../lib/kanbanFilters";
 import { contrastText } from "../../lib/color";
 import { formatReminder } from "../../lib/reminder";
-import { insertionIndex, subtaskDropIndex, type Card } from "../../lib/phaseCanvas";
+import { insertionIndex, subtaskDropIndex } from "../../lib/phaseCanvas";
 import { resolveTags } from "../../lib/tags";
 import { useMe } from "../../queries/useAuth";
 import { useTags } from "../../queries/useTags";
@@ -42,21 +42,26 @@ function moveEntries(task: TaskDTO, c: CanvasApi): MenuEntry[] {
   return c.personal ? [roadmap] : [board];
 }
 
-/** The badge of a linked sub-tasks card's sections; the tooltip names the task it is linked with. */
+/** The link badge of a task whose sub-task list is shared with another task; it names that task and opens it. */
 export function LinkedBadge({ task, c }: { task: TaskDTO; c: CanvasApi }) {
-  if (task.linkedId === null) return null;
-  const other = task.linkedWithId === null ? undefined : c.findTask(task.linkedWithId);
-  const label = other ? `Linked sub-tasks with “${other.title}”` : "Linked sub-tasks card";
+  if (task.linkedWithId === null) return null;
+  const other = c.findTask(task.linkedWithId);
+  const label = other ? `Sub-tasks linked with “${other.title}”. Open it` : "Sub-tasks linked with another task";
   return (
-    <span
-      role="img"
-      aria-label={label}
+    <button
+      type="button"
       title={label}
+      aria-label={label}
       data-linked-badge
-      className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-1.5 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-inset ring-indigo-500/30"
+      disabled={!other}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (other) c.openTask(other);
+      }}
+      className="inline-flex max-w-full items-center gap-1 rounded-full bg-indigo-500/15 px-1.5 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-inset ring-indigo-500/30 hover:bg-indigo-500/25 enabled:cursor-pointer"
     >
-      <Layers size={11} aria-hidden /> Linked
-    </span>
+      <Link2 size={11} aria-hidden className="shrink-0" /> <span className="truncate">{other ? other.title : "Linked"}</span>
+    </button>
   );
 }
 
@@ -74,19 +79,17 @@ export function ReminderChip({ task }: { task: Pick<TaskDTO, "reminderAt" | "due
 }
 
 /**
- * One card in a phase: a single task, or two linked tasks drawn as sections of the same card
- * (one above the other, with the edge of a second card behind it). It drags as one card; each
- * section keeps its own title, owner, status, tags and sub-tasks, and a section the filters
- * don't match is dimmed.
+ * One card in a phase: a task with its title, status, tags, owner and sub-tasks. A task linked to
+ * another (sharing its sub-task list) is still its own card and shows a link badge.
  */
 export function TaskRow({
-  card,
+  task,
   index,
   count,
   blocked,
   subtasks,
 }: {
-  card: Card;
+  task: TaskDTO;
   /** Position among the phase's cards on screen, for Move up/down. */
   index: number;
   count: number;
@@ -95,11 +98,8 @@ export function TaskRow({
 }) {
   const c = useCanvas();
   const reduced = useReducedMotion() ?? false;
-  const top = card.tasks[0]!;
-  const stacked = card.tasks.length > 1;
-  const dimmed = dimmedSections(card, c.filters, subtasks);
-  const dragging = c.drag?.kind === "task" && c.drag.taskId === top.id;
-  const selected = c.selectedTaskId !== null && card.tasks.some((t) => t.id === c.selectedTaskId);
+  const dragging = c.drag?.kind === "task" && c.drag.taskId === task.id;
+  const selected = c.selectedTaskId === task.id;
 
   const hover = !reduced && c.canEdit
     ? { whileHover: { y: -2, scale: 1.005, boxShadow: "0 6px 16px rgb(0 0 0 / 0.25)" }, whileTap: { scale: 0.99 } }
@@ -107,9 +107,8 @@ export function TaskRow({
 
   return (
     <motion.li
-      data-task-row={top.id}
-      data-card-id={top.id}
-      data-stacked={stacked ? "" : undefined}
+      data-task-row={task.id}
+      data-card-id={task.id}
       data-task-selected={selected ? "" : undefined}
       draggable={c.canEdit}
       onDragStart={(e) => {
@@ -118,9 +117,9 @@ export function TaskRow({
         const ev = e as unknown as DragEvent<HTMLLIElement>;
         ev.stopPropagation();
         ev.dataTransfer.effectAllowed = "move";
-        ev.dataTransfer.setData(TASK_DRAG_TYPE, String(top.id));
-        ev.dataTransfer.setData("text/plain", card.tasks.map((t) => t.title).join(" + "));
-        c.setDrag({ kind: "task", taskId: top.id, phaseId: top.phaseId });
+        ev.dataTransfer.setData(TASK_DRAG_TYPE, String(task.id));
+        ev.dataTransfer.setData("text/plain", task.title);
+        c.setDrag({ kind: "task", taskId: task.id, phaseId: task.phaseId });
       }}
       onDragEnd={c.endDrag}
       {...hover}
@@ -128,20 +127,9 @@ export function TaskRow({
         c.layout === "vertical" ? "w-72 shrink-0" : ""
       } ${
         selected ? "border-indigo-400" : "border-zinc-600 hover:border-zinc-500"
-      } ${stacked ? "stack-edge" : ""} ${dragging ? "opacity-40" : ""} ${c.canEdit ? "cursor-grab active:cursor-grabbing" : ""}`}
+      } ${dragging ? "opacity-40" : ""} ${c.canEdit ? "cursor-grab active:cursor-grabbing" : ""}`}
     >
-      {card.tasks.map((task, i) => (
-        <TaskSection
-          key={task.id}
-          task={task}
-          section={stacked ? i : null}
-          dimmed={dimmed[i] ?? false}
-          index={index}
-          count={count}
-          blocked={blocked}
-          subtasks={subtasks.get(task.id)}
-        />
-      ))}
+      <TaskSection task={task} index={index} count={count} blocked={blocked} subtasks={subtasks.get(task.id)} />
     </motion.li>
   );
 }
@@ -177,20 +165,15 @@ function useAssignTarget(task: TaskDTO) {
   };
 }
 
-/** One task of a card: header band (title, status, menu), details, and its sub-tasks. */
+/** The card's content: header band (title, status, menu), details, and its sub-tasks. */
 function TaskSection({
   task,
-  section,
-  dimmed,
   index,
   count,
   blocked,
   subtasks = [],
 }: {
   task: TaskDTO;
-  /** 0 or 1 within a linked sub-tasks card, null for an ordinary card. */
-  section: number | null;
-  dimmed: boolean;
   index: number;
   count: number;
   blocked: boolean;
@@ -246,9 +229,13 @@ function TaskSection({
     ...(c.canEdit
       ? [
           { label: "Duplicate", icon: <Copy size={14} />, onSelect: () => c.duplicateTask(task) },
-          task.linkedId === null
-            ? { label: "Create linked sub-tasks", icon: <Layers size={14} />, onSelect: () => c.linkSubtasks(task) }
-            : { label: "Unlink sub-tasks", icon: <Layers2 size={14} />, onSelect: () => c.unlinkSubtasks(task) },
+          ...(task.parentId !== null
+            ? []
+            : [
+                task.linkedWithId === null
+                  ? { label: "Link sub-tasks…", icon: <Link2 size={14} />, onSelect: () => c.linkSubtasks(task) }
+                  : { label: "Unlink sub-tasks", icon: <Link2Off size={14} />, onSelect: () => c.unlinkSubtasks(task) },
+              ]),
           ...moveEntries(task, c),
         ]
       : []),
@@ -276,13 +263,10 @@ function TaskSection({
   return (
     <div
       data-task-section={task.id}
-      data-dimmed={dimmed ? "" : undefined}
       data-task-selected={selected ? "" : undefined}
       aria-current={selected ? "true" : undefined}
       {...assignTarget.handlers}
-      className={`${section === 1 ? "border-t-[3px] border-zinc-600" : ""} ${dimmed ? "opacity-45" : ""} ${
-        selected ? "bg-indigo-500/10" : ""
-      } ${assignTarget.over ? "bg-indigo-500/15 outline-2 -outline-offset-2 outline-indigo-400" : ""}`}
+      className={`${selected ? "bg-indigo-500/10" : ""} ${assignTarget.over ? "bg-indigo-500/15 outline-2 -outline-offset-2 outline-indigo-400" : ""}`}
     >
       {/* The header: title and status on a tinted band, set off from the details below. The
           description gets its own full-width row, so it isn't cramped beside the band's buttons. */}
@@ -370,7 +354,7 @@ function TaskSection({
       <div className={`py-2 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"}`}>
         <div className="flex flex-wrap items-center gap-1.5">
           <DueBadge task={task} />
-          {section === null ? null : <LinkedBadge task={task} c={c} />}
+          <LinkedBadge task={task} c={c} />
         </div>
         {tags.length > 0 && (
           <ul aria-label="Tags" className="mt-1.5 flex flex-wrap gap-1">
@@ -561,8 +545,8 @@ function SubtaskRow({
       : []),
     "separator",
     ...(c.canEdit ? [{ label: "Duplicate", icon: <Copy size={14} />, onSelect: () => c.duplicateTask(task) }] : []),
-    // Promoting resets a mirrored sub-task (its parent is a linked sub-tasks card), so it isn't offered there.
-    ...(c.canEdit && task.parentId !== null && c.findTask(task.parentId)?.linkedId == null
+    // Promoting resets a mirrored sub-task (its parent is a linked task), so it isn't offered there.
+    ...(c.canEdit && task.parentId !== null && c.findTask(task.parentId)?.linkedWithId == null
       ? [{ label: "Make this a task", icon: <CornerUpRight size={14} />, onSelect: () => c.promoteTask(task) }]
       : []),
     // A sub-task goes to the roadmap with its parent, never alone.

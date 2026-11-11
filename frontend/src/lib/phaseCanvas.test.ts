@@ -1,7 +1,6 @@
 import type { PhaseDTO, PhaseListDTO, TaskDTO } from "@powerscape/shared";
 import { describe, expect, it } from "vitest";
 import {
-  cardsOf,
   completesPhase,
   completesTask,
   datedPhases,
@@ -12,7 +11,6 @@ import {
   moveSubtaskInList,
   moveTaskInList,
   ownerOptions,
-  patchLinked,
   patchTask,
   progressLabel,
   removeTask,
@@ -23,7 +21,6 @@ import {
   subtaskDropIndex,
   subtaskPosition,
   subtasksByParent,
-  taskIndexOfCard,
   tasksByPhase,
   withDerived,
   toggledStatus,
@@ -57,7 +54,6 @@ function task(id: number, phaseId: number, orderIndex: number, overrides: Partia
     projectId: 1,
     phaseId,
     parentId: null,
-    linkedId: null,
     linkedWithId: null,
     orderIndex,
     ownerId: 1,
@@ -258,14 +254,14 @@ describe("phase canvas logic", () => {
     expect(rulerOffset({ start: "2026-11-01", end: "2026-11-10" }, "2026-12-01")).toBeNull();
   });
 
-  describe("linked sub-tasks cards", () => {
-    // Task 10 (top) and 11 (bottom) are one card in phase 1, between tasks 9 and 12.
+  describe("linked tasks", () => {
+    // Tasks 10 and 11 are linked but ordinary, separate cards in phase 1.
     const linkedList = (): PhaseListDTO => ({
       ...list(),
       tasks: [
         task(9, 1, 0),
-        task(10, 1, 1, { linkedId: 10, linkedWithId: 11 }),
-        task(11, 1, 2, { linkedId: 10, linkedWithId: 10, status: "done" }),
+        task(10, 1, 1, { linkedWithId: 11 }),
+        task(11, 1, 2, { linkedWithId: 10, status: "done" }),
         task(12, 1, 3),
         task(30, 1, 0, { parentId: 10 }),
         task(31, 1, 0, { parentId: 11, status: "done" }),
@@ -274,57 +270,30 @@ describe("phase canvas logic", () => {
     });
     const ids = (l: PhaseListDTO, phaseId: number) => tasksByPhase(l.phases, l.tasks).get(phaseId)!.map((t) => t.id);
 
-    it("groups linked sub-tasks' two tasks into one card at the first one's position", () => {
-      const cards = cardsOf(tasksByPhase(linkedList().phases, linkedList().tasks).get(1)!);
-      expect(cards.map((c) => c.tasks.map((t) => t.id))).toEqual([[9], [10, 11], [12]]);
-      expect(cards.map((c) => c.id)).toEqual([9, 10, 12]);
-    });
-
-    it("draws a linked card whose partner is missing as an ordinary card", () => {
-      const only = tasksByPhase(linkedList().phases, linkedList().tasks).get(1)!.filter((t) => t.id !== 11);
-      expect(cardsOf(only).map((c) => c.tasks.length)).toEqual([1, 1, 1]);
-    });
-
-    it("counts the tasks before a card for the API's order index", () => {
-      const cards = cardsOf(tasksByPhase(linkedList().phases, linkedList().tasks).get(1)!);
-      expect(taskIndexOfCard(cards, 0)).toBe(0);
-      expect(taskIndexOfCard(cards, 1)).toBe(1);
-      expect(taskIndexOfCard(cards, 2)).toBe(3);
-      expect(taskIndexOfCard(cards, 99)).toBe(4);
-    });
-
-    it("moves both sections together, within a phase and to another", () => {
-      expect(ids(moveTaskInList(linkedList(), 10, 1, 2), 1)).toEqual([9, 12, 10, 11]);
-      expect(ids(moveTaskInList(linkedList(), 11, 1, 0), 1)).toEqual([10, 11, 9, 12]);
+    it("moves one task on its own, leaving the partner where it is", () => {
+      expect(ids(moveTaskInList(linkedList(), 10, 1, 3), 1)).toEqual([9, 11, 12, 10]);
       const across = moveTaskInList(linkedList(), 11, 2, 0);
-      expect(ids(across, 1)).toEqual([9, 12]);
-      expect(ids(across, 2)).toEqual([10, 11, 20]);
-      // Each section's sub-tasks follow its card.
-      expect(across.tasks.filter((t) => t.parentId === 10 || t.parentId === 11).map((t) => t.phaseId)).toEqual([2, 2]);
+      expect(ids(across, 1)).toEqual([9, 10, 12]);
+      expect(ids(across, 2)).toEqual([11, 20]);
+      expect(across.tasks.find((t) => t.id === 31)!.phaseId).toBe(2);
+      expect(across.tasks.find((t) => t.id === 30)!.phaseId).toBe(1);
     });
 
-    it("removing one section leaves the other as an ordinary card", () => {
+    it("removing one task unlinks the other, which keeps its sub-tasks", () => {
       const next = removeTask(linkedList(), 10);
-      const other = next.tasks.find((t) => t.id === 11)!;
-      expect(other).toMatchObject({ linkedId: null, linkedWithId: null });
-      // Its own sub-task goes with the removed section, the other section's stays.
+      expect(next.tasks.find((t) => t.id === 11)).toMatchObject({ linkedWithId: null });
       expect(next.tasks.map((t) => t.id)).toEqual([9, 11, 12, 31, 20]);
     });
 
-    it("counts each section and each sub-task once in progress", () => {
+    it("counts each task and sub-task once in progress", () => {
       const derived = withDerived(linkedList());
-      // Phase 1: 9, 10, 11 (done), 12, 30, 31 (done).
       expect(derived.phases[0]!.progress).toMatchObject({ done: 2, total: 6 });
       expect(derived.progress).toMatchObject({ done: 2, total: 7 });
     });
 
-    it("applies a dock drop to both sections, but an ordinary edit to one", () => {
-      const both = patchLinked(linkedList(), 10, { isPinned: true, ownerId: 5 });
-      expect(both.tasks.filter((t) => t.isPinned).map((t) => [t.id, t.ownerId])).toEqual([[10, 5], [11, 5]]);
+    it("patches one task only", () => {
       const one = patchTask(linkedList(), 10, { isPinned: true });
       expect(one.tasks.filter((t) => t.isPinned).map((t) => t.id)).toEqual([10]);
-      // An unlinked task has no partner to reach.
-      expect(patchLinked(linkedList(), 9, { isPinned: true }).tasks.filter((t) => t.isPinned).map((t) => t.id)).toEqual([9]);
     });
   });
 
@@ -386,11 +355,11 @@ describe("reordering sub-tasks (Phase 6.45)", () => {
     expect(order(moveSubtaskInList(l, 22, 0), 10)).toEqual([22, 21, 23, 24]);
   });
 
-  it("moves the mirrored sub-task in the other section of a linked card too", () => {
+  it("moves the mirrored sub-task in the partner's list of a linked task too", () => {
     const l = family();
     l.tasks = l.tasks
       .filter((t) => t.parentId !== 30)
-      .map((t) => (t.id === 10 ? { ...t, linkedId: 10, linkedWithId: 30 } : t.id === 30 ? { ...t, linkedId: 10, linkedWithId: 10 } : t));
+      .map((t) => (t.id === 10 ? { ...t, linkedWithId: 30 } : t.id === 30 ? { ...t, linkedWithId: 10 } : t));
     l.tasks.push(task(41, 1, 0, { parentId: 30 }), task(42, 1, 1, { parentId: 30 }), task(43, 1, 2, { parentId: 30 }), task(44, 1, 3, { parentId: 30 }));
     const next = moveSubtaskInList(l, 21, 3);
     expect(order(next, 10)).toEqual([22, 23, 24, 21]);

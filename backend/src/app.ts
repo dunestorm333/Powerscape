@@ -67,7 +67,7 @@ export async function buildApp(
       body = { error: err.issues[0]?.message ?? "Invalid request", details: err.issues };
     } else if (err instanceof HttpError) {
       status = err.statusCode;
-      body = { error: err.message, details: err.details };
+      body = { error: err.message, details: err.details, ...(err.code ? { code: err.code } : {}) };
     } else if (INVALID_INPUT.has((err as { code?: string }).code ?? "")) {
       // A value Postgres can't take (an id out of range, a malformed date): the request is at fault.
       status = 400;

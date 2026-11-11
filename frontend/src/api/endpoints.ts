@@ -8,6 +8,7 @@ import type {
   InvitationCreateInput,
   InvitationDTO,
   InvitationLookupDTO,
+  LinkCandidateDTO,
   ImageUploadDTO,
   LoginInput,
   MemberAddInput,
@@ -43,6 +44,7 @@ import type {
   TaskMoveToBacklogInput,
   TaskMoveToBoardInput,
   TaskMoveToRoadmapInput,
+  TaskLinkInput,
   TaskUpdateInput,
   ProfileUpdateInput,
   ProjectCreateInput,
@@ -76,6 +78,11 @@ export interface PhaseWriteResultDTO {
 
 export interface TaskWriteResultDTO extends PhaseWriteResultDTO {
   task: TaskDTO;
+}
+
+/** POST /api/tasks/:id/link-subtasks and /unlink-subtasks: the task acted on and its (former) partner. */
+export interface LinkResultDTO extends TaskWriteResultDTO {
+  partner: TaskDTO;
 }
 
 /** POST /api/phases/:id/move(/preview): the shift, the touched phases as they are (or would be). */
@@ -173,10 +180,13 @@ export const endpoints = {
   duplicateTask: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/duplicate`, { method: "POST" }),
   /** Promotes a sub-task to a top-level task, placed after its parent; the backend refuses a top-level task or a mirrored one. */
   promoteTask: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/promote`, { method: "POST" }),
-  /** Copies the task into a second section of the same card (one undoable batch). */
-  linkSubtasks: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/linked-sub-tasks`, { method: "POST" }),
-  /** Unlinks sub-tasks: splits a linked sub-tasks card into two adjacent cards with their own sub-tasks. */
-  unlinkSubtasks: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/unlink`, { method: "POST" }),
+  /** Candidates to link `id`'s sub-tasks to: other top-level, unlinked tasks of the same board, searchable by title. */
+  linkCandidates: (id: number, q = "") =>
+    api<LinkCandidateDTO[]>(`/api/tasks/${id}/link-candidates${q.trim() === "" ? "" : `?q=${encodeURIComponent(q.trim())}`}`),
+  /** Links the task's sub-tasks to another task's (one undoable batch); `mode` resolves a SUBTASKS_CONFLICT (409). */
+  linkSubtasks: (id: number, body: TaskLinkInput) => api<LinkResultDTO>(`/api/tasks/${id}/link-subtasks`, { method: "POST", body }),
+  /** Unlinks the task from its partner; each keeps its own copy of the shared sub-tasks. */
+  unlinkSubtasks: (id: number) => api<LinkResultDTO>(`/api/tasks/${id}/unlink-subtasks`, { method: "POST" }),
   updateTask: (id: number, body: TaskUpdateInput) => api<TaskWriteResultDTO>(`/api/tasks/${id}`, { method: "PATCH", body }),
   pinnedTasks: () => api<PinnedTaskDTO[]>("/api/tasks/pinned"),
 

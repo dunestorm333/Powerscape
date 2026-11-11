@@ -270,18 +270,27 @@ export const taskUpdateSchema = z
     isPinned: z.boolean(),
     /** Date and time in the workspace's time zone; null clears it. Top-level tasks only. */
     reminderAt: localDateTime.nullable(),
-    /** Moves the task (its whole linked sub-tasks card) to another phase of the same project. */
+    /** Moves the task (with its own sub-tasks; a linked partner stays put) to another phase of the same project. */
     phaseId: positiveId,
-    /** Position among the phase's top-level tasks once the task (and its linked partner) are lifted out. */
+    /** Position among the phase's top-level tasks once the task is lifted out. */
     orderIndex: z.number().int().min(0),
-    /**
-     * On a linked task: also apply `ownerId` and `isPinned` to the other section, in the same
-     * undoable batch (dropping a card on a dock target).
-     */
-    applyToLinked: z.boolean(),
   })
   .partial()
   .strict();
+
+/**
+ * Links a task's sub-tasks to another top-level task on the same board. `mode` is needed only when
+ * both tasks already have sub-tasks: merge (this task's first, then the target's) or overwrite (the
+ * target's own sub-tasks are replaced by this task's).
+ */
+export const taskLinkSchema = z
+  .object({
+    targetId: positiveId,
+    mode: z.enum(["merge", "overwrite"]).optional(),
+  })
+  .strict();
+
+export const linkCandidatesQuerySchema = z.object({ q: z.string().trim().max(300).optional() });
 
 export const subscriberSetSchema = z.object({
   userId: positiveId,
@@ -294,6 +303,7 @@ export const taskSubscriberSetSchema = z.discriminatedUnion("isExcluded", [
   z.object({ userId: positiveId, isExcluded: z.literal(true) }),
 ]);
 
+export type TaskLinkInput = z.input<typeof taskLinkSchema>;
 export type PhaseCreateInput = z.input<typeof phaseCreateSchema>;
 export type PhaseUpdateInput = z.input<typeof phaseUpdateSchema>;
 export type PhaseMoveInput = z.input<typeof phaseMoveSchema>;

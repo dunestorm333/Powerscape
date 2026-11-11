@@ -4,7 +4,7 @@ import { Plus } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useMemo, useRef, useState, type DragEvent, type FormEvent, useEffect } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
-import { cardsOf, moveSubtaskInList, subtaskPosition, subtasksByParent, type Card, type OwnerOption } from "../../lib/phaseCanvas";
+import { moveSubtaskInList, subtaskPosition, subtasksByParent, type OwnerOption } from "../../lib/phaseCanvas";
 import { splitHidden, toFullIndex, type KanbanFilterState, initialFilters } from "../../lib/kanbanFilters";
 import { readSheetWidth, writeSheetWidth } from "../../lib/sheetWidth";
 import { browserStorage } from "../../lib/expandedProjects";
@@ -20,6 +20,7 @@ import { MoveToBoardDialog } from "../board/MoveToBoardButton";
 import { MoveToRoadmapDialog } from "../board/MoveToRoadmapDialog";
 import { CanvasContext, type CanvasApi, type DragItem } from "../projects/canvasContext";
 import { DelegateDialog } from "../projects/PhaseDialogs";
+import { LinkSubtasksDialog } from "../projects/LinkSubtasksDialog";
 import { TaskDock } from "../projects/TaskDock";
 import { TaskSheet } from "../projects/TaskSheet";
 import { TaskRow } from "../projects/TaskRow";
@@ -67,7 +68,8 @@ export function BacklogPage() {
   const [collapsedSubtasks, setCollapsedSubtasks] = useState<ReadonlySet<number>>(new Set());
   const [descriptionsOpen, setDescriptionsOpen] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [delegating, setDelegating] = useState<{ task: TaskDTO; linked: boolean } | null>(null);
+  const [delegating, setDelegating] = useState<TaskDTO | null>(null);
+  const [linking, setLinking] = useState<TaskDTO | null>(null);
   const [boarding, setBoarding] = useState<TaskDTO | null>(null);
   const [roadmapping, setRoadmapping] = useState<TaskDTO | null>(null);
   const [backlogging, setBacklogging] = useState<TaskDTO | null>(null);
@@ -87,8 +89,7 @@ export function BacklogPage() {
   const top = useMemo(() => tasks.filter((t) => t.parentId === null), [tasks]);
   const parentIds = useMemo(() => [...new Set(tasks.filter((t) => t.parentId !== null).map((t) => t.parentId!))], [tasks]);
   const subtasks = useMemo(() => subtasksByParent(tasks), [tasks]);
-  const cards = useMemo(() => cardsOf(top), [top]);
-  const shown = useMemo(() => splitHidden(cards, filters, subtasks).visible, [cards, filters, subtasks]);
+  const shown = useMemo(() => splitHidden(top, filters, subtasks).visible, [top, filters, subtasks]);
   const selected = task === undefined ? undefined : tasks.find((t) => t.id === task);
   const selectedTaskId = selected?.id ?? null;
 
@@ -155,22 +156,15 @@ export function BacklogPage() {
       void patch(target, { orderIndex: index }).catch(() => {});
     },
     moveTask: () => {},
-    cardPosition: (target) => {
-      const index = cards.findIndex((card) => card.tasks.some((t) => t.id === target.id));
-      return { index, count: cards.length };
-    },
-    setPinned: (target, pinned, opts) => {
-      const both = opts?.linked === true && target.linkedId !== null;
+    cardPosition: (target) => ({ index: shown.findIndex((t) => t.id === target.id), count: shown.length }),
+    setPinned: (target, pinned) => {
       void patch(
         target,
-        {
-          ...(pinned ? { isPinned: true, ownerId: me.id } : { isPinned: false }),
-          ...(both ? { applyToLinked: true } : {}),
-        },
-        pinned ? `Pinned “${target.title}”${both ? " and its linked task" : ""}` : `Unpinned “${target.title}”${both ? " and its linked task" : ""}`,
+        pinned ? { isPinned: true, ownerId: me.id } : { isPinned: false },
+        pinned ? `Pinned “${target.title}”` : `Unpinned “${target.title}”`,
       );
     },
-    delegate: (target, opts) => setDelegating({ task: target, linked: opts?.linked === true && target.linkedId !== null }),
+    delegate: setDelegating,
     moveToBacklog: setBacklogging,
     eliminate: (target, opts) => {
       if (!window.confirm(`Eliminate “${target.title}”? You can undo this afterwards.`)) return;
@@ -184,11 +178,13 @@ export function BacklogPage() {
     promoteTask: (target) => {
       endpoints.promoteTask(target.id).then((r) => backlogToast(`“${target.title}” promoted to a task`, r.batchId)).catch((err) => toast({ message: errorMessage(err), tone: "error" })).finally(() => void invalidateBacklog(qc));
     },
-    linkSubtasks: (target) => {
-      endpoints.linkSubtasks(target.id).then((r) => backlogToast(`Linked sub-tasks created for “${target.title}”`, r.batchId)).catch((err) => toast({ message: errorMessage(err), tone: "error" })).finally(() => void invalidateBacklog(qc));
-    },
+    linkSubtasks: setLinking,
     unlinkSubtasks: (target) => {
-      endpoints.unlinkSubtasks(target.id).then((r) => backlogToast(`Unlinked sub-tasks of “${target.title}”`, r.batchId)).catch((err) => toast({ message: errorMessage(err), tone: "error" })).finally(() => void invalidateBacklog(qc));
+      endpoints
+        .unlinkSubtasks(target.id)
+        .then((r) => backlogToast(`Unlinked sub-tasks of “${target.title}” and “${r.partner.title}”`, r.batchId))
+        .catch((err) => toast({ message: errorMessage(err), tone: "error" }))
+        .finally(() => void invalidateBacklog(qc));
     },
     collapsedSubtasks,
     toggleSubtasks: (id) =>
@@ -260,7 +256,7 @@ export function BacklogPage() {
     // Reorder among every top-level task (the server needs the full order), even when filters
     // hide some cards: translate the slot in the visible grid to its place in the full list.
     const full = top.map((t) => t.id).filter((id) => id !== dragging);
-    const visibleCards = shown.flatMap((card) => card.tasks.filter((t) => t.id !== dragging));
+    const visibleCards = shown.filter((t) => t.id !== dragging);
     const at = toFullIndex(
       full.map((id) => ({ id })),
       visibleCards.map((t) => ({ id: t.id })),
@@ -324,18 +320,9 @@ export function BacklogPage() {
                   onDrop={onDrop}
                   className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-6"
                 >
-                  {shown.flatMap((card: Card) =>
-                    card.tasks.map((t, i) => (
-                      <TaskRow
-                        key={t.id}
-                        card={{ id: t.id, tasks: [t] }}
-                        index={i}
-                        count={card.tasks.length}
-                        blocked={false}
-                        subtasks={subtasks}
-                      />
-                    )),
-                  )}
+                  {shown.map((t, i) => (
+                    <TaskRow key={t.id} task={t} index={i} count={shown.length} blocked={false} subtasks={subtasks} />
+                  ))}
                 </ul>
               )}
             </div>
@@ -368,16 +355,19 @@ export function BacklogPage() {
           </AnimatePresence>
         </div>
         <DelegateDialog
-          task={delegating?.task ?? null}
+          task={delegating}
           onClose={() => setDelegating(null)}
           onConfirm={(target, ownerId) => {
-            const both = delegating?.linked === true;
             setDelegating(null);
-            void patch(
-              target,
-              { ownerId, ...(both ? { applyToLinked: true } : {}) },
-              `Delegated “${target.title}”${both ? " and its linked task" : ""} to ${ownerName(ownerId)}`,
-            );
+            void patch(target, { ownerId }, `Delegated “${target.title}” to ${ownerName(ownerId)}`);
+          }}
+        />
+        <LinkSubtasksDialog
+          task={linking}
+          onClose={() => setLinking(null)}
+          onLinked={(target, partner, r) => {
+            backlogToast(`Linked sub-tasks of “${target.title}” and “${partner.title}”`, r.batchId);
+            void invalidateBacklog(qc);
           }}
         />
         {boarding && (

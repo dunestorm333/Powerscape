@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { NotificationListDTO, PhaseDTO, PhaseListDTO, ProjectDetailDTO, TaskDTO } from "@powerscape/shared";
+import type { BacklogDTO, LinkCandidateDTO, PhaseDTO, PhaseListDTO, ProjectDetailDTO, TaskDTO } from "@powerscape/shared";
 import { as, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
+import type { LinkResultDTO } from "../src/services/linkedSubtasksService.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 import { runReminderCheck } from "../src/services/reminderJob.js";
 
@@ -45,120 +46,265 @@ async function mk(extra: Record<string, unknown> = {}, phaseId = general, projec
   return (res.json() as TaskResultDTO).task;
 }
 const mkPhase = async (name: string) => ((await req("POST", `/api/projects/${pid}/phases`, { name })).json() as PhaseDTO).id;
-async function link(id: number, cookie = ctx.admin) {
-  const res = await req("POST", `/api/tasks/${id}/linked-sub-tasks`, undefined, cookie);
-  return res;
+const link = (id: number, targetId: number, mode?: "merge" | "overwrite", cookie = ctx.admin) =>
+  req("POST", `/api/tasks/${id}/link-subtasks`, { targetId, ...(mode ? { mode } : {}) }, cookie);
+const unlink = (id: number, cookie = ctx.admin) => req("POST", `/api/tasks/${id}/unlink-subtasks`, undefined, cookie);
+const candidates = async (id: number, q?: string, cookie = ctx.admin) =>
+  (await req("GET", `/api/tasks/${id}/link-candidates${q === undefined ? "" : `?q=${encodeURIComponent(q)}`}`, undefined, cookie)).json() as LinkCandidateDTO[];
+const subs = async (id: number) => (await kids(id)).map((k) => k.title);
+const twins = async () => value(ctx.db.unsafe("SELECT COUNT(*) FROM tasks WHERE twin_id IS NOT NULL"));
+const linkedCount = async () => value(ctx.db.unsafe("SELECT COUNT(*) FROM tasks WHERE linked_with_id IS NOT NULL"));
+
+/** Two tasks, "Top" with sub-tasks A and B, and "Other" without any. */
+async function pair(withOtherSubs: string[] = []) {
+  const t = await mk({ title: "Top" });
+  const a = await mk({ title: "A", parentId: t.id });
+  const b = await mk({ title: "B", parentId: t.id });
+  const other = await mk({ title: "Other" });
+  for (const title of withOtherSubs) await mk({ title, parentId: other.id });
+  return { t, a, b, other };
 }
-/** A linked sub-tasks card of "Top" with sub-tasks A and B, and its copy "Top (copy)". */
-async function linked() {
-  const top1 = await mk({ title: "Top", reminderAt: "2030-01-10T09:00" });
-  await req("PATCH", `/api/tasks/${top1.id}`, { isPinned: true });
-  const a = await mk({ title: "A", parentId: top1.id });
-  const b = await mk({ title: "B", parentId: top1.id });
-  const res = (await (await link(top1.id)).json()) as TaskResultDTO;
-  return { top: top1, copy: res.task, a, b, batchId: res.batchId };
+async function linkedPair() {
+  const p = await pair();
+  const res = (await (await link(p.t.id, p.other.id)).json()) as LinkResultDTO;
+  return { ...p, batchId: res.batchId };
 }
 
-describe("POST /api/tasks/:id/linked-sub-tasks", () => {
-  it("copies the task into a second section right after it, with its tags, reminder and To do sub-tasks", async () => {
-    const tag = (await req("POST", "/api/tags", { name: "bug", color: "#112233" })).json() as { id: number };
-    const t = await mk({ title: "Write spec", description: "d", ownerId: editor.id, reminderAt: "2030-01-10T09:00" });
-    await req("PATCH", `/api/tasks/${t.id}`, { isPinned: true });
-    await req("PUT", `/api/tasks/${t.id}/tags`, { tagIds: [tag.id] });
-    const a = await mk({ title: "A", parentId: t.id });
-    await req("PATCH", `/api/tasks/${a.id}`, { status: "done" });
-    await mk({ title: "After" });
-    await req("PATCH", `/api/tasks/${t.id}`, { status: "in_progress" });
-
-    const res = await link(t.id);
-    expect(res.statusCode).toBe(201);
-    const { task: copy, batchId } = res.json() as TaskResultDTO;
-    expect(batchId).toEqual(expect.any(String));
-    expect(copy).toMatchObject({
-      title: "Write spec (copy)",
-      description: "d",
-      ownerId: editor.id,
-      isPinned: true,
-      reminderAt: "2030-01-10T09:00",
-      status: "todo",
-      completedAt: null,
-      phaseId: general,
-      tagIds: [tag.id],
-      linkedId: t.id,
-      linkedWithId: t.id,
-    });
-    const original = await get(t.id);
-    expect(original).toMatchObject({ status: "in_progress", linkedId: t.id, linkedWithId: copy.id });
-    expect(await names()).toEqual(["Write spec", "Write spec (copy)", "After"]);
-    // Sub-tasks are copied at To do and mirror each other.
-    const copied = await kids(copy.id);
-    expect(copied.map((k) => [k.title, k.status])).toEqual([["A", "todo"]]);
-    expect((await kids(t.id)).map((k) => [k.title, k.status])).toEqual([["A", "done"]]);
-    expect(await value(ctx.db.unsafe("SELECT twin_id FROM tasks WHERE id = $1", [copied[0]!.id]))).toBe(a.id);
-    // Both sections count towards progress: two tasks and their sub-tasks, one of them done.
-    expect((await list()).phases[0]!.progress).toEqual({ done: 1, total: 5, percent: 20 });
+describe("GET /api/tasks/:id/link-candidates", () => {
+  it("lists the other top-level, unlinked tasks of the same board with phase, owner and sub-task count", async () => {
+    const second = await mkPhase("Second");
+    const { t, other } = await pair(["x"]);
+    const far = await mk({ title: "Far away", ownerId: editor.id }, second);
+    const c = await candidates(t.id);
+    expect(c.map((x) => x.id)).toEqual([other.id, far.id]); // board order; neither itself nor sub-tasks
+    expect(c[0]).toMatchObject({ title: "Other", phaseId: general, phaseName: expect.any(String), ownerId: 1, ownerName: "Ada Admin", subtaskCount: 1 });
+    expect(c[1]).toMatchObject({ phaseId: second, phaseName: "Second", ownerId: editor.id, subtaskCount: 0 });
+    // Another project's tasks are not offered.
+    const pid2 = await createProject(ctx, ctx.admin, "Beta", "2030-01-07", "2030-03-29");
+    const ph2 = (await list(pid2)).phases[0]!.id;
+    await mk({ title: "Elsewhere" }, ph2, pid2);
+    expect((await candidates(t.id)).map((x) => x.title)).not.toContain("Elsewhere");
   });
 
-  it("holds at most two tasks, and needs a top-level task and editor access", async () => {
-    const t = await mk();
-    expect((await link(t.id, viewer.cookie)).statusCode).toBe(403);
-    expect((await link(t.id, outsider.cookie)).statusCode).toBe(404);
-    expect((await link(99999)).statusCode).toBe(404);
-    const child = await mk({ parentId: t.id });
-    expect((await link(child.id)).statusCode).toBe(400);
-    expect((await link(t.id, editor.cookie)).statusCode).toBe(201);
-    expect((await link(t.id)).statusCode).toBe(400);
-    const copyId = (await get(t.id)).linkedWithId!;
-    expect((await link(copyId)).statusCode).toBe(400);
+  it("searches by title (case-insensitive, literal wildcards) and drops tasks that are already linked", async () => {
+    const { t, other } = await pair();
+    await mk({ title: "Design review" });
+    await mk({ title: "100% done" });
+    expect((await candidates(t.id, "DESIGN")).map((x) => x.title)).toEqual(["Design review"]);
+    expect((await candidates(t.id, "%")).map((x) => x.title)).toEqual(["100% done"]);
+    expect((await candidates(t.id, "zzz")).length).toBe(0);
+    const third = await mk({ title: "Third" });
+    await link(other.id, third.id);
+    expect((await candidates(t.id)).map((x) => x.id)).not.toContain(other.id);
+    expect((await candidates(t.id)).map((x) => x.id)).not.toContain(third.id);
   });
 
-  it("is one undoable batch: undo removes the copy and its sub-tasks and the original is ordinary again; redo restores the link", async () => {
-    const { top: t, batchId } = await linked();
-    expect((await all()).length).toBe(6);
-    const undone = await undo(batchId);
-    expect(undone.statusCode).toBe(200);
-    expect(await names()).toEqual(["Top"]);
-    expect((await all()).length).toBe(3);
-    expect(await get(t.id)).toMatchObject({ linkedId: null, linkedWithId: null });
-    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM tasks WHERE twin_id IS NOT NULL"))).toBe(0);
-    const redo = await undo((undone.json() as { batchId: string }).batchId);
-    expect(redo.statusCode).toBe(200);
-    expect(await names()).toEqual(["Top", "Top (copy)"]);
-    expect(await get(t.id)).toMatchObject({ linkedId: t.id, linkedWithId: expect.any(Number) });
-  });
-
-  it("works on the personal board", async () => {
+  it("is scoped to My board and to the backlog", async () => {
     const board = (await req("GET", "/api/personal-project", undefined, editor.cookie)).json() as ProjectDetailDTO;
     const phase = (await list(board.project.id, editor.cookie)).phases[0]!.id;
-    const t = await mk({ title: "Mine" }, phase, board.project.id, editor.cookie);
-    expect((await link(t.id)).statusCode).toBe(404);
-    expect((await link(t.id, editor.cookie)).statusCode).toBe(201);
+    const m1 = await mk({ title: "Mine 1" }, phase, board.project.id, editor.cookie);
+    const m2 = await mk({ title: "Mine 2" }, phase, board.project.id, editor.cookie);
+    await mk({ title: "Roadmap task" });
+    expect((await candidates(m1.id, undefined, editor.cookie)).map((x) => x.id)).toEqual([m2.id]);
+    const b1 = ((await (await req("POST", "/api/backlog/tasks", { title: "B1" })).json()) as TaskDTO).id;
+    const b2 = ((await (await req("POST", "/api/backlog/tasks", { title: "B2" })).json()) as TaskDTO).id;
+    expect((await candidates(b1)).map((x) => x.id)).toEqual([b2]);
+    expect((await candidates(b2, undefined, editor.cookie)).length).toBe(1);
+  });
+
+  it("needs editor access on a top-level task", async () => {
+    const { t, a } = await pair();
+    expect((await req("GET", `/api/tasks/${t.id}/link-candidates`, undefined, viewer.cookie)).statusCode).toBe(403);
+    expect((await req("GET", `/api/tasks/${t.id}/link-candidates`, undefined, outsider.cookie)).statusCode).toBe(404);
+    expect((await req("GET", `/api/tasks/${a.id}/link-candidates`)).statusCode).toBe(400);
+    expect((await req("GET", "/api/tasks/99999/link-candidates")).statusCode).toBe(404);
   });
 });
 
-describe("replicated sub-tasks", () => {
-  it("adds a sub-task to both sections, each at To do unless the creator asks for done", async () => {
-    const { top: t, copy } = await linked();
-    const created = (await (await req("POST", `/api/projects/${pid}/tasks`, { phaseId: general, parentId: t.id, title: "C", status: "done" })).json()) as TaskResultDTO;
-    expect((await kids(t.id)).map((k) => [k.title, k.status])).toEqual([["A", "todo"], ["B", "todo"], ["C", "done"]]);
-    expect((await kids(copy.id)).map((k) => [k.title, k.status])).toEqual([["A", "todo"], ["B", "todo"], ["C", "todo"]]);
-    // Adding under the other section mirrors the other way.
-    await mk({ title: "D", parentId: copy.id });
-    expect((await kids(t.id)).map((k) => k.title)).toEqual(["A", "B", "C", "D"]);
-    expect((await kids(copy.id)).map((k) => k.title)).toEqual(["A", "B", "C", "D"]);
-    // One undo removes both.
-    expect((await undo(created.batchId)).statusCode).toBe(200);
-    expect((await kids(t.id)).map((k) => k.title)).toEqual(["A", "B", "D"]);
-    expect((await kids(copy.id)).map((k) => k.title)).toEqual(["A", "B", "D"]);
+describe("POST /api/tasks/:id/link-subtasks", () => {
+  it("links with no sub-tasks on either side at once, keeping two separate cards", async () => {
+    const x = await mk({ title: "X", status: "in_progress" });
+    const y = await mk({ title: "Y" });
+    const res = await link(x.id, y.id);
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as LinkResultDTO;
+    expect(body.batchId).toEqual(expect.any(String));
+    expect(body.task).toMatchObject({ id: x.id, linkedWithId: y.id });
+    expect(body.partner).toMatchObject({ id: y.id, linkedWithId: x.id });
+    expect(await names()).toEqual(["X", "Y"]);
+    expect(await get(x.id)).toMatchObject({ status: "in_progress", linkedWithId: y.id });
+    expect(await get(y.id)).toMatchObject({ status: "todo", linkedWithId: x.id });
+    expect(await twins()).toBe(0);
   });
 
-  it("renames, redescribes and reassigns in both, while each section ticks its own status", async () => {
-    const { top: t, copy, a } = await linked();
-    const twin = (await kids(copy.id))[0]!;
-    const res = await req("PATCH", `/api/tasks/${a.id}`, { title: "Renamed", description: "why", ownerId: editor.id, status: "done" });
+  it("copies this task's sub-tasks to a target without any (To do there), and takes the target's when only it has them", async () => {
+    const { t, a, other } = await pair();
+    await req("PATCH", `/api/tasks/${a.id}`, { status: "done" });
+    await link(t.id, other.id);
+    expect((await kids(other.id)).map((k) => [k.title, k.status])).toEqual([["A", "todo"], ["B", "todo"]]);
+    expect((await kids(t.id)).map((k) => [k.title, k.status])).toEqual([["A", "done"], ["B", "todo"]]);
+    expect(await twins()).toBe(4);
+
+    const p = await mk({ title: "Has none" });
+    const q = await mk({ title: "Has two" });
+    await mk({ title: "q1", parentId: q.id });
+    await mk({ title: "q2", parentId: q.id });
+    await link(p.id, q.id); // this task has none: it takes the chosen task's
+    expect(await subs(p.id)).toEqual(["q1", "q2"]);
+    expect(await subs(q.id)).toEqual(["q1", "q2"]);
+  });
+
+  it("answers 409 SUBTASKS_CONFLICT when both have sub-tasks and no mode is given, changing nothing", async () => {
+    const { t, other } = await pair(["X", "Y", "Z"]);
+    const res = await link(t.id, other.id);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ code: "SUBTASKS_CONFLICT", details: { subtaskCount: 2, targetSubtaskCount: 3, subtasks: [{ title: "A" }, { title: "B" }].map((x) => expect.objectContaining(x)), targetSubtasks: ["X", "Y", "Z"].map((title) => expect.objectContaining({ title })) } });
+    expect(await subs(t.id)).toEqual(["A", "B"]);
+    expect(await subs(other.id)).toEqual(["X", "Y", "Z"]);
+    expect(await linkedCount()).toBe(0);
+  });
+
+  it("Merge: this task's sub-tasks first, then the target's, on both cards; the target's all end up open, this task keeps its own", async () => {
+    const { t, a, other } = await pair(["X", "Y"]);
+    await req("PATCH", `/api/tasks/${a.id}`, { status: "done" });
+    const xs = (await kids(other.id))[0]!;
+    await req("PATCH", `/api/tasks/${xs.id}`, { status: "done" });
+    const res = await link(t.id, other.id, "merge");
     expect(res.statusCode).toBe(200);
-    expect(await get(a.id)).toMatchObject({ title: "Renamed", description: "why", ownerId: editor.id, status: "done" });
-    expect(await get(twin.id)).toMatchObject({ title: "Renamed", description: "why", ownerId: editor.id, status: "todo" });
+    expect(await subs(t.id)).toEqual(["A", "B", "X", "Y"]);
+    expect(await subs(other.id)).toEqual(["A", "B", "X", "Y"]);
+    expect((await kids(t.id)).map((k) => k.orderIndex)).toEqual([0, 1, 2, 3]);
+    expect((await kids(other.id)).map((k) => k.orderIndex)).toEqual([0, 1, 2, 3]);
+    expect((await kids(t.id)).map((k) => k.status)).toEqual(["done", "todo", "todo", "todo"]);
+    expect((await kids(other.id)).map((k) => k.status)).toEqual(["todo", "todo", "todo", "todo"]);
+    expect(await twins()).toBe(8);
+  });
+
+  it("Overwrite: the target's own sub-tasks are deleted and replaced by this task's", async () => {
+    const { t, other } = await pair(["X", "Y", "Z"]);
+    const res = await link(t.id, other.id, "overwrite");
+    expect(res.statusCode).toBe(200);
+    expect(await subs(other.id)).toEqual(["A", "B"]);
+    expect(await subs(t.id)).toEqual(["A", "B"]);
+    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM tasks WHERE title IN ('X','Y','Z')"))).toBe(0);
+    expect((await all()).length).toBe(6);
+  });
+
+  it("is one undoable batch for none, one-sided, merge and overwrite; redo restores the link", async () => {
+    // Merge
+    const m = await pair(["X"]);
+    const merged = (await (await link(m.t.id, m.other.id, "merge")).json()) as LinkResultDTO;
+    const before = (await all()).length;
+    const undone = await undo(merged.batchId);
+    expect(undone.statusCode).toBe(200);
+    expect(await subs(m.t.id)).toEqual(["A", "B"]);
+    expect(await subs(m.other.id)).toEqual(["X"]);
+    expect(await linkedCount()).toBe(0);
+    expect(await twins()).toBe(0);
+    expect((await kids(m.other.id))[0]!.orderIndex).toBe(0);
+    expect((await undo((undone.json() as { batchId: string }).batchId)).statusCode).toBe(200);
+    expect(await subs(m.other.id)).toEqual(["A", "B", "X"]);
+    expect((await all()).length).toBe(before);
+    expect(await get(m.t.id)).toMatchObject({ linkedWithId: m.other.id });
+
+    // Overwrite restores the deleted sub-tasks
+    const o = await pair(["P", "Q"]);
+    const over = (await (await link(o.t.id, o.other.id, "overwrite")).json()) as LinkResultDTO;
+    expect(await subs(o.other.id)).toEqual(["A", "B"]);
+    expect((await undo(over.batchId)).statusCode).toBe(200);
+    expect(await subs(o.other.id)).toEqual(["P", "Q"]);
+    expect(await subs(o.t.id)).toEqual(["A", "B"]);
+
+    // One-sided and none
+    const s = await pair();
+    const one = (await (await link(s.t.id, s.other.id)).json()) as LinkResultDTO;
+    expect((await undo(one.batchId)).statusCode).toBe(200);
+    expect(await subs(s.other.id)).toEqual([]);
+    expect(await get(s.t.id)).toMatchObject({ linkedWithId: null });
+  });
+
+  it("records activity entries for both tasks in the batch", async () => {
+    const { t, other, batchId } = await linkedPair();
+    const rows = await ctx.db.unsafe("SELECT entity_id, new_values FROM audit_log WHERE batch_id = $1 AND entity_type = 'task'", [batchId]);
+    const ids = rows.map((r) => r.entity_id as number);
+    expect(ids).toEqual(expect.arrayContaining([t.id, other.id]));
+    const link1 = rows.find((r) => r.entity_id === t.id)!;
+    expect((link1.new_values as { linked_with_id: number; title: string }).linked_with_id).toBe(other.id);
+  });
+
+  it("reopens a Done task that receives open sub-tasks", async () => {
+    const { t, other } = await pair();
+    await req("PATCH", `/api/tasks/${t.id}`, { status: "done" }); // refused: open sub-tasks
+    const done = await mk({ title: "Done one" });
+    await req("PATCH", `/api/tasks/${done.id}`, { status: "done" });
+    await link(t.id, done.id);
+    expect(await get(done.id)).toMatchObject({ status: "review" });
+    expect(other.id).toBeGreaterThan(0);
+  });
+
+  it("validates: top-level tasks, same board, one link per task, editor access", async () => {
+    const { t, a, other } = await pair();
+    expect((await link(t.id, t.id)).statusCode).toBe(400);
+    expect((await link(a.id, other.id)).statusCode).toBe(400);
+    expect((await link(t.id, a.id)).statusCode).toBe(400);
+    expect((await link(t.id, 99999)).statusCode).toBe(404);
+    expect((await link(99999, t.id)).statusCode).toBe(404);
+    expect((await link(t.id, other.id, undefined, viewer.cookie)).statusCode).toBe(403);
+    expect((await link(t.id, other.id, undefined, outsider.cookie)).statusCode).toBe(404);
+    expect((await req("POST", `/api/tasks/${t.id}/link-subtasks`, { targetId: other.id, mode: "nope" })).statusCode).toBe(400);
+    expect((await req("POST", `/api/tasks/${t.id}/link-subtasks`, {})).statusCode).toBe(400);
+
+    const pid2 = await createProject(ctx, ctx.admin, "Beta", "2030-01-07", "2030-03-29");
+    const ph2 = (await list(pid2)).phases[0]!.id;
+    const foreign = await mk({ title: "Foreign" }, ph2, pid2);
+    expect((await link(t.id, foreign.id)).statusCode).toBe(400);
+    const board = (await req("GET", "/api/personal-project")).json() as ProjectDetailDTO;
+    const mine = await mk({ title: "Mine" }, (await list(board.project.id)).phases[0]!.id, board.project.id);
+    expect((await link(t.id, mine.id)).statusCode).toBe(400);
+
+    expect((await link(t.id, other.id, undefined, editor.cookie)).statusCode).toBe(200);
+    const third = await mk({ title: "Third" });
+    expect((await link(t.id, third.id)).statusCode).toBe(400);
+    expect((await link(third.id, other.id)).statusCode).toBe(400);
+    expect((await link(other.id, third.id)).statusCode).toBe(400);
+  });
+
+  it("works on My board and in the backlog", async () => {
+    const board = (await req("GET", "/api/personal-project", undefined, editor.cookie)).json() as ProjectDetailDTO;
+    const phase = (await list(board.project.id, editor.cookie)).phases[0]!.id;
+    const m1 = await mk({ title: "Mine 1" }, phase, board.project.id, editor.cookie);
+    const m2 = await mk({ title: "Mine 2" }, phase, board.project.id, editor.cookie);
+    expect((await link(m1.id, m2.id)).statusCode).toBe(404); // admin can't see another's board
+    expect((await link(m1.id, m2.id, undefined, editor.cookie)).statusCode).toBe(200);
+    const b1 = ((await (await req("POST", "/api/backlog/tasks", { title: "B1" })).json()) as TaskDTO).id;
+    const b2 = ((await (await req("POST", "/api/backlog/tasks", { title: "B2" })).json()) as TaskDTO).id;
+    expect((await link(b1, b2, undefined, editor.cookie)).statusCode).toBe(200);
+    const bl = (await req("GET", "/api/backlog")).json() as BacklogDTO;
+    expect(bl.tasks.find((x) => x.id === b1)).toMatchObject({ linkedWithId: b2 });
+  });
+});
+
+describe("shared sub-task list", () => {
+  it("adds a sub-task to both, each at To do unless the creator asks for done; one undo removes both", async () => {
+    const { t, other } = await linkedPair();
+    const created = (await (await req("POST", `/api/projects/${pid}/tasks`, { phaseId: general, parentId: t.id, title: "C", status: "done" })).json()) as TaskResultDTO;
+    expect((await kids(t.id)).map((k) => [k.title, k.status])).toEqual([["A", "todo"], ["B", "todo"], ["C", "done"]]);
+    expect((await kids(other.id)).map((k) => [k.title, k.status])).toEqual([["A", "todo"], ["B", "todo"], ["C", "todo"]]);
+    await mk({ title: "D", parentId: other.id });
+    expect(await subs(t.id)).toEqual(["A", "B", "C", "D"]);
+    expect(await subs(other.id)).toEqual(["A", "B", "C", "D"]);
+    expect((await undo(created.batchId)).statusCode).toBe(200);
+    expect(await subs(t.id)).toEqual(["A", "B", "D"]);
+    expect(await subs(other.id)).toEqual(["A", "B", "D"]);
+  });
+
+  it("renames in both while each task ticks its own status", async () => {
+    const { t, other, a } = await linkedPair();
+    const twin = (await kids(other.id))[0]!;
+    const res = await req("PATCH", `/api/tasks/${a.id}`, { title: "Renamed", description: "why", status: "done" });
+    expect(res.statusCode).toBe(200);
+    expect(await get(a.id)).toMatchObject({ title: "Renamed", description: "why", status: "done" });
+    expect(await get(twin.id)).toMatchObject({ title: "Renamed", description: "why", status: "todo" });
     await req("PATCH", `/api/tasks/${twin.id}`, { status: "done" });
     await req("PATCH", `/api/tasks/${a.id}`, { status: "todo" });
     expect((await get(a.id)).status).toBe("todo");
@@ -166,201 +312,161 @@ describe("replicated sub-tasks", () => {
     expect((await kids(t.id)).length).toBe(2);
   });
 
-  it("reorders in both", async () => {
-    const { top: t, copy, b } = await linked();
+  it("reorders in both and deletes from both; one undo restores", async () => {
+    const { t, other, a, b } = await linkedPair();
     await req("PATCH", `/api/tasks/${b.id}`, { orderIndex: 0 });
-    expect((await kids(t.id)).map((k) => k.title)).toEqual(["B", "A"]);
-    expect((await kids(copy.id)).map((k) => k.title)).toEqual(["B", "A"]);
-  });
-
-  it("deletes from both, and one undo restores both", async () => {
-    const { top: t, copy, a } = await linked();
+    expect(await subs(t.id)).toEqual(["B", "A"]);
+    expect(await subs(other.id)).toEqual(["B", "A"]);
     const del = (await (await req("DELETE", `/api/tasks/${a.id}`)).json()) as { batchId: string };
-    expect((await kids(t.id)).map((k) => k.title)).toEqual(["B"]);
-    expect((await kids(copy.id)).map((k) => k.title)).toEqual(["B"]);
-    expect((await kids(t.id))[0]!.orderIndex).toBe(0);
+    expect(await subs(t.id)).toEqual(["B"]);
+    expect(await subs(other.id)).toEqual(["B"]);
+    expect((await kids(other.id))[0]!.orderIndex).toBe(0);
     expect((await undo(del.batchId)).statusCode).toBe(200);
-    expect((await kids(t.id)).map((k) => k.title)).toEqual(["A", "B"]);
-    expect((await kids(copy.id)).map((k) => k.title)).toEqual(["A", "B"]);
+    expect(await subs(t.id)).toEqual(["B", "A"]);
+    expect(await subs(other.id)).toEqual(["B", "A"]);
   });
 
-  it("duplicating a sub-task adds the copy to the other section too", async () => {
-    const { top: t, copy, a } = await linked();
-    const res = await req("POST", `/api/tasks/${a.id}/duplicate`);
-    expect(res.statusCode).toBe(201);
-    expect((await kids(t.id)).map((k) => k.title)).toEqual(["A", "A (copy)", "B"]);
-    expect((await kids(copy.id)).map((k) => k.title)).toEqual(["A", "A (copy)", "B"]);
-    // The copies mirror each other: renaming one renames the other.
-    const copied = (await kids(t.id))[1]!;
-    await req("PATCH", `/api/tasks/${copied.id}`, { title: "Second" });
-    expect((await kids(copy.id)).map((k) => k.title)).toEqual(["A", "Second", "B"]);
-  });
-});
-
-describe("a linked sub-tasks card moves as one", () => {
-  it("moves both sections and their sub-tasks to another phase, side by side", async () => {
-    const other = await mkPhase("B");
-    await mk({ title: "resident" }, other);
-    const { top: t, copy, a } = await linked();
-    const res = await req("PATCH", `/api/tasks/${t.id}`, { phaseId: other, orderIndex: 0 });
-    expect(res.statusCode).toBe(200);
-    expect(await names(other)).toEqual(["Top", "Top (copy)", "resident"]);
-    expect(await names(general)).toEqual([]);
-    expect((await get(copy.id)).phaseId).toBe(other);
-    expect((await get(a.id)).phaseId).toBe(other);
-    expect((await kids(copy.id)).every((k) => k.phaseId === other)).toBe(true);
-    expect(await get(t.id)).toMatchObject({ linkedWithId: copy.id });
-    // One batch: undo puts everything back.
-    expect((await undo((res.json() as TaskResultDTO).batchId)).statusCode).toBe(200);
-    expect(await names(general)).toEqual(["Top", "Top (copy)"]);
-    expect((await kids(copy.id)).every((k) => k.phaseId === general)).toBe(true);
+  it("duplicating a sub-task adds the copy to the partner too; duplicating a linked task gives an unlinked copy", async () => {
+    const { t, other, a } = await linkedPair();
+    expect((await req("POST", `/api/tasks/${a.id}/duplicate`)).statusCode).toBe(201);
+    expect(await subs(t.id)).toEqual(["A", "A (copy)", "B"]);
+    expect(await subs(other.id)).toEqual(["A", "A (copy)", "B"]);
+    const copy = ((await (await req("POST", `/api/tasks/${t.id}/duplicate`)).json()) as TaskResultDTO).task;
+    expect(copy.linkedWithId).toBeNull();
+    expect(await get(t.id)).toMatchObject({ linkedWithId: other.id });
+    expect(await subs(copy.id)).toEqual(["A", "A (copy)", "B"]);
+    // The copy's sub-tasks are independent: renaming one leaves the shared list alone.
+    await req("PATCH", `/api/tasks/${(await kids(copy.id))[0]!.id}`, { title: "solo" });
+    expect(await subs(t.id)).toEqual(["A", "A (copy)", "B"]);
   });
 
-  it("reorders as one card, and another task never lands between the two sections", async () => {
-    await mk({ title: "first" });
-    const { top: t, copy } = await linked(); // order: first, Top, Top (copy)
-    const last = await mk({ title: "last" });
-    await req("PATCH", `/api/tasks/${copy.id}`, { orderIndex: 0 });
-    expect(await names()).toEqual(["Top (copy)", "Top", "first", "last"]);
-    // Moving it to the end keeps the pair together, in its order.
-    await req("PATCH", `/api/tasks/${t.id}`, { orderIndex: 99 });
-    expect((await names()).slice(-2).sort()).toEqual(["Top", "Top (copy)"]);
-    // Dropping another task at an index between the two sections goes after the pair.
-    const order = await top();
-    const between = order.findIndex((x) => x.linkedId !== null) + 1;
-    await req("PATCH", `/api/tasks/${last.id}`, { orderIndex: between });
-    const final = await top();
-    const linkedAt = final.map((x, i) => (x.linkedId !== null ? i : -1)).filter((i) => i >= 0);
-    expect(linkedAt[1]! - linkedAt[0]!).toBe(1);
-    expect(final.map((x) => x.orderIndex)).toEqual(final.map((_, i) => i));
-  });
-
-  it("applies a dock drop (pin and owner) to both sections in one undoable batch", async () => {
-    const { top: t, copy } = await linked();
-    const res = await req("PATCH", `/api/tasks/${t.id}`, { isPinned: false, applyToLinked: true });
-    expect(res.statusCode).toBe(200);
-    expect(await get(t.id)).toMatchObject({ isPinned: false });
-    expect(await get(copy.id)).toMatchObject({ isPinned: false });
-    expect((await undo((res.json() as TaskResultDTO).batchId)).statusCode).toBe(200);
-    expect((await get(copy.id)).isPinned).toBe(true);
-    expect((await get(t.id)).isPinned).toBe(true);
-
-    // Without the flag only that section changes.
-    await req("PATCH", `/api/tasks/${t.id}`, { isPinned: false });
-    expect(await get(copy.id)).toMatchObject({ isPinned: true });
-
-    // Delegate hands both over and notifies the new owner of each.
-    const handed = await req("PATCH", `/api/tasks/${t.id}`, { ownerId: editor.id, applyToLinked: true });
-    expect(handed.statusCode).toBe(200);
-    expect(await get(copy.id)).toMatchObject({ ownerId: editor.id });
-    const inbox = (await req("GET", "/api/notifications", undefined, editor.cookie)).json() as NotificationListDTO;
-    expect(inbox.notifications.filter((n) => n.type === "task_delegated").map((n) => n.entityId).sort()).toEqual([t.id, copy.id].sort());
-    // The flag only makes sense on a linked sub-tasks card.
-    const plain = await mk({ title: "plain" });
-    expect((await req("PATCH", `/api/tasks/${plain.id}`, { isPinned: true, applyToLinked: true })).statusCode).toBe(400);
-  });
-
-  it("keeps sections independent otherwise: status, tags, owner and reminder", async () => {
-    const { top: t, copy } = await linked();
+  it("keeps the cards independent: phase, order, status, tags, owner, reminder and pin", async () => {
+    const second = await mkPhase("Second");
+    const { t, other } = await linkedPair();
     const tag = (await req("POST", "/api/tags", { name: "x", color: "#112233" })).json() as { id: number };
-    await req("PUT", `/api/tasks/${copy.id}/tags`, { tagIds: [tag.id] });
-    await req("PATCH", `/api/tasks/${copy.id}`, { status: "review", reminderAt: "2030-02-01T12:00", ownerId: editor.id });
-    expect(await get(t.id)).toMatchObject({ status: "todo", tagIds: [], reminderAt: "2030-01-10T09:00", ownerId: 1 });
-    expect(await get(copy.id)).toMatchObject({ status: "review", tagIds: [tag.id], reminderAt: "2030-02-01T12:00", ownerId: editor.id });
-  });
-
-  it("notifies each section's owner of its own reminder, once", async () => {
-    const { top: t, copy } = await linked();
-    await req("PATCH", `/api/tasks/${copy.id}`, { ownerId: editor.id });
-    expect((await runReminderCheck(ctx.db, new Date("2030-01-10T09:00:00.000Z"))).notified.sort()).toEqual([t.id, copy.id].sort());
-    expect((await runReminderCheck(ctx.db, new Date("2030-01-10T09:01:00.000Z"))).notified).toEqual([]);
+    await req("PUT", `/api/tasks/${other.id}/tags`, { tagIds: [tag.id] });
+    await req("PATCH", `/api/tasks/${other.id}`, { status: "review", reminderAt: "2030-02-01T12:00", ownerId: editor.id, isPinned: true });
+    expect(await get(t.id)).toMatchObject({ status: "todo", tagIds: [], reminderAt: null, ownerId: 1, isPinned: false });
+    expect(await get(other.id)).toMatchObject({ status: "review", tagIds: [tag.id], reminderAt: "2030-02-01T12:00", ownerId: editor.id, isPinned: true });
+    // Moving one to another phase takes only it (and its own sub-tasks) along.
+    const res = await req("PATCH", `/api/tasks/${other.id}`, { phaseId: second, orderIndex: 0 });
+    expect(res.statusCode).toBe(200);
+    expect(await names(second)).toEqual(["Other"]);
+    expect(await names(general)).toEqual(["Top"]);
+    expect((await kids(other.id)).every((k) => k.phaseId === second)).toBe(true);
+    expect((await kids(t.id)).every((k) => k.phaseId === general)).toBe(true);
+    expect(await get(t.id)).toMatchObject({ linkedWithId: other.id });
+    // The shared list still mirrors across phases.
+    await mk({ title: "C", parentId: t.id });
+    expect(await subs(other.id)).toEqual(["A", "B", "C"]);
+    expect((await kids(other.id))[2]!.phaseId).toBe(second);
+    // Another task can land between linked cards: they are ordinary cards.
+    const between = await mk({ title: "between" });
+    await req("PATCH", `/api/tasks/${between.id}`, { orderIndex: 0 });
+    expect(await names()).toEqual(["between", "Top"]);
   });
 });
 
-describe("unlinking sub-tasks", () => {
-  it("deleting one section leaves the other as an ordinary card with ordinary sub-tasks; undo restores the link", async () => {
-    const { top: t, copy } = await linked();
+describe("unlinking", () => {
+  it("gives each task its own copy of the list with its own status; edits no longer mirror; undo relinks", async () => {
+    const { t, other, a } = await linkedPair();
+    const twin = (await kids(other.id))[0]!;
+    await req("PATCH", `/api/tasks/${a.id}`, { status: "done" });
+    const res = await unlink(other.id);
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as LinkResultDTO;
+    expect(body.task).toMatchObject({ id: other.id, linkedWithId: null });
+    expect(body.partner).toMatchObject({ id: t.id, linkedWithId: null });
+    expect(await linkedCount()).toBe(0);
+    expect(await twins()).toBe(0);
+    expect((await kids(t.id)).map((k) => [k.title, k.status])).toEqual([["A", "done"], ["B", "todo"]]);
+    expect((await kids(other.id)).map((k) => [k.title, k.status])).toEqual([["A", "todo"], ["B", "todo"]]);
+    await req("PATCH", `/api/tasks/${twin.id}`, { title: "only here" });
+    expect(await subs(t.id)).toEqual(["A", "B"]);
+    await mk({ title: "C", parentId: t.id });
+    expect(await subs(other.id)).toEqual(["only here", "B"]);
+    expect((await unlink(t.id)).statusCode).toBe(400);
+
+    const fresh = await linkedPair();
+    const unlinked = (await (await unlink(fresh.t.id)).json()) as LinkResultDTO;
+    expect((await undo(unlinked.batchId)).statusCode).toBe(200);
+    expect(await get(fresh.t.id)).toMatchObject({ linkedWithId: fresh.other.id });
+    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM tasks WHERE parent_id = $1 AND twin_id IS NOT NULL", [fresh.other.id]))).toBe(2);
+    // And it can be linked again.
+    await unlink(fresh.t.id);
+    expect((await link(fresh.other.id, fresh.t.id, "merge")).statusCode).toBe(200);
+  });
+
+  it("needs editor access", async () => {
+    const { t } = await linkedPair();
+    expect((await unlink(t.id, viewer.cookie)).statusCode).toBe(403);
+    expect((await unlink(t.id, outsider.cookie)).statusCode).toBe(404);
+  });
+
+  it("deleting a linked task unlinks it first; the partner keeps its sub-tasks; undo restores the link", async () => {
+    const { t, other } = await linkedPair();
     const del = (await (await req("DELETE", `/api/tasks/${t.id}`)).json()) as { batchId: string };
-    expect(await get(copy.id)).toMatchObject({ linkedId: null, linkedWithId: null });
-    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM tasks WHERE twin_id IS NOT NULL OR linked_id IS NOT NULL"))).toBe(0);
-    // Its sub-tasks are ordinary: renaming one no longer touches anything else.
-    const sub = (await kids(copy.id))[0]!;
-    await req("PATCH", `/api/tasks/${sub.id}`, { title: "solo" });
-    expect((await kids(copy.id)).map((k) => k.title)).toEqual(["solo", "B"]);
-    await req("PATCH", `/api/tasks/${sub.id}`, { title: "A" });
-    expect((await link(copy.id)).statusCode).toBe(201); // and it can be linked again
-
-    // Undo the delete in a fresh linked card.
-    const fresh = await linked();
-    const del2 = (await (await req("DELETE", `/api/tasks/${fresh.copy.id}`)).json()) as { batchId: string };
-    expect(await get(fresh.top.id)).toMatchObject({ linkedId: null });
-    expect((await undo(del2.batchId)).statusCode).toBe(200);
-    expect(await get(fresh.top.id)).toMatchObject({ linkedId: fresh.top.id, linkedWithId: fresh.copy.id });
-    expect(await get(fresh.copy.id)).toMatchObject({ linkedId: fresh.top.id, linkedWithId: fresh.top.id });
-    expect((await kids(fresh.copy.id)).length).toBe(2);
-    expect(del.batchId).toBeTruthy();
+    expect(await get(other.id)).toMatchObject({ linkedWithId: null });
+    expect(await subs(other.id)).toEqual(["A", "B"]);
+    expect(await twins()).toBe(0);
+    expect((await undo(del.batchId)).statusCode).toBe(200);
+    expect(await get(other.id)).toMatchObject({ linkedWithId: t.id });
+    expect(await get(t.id)).toMatchObject({ linkedWithId: other.id });
+    expect(await subs(t.id)).toEqual(["A", "B"]);
+    expect(await twins()).toBe(4);
   });
 
-  it("deleting a section removes its sub-tasks but leaves the other's", async () => {
-    const { top: t, copy } = await linked();
-    await req("DELETE", `/api/tasks/${copy.id}`);
-    expect((await kids(copy.id)).length).toBe(0);
-    expect((await kids(t.id)).map((k) => k.title)).toEqual(["A", "B"]);
-    expect((await all()).length).toBe(3);
-  });
-
-  it("moving a linked sub-tasks card to the board or to the roadmap moves both sections together", async () => {
-    const { top: t, copy } = await linked();
+  it("moving a linked task to the board, the backlog or the roadmap unlinks it; the other stays", async () => {
+    const { t, other } = await linkedPair();
     const toBoard = await req("POST", `/api/tasks/${t.id}/move-to-board`, {});
     expect(toBoard.statusCode).toBe(200);
+    expect(await get(other.id)).toMatchObject({ linkedWithId: null });
+    expect(await subs(other.id)).toEqual(["A", "B"]);
+    expect(await linkedCount()).toBe(0);
+    expect(await twins()).toBe(0);
     const board = (await req("GET", "/api/personal-project")).json() as ProjectDetailDTO;
-    const onBoard = (await list(board.project.id)).tasks.filter((x) => x.parentId === null);
-    expect(onBoard.map((x) => x.id).sort()).toEqual([t.id, copy.id].sort());
-    expect(onBoard.find((x) => x.id === copy.id)).toMatchObject({ linkedId: t.id, linkedWithId: t.id });
-    expect(onBoard.find((x) => x.id === t.id)).toMatchObject({ reminderAt: "2030-01-10T09:00", linkedWithId: copy.id });
-    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM tasks WHERE parent_id = $1 AND project_id = $2", [copy.id, board.project.id]))).toBe(2);
-    // Undoing the move brings both back.
+    expect((await list(board.project.id)).tasks.find((x) => x.id === t.id)).toMatchObject({ linkedWithId: null });
     expect((await undo((toBoard.json() as { batchId: string }).batchId)).statusCode).toBe(200);
-    expect(await get(copy.id)).toMatchObject({ linkedId: t.id, linkedWithId: t.id });
-    expect((await list(pid)).tasks.filter((x) => x.parentId === null && x.linkedId !== null).length).toBe(2);
+    expect(await get(other.id)).toMatchObject({ linkedWithId: t.id });
+    expect(await twins()).toBe(4);
 
-    // A board linked card moves to the roadmap whole as well.
+    const toBacklog = await req("POST", `/api/tasks/${other.id}/move-to-backlog`);
+    expect(toBacklog.statusCode).toBe(200);
+    expect(await get(t.id)).toMatchObject({ linkedWithId: null });
+    expect(await linkedCount()).toBe(0);
+    expect(await twins()).toBe(0);
+    await req("POST", `/api/tasks/${other.id}/move-to-roadmap`, { projectId: pid, phaseId: general });
+
+    // From the board to the roadmap.
     const phase = (await list(board.project.id)).phases[0]!.id;
-    const mine = await mk({ title: "Mine" }, phase, board.project.id);
-    const mineCopy = ((await (await link(mine.id)).json()) as TaskResultDTO).task;
-    const toRoad = await req("POST", `/api/tasks/${mine.id}/move-to-roadmap`, { projectId: pid, phaseId: general });
+    const m1 = await mk({ title: "M1" }, phase, board.project.id);
+    const m2 = await mk({ title: "M2" }, phase, board.project.id);
+    await link(m1.id, m2.id);
+    const toRoad = await req("POST", `/api/tasks/${m1.id}/move-to-roadmap`, { projectId: pid, phaseId: general });
     expect(toRoad.statusCode).toBe(200);
-    const road = (await list(pid)).tasks;
-    expect(road.find((x) => x.id === mineCopy.id)).toMatchObject({ linkedId: mine.id, linkedWithId: mine.id });
-    expect(road.find((x) => x.id === mine.id)).toMatchObject({ linkedId: mine.id });
+    expect((await list(board.project.id)).tasks.find((x) => x.id === m2.id)).toMatchObject({ linkedWithId: null });
+    expect(await get(m1.id)).toMatchObject({ linkedWithId: null });
   });
+});
 
-  it("unlink splits the card into two adjacent ordinary cards with their own sub-tasks; undo relinks", async () => {
-    await mk({ title: "before" });
-    const { top: t, copy } = await linked();
-    const res = await req("POST", `/api/tasks/${copy.id}/unlink`);
-    expect(res.statusCode).toBe(200);
-    expect(await names()).toEqual(["before", "Top", "Top (copy)"]);
-    expect(await get(t.id)).toMatchObject({ linkedId: null, linkedWithId: null });
-    expect(await get(copy.id)).toMatchObject({ linkedId: null, linkedWithId: null });
-    expect((await kids(t.id)).length).toBe(2);
-    expect((await kids(copy.id)).length).toBe(2);
-    // Edits no longer replicate.
-    await req("PATCH", `/api/tasks/${(await kids(t.id))[0]!.id}`, { title: "only here" });
-    expect((await kids(copy.id)).map((k) => k.title)).toEqual(["A", "B"]);
-    // Not linked any more.
-    expect((await req("POST", `/api/tasks/${t.id}/unlink`)).statusCode).toBe(400);
-
-    const fresh = await linked();
-    const unlinked = (await (await req("POST", `/api/tasks/${fresh.top.id}/unlink`)).json()) as TaskResultDTO;
-    expect((await undo(unlinked.batchId)).statusCode).toBe(200);
-    expect(await get(fresh.top.id)).toMatchObject({ linkedId: fresh.top.id, linkedWithId: fresh.copy.id });
-    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM tasks WHERE parent_id = $1 AND twin_id IS NOT NULL", [fresh.copy.id]))).toBe(2);
-  });
-
-  it("unlink needs editor access", async () => {
-    const { top: t } = await linked();
-    expect((await req("POST", `/api/tasks/${t.id}/unlink`, undefined, viewer.cookie)).statusCode).toBe(403);
-    expect((await req("POST", `/api/tasks/${t.id}/unlink`, undefined, outsider.cookie)).statusCode).toBe(404);
+describe("migration 005", () => {
+  it("unlinks old pairs into independent tasks and drops the pairing data", async () => {
+    const cols = await ctx.db.unsafe("SELECT column_name FROM information_schema.columns WHERE table_name = 'tasks'");
+    const names = cols.map((c) => c.column_name as string);
+    expect(names).toContain("linked_with_id");
+    expect(names).not.toContain("linked_id");
+    const { readFileSync } = await import("node:fs");
+    const sql = readFileSync(new URL("../src/db/migrations/005_link_tasks.sql", import.meta.url), "utf8");
+    // Re-run the data part against a state shaped like the old one: both sub-task lists keep their rows and statuses.
+    const { t, other } = await linkedPair();
+    await ctx.db.unsafe("ALTER TABLE tasks ADD COLUMN linked_id integer");
+    await ctx.db.unsafe("UPDATE tasks SET linked_id = $1 WHERE id IN ($1, $2)", [t.id, other.id]);
+    await ctx.db.unsafe("ALTER TABLE tasks DROP COLUMN linked_with_id");
+    await ctx.db.unsafe(sql);
+    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM tasks WHERE twin_id IS NOT NULL"))).toBe(0);
+    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM tasks WHERE linked_with_id IS NOT NULL"))).toBe(0);
+    expect(await subs(t.id)).toEqual(["A", "B"]);
+    expect(await subs(other.id)).toEqual(["A", "B"]);
+    expect(await get(t.id)).toMatchObject({ linkedWithId: null });
   });
 });

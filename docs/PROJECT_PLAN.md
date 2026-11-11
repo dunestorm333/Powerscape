@@ -2258,6 +2258,65 @@ the choice remembered in their browser.
 
 ---
 
+### Phase 6.7: Linked sub-tasks rebuilt as links between tasks (short, between Phases 6.6 and 7)
+
+The linked sub-tasks card from Phases 4.5 and 4.10 (two tasks drawn as one card, mirrored
+sub-task lists) is removed entirely and rebuilt. A link now joins any two top-level tasks in the
+same board: they stay ordinary, separate cards, and only their sub-task list is shared.
+
+- [x] Remove the old feature: the joint two-section card, "Create linked sub-tasks" as it works
+      today, "Unlink sub-tasks" in its old form, the pair's stay-together-in-one-phase and
+      drag-as-one rules, the dock-drop and filter handling for two sections, and the backend
+      linking service, routes, schema and stored pairing data. The migration unlinks every
+      existing pair into two independent tasks, each keeping its own copy of the sub-tasks and
+      its own status; there is no upgrade path for the old pairing (pre-1.0)
+- [x] Create linked sub-task: any top-level task has a "Link sub-tasks..." action in its card
+      menu and in its task sheet (the two must match). It opens a linking menu rather than
+      creating a duplicate
+- [x] Linking menu: lists the other top-level tasks on the same board, searchable by title, each
+      row showing its title, phase, owner and sub-task count. The board is the project for a
+      project task, My board for a personal-board task and the backlog for a backlog task. Tasks
+      already linked to this one are not offered. Sub-tasks and tasks of other boards are not
+      listed
+- [x] Link semantics: linked tasks stay separate cards, in any phase, with their own title,
+      owner, status, tags and reminder, and move independently. They share one sub-task list:
+      adding, renaming, reordering or deleting a sub-task in one does the same in the other, and
+      each task ticks its own status per sub-task. A card shows a small link badge; hovering or
+      clicking it names the linked task and opens it. A task is linked to at most one other task
+- [x] Existing sub-tasks: when the chosen task has no sub-tasks, or neither has any, the link is
+      made at once. When the chosen task already has sub-tasks (and this one does), a prompt
+      offers **Merge**, **Overwrite** or **Cancel**. Merge combines both lists into one shared
+      list, this task's sub-tasks first and then the chosen task's in their order. Overwrite
+      deletes the chosen task's own sub-tasks and replaces them with this task's. Cancel changes
+      nothing. The prompt previews both lists by title and the shared list each choice would
+      leave (Merge or Overwrite, switchable), with the sub-tasks Overwrite deletes struck through. Statuses shown on greyed-out,
+      read-only toggles. The chosen task is the destination: after Merge or Overwrite every
+      sub-task on it is open (To do), while this task keeps the statuses of its own sub-tasks and
+      receives the chosen task's as open copies If only the chosen task has sub-tasks, this task takes them with no prompt
+- [x] Unlink: "Unlink sub-tasks" in the card menu and the task sheet (again matching) splits the
+      pair, each task keeping its own copy of the list with its own status. Deleting or moving one
+      task off the board unlinks it first; the other keeps its sub-tasks
+- [x] Wherever tasks appear: filters judge each task on its own card, progress counts each task
+      and sub-task once as today, promoting a sub-task of a linked task stays blocked until it is
+      unlinked, and sub-task reordering (Phase 6.45) follows the shared list on both cards
+- [x] Undo and audit: linking (with a merge or overwrite), unlinking and each shared edit are one
+      undoable batch, with activity entries naming both tasks
+- [x] Tests: the old pairing code, routes and UI gone and the migration unlinking existing pairs
+      with their sub-tasks and status; the linking menu's scope per board, search and exclusion of
+      already linked tasks; link with no, one-sided and two-sided sub-tasks; Merge order,
+      Overwrite and Cancel; mirrored add, rename, reorder and delete with per-task ticks; unlink,
+      delete and move of a linked task; the card menu and sheet matching; and undo of each step.
+      API cases in `backend/tests/linkedSubtasks.test.ts`, rewritten for the new model; the frontend
+      has no component tests, so its pure logic is unit-tested and the menu, dialog, conflict prompt,
+      badge and unlink were checked in the browser on the backlog (Overwrite, roadmap and My board
+      not yet checked by hand)
+
+**Deliverable**: Any task can be linked to another task on the same board from its menu or
+sheet, sharing one sub-task list while staying a separate card, with Merge, Overwrite or Cancel
+when both already have sub-tasks.
+
+---
+
 ### Phase 7: Launch Prep
 
 - [ ] E2E tests (Playwright) against the Docker image
@@ -2361,4 +2420,4 @@ the choice remembered in their browser.
 
 ---
 
-*Last updated: 2026-11-09*
+*Last updated: 2026-11-11*

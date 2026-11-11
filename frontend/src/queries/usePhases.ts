@@ -2,7 +2,7 @@ import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } f
 import type { PhaseCreateInput, PhaseListDTO, PhaseScheduleInput, PhaseUpdateInput, TaskCreateInput, TaskDTO, TaskUpdateInput } from "@powerscape/shared";
 import { errorMessage } from "../api/client";
 import { endpoints, type PhaseWriteResultDTO } from "../api/endpoints";
-import { moveSubtaskInList, moveTaskInList, patchLinked, patchTask, removeTask, reorderPhasesInList } from "../lib/phaseCanvas";
+import { moveSubtaskInList, moveTaskInList, patchTask, removeTask, reorderPhasesInList } from "../lib/phaseCanvas";
 import { useUiStore } from "../stores/uiStore";
 import { projectKeys, useApplyDateChanges } from "./useProjects";
 
@@ -189,40 +189,20 @@ export function usePromoteTask(projectId: number) {
   });
 }
 
-/** Creates linked sub-tasks: a duplicate of a task in the same card (POST /api/tasks/:id/linked-sub-tasks); one undoable batch. */
-export function useLinkSubtasks(projectId: number) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: number) => endpoints.linkSubtasks(id),
-    onSettled: () => invalidateProject(qc, projectId),
-  });
-}
-
-/** Unlinks sub-tasks: splits a linked sub-tasks card into two adjacent cards (POST /api/tasks/:id/unlink); one undoable batch. */
-export function useUnlinkSubtasks(projectId: number) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: number) => endpoints.unlinkSubtasks(id),
-    onSettled: () => invalidateProject(qc, projectId),
-  });
-}
-
 /** The cached-list edit matching a task update, for optimistic UI. */
 function optimisticTaskEdit(taskId: number, input: TaskUpdateInput) {
   return (list: PhaseListDTO): PhaseListDTO => {
     const current = list.tasks.find((t) => t.id === taskId);
     if (!current) return list;
-    const { phaseId, orderIndex, applyToLinked, ...fields } = input;
-    // Reminder edits and the like only touch the task; a dock drop's pin and owner reach both sections.
-    const patch: Partial<TaskDTO> = { ...fields };
-    let next = applyToLinked ? patchLinked(list, taskId, patch) : patchTask(list, taskId, patch);
+    const { phaseId, orderIndex, ...fields } = input;
+    let next = patchTask(list, taskId, { ...fields } as Partial<TaskDTO>);
     // Reopening a sub-task sends a Done parent back to Review.
     if (current.parentId !== null && current.status === "done" && input.status === "todo") {
       const parent = list.tasks.find((t) => t.id === current.parentId);
       if (parent?.status === "done") next = patchTask(next, parent.id, { status: "review" });
     }
     if (current.parentId !== null && orderIndex !== undefined) {
-      // A sub-task only reorders among its siblings (and their mirrors on a linked card).
+      // A sub-task only reorders among its siblings (and their mirrors on a linked task).
       next = moveSubtaskInList(next, taskId, orderIndex);
     } else if (phaseId !== undefined || orderIndex !== undefined) {
       next = moveTaskInList(next, taskId, phaseId ?? current.phaseId, orderIndex ?? Number.MAX_SAFE_INTEGER);

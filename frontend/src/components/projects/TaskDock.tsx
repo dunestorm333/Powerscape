@@ -28,7 +28,7 @@ const TARGETS: Record<Target, TargetSpec> = {
     title: "Pin: take the task over and pin it for you",
     className: "border-rose-500/40 bg-rose-500/10 text-rose-300",
     dataAttr: null,
-    run: (c, task) => c.setPinned(task, true, { linked: true }),
+    run: (c, task) => c.setPinned(task, true),
   },
   backlog: {
     label: "Backlog",
@@ -49,7 +49,7 @@ const TARGETS: Record<Target, TargetSpec> = {
     title: "Delegate: hand the task to someone else",
     className: "border-sky-500/40 bg-sky-500/10 text-sky-300",
     dataAttr: null,
-    run: (c, task) => c.delegate(task, { linked: true }),
+    run: (c, task) => c.delegate(task),
   },
   mine: {
     label: "My board",
@@ -99,8 +99,7 @@ function orderFor(c: CanvasApi): Entry[] {
  * The floating dock at the bottom centre of the focus view, the board and the backlog. Its targets
  * are actions, not quadrants. The same component and config drive every surface: the CanvasApi
  * flags `personal` and `backlog` pick the target order, and each target's drop behaviour lives in
- * one place (`TARGETS`). A drop applies to both sections of a linked sub-tasks card; the card menu
- * is the keyboard route. While the `g` chord's go-to hint is up (`uiStore.goMode`) the dock slides
+ * one place (`TARGETS`). The card menu is the keyboard route. While the `g` chord's go-to hint is up (`uiStore.goMode`) the dock slides
  * off screen to make room for it, and slides back once the hint is gone.
  */
 export function TaskDock() {

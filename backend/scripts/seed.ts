@@ -1,7 +1,7 @@
 /**
  * Fills a database with a realistic sample workspace: eight people, six projects covering every
  * lifecycle status, phases and dependencies, around 200 tasks (with sub-tasks and linked
- * sub-tasks), tags, subscribers, personal boards, the shared backlog, invitations, sessions,
+ * tasks), tags, subscribers, personal boards, the shared backlog, invitations, sessions,
  * notifications and the audit history that comes with writing through the services.
  *
  * The content is deterministic: a fixed seed drives the only random choices (owners are fixed in
@@ -176,7 +176,7 @@ interface TaskSpec {
   start?: number;
   due?: number;
   subtasks?: SubTaskSpec[];
-  /** Links a second section into this card and renames it (a linked sub-tasks card). */
+  /** Adds a second task with this title next to it and links the two (they share the sub-task list). */
   linkAs?: string;
   linkOwner?: PersonKey;
   linkTags?: TagKey[];
@@ -914,20 +914,23 @@ async function build(spec: ProjectSpec): Promise<BuiltProject> {
       await tagTask(admin, id, phase.tags, task.tags ?? []);
 
       if (task.linkAs) {
-        const linked = await linkSubtasks(sql, admin, id);
-        const copyId = linked.task.id;
-        await updateTask(sql, admin, copyId, {
+        // A second, separate task on the same board that shares this task's sub-task list.
+        const second = await createTask(sql, admin, created.id, {
+          phaseId,
           title: task.linkAs,
           ownerId: person(task.linkOwner ?? task.owner).id,
+          reminderAt: status === "done" ? null : `${day(due)}T09:00`,
         });
-        await tagTask(admin, copyId, phase.tags, task.linkTags ?? []);
-        // A card linked to a finished task is finished too: the second section has its own
-        // sub-tasks, so close those first (the service refuses to complete a parent before them).
+        const secondId = second.task.id;
+        await tagTask(admin, secondId, phase.tags, task.linkTags ?? []);
+        await linkSubtasks(sql, admin, id, { targetId: secondId });
+        // The second task has its own status per sub-task: close them if this task is finished
+        // (the service refuses to complete a parent before them).
         if (status === "done") {
           const copies = await sql<{ id: number }[]>`
-            SELECT id FROM tasks WHERE parent_id = ${copyId} AND status <> 'done' ORDER BY order_index, id`;
+            SELECT id FROM tasks WHERE parent_id = ${secondId} AND status <> 'done' ORDER BY order_index, id`;
           for (const sub of copies) await updateTask(sql, admin, sub.id, { status: "done" });
-          await updateTask(sql, admin, copyId, { status: "done" });
+          await updateTask(sql, admin, secondId, { status: "done" });
         }
       }
     }

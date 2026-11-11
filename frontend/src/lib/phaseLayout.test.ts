@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { cardsOf, taskIndexOfCard } from "./phaseCanvas";
 import { toFullIndex } from "./kanbanFilters";
 import {
   LAYOUT_KEY,
@@ -81,17 +80,7 @@ describe("segmented control keys", () => {
 });
 
 describe("card order and drop slots", () => {
-  const ids = (n: number) => Array.from({ length: n }, (_, i) => ({ id: i + 1, linkedId: null }));
-
-  it("lays cards out left to right in the phase's task order, a linked pair as one card", () => {
-    const tasks = [
-      { id: 1, linkedId: null },
-      { id: 2, linkedId: 7 },
-      { id: 3, linkedId: null },
-      { id: 4, linkedId: 7 },
-    ];
-    expect(cardsOf(tasks).map((c) => c.tasks.map((t) => t.id))).toEqual([[1], [2, 4], [3]]);
-  });
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => ({ id: i + 1 }));
 
   // Three cards 100 wide / 50 tall: left to right at x = 0, 110, 220; stacked at y = 0, 60, 120.
   const strip: Rect[] = [0, 110, 220].map((left) => ({ left, top: 0, width: 100, height: 50 }));
@@ -122,7 +111,6 @@ describe("card order and drop slots", () => {
     expect(full(120)).toBe(2); // before card 3
     expect(full(260)).toBe(4); // before card 5
     expect(full(900)).toBe(5); // after the last one
-    expect(taskIndexOfCard(cardsOf(all), full(900))).toBe(5);
   });
 
   it("takes the phase slot from Y midpoints in Vertical and X midpoints in Horizontal", () => {

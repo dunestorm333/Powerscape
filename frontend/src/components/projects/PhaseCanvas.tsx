@@ -9,11 +9,12 @@ import { crossFade, pageIn, pageOut } from "../../lib/animations";
 import { usePhaseShift, type ShiftOutcome } from "../../hooks/usePhaseShift";
 import { splitHidden, toFullIndex, type KanbanFilterState } from "../../lib/kanbanFilters";
 import { celebrate } from "../../lib/confetti";
-import { cardsOf, completesPhase, datedPhases, type Card, defaultOwnerId, moveIdTo, ownerOptions, subtaskPosition, subtasksByParent, taskIndexOfCard, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
+import { completesPhase, datedPhases, defaultOwnerId, moveIdTo, ownerOptions, subtaskPosition, subtasksByParent, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
 import { chainTargets, previewDependencyAdd } from "../../lib/phaseDependencies";
 import { readLayoutMode, resolveLayout, useWindowShape, writeLayoutMode, type LayoutMode, type PhaseLayout } from "../../lib/phaseLayout";
 import type { ScheduleSaveInput } from "../../lib/phaseSchedule";
 import { useIsMobile } from "../../lib/responsive";
+import { useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../../queries/useAuth";
 import { browserStorage } from "../../lib/expandedProjects";
 import { readSheetWidth, writeSheetWidth } from "../../lib/sheetWidth";
@@ -29,9 +30,8 @@ import {
   useDeletePhase,
   useDeleteTask,
   useDuplicateTask,
+  invalidateProject,
   usePromoteTask,
-  useLinkSubtasks,
-  useUnlinkSubtasks,
   usePhaseList,
   useProjectSubscribers,
   useRemovePhaseDependency,
@@ -54,6 +54,7 @@ const ACTION_CLASS =
   PILL_ITEM + " text-zinc-500 hover:text-zinc-200 aria-pressed:bg-zinc-800 aria-pressed:text-zinc-100";
 import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
+import { LinkSubtasksDialog } from "./LinkSubtasksDialog";
 import { TaskDock } from "./TaskDock";
 import { TaskSheet } from "./TaskSheet";
 import { centreOf, ChainDrag, ChainLinks, idUnder, type ChainTargeting } from "./chain";
@@ -128,8 +129,7 @@ export function PhaseCanvas({
   const deleteTask = useDeleteTask(projectId);
   const duplicateTask = useDuplicateTask(projectId);
   const promote = usePromoteTask(projectId);
-  const link = useLinkSubtasks(projectId);
-  const unlink = useUnlinkSubtasks(projectId);
+  const qc = useQueryClient();
   const createPhase = useCreatePhase(projectId);
   const updatePhase = useUpdatePhase(projectId);
   const reorderPhases = useReorderPhases(projectId);
@@ -143,8 +143,8 @@ export function PhaseCanvas({
 
   const [drag, setDrag] = useState<DragItem | null>(null);
   const [drop, setDrop] = useState<DropTarget>(null);
-  // The task being delegated; `linked` when it was dropped on the dock, which delegates both sections of a linked sub-tasks card.
-  const [delegating, setDelegating] = useState<{ task: TaskDTO; linked: boolean } | null>(null);
+  const [delegating, setDelegating] = useState<TaskDTO | null>(null);
+  const [linking, setLinking] = useState<TaskDTO | null>(null);
   const [boarding, setBoarding] = useState<TaskDTO | null>(null);
   const [backlogging, setBacklogging] = useState<TaskDTO | null>(null);
   /** The Schedule dialog: closed, or open on a phase (null: the first phase). */
@@ -170,12 +170,12 @@ export function PhaseCanvas({
   const canEdit = !isMobile && project.myRole !== "viewer" && project.status !== "archived";
   const phases = useMemo(() => list?.phases ?? [], [list]);
   const tasks = useMemo(() => list?.tasks ?? [], [list]);
-  // Each phase's top-level tasks as cards: a linked sub-tasks card holds two tasks and moves as one.
-  const groups = useMemo(() => new Map([...tasksByPhase(phases, tasks)].map(([phaseId, list]) => [phaseId, cardsOf(list)])), [phases, tasks]);
-  // The filters hide cards (with their sub-tasks) when no section matches; phases stay and count what is hidden.
+  // Each phase's top-level tasks, one card each (a linked task is still its own card).
+  const groups = useMemo(() => tasksByPhase(phases, tasks), [phases, tasks]);
+  // The filters hide cards (with their sub-tasks) that don't match; phases stay and count what is hidden.
   const subtaskMap = useMemo(() => subtasksByParent(tasks), [tasks]);
   const shown = useMemo(() => {
-    const visible = new Map<number, Card[]>();
+    const visible = new Map<number, TaskDTO[]>();
     const hidden = new Map<number, number>();
     for (const [phaseId, list] of groups) {
       const split = splitHidden(list, filters, subtaskMap);
@@ -384,41 +384,37 @@ export function PhaseCanvas({
     },
     cardPosition: (task) => {
       const cards = shown.visible.get(task.phaseId) ?? [];
-      return { index: cards.findIndex((card) => card.tasks.some((t) => t.id === task.id)), count: cards.length };
+      return { index: cards.findIndex((t) => t.id === task.id), count: cards.length };
     },
     moveSubtask: (task, index) => {
       if (task.parentId === null || subtaskPosition(tasks, task).index === index) return;
       patch(task, { orderIndex: index }, null);
     },
     moveTask: (task, phaseId, index) => {
-      // `index` counts the cards on screen; with filters on, translate it to the full card order,
-      // then to the API's index among the phase's tasks (a linked sub-tasks card holds two).
-      const mine = (card: Card) => card.tasks.some((t) => t.id === task.id);
+      // `index` counts the cards on screen; with filters on, translate it to the full card order
+      // (the API's `orderIndex` among the phase's other tasks).
+      const mine = (t: TaskDTO) => t.id === task.id;
       const all = groups.get(phaseId) ?? [];
-      const siblings = all.filter((card) => !mine(card));
-      const visibleSiblings = (shown.visible.get(phaseId) ?? []).filter((card) => !mine(card));
-      const atCard = toFullIndex(siblings, visibleSiblings, index);
-      const at = taskIndexOfCard(siblings, atCard);
+      const siblings = all.filter((t) => !mine(t));
+      const visibleSiblings = (shown.visible.get(phaseId) ?? []).filter((t) => !mine(t));
+      const at = toFullIndex(siblings, visibleSiblings, index);
       if (phaseId === task.phaseId) {
-        if (all.findIndex(mine) === atCard) return;
+        if (all.findIndex(mine) === at) return;
         patch(task, { orderIndex: at }, null);
       } else {
         patch(task, { phaseId, orderIndex: at }, `Moved “${task.title}” to ${phaseName(phaseId)}`);
       }
     },
-    setPinned: (task, pinned, opts) => {
-      const both = opts?.linked === true && task.linkedId !== null;
-      const linkedInput = both ? { applyToLinked: true } : {};
-      const also = both ? " and its linked task" : "";
+    setPinned: (task, pinned) => {
       if (pinned) {
         // Pin always takes the task over, so it isn't a no-op for a task pinned for someone else.
-        patch(task, { isPinned: true, ownerId: me.id, ...linkedInput }, `Pinned “${task.title}”${also}`);
+        patch(task, { isPinned: true, ownerId: me.id }, `Pinned “${task.title}”`);
       } else {
-        if (!task.isPinned && !(both && task.linkedId !== null)) return;
-        patch(task, { isPinned: false, ...linkedInput }, `Unpinned “${task.title}”${also}`);
+        if (!task.isPinned) return;
+        patch(task, { isPinned: false }, `Unpinned “${task.title}”`);
       }
     },
-    delegate: (task, opts) => setDelegating({ task, linked: opts?.linked === true && task.linkedId !== null }),
+    delegate: (task) => setDelegating(task),
     moveToBacklog: (task) => setBacklogging(task),
     eliminate: (task, opts) => {
       const children = tasks.filter((t) => t.parentId === task.id).length;
@@ -451,16 +447,13 @@ export function PhaseCanvas({
         onSuccess: (result) => writeToast(`“${task.title}” promoted to a task`, result),
         onError: fail,
       }),
-    linkSubtasks: (task) =>
-      link.mutate(task.id, {
-        onSuccess: (result) => writeToast(`Linked sub-tasks created for “${task.title}”`, result),
-        onError: fail,
-      }),
+    linkSubtasks: setLinking,
     unlinkSubtasks: (task) =>
-      unlink.mutate(task.id, {
-        onSuccess: (result) => writeToast(`Unlinked sub-tasks of “${task.title}”`, result),
-        onError: fail,
-      }),
+      endpoints
+        .unlinkSubtasks(task.id)
+        .then((result) => writeToast(`Unlinked sub-tasks of “${task.title}” and “${result.partner.title}”`, result))
+        .catch(fail)
+        .finally(() => void invalidateProject(qc, projectId)),
     moveToBoard: setBoarding,
     moveToRoadmap: setRoadmapping,
     deleteTask: (task, opts) => {
@@ -641,7 +634,7 @@ export function PhaseCanvas({
                       <PhaseLane
                         key={phase.id}
                         phase={phase}
-                        cards={shown.visible.get(phase.id) ?? []}
+                        tasks={shown.visible.get(phase.id) ?? []}
                         position={{ index: i, count: phases.length }}
                         phaseDropEdge={edge}
                       />
@@ -704,16 +697,19 @@ export function PhaseCanvas({
       )}
       {shift.dialog}
       <DelegateDialog
-        task={delegating?.task ?? null}
+        task={delegating}
         onClose={() => setDelegating(null)}
         onConfirm={(task, ownerId) => {
-          const both = delegating?.linked === true;
           setDelegating(null);
-          patch(
-            task,
-            { ownerId, ...(both ? { applyToLinked: true } : {}) },
-            `Delegated “${task.title}”${both ? " and its linked task" : ""} to ${names.get(ownerId) ?? "them"}`,
-          );
+          patch(task, { ownerId }, `Delegated “${task.title}” to ${names.get(ownerId) ?? "them"}`);
+        }}
+      />
+      <LinkSubtasksDialog
+        task={linking}
+        onClose={() => setLinking(null)}
+        onLinked={(task, partner, result) => {
+          writeToast(`Linked sub-tasks of “${task.title}” and “${partner.title}”`, result);
+          void invalidateProject(qc, projectId);
         }}
       />
       <DeletePhaseDialog

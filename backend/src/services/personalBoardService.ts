@@ -13,7 +13,7 @@ import { beginPhaseWrite, completePhaseWrite, requireUnblocked } from "./phaseSc
 import { PERSONAL_PHASE_START, getPhaseRow, getTaskRow, taskDTO, type TaskRow } from "./phaseService.js";
 import { getProjectRow, toProjectDTO } from "./projectService.js";
 import { auditTaskSubscribersRemoved } from "./subscriberService.js";
-import { applySiblingOrder, leaveLinked, ownerOk, planOrder, saveTask, linkedPartner } from "./taskCore.js";
+import { applySiblingOrder, leaveLinked, ownerOk, planOrder, saveTask } from "./taskCore.js";
 
 /** Dates of a personal project: so wide they never constrain or show anything. Its phases have no dates. */
 export const PERSONAL_START = "2000-01-01";
@@ -75,28 +75,24 @@ export async function moveToBoard(db: DB, user: UserRow, taskId: number, input: 
     }
     const batchId = randomUUID();
     const w = await beginPhaseWrite(tx, user.id, batchId, before.project_id);
-    // A linked sub-tasks card moves whole, both sections together; a sub-task just loses its mirror.
-    const partner = await linkedPartner(tx, before);
-    const unlinked = partner ? new Set<number>() : await leaveLinked(tx, user.id, batchId, before);
-    const cards: TaskRow[] = [];
-    for (const id of [taskId, ...(partner ? [partner.id] : [])]) cards.push(await getTaskRow(tx, id));
+    // Leaving the board ends the link; the partner keeps its own copy of the sub-tasks.
+    const unlinked = await leaveLinked(tx, user.id, batchId, before);
+    const card = await getTaskRow(tx, taskId);
     const { at } = await planOrder(tx, phaseId, null, undefined);
-    for (const [i, card] of cards.entries()) {
-      const children = await tx<TaskRow[]>`SELECT * FROM tasks WHERE parent_id = ${card.id} ORDER BY order_index, id`;
-      for (const row of [card, ...children]) {
-        await auditTaskSubscribersRemoved(tx, user.id, batchId, row);
-        await tx`DELETE FROM task_subscribers WHERE task_id = ${row.id}`;
-      }
-      await saveTask(tx, user.id, batchId, card, {
-        project_id: boardId,
-        phase_id: phaseId,
-        parent_id: null,
-        order_index: at + i,
-        owner_id: user.id,
-      });
-      for (const child of children) {
-        await saveTask(tx, user.id, batchId, child, { project_id: boardId, phase_id: phaseId, owner_id: user.id });
-      }
+    const children = await tx<TaskRow[]>`SELECT * FROM tasks WHERE parent_id = ${card.id} ORDER BY order_index, id`;
+    for (const row of [card, ...children]) {
+      await auditTaskSubscribersRemoved(tx, user.id, batchId, row);
+      await tx`DELETE FROM task_subscribers WHERE task_id = ${row.id}`;
+    }
+    await saveTask(tx, user.id, batchId, card, {
+      project_id: boardId,
+      phase_id: phaseId,
+      parent_id: null,
+      order_index: at,
+      owner_id: user.id,
+    });
+    for (const child of children) {
+      await saveTask(tx, user.id, batchId, child, { project_id: boardId, phase_id: phaseId, owner_id: user.id });
     }
     // Close the gap it left behind, then let the source phase unblock its successors.
     await applySiblingOrder(tx, user.id, batchId, (await planOrder(tx, before.phase_id, null, undefined, before.parent_id)).moves);
@@ -130,32 +126,29 @@ export async function moveToRoadmap(db: DB, user: UserRow, taskId: number, input
     if (fromBoard || first.owner_id === null) await ownerOk(tx, data.projectId, user.id);
     const batchId = randomUUID();
     const w = await beginPhaseWrite(tx, user.id, batchId, data.projectId);
-    // A linked sub-tasks card moves whole, both sections together.
-    const partner = await linkedPartner(tx, first);
-    const cards: TaskRow[] = [];
-    const kids: TaskRow[][] = [];
-    for (const id of [taskId, ...(partner ? [partner.id] : [])]) {
-      const card = await getTaskRow(tx, id);
-      cards.push(card);
-      kids.push(await tx<TaskRow[]>`SELECT * FROM tasks WHERE parent_id = ${card.id} ORDER BY order_index, id`);
-    }
+    // Leaving the board ends the link; the partner keeps its own copy of the sub-tasks.
+    const unlinked = await leaveLinked(tx, user.id, batchId, first);
+    const card = await getTaskRow(tx, taskId);
+    const kids = await tx<TaskRow[]>`SELECT * FROM tasks WHERE parent_id = ${card.id} ORDER BY order_index, id`;
     // To-do gate, as when creating a task in a blocked phase.
-    if (cards.some((c, i) => c.status !== "todo" || kids[i]!.some((k) => k.status !== "todo"))) await requireUnblocked(tx, phase);
+    if (card.status !== "todo" || kids.some((k) => k.status !== "todo")) await requireUnblocked(tx, phase);
     const { at } = await planOrder(tx, phase.id, null, undefined);
     // The reminder (if any) comes along unchanged.
-    for (const [i, card] of cards.entries()) {
-      const owner = card.owner_id === null ? { owner_id: user.id } : {};
-      await saveTask(tx, user.id, batchId, card, { project_id: data.projectId, phase_id: phase.id, order_index: at + i, ...owner });
-      for (const child of kids[i]!) {
-        await saveTask(tx, user.id, batchId, child, {
-          project_id: data.projectId,
-          phase_id: phase.id,
-          ...(child.owner_id === null ? { owner_id: user.id } : {}),
-        });
-      }
+    await saveTask(tx, user.id, batchId, card, {
+      project_id: data.projectId,
+      phase_id: phase.id,
+      order_index: at,
+      ...(card.owner_id === null ? { owner_id: user.id } : {}),
+    });
+    for (const child of kids) {
+      await saveTask(tx, user.id, batchId, child, {
+        project_id: data.projectId,
+        phase_id: phase.id,
+        ...(child.owner_id === null ? { owner_id: user.id } : {}),
+      });
     }
     await applySiblingOrder(tx, user.id, batchId, (await planOrder(tx, first.phase_id, null, undefined)).moves);
-    await completePhaseWrite(w, { touched: [phase.id, first.phase_id] });
+    await completePhaseWrite(w, { touched: [phase.id, first.phase_id, ...unlinked] });
     return { ...(await taskDTO(tx, taskId)), batchId };
   });
 }

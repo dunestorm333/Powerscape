@@ -84,11 +84,9 @@ export interface TaskDTO {
   /** Ids of the task's tags (§Phase 4); resolve names and colours from GET /api/tags. */
   tagIds: number[];
   /**
-   * Linked sub-tasks card: the id shared by the two tasks drawn in one card (and moved together); null for
-   * an ordinary task. At most two tasks share one.
+   * The top-level task this one shares its sub-task list with (set on both tasks of a link, which
+   * stay separate cards on the same board); null when not linked. Always null for sub-tasks.
    */
-  linkedId: number | null;
-  /** The other task of the linked sub-tasks card; null when not linked. The lower orderIndex is drawn on top. */
   linkedWithId: number | null;
   createdAt: string;
   updatedAt: string;
@@ -302,4 +300,36 @@ export interface UndoResultDTO {
 export interface ApiErrorDTO {
   error: string;
   details?: unknown;
+  /** A machine-readable code for errors the UI reacts to, e.g. "SUBTASKS_CONFLICT". */
+  code?: string;
+}
+
+/** How two sub-task lists are combined when linking tasks that both have sub-tasks. */
+export type LinkSubtasksMode = "merge" | "overwrite";
+
+/** Details of the 409 "SUBTASKS_CONFLICT" error: both tasks have sub-tasks and no mode was given. */
+export interface SubtasksConflictDetails {
+  subtaskCount: number;
+  targetSubtaskCount: number;
+  /** This task's sub-tasks in order, so the UI can preview what Merge or Overwrite does. */
+  subtasks: SubtaskPreview[];
+  /** The target's sub-tasks in order. */
+  targetSubtasks: SubtaskPreview[];
+}
+
+/** A sub-task as shown in the link prompt's preview: its title and current status. */
+export interface SubtaskPreview {
+  title: string;
+  status: TaskStatus;
+}
+
+/** A task that can be linked to another: a top-level task on the same board, not linked yet. */
+export interface LinkCandidateDTO {
+  id: number;
+  title: string;
+  phaseId: number;
+  phaseName: string;
+  ownerId: number | null;
+  ownerName: string | null;
+  subtaskCount: number;
 }

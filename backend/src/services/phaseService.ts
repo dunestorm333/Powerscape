@@ -65,9 +65,9 @@ export interface TaskRow {
   reminder_at: string | null;
   /** The reminder_at value that already notified the owner; a different reminder arms it again. */
   reminder_sent_for: string | null;
-  /** Shared by the two tasks of a linked sub-tasks card; null for an ordinary task. */
-  linked_id: number | null;
-  /** The mirrored sub-task in the other section of linked sub-tasks (sub-tasks of linked tasks only). */
+  /** The task this one shares its sub-task list with (set on both tasks of a link); null when not linked. */
+  linked_with_id: number | null;
+  /** The mirrored sub-task in the linked partner's list (sub-tasks of linked tasks only). */
   twin_id: number | null;
   completed_at: string | null;
   created_at: string;
@@ -87,7 +87,7 @@ export const TASK_COLUMNS = [
   "is_pinned",
   "reminder_at",
   "reminder_sent_for",
-  "linked_id",
+  "linked_with_id",
   "twin_id",
   "completed_at",
   "created_at",
@@ -177,27 +177,12 @@ export async function loadTaskTagIds(db: DB, taskIds: readonly number[]): Promis
   return byTask;
 }
 
-/** The other task of each linked sub-tasks card among `rows` (task id -> partner id). */
-export async function loadLinkedPartners(db: DB, rows: readonly Pick<TaskRow, "id" | "linked_id">[]): Promise<Map<number, number>> {
-  const linkedIds = [...new Set(rows.map((r) => r.linked_id).filter((g): g is number => g !== null && g !== undefined))];
-  const partners = new Map<number, number>();
-  if (linkedIds.length === 0) return partners;
-  const members = await db<{ id: number; linked_id: number }[]>`
-    SELECT id, linked_id FROM tasks WHERE parent_id IS NULL AND linked_id = ANY(${linkedIds}::int[]) ORDER BY id`;
-  for (const a of members) {
-    const other = members.find((b) => b.linked_id === a.linked_id && b.id !== a.id);
-    if (other) partners.set(a.id, other.id);
-  }
-  return partners;
-}
-
-/** DTOs for many tasks with their tags, linked partners and backlog placement batch-loaded. */
+/** DTOs for many tasks with their tags and backlog placement batch-loaded. */
 export async function toTaskDTOs(db: DB, rows: readonly TaskRow[]): Promise<TaskDTO[]> {
   const tags = await loadTaskTagIds(db, rows.map((r) => r.id));
-  const partners = await loadLinkedPartners(db, rows);
   const backlog = await backlogProjects(db, rows.map((r) => r.project_id));
   const now = workspaceNow();
-  return rows.map((r) => toTaskDTO(r, tags.get(r.id) ?? [], now, partners.get(r.id) ?? null, backlog.has(r.project_id)));
+  return rows.map((r) => toTaskDTO(r, tags.get(r.id) ?? [], now, backlog.has(r.project_id)));
 }
 
 /** The DTO of one task, as it is now. */
@@ -217,7 +202,6 @@ export function toTaskDTO(
   row: TaskRow,
   tagIds: number[],
   now: string = workspaceNow(),
-  linkedPartnerId: number | null = null,
   isBacklog = false,
 ): TaskDTO {
   return {
@@ -237,8 +221,7 @@ export function toTaskDTO(
     isBacklog,
     completedAt: row.completed_at,
     tagIds,
-    linkedId: linkedPartnerId === null ? null : row.linked_id,
-    linkedWithId: linkedPartnerId,
+    linkedWithId: row.parent_id === null ? row.linked_with_id : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

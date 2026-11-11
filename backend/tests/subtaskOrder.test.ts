@@ -99,9 +99,10 @@ describe("reordering sub-tasks", () => {
     expect(await titles(parent.id)).toEqual(["A", "C", "D", "B"]);
   });
 
-  it("reorders the mirrored list of a linked card in both sections, as one undo step", async () => {
+  it("reorders the shared list of linked tasks on both, as one undo step", async () => {
     const { parent, subs } = await family();
-    const copy = ((await (await req("POST", `/api/tasks/${parent.id}/linked-sub-tasks`)).json()) as TaskResultDTO).task;
+    const copy = (await mk({ title: "Partner" })) as TaskDTO;
+    expect((await req("POST", `/api/tasks/${parent.id}/link-subtasks`, { targetId: copy.id })).statusCode).toBe(200);
     expect(await titles(copy.id)).toEqual(["A", "B", "C", "D"]);
     const { batchId } = await move(subs[3]!.id, 0);
     expect(await titles(parent.id)).toEqual(["D", "A", "B", "C"]);

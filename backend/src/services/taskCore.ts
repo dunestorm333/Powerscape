@@ -21,15 +21,14 @@ export async function insertAuditedTask(db: DB, userId: number, batchId: string,
   return created;
 }
 
-/** The other top-level task of a linked sub-tasks card, if any. */
-export async function linkedPartner(db: DB, task: Pick<TaskRow, "id" | "linked_id" | "parent_id">): Promise<TaskRow | undefined> {
-  if (task.linked_id === null || task.parent_id !== null) return undefined;
-  const [partner] = await db<TaskRow[]>`
-    SELECT * FROM tasks WHERE linked_id = ${task.linked_id} AND id <> ${task.id} AND parent_id IS NULL`;
+/** The top-level task this one is linked to (sharing a sub-task list), if any. */
+export async function linkedPartner(db: DB, task: Pick<TaskRow, "linked_with_id" | "parent_id">): Promise<TaskRow | undefined> {
+  if (task.linked_with_id === null || task.parent_id !== null) return undefined;
+  const [partner] = await db<TaskRow[]>`SELECT * FROM tasks WHERE id = ${task.linked_with_id}`;
   return partner;
 }
 
-/** A sub-task's mirror in the other section of linked sub-tasks, if it has one. */
+/** A sub-task's mirror in the linked partner's list, if it has one. */
 export async function twinOf(db: DB, task: Pick<TaskRow, "twin_id">): Promise<TaskRow | undefined> {
   if (task.twin_id === null) return undefined;
   const [twin] = await db<TaskRow[]>`SELECT * FROM tasks WHERE id = ${task.twin_id}`;
@@ -37,26 +36,20 @@ export async function twinOf(db: DB, task: Pick<TaskRow, "twin_id">): Promise<Ta
 }
 
 /**
- * Ends a task's linked sub-tasks card inside the caller's audit batch: both tasks lose their linked id and
- * their sub-tasks lose their mirrors, so each is an ordinary card with ordinary sub-tasks. Used by
- * Unlink sub-tasks, and when one section is deleted or moved away. A sub-task given as `task` just loses
- * its mirror. Returns the phases whose tasks changed.
+ * Ends a task's link inside the caller's audit batch: both tasks lose `linked_with_id` and their
+ * sub-tasks lose their mirrors, so each keeps its own copy of the list with its own statuses. Used
+ * by Unlink, and when a linked task is deleted or moved off its board. Does nothing for a task that
+ * isn't linked. Returns the phases whose tasks changed.
  */
 export async function leaveLinked(db: DB, userId: number, batchId: string, task: TaskRow): Promise<Set<number>> {
   const touched = new Set<number>();
-  if (task.parent_id !== null) {
-    const twin = await twinOf(db, task);
-    if (twin) await saveTask(db, userId, batchId, twin, { twin_id: null });
-    if (task.twin_id !== null) await saveTask(db, userId, batchId, await getTaskRow(db, task.id), { twin_id: null });
-    return touched;
-  }
-  if (task.linked_id === null) return touched;
+  if (task.parent_id !== null || task.linked_with_id === null) return touched;
   const partner = await linkedPartner(db, task);
   for (const card of partner ? [task, partner] : [task]) {
     touched.add(card.phase_id);
     const kids = await db<TaskRow[]>`SELECT * FROM tasks WHERE parent_id = ${card.id} AND twin_id IS NOT NULL ORDER BY id`;
     for (const kid of kids) await saveTask(db, userId, batchId, kid, { twin_id: null });
-    await saveTask(db, userId, batchId, await getTaskRow(db, card.id), { linked_id: null });
+    await saveTask(db, userId, batchId, await getTaskRow(db, card.id), { linked_with_id: null });
   }
   return touched;
 }
@@ -64,9 +57,7 @@ export async function leaveLinked(db: DB, userId: number, batchId: string, task:
 /**
  * Where `movingId` lands among its siblings (append when `index` is omitted), and the sibling
  * updates that keep order_index contiguous. Siblings are the phase's top-level tasks, or the
- * sub-tasks of one parent when `parentId` is given. `partnerId` is the other half of a linked sub-tasks
- * card that moves with it: both are lifted out and land side by side (`movingId` first), and an
- * index that would split someone else's linked sub-tasks card is moved to after it.
+ * sub-tasks of one parent when `parentId` is given.
  *
  * The siblings are locked (FOR UPDATE), so two reorders of the same list run one after the other.
  */
@@ -76,23 +67,17 @@ export async function planOrder(
   movingId: number | null,
   index: number | undefined,
   parentId: number | null = null,
-  partnerId: number | null = null,
 ) {
-  const excluded = [movingId, partnerId].filter((id): id is number => id !== null);
-  const siblings = await db<{ id: number; order_index: number; linked_id: number | null }[]>`
-    SELECT id, order_index, linked_id FROM tasks
+  const siblings = await db<{ id: number; order_index: number }[]>`
+    SELECT id, order_index FROM tasks
     WHERE phase_id = ${phaseId} AND parent_id IS NOT DISTINCT FROM ${parentId}::int
-      AND NOT (id = ANY(${excluded}::int[]))
+      AND id IS DISTINCT FROM ${movingId}::int
     ORDER BY order_index, id
     FOR UPDATE`;
-  let at = Math.min(index ?? siblings.length, siblings.length);
-  const before = siblings[at - 1];
-  const after = siblings[at];
-  if (parentId === null && before && after && before.linked_id !== null && before.linked_id === after.linked_id) at++;
-  const width = movingId === null ? 0 : partnerId === null ? 1 : 2;
+  const at = Math.min(index ?? siblings.length, siblings.length);
   const moves = new Map<number, number>();
   siblings.forEach((s, i) => {
-    const position = i >= at && width ? i + width : i;
+    const position = i >= at && movingId !== null ? i + 1 : i;
     if (s.order_index !== position) moves.set(s.id, position);
   });
   return { at, moves };

@@ -155,23 +155,24 @@ describe("POST /api/tasks/:id/promote", () => {
     expect((res.json() as { error: string }).error).toBe("Only a sub-task can be promoted");
   });
 
-  it("refuses a mirrored sub-task of a linked sub-tasks card, and works after the card is unlinked", async () => {
+  it("refuses a sub-task shared with a linked task, and works after the tasks are unlinked", async () => {
     const topTask = await mk({ title: "Top" });
     const a = await mk({ title: "A", parentId: topTask.id });
     await mk({ title: "B", parentId: topTask.id });
-    await req("POST", `/api/tasks/${topTask.id}/linked-sub-tasks`);
+    const other = await mk({ title: "Other" });
+    expect((await req("POST", `/api/tasks/${topTask.id}/link-subtasks`, { targetId: other.id })).statusCode).toBe(200);
     // A (and its mirror) are un-promotable now.
     const res = await promote(a.id);
     expect(res.statusCode).toBe(400);
-    expect((res.json() as { error: string }).error).toContain("linked sub-tasks card");
+    expect((res.json() as { error: string }).error).toContain("linked task");
     expect((res.json() as { error: string }).error).toContain("Unlink sub-tasks");
     const twinId = await value(ctx.db.unsafe("SELECT twin_id FROM tasks WHERE id = $1", [a.id])) as number;
     const mirror = (await all()).find((t) => t.id === twinId)!;
     expect((await promote(mirror.id)).statusCode).toBe(400);
-    // Once the card is unlinked, promoting works: A lands after its former parent.
-    await req("POST", `/api/tasks/${topTask.id}/unlink`);
+    // Once the tasks are unlinked, promoting works: A lands after its former parent.
+    await req("POST", `/api/tasks/${topTask.id}/unlink-subtasks`);
     expect((await promote(a.id)).statusCode).toBe(200);
-    expect(await names()).toEqual(["Top", "A", "Top (copy)"]);
+    expect(await names()).toEqual(["Top", "A", "Other"]);
   });
 
   it("needs editor access", async () => {

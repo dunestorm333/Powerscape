@@ -13,7 +13,7 @@ import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite } from "./phaseSchedule.js";
 import { PERSONAL_PHASE_START, getTaskRow, loadPhaseList, taskDTO, toTaskDTOs, type TaskRow } from "./phaseService.js";
-import { applySiblingOrder, insertAuditedTask, leaveLinked, linkedPartner, planOrder, saveTask } from "./taskCore.js";
+import { applySiblingOrder, insertAuditedTask, leaveLinked, planOrder, saveTask } from "./taskCore.js";
 
 /** The workspace's hidden backlog project, if it exists yet. */
 export async function backlogProjectId(db: DB): Promise<number | null> {
@@ -88,7 +88,7 @@ export async function createBacklogTask(db: DB, user: UserRow, input: unknown): 
       is_pinned: false,
       reminder_at: null,
       reminder_sent_for: null,
-      linked_id: null,
+      linked_with_id: null,
       twin_id: null,
       completed_at: null,
       created_at: now,
@@ -101,7 +101,7 @@ export async function createBacklogTask(db: DB, user: UserRow, input: unknown): 
 /**
  * Moves any task the caller can edit into the workspace backlog, with its sub-tasks. The owner is
  * kept (the backlog is shared, so nobody is reassigned), and reminders are cleared: backlog tasks
- * have no reminder. A linked sub-tasks card moves whole. One audit batch, so one undo puts it back
+ * have no reminder. A linked task is unlinked first. One audit batch, so one undo puts it back
  * with its reminder and its state.
  */
 export async function moveToBacklog(db: DB, user: UserRow, taskId: number, input: unknown): Promise<TaskDTO & { batchId: string }> {
@@ -114,30 +114,26 @@ export async function moveToBacklog(db: DB, user: UserRow, taskId: number, input
     const phaseId = await backlogPhaseId(tx, projectId);
     const batchId = randomUUID();
     const w = await beginPhaseWrite(tx, user.id, batchId, before.project_id);
-    // A linked sub-tasks card moves whole, both sections together; a sub-task just loses its mirror.
-    const partner = await linkedPartner(tx, before);
-    const unlinked = partner ? new Set<number>() : await leaveLinked(tx, user.id, batchId, before);
-    const cards: TaskRow[] = [];
-    for (const id of [taskId, ...(partner ? [partner.id] : [])]) cards.push(await getTaskRow(tx, id));
+    // Leaving the board ends the link; the partner keeps its own copy of the sub-tasks.
+    const unlinked = await leaveLinked(tx, user.id, batchId, before);
     const { at } = await planOrder(tx, phaseId, null, undefined);
-    for (const [i, card] of cards.entries()) {
-      const children = await tx<TaskRow[]>`SELECT * FROM tasks WHERE parent_id = ${card.id} ORDER BY order_index, id`;
-      await saveTask(tx, user.id, batchId, card, {
+    const card = await getTaskRow(tx, taskId);
+    const children = await tx<TaskRow[]>`SELECT * FROM tasks WHERE parent_id = ${card.id} ORDER BY order_index, id`;
+    await saveTask(tx, user.id, batchId, card, {
+      project_id: projectId,
+      phase_id: phaseId,
+      parent_id: null,
+      order_index: at,
+      reminder_at: null,
+      reminder_sent_for: null,
+    });
+    for (const child of children) {
+      await saveTask(tx, user.id, batchId, child, {
         project_id: projectId,
         phase_id: phaseId,
-        parent_id: null,
-        order_index: at + i,
         reminder_at: null,
         reminder_sent_for: null,
       });
-      for (const child of children) {
-        await saveTask(tx, user.id, batchId, child, {
-          project_id: projectId,
-          phase_id: phaseId,
-          reminder_at: null,
-          reminder_sent_for: null,
-        });
-      }
     }
     await applySiblingOrder(tx, user.id, batchId, (await planOrder(tx, before.phase_id, null, undefined, before.parent_id)).moves);
     await completePhaseWrite(w, { touched: [before.phase_id, ...unlinked] });

@@ -5,6 +5,8 @@ export class ApiError extends Error {
     readonly status: number,
     message: string,
     readonly details?: unknown,
+    /** Machine-readable code of errors the UI reacts to (e.g. "SUBTASKS_CONFLICT"). */
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -22,7 +24,7 @@ export async function api<T>(path: string, options: { method?: string; body?: un
   const data = (await res.json().catch(() => null)) as unknown;
   if (!res.ok) {
     const err = data as ApiErrorDTO | null;
-    throw new ApiError(res.status, err?.error ?? res.statusText, err?.details);
+    throw new ApiError(res.status, err?.error ?? res.statusText, err?.details, err?.code);
   }
   return data as T;
 }
