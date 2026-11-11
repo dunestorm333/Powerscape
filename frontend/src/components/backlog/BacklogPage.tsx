@@ -270,10 +270,7 @@ export function BacklogPage() {
   return (
     <CanvasContext.Provider value={api}>
       <div className="flex h-full min-h-0 flex-col">
-        <header className="shrink-0 border-b border-zinc-800 px-6 py-3">
-          <h1 className="text-lg font-semibold">Backlog</h1>
-          <p className="text-sm text-zinc-400">Unscheduled tasks for the whole workspace. Anyone can pick one up and move it onto the roadmap or their board.</p>
-        </header>
+        <h1 className="sr-only">Shared Backlog</h1>
         {/* The filter row stays above the scrolling grid so it is anchored to the top of the view
             while tasks scroll (the header rule in AGENTS.md). The filters get priority for the width;
             the view's CTA sits at the right as the pill's filled item, like the canvas actions pill. */}

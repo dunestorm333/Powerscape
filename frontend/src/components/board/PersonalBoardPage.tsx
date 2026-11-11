@@ -23,10 +23,7 @@ export function PersonalBoardPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="shrink-0 border-b border-zinc-800 px-6 py-3">
-        <h1 className="text-lg font-semibold">My board</h1>
-        <p className="text-sm text-zinc-400">Your private phases and tasks. Nobody else can see them.</p>
-      </header>
+      <h1 className="sr-only">My board</h1>
       <div className="relative min-h-0 flex-1">
         {project.data ? (
           <PhaseCanvas detail={project.data} personal filters={filters} onFiltersChange={setFilters} />

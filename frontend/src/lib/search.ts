@@ -47,11 +47,11 @@ export const SEARCH_SCOPES: { scope: SearchScope; label: string; key: string }[]
   { scope: "all", label: "All", key: "0" },
   { scope: "roadmap", label: "Roadmap", key: "1" },
   { scope: "board", label: "My board", key: "2" },
-  { scope: "backlog", label: "Backlog", key: "3" },
+  { scope: "backlog", label: "Shared Backlog", key: "3" },
 ];
 
 /**
- * A search opened with Ctrl+F starts in the current view — My board and Backlog on their pages,
+ * A search opened with Ctrl+F starts in the current view — My board and Shared Backlog on their pages,
  * the Roadmap on it and on a project's pages, All elsewhere. `/` starts on All instead (the HUD
  * overrides after focus).
  */
@@ -115,7 +115,7 @@ export function groupResults(r: SearchResultsDTO | undefined): SearchGroup[] {
         group: "tasks",
         id: t.id,
         label: t.title,
-        detail: t.isBacklog ? "Backlog" : t.isPersonal ? "My board" : `${t.projectName} / ${t.phaseName}`,
+        detail: t.isBacklog ? "Shared Backlog" : t.isPersonal ? "My board" : `${t.projectName} / ${t.phaseName}`,
         projectId: t.projectId,
         isPersonal: t.isPersonal,
         isBacklog: t.isBacklog,

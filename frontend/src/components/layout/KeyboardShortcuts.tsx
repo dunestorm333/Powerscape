@@ -23,7 +23,7 @@ interface Destination {
 const DESTINATIONS: Destination[] = [
   { k: "r", label: "Roadmap", icon: GanttChart },
   { k: "b", label: "Board", icon: KanbanSquare },
-  { k: "l", label: "Backlog", icon: Inbox },
+  { k: "l", label: "Shared Backlog", icon: Inbox },
   { k: "t", label: "Team", icon: Users },
   { k: "s", label: "Settings", icon: Settings },
 ];

@@ -71,8 +71,8 @@ describe("search helpers", () => {
 });
 
 describe("search scope", () => {
-  it("lists All, Roadmap, My board and Backlog crumbs", () => {
-    expect(SEARCH_SCOPES.map((s) => s.label)).toEqual(["All", "Roadmap", "My board", "Backlog"]);
+  it("lists All, Roadmap, My board and Shared Backlog crumbs", () => {
+    expect(SEARCH_SCOPES.map((s) => s.label)).toEqual(["All", "Roadmap", "My board", "Shared Backlog"]);
   });
 
   it("starts in the current view", () => {
