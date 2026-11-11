@@ -1203,8 +1203,8 @@ fixed schedule.
 ### Phase 1: Foundation
 
 - [x] Scaffold npm workspaces monorepo (`packages/shared`, `frontend`, `backend`), commit lockfile
-- [ ] CI pipeline: typecheck, lint, test, Docker build *(workflow written without lint; not yet run on GitHub)*
-- [ ] Single-image Dockerfile + docker-compose.yml; `docker compose up` works from day one *(written; image build not yet verified)*
+- [ ] CI pipeline: typecheck, lint, test, Docker build *(the workflow runs typecheck, tests on PGlite and a real Postgres service, the build and a Compose smoke test, but there is still no lint step — no `lint` script or ESLint config exists — and it has not been run on GitHub, since this checkout has no remote)*
+- [ ] Single-image Dockerfile + docker-compose.yml; `docker compose up` works from day one *(the image builds and the stack serves `/api/health`, but `docker compose up --wait` reports the app unhealthy: the healthcheck's `localhost` resolves to `::1` while Fastify binds IPv4, which also fails the CI Docker job. Point the healthcheck at `127.0.0.1`)*
 - [x] SQLite connection, pragmas, migration runner, initial schema
 - [x] Server-side sessions, auth middleware, rate-limited local login
 - [x] Admin bootstrap + invitation flow
@@ -1378,7 +1378,10 @@ shows the dependency while keeping the canvas compact.
       empty canvas or invalid phases leave dependencies unchanged; self, duplicate and cyclic
       targets are refused with the picker's reasons; viewers get no handles; compact links render
       for every dependency, show the waiting lock, and remove via their menu with undo; links are
-      reachable by keyboard; reduced motion skips the animations
+      reachable by keyboard; reduced motion skips the animations *(only the helpers in
+      `frontend/src/lib/chainDependencies.test.ts` — targets, rope, routing and lanes — are covered;
+      there are no component tests (`*.test.tsx`) or an `e2e/` suite, so the drag, cancel/Esc,
+      viewer, compact-link, keyboard and reduced-motion cases are still to be written)*
 
 **Deliverable**: In the project focus view, editors link phases by dragging an animated chain
 from one phase to another, and every phase dependency shows on the canvas as a small link that
@@ -2217,11 +2220,14 @@ layouts offer the same actions.
       current layout lifts away and the next rises into place, with reduced motion falling back to
       a short cross-fade. The leaving subtree keeps its own layout while it fades (a pinned
       context scope, so chains and cards don't morph into the new layout mid-fade), and the
-      dependency chains fade in only after the phases and cards have risen in.
-- [x] Auto: lands on Horizontal when the window is at least as wide as it is tall and on Vertical
+      dependency chains fade in only after the phases and cards have risen in. *(Built in
+      `8557795` and `1edf33e`; it starts at Horizontal rather than Auto — see the findings below.)*
+- [ ] Auto: lands on Horizontal when the window is at least as wide as it is tall and on Vertical
       when it is taller than wide, and follows resize and orientation changes while Auto is
       selected. It measures the window, not the panel, and a locked Horizontal or Vertical is never
-      overridden by a resize.
+      overridden by a resize. *(Implemented the other way round in `c8a5c11`: `resolveLayout` opens
+      Vertical for wide windows and Horizontal for tall ones. The tests assert that reversed rule;
+      `frontend/src/lib/phaseLayout.ts` needs correcting.)*
 - [x] Horizontal: today's layout, unchanged — phases as columns left to right under the date ruler,
       each phase's tasks stacked top to bottom inside its column.
 - [x] Vertical: phases as full-width rows in phase order from the top. Each row keeps its header
@@ -2232,25 +2238,42 @@ layouts offer the same actions.
       below the last row (right of the last column in Horizontal). It is one column-width strip in
     both layouts — 280 px, never the full row width — and slimmer in Vertical (h-12), so it
     reserves no empty band of height there.
-- [ ] Reordering and moving work in both layouts: a dragged phase shows its insertion line above or
+- [x] Reordering and moving work in both layouts: a dragged phase shows its insertion line above or
       below rows (left or right of columns) from the pointer's Y (or X) position, and a dragged task
       lands at the card whose left-to-right midpoint it passes within that phase; the phase menu
       says Move up / Move down in Vertical instead of Move left / Move right. With filters on, the
-      drop still maps back to the full card order.
-- [ ] The rest of the canvas works the same in Vertical: the date ruler stays a horizontal date axis
+      drop still maps back to the full card order. *(Implemented in `8557795`; `taskSlot`,
+      `phaseSlot`, `phaseMoveLabels` and the filtered-order mapping are covered by
+      `phaseLayout.test.ts`.)*
+- [x] The rest of the canvas works the same in Vertical: the date ruler stays a horizontal date axis
       (it is the project's timeline, not the phase list) and clicking a bar, or a notification's
       phase, scrolls its row into view; phase dependency chains (handle, arrows, blocked/waiting
       badges), Schedule and rename dialogs, collapsed sub-tasks, the task sheet beside the canvas
-      and the task dock keep working.
+      and the task dock keep working. *(Implemented in `8557795` and `1edf33e`: `focusPhase` uses
+      `scrollIntoView`, and the chain overlay routes rows with `routeLinkVertical`. Not yet checked
+      by hand in a browser.)*
 - [ ] Read-only views keep the toggle (viewers, archived projects, mobile), even though dragging and
       moving are disabled there; on a phone Auto therefore opens Vertical, and a phase's cards stay a
-      sideways strip that can be scrolled without dragging.
+      sideways strip that can be scrolled without dragging. *(The toggle is rendered for every
+      role — `CanvasActionsMenu` always includes `LayoutToggle` — but because the Auto rule is
+      reversed and the default is Horizontal, a phone in Auto opens Horizontal rather than
+      Vertical. Fix the rule first.)*
 - [ ] Tests: the auto rule (wide → Horizontal, tall → Vertical, resize re-evaluating only in Auto),
       the remembered choice and an invalid stored value falling back to Auto, card order left to
       right matching the phase's task order, task drop slots from X midpoints and phase slots from Y
       midpoints (including with filters), the up/down menu labels, and browser checks of both layouts
       for dragging, dependency chains, ruler focus, add phase and the Auto switch as the window
-      changes shape.
+      changes shape. *(The pure-logic cases are in `phaseLayout.test.ts` and pass, but they assert the
+      reversed auto rule and a Horizontal fallback instead of Auto; there are no browser checks and
+      no Playwright/`e2e/` suite yet.)*
+
+**Findings (2026-11-11).** Reordering and moving in both layouts, and the rest of the canvas in
+Vertical, were built after this phase was written and are now ticked. The control starts at
+Horizontal rather than Auto, and Auto chooses Vertical for wide windows and Horizontal for tall
+ones — the reverse of the rule above — so read-only phone views in Auto get Horizontal, not
+Vertical. The unit tests pass but encode that reversed rule. The two Phase 1 items above are still
+open (lint is missing and the Docker healthcheck fails under `--wait`), Phase 3 escalation is not
+started, and the Phase 3.6 tests cover only the chain helpers. All 295 frontend tests pass locally.
 
 **Deliverable**: Each viewer can show a project's phases as horizontal columns or vertical rows,
 or let the window's shape choose, with every phase and task action working the same in both, and
