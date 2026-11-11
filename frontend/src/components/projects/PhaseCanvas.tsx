@@ -529,9 +529,10 @@ export function PhaseCanvas({
       if (!header) return null;
       const r = header.getBoundingClientRect();
       if (vertical) {
-        // Rows are linked top to bottom: snap to the header's top edge below the handle, the row's bottom edge above it.
+        // Rows are linked top to bottom: snap to the header's top edge below the handle, the row's bottom
+        // edge above it, at the handle's own x so the chain hangs straight down (or up) rather than slanting.
         const rowBottom = header.parentElement?.getBoundingClientRect().bottom ?? r.bottom;
-        return { x: r.left + 28, y: r.top + r.height / 2 >= from.y ? r.top : rowBottom };
+        return { x: from.x, y: r.top + r.height / 2 >= from.y ? r.top : rowBottom };
       }
       return { x: r.left + r.width / 2 >= from.x ? r.left : r.right, y: r.top + 22 };
     },
