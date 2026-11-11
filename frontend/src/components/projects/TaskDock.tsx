@@ -28,7 +28,10 @@ const TARGETS: Record<Target, TargetSpec> = {
     title: "Pin: take the task over and pin it for you",
     className: "border-rose-500/40 bg-rose-500/10 text-rose-300",
     dataAttr: null,
-    run: (c, task) => c.setPinned(task, true),
+    // A completed task can't be pinned.
+    run: (c, task) => {
+      if (task.status !== "done") c.setPinned(task, true);
+    },
   },
   backlog: {
     label: "Backlog",

@@ -197,11 +197,16 @@ function TaskSection({
     { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
     ...(c.canEdit
       ? [
-          {
-            label: pinnedForMe ? "Unpin" : "Pin for you",
-            icon: <Pin size={14} />,
-            onSelect: () => c.setPinned(task, !pinnedForMe),
-          },
+          // A completed task can't be pinned.
+          ...(task.status === "done"
+            ? []
+            : [
+                {
+                  label: pinnedForMe ? "Unpin" : "Pin for you",
+                  icon: <Pin size={14} />,
+                  onSelect: () => c.setPinned(task, !pinnedForMe),
+                },
+              ]),
           { label: "Delegate…", icon: <Forward size={14} />, onSelect: () => c.delegate(task) },
           ...(task.isBacklog
             ? []
@@ -297,7 +302,7 @@ function TaskSection({
             {descriptionsOpen ? <ChevronsDownUp size={16} aria-hidden /> : <ChevronsUpDown size={16} aria-hidden />}
           </button>
         )}
-        {c.canEdit && (
+        {c.canEdit && task.status !== "done" && (
           <button
             type="button"
             aria-pressed={pinnedForMe}

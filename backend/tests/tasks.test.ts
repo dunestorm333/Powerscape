@@ -243,6 +243,21 @@ describe("tasks", () => {
     expect(unpinned.isPinned).toBe(false);
   });
 
+  it("won't pin a completed task, and completing a pinned task unpins it", async () => {
+    const t = (await mkTask(general)).task;
+    expect((await patch(t.id, { status: "done" })).statusCode).toBe(200);
+    expect((await patch(t.id, { isPinned: true })).statusCode).toBe(400);
+    expect((await patch(t.id, { status: "done", isPinned: true })).statusCode).toBe(400);
+    // Reopened, it can be pinned again; completing it then clears the pin.
+    await patch(t.id, { status: "todo" });
+    expect(((await (await patch(t.id, { isPinned: true })).json()) as TaskResultDTO).task.isPinned).toBe(true);
+    const done = ((await (await patch(t.id, { status: "done" })).json()) as TaskResultDTO).task;
+    expect(done).toMatchObject({ status: "done", isPinned: false });
+    // Pinning and starting a task in one patch is fine.
+    const u = (await mkTask(general)).task;
+    expect(((await (await patch(u.id, { status: "in_progress", isPinned: true })).json()) as TaskResultDTO).task.isPinned).toBe(true);
+  });
+
   it("picks a task up for a member: pinned flag and the owner in one patch, undone together", async () => {
     const bob = await createUser(ctx, "bob@example.com");
     await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/members`, payload: { userId: bob.id, role: "editor" } });

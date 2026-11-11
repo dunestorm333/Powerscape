@@ -296,7 +296,7 @@ function TaskSheetBody({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {c.canEdit && task.parentId === null && (
+          {c.canEdit && task.parentId === null && task.status !== "done" && (
             <button
               type="button"
               aria-pressed={pinnedForMe}

@@ -263,6 +263,7 @@ export async function updateTask(db: DB, user: UserRow, taskId: number, input: u
     const isBacklog = (await backlogProjects(tx, [before.project_id])).has(before.project_id);
     if (isSub && data.reminderAt !== undefined && data.reminderAt !== null) throw badRequest("Sub-tasks don't have a reminder");
     if (isSub && data.isPinned !== undefined) throw badRequest("Sub-tasks have no pin");
+    if (data.isPinned === true && (data.status ?? before.status) === "done") throw badRequest("Completed tasks can't be pinned");
     if (isBacklog && data.reminderAt !== undefined && data.reminderAt !== null) throw badRequest("Backlog tasks have no reminder");
     if (data.ownerId === null && !isBacklog) throw badRequest("Only backlog tasks can be unowned");
 
@@ -301,6 +302,8 @@ export async function updateTask(db: DB, user: UserRow, taskId: number, input: u
     if (data.ownerId !== undefined) patch.owner_id = data.ownerId;
     if (data.status !== undefined) patch.status = data.status;
     if (data.isPinned !== undefined) patch.is_pinned = data.isPinned;
+    // Completing a task unpins it: a completed task is never pinned.
+    if (status === "done" && before.is_pinned) patch.is_pinned = false;
     if (data.reminderAt !== undefined && data.reminderAt !== before.reminder_at) {
       patch.reminder_at = data.reminderAt;
       // A changed reminder (or none) arms the notification again.
