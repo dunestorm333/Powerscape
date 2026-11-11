@@ -39,6 +39,9 @@ export function SearchHud() {
   const parsed = parseSearch(input);
   const hasQuery = input.trim().length > 0;
   const expanded = open && (hasQuery || owners.length > 0);
+  // The page only frosts over when the search reaches beyond the view it is opened from; searching
+  // within the current view leaves it crisp, and switching scope fades the frost in or out.
+  const frosted = open && scope !== defaultScopeFor(pathname);
 
   function show() {
     if (!open) setScope(defaultScopeFor(pathname));
@@ -133,12 +136,12 @@ export function SearchHud() {
   let offset = 0;
   return (
     <>
-      {/* While the search box is focused (`open`), everything below the header frosts over. The scrim
+      {/* While the search box is focused (`open`) on a scope other than the current view's, everything below the header frosts over. The scrim
           is portalled to the body so its z-index is read against the header's (z-40) rather than
           inside it — a child of the header would paint over the header's own background. It stays
           mounted and fades via .search-scrim's transition (AnimatePresence can't render a
           createPortal child), matching the timing of the results panel below. */}
-      {createPortal(<div aria-hidden className={`search-scrim ${open ? "" : "search-scrim-closed"}`} />, document.body)}
+      {createPortal(<div aria-hidden className={`search-scrim ${frosted ? "" : "search-scrim-closed"}`} />, document.body)}
       <div ref={rootRef} className="relative w-full max-w-md">
         <div className="relative">
           <Search size={15} aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-zinc-400" />
