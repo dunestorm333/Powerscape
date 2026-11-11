@@ -70,7 +70,7 @@ export async function planOrder(
 ) {
   const siblings = await db<{ id: number; order_index: number }[]>`
     SELECT id, order_index FROM tasks
-    WHERE phase_id = ${phaseId} AND parent_id IS NOT DISTINCT FROM ${parentId}::int
+    WHERE phase_id = ${phaseId} AND archived_at IS NULL AND parent_id IS NOT DISTINCT FROM ${parentId}::int
       AND id IS DISTINCT FROM ${movingId}::int
     ORDER BY order_index, id
     FOR UPDATE`;

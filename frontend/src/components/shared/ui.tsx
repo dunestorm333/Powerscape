@@ -30,6 +30,42 @@ export function Button({
 }
 
 /**
+ * An in-app confirmation, used where `window.confirm` isn't dependable (embedded browsers
+ * suppress native dialogs, so the action silently never ran). `onConfirm` runs on the confirm
+ * button; the caller closes the dialog (usually in `onCancel`/after the write).
+ */
+export function ConfirmDialog({
+  open,
+  title,
+  message,
+  confirmLabel,
+  danger = false,
+  busy = false,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean;
+  title: string;
+  message: string;
+  confirmLabel: string;
+  danger?: boolean;
+  busy?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <Modal open={open} onOpenChange={(next) => !next && onCancel()} title={title} description={message}>
+      <div className="flex justify-end gap-2">
+        <Button onClick={onCancel}>Cancel</Button>
+        <Button variant={danger ? "danger" : "primary"} onClick={onConfirm} disabled={busy} autoFocus>
+          {confirmLabel}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+/**
  * Header toolbar chrome, shared by every view's header so they all look the same (the header rule
  * in AGENTS.md): controls sit in dark bordered pill groups (`PILL_GROUP`) whose items are quiet
  * rounded buttons (`PILL_ITEM`), separated by `h-4 w-px bg-zinc-700` dividers, with a view's

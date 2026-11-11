@@ -44,6 +44,8 @@ describe("shortcut matcher", () => {
     expect(act(m, "g")).toBe(null);
     expect(act(m, "t")).toBe("team");
     expect(act(m, "g")).toBe(null);
+    expect(act(m, "a")).toBe("archived");
+    expect(act(m, "g")).toBe(null);
     expect(act(m, "s")).toBe("settings");
   });
 

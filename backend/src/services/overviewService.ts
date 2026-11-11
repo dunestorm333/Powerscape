@@ -48,7 +48,7 @@ export async function teamOverview(db: DB, user: UserRow, now = workspaceNow()):
              COUNT(*) FILTER (WHERE t.status <> 'done' AND t.parent_id IS NULL AND t.reminder_at <= ${now}::timestamp) AS overdue_tasks
       FROM tasks t
       JOIN projects p ON p.id = t.project_id
-      WHERE t.project_id IN (${taskProjects(db, user)})
+      WHERE t.project_id IN (${taskProjects(db, user)}) AND t.archived_at IS NULL
       GROUP BY t.owner_id, t.project_id, p.name, p.color_tag`,
   }));
 
@@ -118,7 +118,7 @@ export async function search(db: DB, user: UserRow, rawQuery: string, searchScop
           FROM tasks t
           JOIN projects p ON p.id = t.project_id
           JOIN project_phases ph ON ph.id = t.phase_id
-          WHERE t.title ILIKE ${contains}
+          WHERE t.archived_at IS NULL AND t.title ILIKE ${contains}
             AND ((${roadmap}::boolean AND NOT p.is_backlog AND t.project_id IN (${taskProjects(db, user)}))
                  OR (${backlog}::boolean AND p.is_backlog AND t.project_id IN (${taskProjects(db, user)}))
                  OR (${board}::boolean AND p.personal_owner_id = ${user.id}))
@@ -132,7 +132,7 @@ export async function search(db: DB, user: UserRow, rawQuery: string, searchScop
           WHERE name ILIKE ${contains}
             AND (${scope === undefined}::boolean OR EXISTS (
                   SELECT 1 FROM task_tags tt JOIN tasks t ON t.id = tt.task_id JOIN projects p ON p.id = t.project_id
-                  WHERE tt.tag_id = tags.id
+                  WHERE tt.tag_id = tags.id AND t.archived_at IS NULL
                     AND ((${roadmap}::boolean AND NOT p.is_backlog AND t.project_id IN (${taskProjects(db, user)}))
                          OR (${backlog}::boolean AND p.is_backlog AND t.project_id IN (${taskProjects(db, user)}))
                          OR (${board}::boolean AND p.personal_owner_id = ${user.id}))))
@@ -191,7 +191,7 @@ export async function tasksWithTag(db: DB, user: UserRow, tagId: number): Promis
     JOIN tasks t ON t.id = tt.task_id
     JOIN projects p ON p.id = t.project_id
     JOIN project_phases ph ON ph.id = t.phase_id
-    WHERE tt.tag_id = ${tagId} AND t.project_id IN (${taskProjects(db, user)})
+    WHERE tt.tag_id = ${tagId} AND t.archived_at IS NULL AND t.project_id IN (${taskProjects(db, user)})
     ORDER BY lower(p.name), ph.order_index, t.id`;
   return rows.map((r) => ({
     id: r.id,

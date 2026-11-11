@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { PinnedTaskDTO } from "@powerscape/shared";
 import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
-import { ChevronRight, GanttChart, Inbox, KanbanSquare, LogOut, PanelLeftClose, PanelLeftOpen, Pin, Settings, Users } from "lucide-react";
+import { Archive, ChevronRight, GanttChart, Inbox, KanbanSquare, LogOut, PanelLeftClose, PanelLeftOpen, Pin, Settings, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { crossFade, pageIn, pageOut } from "../../lib/animations";
@@ -13,6 +13,7 @@ import { useProjects } from "../../queries/useProjects";
 import { NotificationBell } from "../notifications/NotificationBell";
 import { PersonalBoardPage } from "../board/PersonalBoardPage";
 import { BacklogPage } from "../backlog/BacklogPage";
+import { ArchivedPage } from "../archive/ArchivedPage";
 import { TeamOverviewPage } from "../overview/TeamOverviewPage";
 import { SettingsPage } from "../settings/SettingsPage";
 import { CreateProjectDialog } from "../projects/CreateProjectDialog";
@@ -36,6 +37,7 @@ const PAGES: Record<ReturnType<typeof pageTab>, React.ComponentType> = {
   board: PersonalBoardPage,
   backlog: BacklogPage,
   team: TeamOverviewPage,
+  archived: ArchivedPage,
   settings: SettingsPage,
 };
 
@@ -98,6 +100,7 @@ const PAGE_LABEL: Record<ReturnType<typeof pageTab>, string> = {
   board: "My board",
   backlog: "Shared Backlog",
   team: "Team",
+  archived: "Archived",
   settings: "Settings",
 };
 
@@ -330,6 +333,7 @@ function Sidebar() {
     { to: "/board", label: "My board", icon: KanbanSquare },
     { to: "/backlog", label: "Shared Backlog", icon: Inbox },
     { to: "/team", label: "Team", icon: Users },
+    { to: "/archived", label: "Archived", icon: Archive },
     { to: "/settings", label: "Settings", icon: Settings },
   ] as const;
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;

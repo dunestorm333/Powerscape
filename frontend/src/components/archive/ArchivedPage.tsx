@@ -1,0 +1,183 @@
+import type { ArchivedProjectDTO, ArchivedTaskDTO } from "@powerscape/shared";
+import { ArchiveRestore, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { errorMessage } from "../../api/client";
+import {
+  useArchive,
+  useDeleteArchivedProject,
+  useDeleteArchivedTask,
+  useRestoreProject,
+  useRestoreTask,
+} from "../../queries/useArchive";
+import { useUiStore } from "../../stores/uiStore";
+import { TASK_STATUS_LABEL } from "../projects/TaskForm";
+import { Button, ConfirmDialog, ErrorText } from "../shared/ui";
+
+const archivedOn = (iso: string) => `Archived ${new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
+
+/** Where a task lived: its project and phase, or the board or backlog it was on. */
+function taskPlace(t: ArchivedTaskDTO): string {
+  if (t.isBacklog) return "Shared Backlog";
+  if (t.isPersonal) return "My board";
+  return `${t.projectName} / ${t.phaseName}`;
+}
+
+function Section({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
+  return (
+    <section className="mt-8">
+      <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold tracking-wide text-zinc-400 uppercase">
+        {title}
+        <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-xs font-medium text-zinc-300 normal-case tabular-nums">{count}</span>
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+function Row({ children, actions }: { children: React.ReactNode; actions: React.ReactNode }) {
+  return (
+    <li className="flex items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900/60 px-4 py-3">
+      <div className="min-w-0 flex-1">{children}</div>
+      <div className="flex shrink-0 items-center gap-2">{actions}</div>
+    </li>
+  );
+}
+
+/**
+ * The Archived page at /archived: archived projects and tasks. Each can be restored, or deleted
+ * for good (after a confirmation that says it can't be undone). Restore is for anyone who can edit
+ * the item; deleting for good is for project admins (and, on My board and the shared backlog,
+ * whoever can edit the task).
+ */
+export function ArchivedPage() {
+  const { data, isPending, error } = useArchive();
+  const toast = useUiStore((s) => s.toast);
+  const restoreTask = useRestoreTask();
+  const deleteTask = useDeleteArchivedTask();
+  const restoreProject = useRestoreProject();
+  const deleteProject = useDeleteArchivedProject();
+  const fail = (err: unknown) => toast({ message: errorMessage(err), tone: "error" });
+
+  function restoreP(p: ArchivedProjectDTO) {
+    restoreProject.mutate(p.id, { onSuccess: () => toast({ message: `Restored ${p.name}` }), onError: fail });
+  }
+  function deleteP(p: ArchivedProjectDTO) {
+    deleteProject.mutate(p.id, { onSuccess: () => toast({ message: `Deleted ${p.name}` }), onError: fail, onSettled: () => setPending(null) });
+  }
+  function restoreT(t: ArchivedTaskDTO) {
+    restoreTask.mutate(t.id, { onSuccess: () => toast({ message: `Restored “${t.title}”` }), onError: fail });
+  }
+  function deleteT(t: ArchivedTaskDTO) {
+    deleteTask.mutate(t.id, { onSuccess: () => toast({ message: `Deleted “${t.title}”` }), onError: fail, onSettled: () => setPending(null) });
+  }
+
+  // `window.confirm` is suppressed in embedded browsers, which would make Delete permanently do nothing.
+  const [pending, setPending] = useState<{ project: ArchivedProjectDTO } | { task: ArchivedTaskDTO } | null>(null);
+  const pendingText = (() => {
+    if (!pending) return { title: "", message: "" };
+    if ("project" in pending) {
+      const p = pending.project;
+      const tasks = p.taskCount === 0 ? "" : ` and its ${p.taskCount} task${p.taskCount === 1 ? "" : "s"}`;
+      return { title: `Delete ${p.name} permanently?`, message: `${p.name}${tasks} will be deleted. This cannot be undone.` };
+    }
+    const t = pending.task;
+    const kids = t.subtaskCount === 0 ? "" : ` and its ${t.subtaskCount} sub-task${t.subtaskCount === 1 ? "" : "s"}`;
+    return { title: "Delete this task permanently?", message: `“${t.title}”${kids} will be deleted. This cannot be undone.` };
+  })();
+
+  return (
+    <div className="mx-auto max-w-4xl p-6">
+      <h1 className="text-lg font-semibold text-zinc-100">Archived</h1>
+      <p className="mt-1 text-sm text-zinc-500">
+        Archived projects and tasks are kept out of the way. Restore them, or delete them permanently.
+      </p>
+      <div aria-live="polite">
+        {isPending ? (
+          <p className="mt-5 text-sm text-zinc-500">Loading archive…</p>
+        ) : error ? (
+          <div className="mt-5">
+            <ErrorText error={error} />
+          </div>
+        ) : data.projects.length === 0 && data.tasks.length === 0 ? (
+          <p className="mt-5 text-sm text-zinc-500">Nothing is archived. Archive a project from its Details, or a task from its menu.</p>
+        ) : (
+          <>
+            {data.projects.length > 0 && (
+              <Section title="Projects" count={data.projects.length}>
+                <ul className="space-y-2">
+                  {data.projects.map((p) => (
+                    <Row
+                      key={p.id}
+                      actions={
+                        p.canManage ? (
+                          <>
+                            <Button onClick={() => restoreP(p)} disabled={restoreProject.isPending}>
+                              <ArchiveRestore size={14} aria-hidden /> Restore
+                            </Button>
+                            <Button variant="danger" onClick={() => setPending({ project: p })}>
+                              <Trash2 size={14} aria-hidden /> Delete permanently
+                            </Button>
+                          </>
+                        ) : (
+                          <span className="text-xs text-zinc-500">Only a project admin can restore or delete it</span>
+                        )
+                      }
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="size-2.5 shrink-0 rounded-full" style={{ background: p.colorTag }} aria-hidden />
+                        <span className="truncate font-medium text-zinc-100">{p.name}</span>
+                      </div>
+                      <div className="mt-0.5 text-xs text-zinc-500">
+                        {archivedOn(p.archivedAt)} · {p.taskCount} task{p.taskCount === 1 ? "" : "s"}
+                      </div>
+                    </Row>
+                  ))}
+                </ul>
+              </Section>
+            )}
+            {data.tasks.length > 0 && (
+              <Section title="Tasks" count={data.tasks.length}>
+                <ul className="space-y-2">
+                  {data.tasks.map((t) => (
+                    <Row
+                      key={t.id}
+                      actions={
+                        <>
+                          <Button onClick={() => restoreT(t)} disabled={restoreTask.isPending}>
+                            <ArchiveRestore size={14} aria-hidden /> Restore
+                          </Button>
+                          {t.canDelete && (
+                            <Button variant="danger" onClick={() => setPending({ task: t })}>
+                              <Trash2 size={14} aria-hidden /> Delete permanently
+                            </Button>
+                          )}
+                        </>
+                      }
+                    >
+                      <div className="truncate font-medium text-zinc-100">{t.title}</div>
+                      <div className="mt-0.5 truncate text-xs text-zinc-500">
+                        {taskPlace(t)} · {TASK_STATUS_LABEL[t.status]}
+                        {t.subtaskCount > 0 && ` · ${t.subtaskCount} sub-task${t.subtaskCount === 1 ? "" : "s"}`}
+                        {t.ownerName && ` · ${t.ownerName}`} · {archivedOn(t.archivedAt)}
+                      </div>
+                    </Row>
+                  ))}
+                </ul>
+              </Section>
+            )}
+          </>
+        )}
+      </div>
+      <ConfirmDialog
+        open={pending !== null}
+        title={pendingText.title}
+        message={pendingText.message}
+        confirmLabel="Delete permanently"
+        danger
+        busy={deleteProject.isPending || deleteTask.isPending}
+        onConfirm={() => pending && ("project" in pending ? deleteP(pending.project) : deleteT(pending.task))}
+        onCancel={() => setPending(null)}
+      />
+    </div>
+  );
+}

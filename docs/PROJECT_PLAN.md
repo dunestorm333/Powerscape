@@ -1983,7 +1983,7 @@ stops animating while a project is focused; micro-interactions (bar/card/column 
 completion "pop" on the status stepper, plus a confetti burst from the top of the screen when the
 edit that lands a phase's last open task completes it — `frontend/src/lib/confetti.ts`); a mobile
 (< 640px) read-only mode for the timeline, board and task views; and global keyboard shortcuts
-(`/` search, `n` new project, `?` help, `g` then `r`/`b`/`l`/`t`/`s` navigation; its hint sits
+(`/` search, `n` new project, `?` help, `g` then `r`/`b`/`l`/`t`/`a`/`s` navigation; its hint sits
 where the task dock does, in the dock's style, slides the dock off screen for the five seconds it
 is up, then swaps back). See `frontend/src/lib/{responsive,shortcuts,microInteractions}.ts`.
 
@@ -2314,6 +2314,40 @@ same board: they stay ordinary, separate cards, and only their sub-task list is 
 **Deliverable**: Any task can be linked to another task on the same board from its menu or
 sheet, sharing one sub-task list while staying a separate card, with Merge, Overwrite or Cancel
 when both already have sub-tasks.
+
+---
+
+### Phase 6.8: The Archived page (short, between Phases 6.7 and 7)
+
+Archived projects and tasks get a place of their own, from where they can be restored or deleted
+for good. Projects were already archived (status `archived`); tasks had only Eliminate, which
+deletes at once, so tasks gain an archive state.
+
+- [x] Archive a task: **Archive task** in the card's "..." menu and in the task sheet (the two
+      match; top-level tasks only, for editors). The task and its sub-tasks leave their board, the
+      phase's progress, Pinned, search, the overview and reminders, and keep everything else
+      (tags, owner, attachments). It is one undoable batch with an Undo toast. A linked task is
+      unlinked first, as with Eliminate. Stored as `tasks.archived_at` (migration 006); every
+      board, count and reminder query skips archived tasks
+- [x] Archived page: a sidebar page, **Archived**, between Team and Settings, reached with `g`
+      then `a`. It lists archived projects (name, when archived, task count) and archived tasks
+      (where they lived, status, sub-tasks, owner, when archived), newest first. Archived
+      projects' own tasks stay inside the project
+- [x] Restore: puts a project back to Active, or a task back at the end of its phase with its
+      sub-tasks. Anyone who can edit a task may restore it; restoring a project needs a project
+      admin
+- [x] Delete permanently: after a confirmation that says it cannot be undone. A project (with its
+      phases, tasks and links) can only be deleted once archived, by a project admin or system
+      admin. A task (with its sub-tasks) only once archived, by a project admin; on My board and
+      the shared backlog, by whoever can edit it
+- [x] Tests: `backend/tests/archive.test.ts` covers archive and restore (order, sub-tasks, off the
+      board and the task list), double and sub-task archive, permanent delete of tasks and projects
+      with their children, and the permission split; the shortcut chord is in
+      `frontend/src/lib/shortcuts.test.ts`. The page, restore and delete were exercised in the
+      browser against the dev server with a throwaway backlog task
+
+**Deliverable**: Archived projects and tasks can be reviewed on one page, restored, or removed
+permanently.
 
 ---
 

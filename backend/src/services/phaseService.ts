@@ -70,6 +70,8 @@ export interface TaskRow {
   /** The mirrored sub-task in the linked partner's list (sub-tasks of linked tasks only). */
   twin_id: number | null;
   completed_at: string | null;
+  /** Set while the task is archived (sub-tasks share their parent's); archived tasks are off every board. */
+  archived_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -90,6 +92,7 @@ export const TASK_COLUMNS = [
   "linked_with_id",
   "twin_id",
   "completed_at",
+  "archived_at",
   "created_at",
   "updated_at",
 ] as const satisfies readonly (keyof TaskRow)[];
@@ -231,7 +234,7 @@ export function toTaskDTO(
 export async function loadPhaseList(db: DB, projectId: number): Promise<PhaseListDTO> {
   return readTransaction(db, async (db) => {
     const phaseRows = await db<PhaseRow[]>`SELECT * FROM project_phases WHERE project_id = ${projectId} ORDER BY order_index, id`;
-    const taskRows = await db<TaskRow[]>`SELECT * FROM tasks WHERE project_id = ${projectId} ORDER BY phase_id, order_index, id`;
+    const taskRows = await db<TaskRow[]>`SELECT * FROM tasks WHERE project_id = ${projectId} AND archived_at IS NULL ORDER BY phase_id, order_index, id`;
     const dependencies = await loadDependencies(db, projectId);
 
     const personal = await isPersonalProject(db, projectId);

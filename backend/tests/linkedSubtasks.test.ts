@@ -463,6 +463,8 @@ describe("migration 005", () => {
     await ctx.db.unsafe("UPDATE tasks SET linked_id = $1 WHERE id IN ($1, $2)", [t.id, other.id]);
     await ctx.db.unsafe("ALTER TABLE tasks DROP COLUMN linked_with_id");
     await ctx.db.unsafe(sql);
+    // The schema changed under the pool's prepared statements; the first query after it only re-prepares them.
+    await list();
     expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM tasks WHERE twin_id IS NOT NULL"))).toBe(0);
     expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM tasks WHERE linked_with_id IS NOT NULL"))).toBe(0);
     expect(await subs(t.id)).toEqual(["A", "B"]);

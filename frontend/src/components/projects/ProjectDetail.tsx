@@ -19,7 +19,7 @@ import {
 } from "../../queries/useProjects";
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
-import { Badge, Button, ErrorText, Field, STATUS_LABEL } from "../shared/ui";
+import { Badge, Button, ConfirmDialog, ErrorText, Field, STATUS_LABEL } from "../shared/ui";
 import { ColorPicker } from "./CreateProjectDialog";
 import { ProjectDatesField } from "./ScheduleCalendar";
 import { ProjectSubscribersCard } from "./Subscribers";
@@ -55,21 +55,36 @@ export function ArchiveButton({ project }: { project: ProjectDTO }) {
   const archive = useArchiveProject();
   const navigate = useNavigate();
   const toast = useUiStore((s) => s.toast);
+  const [confirming, setConfirming] = useState(false);
+
+  // mutateAsync, not mutate's callbacks: once the project is archived this button unmounts, which
+  // would drop mutate's onSuccess and leave the user on the archived project with no feedback.
+  function run() {
+    archive
+      .mutateAsync(project.id)
+      .then(() => {
+        toast({ message: `Archived ${project.name}. Find it under Archived.` });
+        void navigate({ to: "/" });
+      })
+      .catch((err) => toast({ message: errorMessage(err), tone: "error" }))
+      .finally(() => setConfirming(false));
+  }
+
   return (
-    <Button
-      onClick={() => {
-        if (!window.confirm(`Archive ${project.name}? It will be hidden from the roadmap.`)) return;
-        archive.mutate(project.id, {
-          onSuccess: () => {
-            toast({ message: `Archived ${project.name}` });
-            void navigate({ to: "/" });
-          },
-          onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
-        });
-      }}
-    >
-      <Archive size={14} /> Archive
-    </Button>
+    <>
+      <Button onClick={() => setConfirming(true)}>
+        <Archive size={14} /> Archive
+      </Button>
+      <ConfirmDialog
+        open={confirming}
+        title={`Archive ${project.name}?`}
+        message="It will be hidden from the roadmap. You can restore it, or delete it permanently, from the Archived page."
+        confirmLabel="Archive"
+        busy={archive.isPending}
+        onConfirm={run}
+        onCancel={() => setConfirming(false)}
+      />
+    </>
   );
 }
 

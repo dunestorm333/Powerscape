@@ -91,7 +91,7 @@ function dueRows(tx: DB, stage: Stage, now: string): Promise<DueRow[]> {
     ) r ON true
     JOIN users u ON u.id = r.user_id AND u.is_active
       AND COALESCE((u.notification_settings ->> ${enabled}::text)::boolean, true)
-    WHERE t.parent_id IS NULL AND t.status <> 'done' AND t.owner_id IS NOT NULL AND t.reminder_at IS NOT NULL
+    WHERE t.parent_id IS NULL AND t.archived_at IS NULL AND t.status <> 'done' AND t.owner_id IS NOT NULL AND t.reminder_at IS NOT NULL
       AND ${timing}
       AND p.status NOT IN ('on_hold', 'archived', 'completed')
       AND NOT p.is_backlog

@@ -1,5 +1,5 @@
 import { BACKLOG_REMINDER_NOTE, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
-import { ArrowDown, ArrowUp, CornerUpRight, Copy, Forward, Inbox, Link2, Link2Off, Lock, Pin, Trash2, X } from "lucide-react";
+import { Archive, ArrowDown, ArrowUp, CornerUpRight, Copy, Forward, Inbox, Link2, Link2Off, Lock, Pin, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { subtaskPosition } from "../../lib/phaseCanvas";
@@ -449,7 +449,12 @@ function TaskSheetBody({
                 </Button>
               </>
             )}
-            <Button variant="danger" className="ml-auto" onClick={() => c.eliminate(task, { onDeleted: onClose })} disabled={busy}>
+            {task.parentId === null && (
+              <Button className="ml-auto" onClick={() => c.archive(task, { onArchived: onClose })} disabled={busy}>
+                <Archive size={14} aria-hidden /> Archive task
+              </Button>
+            )}
+            <Button variant="danger" className={task.parentId === null ? undefined : "ml-auto"} onClick={() => c.eliminate(task, { onDeleted: onClose })} disabled={busy}>
               <Trash2 size={14} aria-hidden /> Eliminate task…
             </Button>
           </section>

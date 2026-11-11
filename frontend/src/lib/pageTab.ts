@@ -1,5 +1,5 @@
 /** The top-level pages, switched from the sidebar (PROJECT_PLAN.md §5.5). */
-export type PageTab = "roadmap" | "board" | "backlog" | "team" | "settings";
+export type PageTab = "roadmap" | "board" | "backlog" | "team" | "archived" | "settings";
 
 /**
  * Which page a location belongs to. The roadmap tab also covers the project focus URLs
@@ -8,6 +8,6 @@ export type PageTab = "roadmap" | "board" | "backlog" | "team" | "settings";
  */
 export function pageTab(pathname: string): PageTab {
   const first = pathname.split("/")[1] ?? "";
-  if (first === "board" || first === "backlog" || first === "team" || first === "settings") return first;
+  if (first === "board" || first === "backlog" || first === "team" || first === "archived" || first === "settings") return first;
   return "roadmap";
 }

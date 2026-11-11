@@ -166,6 +166,16 @@ export function BacklogPage() {
     },
     delegate: setDelegating,
     moveToBacklog: setBacklogging,
+    archive: (target, opts) => {
+      endpoints
+        .archiveTask(target.id)
+        .then((r) => {
+          backlogToast(`Archived “${target.title}”`, r.batchId);
+          opts?.onArchived?.();
+        })
+        .catch((err) => toast({ message: errorMessage(err), tone: "error" }))
+        .finally(() => void invalidateBacklog(qc));
+    },
     eliminate: (target, opts) => {
       if (!window.confirm(`Eliminate “${target.title}”? You can undo this afterwards.`)) return;
       void remove(target, `Eliminated “${target.title}”`).then(() => opts?.onDeleted?.());

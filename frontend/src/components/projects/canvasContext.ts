@@ -68,6 +68,8 @@ export interface CanvasApi {
   moveToBacklog: (task: TaskDTO) => void;
   /** Deletes the task after a confirmation naming its sub-tasks (Eliminate), with an Undo toast. */
   eliminate: (task: TaskDTO, opts?: { onDeleted?: () => void }) => void;
+  /** Archives a top-level task (and its sub-tasks) off the board, with an Undo toast; the Archived page restores it. */
+  archive: (task: TaskDTO, opts?: { onArchived?: () => void }) => void;
   /** Opens the "Move to your board?" confirmation for a task. */
   moveToBoard: (task: TaskDTO) => void;
   /** Opens the "Move to roadmap" dialog for a task of the personal board. */

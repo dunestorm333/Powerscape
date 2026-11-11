@@ -44,7 +44,7 @@ export async function loadProjectSchedule(db: DB, projectId: number): Promise<Pr
   const tasks = (
     await db<Pick<TaskRow, "id" | "phase_id" | "reminder_at">[]>`
       SELECT id, phase_id, reminder_at FROM tasks
-      WHERE project_id = ${projectId} AND reminder_at IS NOT NULL AND status <> 'done' ORDER BY id`
+      WHERE project_id = ${projectId} AND archived_at IS NULL AND reminder_at IS NOT NULL AND status <> 'done' ORDER BY id`
   ).map((t) => ({ id: t.id, phaseId: t.phase_id, reminderAt: t.reminder_at }));
   return { phases, tasks, dependencies: await loadPhaseDependencies(db, projectId) };
 }
@@ -59,7 +59,7 @@ export async function loadPhaseDependencies(db: DB, projectId: number): Promise<
 /** Phase id -> blocked (some phase upstream, through any number of links, still has an open task). */
 export async function blockedPhases(db: DB, projectId: number): Promise<Map<number, boolean>> {
   const incomplete = new Set(
-    (await db<{ phase_id: number }[]>`SELECT DISTINCT phase_id FROM tasks WHERE project_id = ${projectId} AND status <> 'done'`).map(
+    (await db<{ phase_id: number }[]>`SELECT DISTINCT phase_id FROM tasks WHERE project_id = ${projectId} AND archived_at IS NULL AND status <> 'done'`).map(
       (r) => r.phase_id,
     ),
   );

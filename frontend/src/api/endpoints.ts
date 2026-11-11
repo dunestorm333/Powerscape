@@ -1,5 +1,6 @@
 import type {
   ApiErrorDTO,
+  ArchiveDTO,
   BacklogDTO,
   BacklogTaskCreateInput,
   DependencyCreateInput,
@@ -216,6 +217,14 @@ export const endpoints = {
       `/api/search?q=${encodeURIComponent(q)}&scope=${scope}${owners.length > 0 ? `&owners=${owners.join(",")}` : ""}${kinds.length > 0 ? `&kinds=${kinds.join(",")}` : ""}`,
     ),
   deleteTask: (id: number) => api<PhaseWriteResultDTO>(`/api/tasks/${id}`, { method: "DELETE" }),
+
+  // ---- The Archived page ----
+  archive: () => api<ArchiveDTO>("/api/archive"),
+  archiveTask: (id: number) => api<PhaseWriteResultDTO>(`/api/tasks/${id}/archive`, { method: "POST" }),
+  restoreTask: (id: number) => api<PhaseWriteResultDTO>(`/api/tasks/${id}/restore`, { method: "POST" }),
+  deleteArchivedTask: (id: number) => api<void>(`/api/tasks/${id}/permanent`, { method: "DELETE" }),
+  restoreProject: (id: number) => api<void>(`/api/projects/${id}/restore`, { method: "POST" }),
+  deleteArchivedProject: (id: number) => api<void>(`/api/projects/${id}/permanent`, { method: "DELETE" }),
 
   // Shifting phases and phase dependencies
   previewPhaseSchedule: (projectId: number, body: PhaseScheduleInput) =>

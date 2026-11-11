@@ -125,6 +125,11 @@ const teamRoute = createRoute({
   path: "/team",
 });
 
+const archivedRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/archived",
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   inviteRoute,
@@ -133,6 +138,7 @@ const routeTree = rootRoute.addChildren([
     boardRoute,
     backlogRoute,
     teamRoute,
+    archivedRoute,
     settingsRoute,
   ]),
 ]);

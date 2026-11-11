@@ -107,6 +107,7 @@ export async function createTask(db: DB, user: UserRow, projectId: number, input
       linked_with_id: null,
       twin_id: null,
       completed_at: null,
+      archived_at: null,
       created_at: now,
       updated_at: now,
     };
@@ -415,7 +416,7 @@ export async function getTask(db: DB, user: UserRow, taskId: number): Promise<Ta
 export async function listProjectTasks(db: DB, user: UserRow, projectId: number): Promise<TaskDTO[]> {
   await requireProjectRole(db, user, projectId, "viewer");
   return readTransaction(db, async (db) =>
-    toTaskDTOs(db, await db<TaskRow[]>`SELECT * FROM tasks WHERE project_id = ${projectId} ORDER BY phase_id, order_index, id`),
+    toTaskDTOs(db, await db<TaskRow[]>`SELECT * FROM tasks WHERE project_id = ${projectId} AND archived_at IS NULL ORDER BY phase_id, order_index, id`),
   );
 }
 
@@ -438,6 +439,7 @@ export async function listTasks(db: DB, user: UserRow, filter: TaskFilter): Prom
                         OR t.project_id IN (SELECT project_id FROM project_members WHERE user_id = ${user.id})
                         OR t.project_id IN (SELECT project_id FROM subscribers WHERE user_id = ${user.id})
                         OR p.personal_owner_id = ${user.id})
+        AND t.archived_at IS NULL
         AND (${project}::int IS NULL OR t.project_id = ${project}::int)
         AND (${owner}::int IS NULL OR t.owner_id = ${owner}::int)
         AND (${project}::int IS NOT NULL OR p.personal_owner_id IS NULL)
@@ -458,7 +460,7 @@ export async function listPinnedTasks(db: DB, user: UserRow): Promise<PinnedTask
     const rows = await db<(TaskRow & { project_name: string; is_personal: boolean; project_is_backlog: boolean })[]>`
       SELECT t.*, p.name AS project_name, (p.personal_owner_id IS NOT NULL) AS is_personal, p.is_backlog AS project_is_backlog
       FROM tasks t JOIN projects p ON p.id = t.project_id
-      WHERE t.owner_id = ${user.id} AND t.is_pinned AND t.status <> 'done' AND t.parent_id IS NULL
+      WHERE t.owner_id = ${user.id} AND t.archived_at IS NULL AND t.is_pinned AND t.status <> 'done' AND t.parent_id IS NULL
         AND (p.personal_owner_id = ${user.id} OR p.is_backlog
              OR (p.personal_owner_id IS NULL
                  AND (${isAdmin}::boolean OR t.project_id IN (SELECT project_id FROM project_members WHERE user_id = ${user.id})

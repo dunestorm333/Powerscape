@@ -57,7 +57,7 @@ export async function getBacklog(db: DB, user: UserRow): Promise<BacklogDTO> {
   const projectId = await ensureBacklogProject(db, user);
   return readTransaction(db, async (db) => {
     const phase = (await loadPhaseList(db, projectId)).phases[0]!;
-    const rows = await db<TaskRow[]>`SELECT * FROM tasks WHERE project_id = ${projectId} ORDER BY order_index, id`;
+    const rows = await db<TaskRow[]>`SELECT * FROM tasks WHERE project_id = ${projectId} AND archived_at IS NULL ORDER BY order_index, id`;
     return { projectId, phase, tasks: await toTaskDTOs(db, rows) };
   });
 }
@@ -91,6 +91,7 @@ export async function createBacklogTask(db: DB, user: UserRow, input: unknown): 
       linked_with_id: null,
       twin_id: null,
       completed_at: null,
+      archived_at: null,
       created_at: now,
       updated_at: now,
     });
@@ -150,7 +151,7 @@ export async function reorderBacklog(db: DB, user: UserRow, input: unknown): Pro
   const projectId = await ensureBacklogProject(db, user);
   return transaction(db, async (tx) => {
     const current = await tx<TaskRow[]>`
-      SELECT * FROM tasks WHERE project_id = ${projectId} AND parent_id IS NULL ORDER BY order_index, id FOR UPDATE`;
+      SELECT * FROM tasks WHERE project_id = ${projectId} AND archived_at IS NULL AND parent_id IS NULL ORDER BY order_index, id FOR UPDATE`;
     const ids = new Set(data.taskIds);
     if (ids.size !== current.length || current.some((t) => !ids.has(t.id))) {
       throw conflict("taskIds must list every task in the backlog exactly once");
@@ -161,7 +162,7 @@ export async function reorderBacklog(db: DB, user: UserRow, input: unknown): Pro
       if (before.order_index === index) continue;
       await saveTask(tx, user.id, batchId, before, { order_index: index });
     }
-    const rows = await tx<TaskRow[]>`SELECT * FROM tasks WHERE project_id = ${projectId} ORDER BY order_index, id`;
+    const rows = await tx<TaskRow[]>`SELECT * FROM tasks WHERE project_id = ${projectId} AND archived_at IS NULL ORDER BY order_index, id`;
     return { tasks: await toTaskDTOs(tx, rows), batchId };
   });
 }

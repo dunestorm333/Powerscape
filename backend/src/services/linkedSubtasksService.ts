@@ -147,7 +147,7 @@ export async function linkCandidates(db: DB, user: UserRow, taskId: number, quer
       FROM tasks t
       JOIN project_phases ph ON ph.id = t.phase_id
       LEFT JOIN users u ON u.id = t.owner_id
-      WHERE t.project_id = ${task.project_id} AND t.parent_id IS NULL AND t.id <> ${task.id}
+      WHERE t.project_id = ${task.project_id} AND t.archived_at IS NULL AND t.parent_id IS NULL AND t.id <> ${task.id}
         AND t.linked_with_id IS NULL
         AND (${like}::text IS NULL OR t.title ILIKE ${like}::text)
       ORDER BY ph.order_index, t.order_index, t.id

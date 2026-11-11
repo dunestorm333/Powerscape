@@ -103,13 +103,13 @@ export async function listProjects(db: DB, user: UserRow, includeArchived: boole
     const counts = new Map(
       (
         await db<{ project_id: number; total: number; done: number }[]>`
-          SELECT project_id, COUNT(*) AS total, COUNT(*) FILTER (WHERE status = 'done') AS done FROM tasks GROUP BY project_id`
+          SELECT project_id, COUNT(*) AS total, COUNT(*) FILTER (WHERE status = 'done') AS done FROM tasks WHERE archived_at IS NULL GROUP BY project_id`
       ).map((c) => [c.project_id, { ...c }]),
     );
     // Tags in use on each project's tasks, so the roadmap can filter its project list by tag.
     const tagsByProject = new Map<number, number[]>();
     for (const r of await db<{ project_id: number; tag_id: number }[]>`
-      SELECT DISTINCT t.project_id, tt.tag_id FROM task_tags tt JOIN tasks t ON t.id = tt.task_id ORDER BY tt.tag_id`) {
+      SELECT DISTINCT t.project_id, tt.tag_id FROM task_tags tt JOIN tasks t ON t.id = tt.task_id WHERE t.archived_at IS NULL ORDER BY tt.tag_id`) {
       tagsByProject.set(r.project_id, [...(tagsByProject.get(r.project_id) ?? []), r.tag_id]);
     }
     const projects: ProjectListItemDTO[] = rows.map(({ my_role, ...r }) => {

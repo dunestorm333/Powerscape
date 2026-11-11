@@ -11,6 +11,7 @@ import type { Sql } from "./db/postgres.js";
 import { HttpError } from "./errors.js";
 import { registerAuth } from "./middleware/auth.js";
 import { authRoutes } from "./routes/auth.js";
+import { archiveRoutes } from "./routes/archive.js";
 import { backlogRoutes } from "./routes/backlog.js";
 import { imageRoutes } from "./routes/images.js";
 import { notificationRoutes } from "./routes/notifications.js";
@@ -97,6 +98,7 @@ export async function buildApp(
   notificationRoutes(app, { db });
   tagRoutes(app, { db });
   personalBoardRoutes(app, { db });
+  archiveRoutes(app, { db });
   backlogRoutes(app, { db });
   overviewRoutes(app, { db });
 

@@ -416,6 +416,15 @@ export function PhaseCanvas({
     },
     delegate: (task) => setDelegating(task),
     moveToBacklog: (task) => setBacklogging(task),
+    archive: (task, opts) =>
+      endpoints
+        .archiveTask(task.id)
+        .then((result) => {
+          writeToast(`Archived “${task.title}”`, result);
+          opts?.onArchived?.();
+        })
+        .catch(fail)
+        .finally(() => void invalidateProject(qc, projectId)),
     eliminate: (task, opts) => {
       const children = tasks.filter((t) => t.parentId === task.id).length;
       const sub = children > 0 ? ` and its ${children} sub-task${children === 1 ? "" : "s"}` : "";

@@ -17,7 +17,7 @@ export async function phasesUnblocked(db: DB, projectId: number, phaseIds: reado
     const [phase] = await db<{ name: string }[]>`SELECT name FROM project_phases WHERE id = ${phaseId}`;
     // Owners of the work that can now start; finished tasks have nothing left to start.
     const owners = await db<{ owner_id: number }[]>`
-      SELECT DISTINCT owner_id FROM tasks WHERE phase_id = ${phaseId} AND status <> 'done' AND owner_id IS NOT NULL ORDER BY 1`;
+      SELECT DISTINCT owner_id FROM tasks WHERE phase_id = ${phaseId} AND archived_at IS NULL AND status <> 'done' AND owner_id IS NOT NULL ORDER BY 1`;
     await notify(
       db,
       owners.map((o) => o.owner_id),

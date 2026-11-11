@@ -1,6 +1,6 @@
 import { useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import type { TaskDTO } from "@powerscape/shared";
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerUpRight, Copy, Ellipsis, Forward, GripVertical, Inbox, KanbanSquare, Link2, Link2Off, Milestone, Pencil, Pin, Trash2, X } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerUpRight, Copy, Ellipsis, Forward, GripVertical, Inbox, KanbanSquare, Link2, Link2Off, Milestone, Pencil, Pin, Trash2, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { isSubtaskDimmed } from "../../lib/kanbanFilters";
 import { contrastText } from "../../lib/color";
@@ -243,6 +243,9 @@ function TaskSection({
               ]),
           ...moveEntries(task, c),
         ]
+      : []),
+    ...(c.canEdit && task.parentId === null
+      ? [{ label: "Archive task", icon: <Archive size={14} />, onSelect: () => c.archive(task) }]
       : []),
     { label: "Eliminate task…", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.eliminate(task) },
   ];
