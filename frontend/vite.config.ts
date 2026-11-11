@@ -11,7 +11,10 @@ export default defineConfig({
   // Vitest resolves modules server-side, so it needs the same condition.
   ssr: { resolve: { conditions: ["source", ...defaultServerConditions] } },
   server: {
+    host: true, // listen on all interfaces so other devices on the network can connect
     port: 5173,
-    proxy: { "/api": `http://localhost:${process.env.API_PORT ?? 8080}` },
+    // changeOrigin: false keeps the browser's Host header, which the API's Origin check compares to
+    // the request's Origin, so signing in works when the app is opened by LAN address.
+    proxy: { "/api": { target: `http://localhost:${process.env.API_PORT ?? 8080}`, changeOrigin: false } },
   },
 });
