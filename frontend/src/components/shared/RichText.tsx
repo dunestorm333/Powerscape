@@ -1,5 +1,6 @@
 import { Link } from "lucide-react";
-import { useState } from "react";
+import { animate, useReducedMotion } from "motion/react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { parseBlocks, type RichNode } from "../../lib/richText";
 
@@ -55,12 +56,106 @@ const HEADINGS: Record<number, { tag: "h2" | "h3" | "h4"; className: string }> =
 };
 const DEEP_HEADING = { tag: "h4", className: "font-semibold" } as const;
 
+const LIGHTBOX_SPRING = { type: "spring", stiffness: 260, damping: 30, mass: 0.9 } as const;
+
+/** The transform that puts an element laid out at `to` over the rectangle `from`. */
+function transformOnto(from: DOMRect, to: DOMRect) {
+  return {
+    x: from.left + from.width / 2 - (to.left + to.width / 2),
+    y: from.top + from.height / 2 - (to.top + to.height / 2),
+    scale: to.width === 0 ? 1 : from.width / to.width,
+  };
+}
+
+/**
+ * The enlarged picture: it grows out of the thumbnail it was clicked from and shrinks back into
+ * it on close (a cross-fade instead when the user prefers reduced motion). `onClosed` runs once
+ * the close animation has finished and the lightbox can be unmounted.
+ */
+function Lightbox({ src, thumb, onClosed }: { src: string; thumb: React.RefObject<HTMLImageElement | null>; onClosed: () => void }) {
+  const reduced = useReducedMotion() ?? false;
+  const backdrop = useRef<HTMLDivElement>(null);
+  const img = useRef<HTMLImageElement>(null);
+  const final = useRef<DOMRect | null>(null);
+  const closing = useRef(false);
+
+  useLayoutEffect(() => {
+    const el = img.current;
+    const back = backdrop.current;
+    if (!el || !back) return;
+    let started = false;
+    const start = () => {
+      if (started) return;
+      started = true;
+      // The picture is laid out centred at its final size; measure that once, before any transform.
+      final.current = el.getBoundingClientRect();
+      void animate(back, { opacity: [0, 1] }, { duration: 0.2 });
+      const from = thumb.current?.getBoundingClientRect();
+      if (reduced || !from) {
+        void animate(el, { opacity: [0, 1] }, { duration: 0.2 });
+        return;
+      }
+      const t = transformOnto(from, final.current);
+      void animate(el, { opacity: [1, 1], x: [t.x, 0], y: [t.y, 0], scale: [t.scale, 1] }, LIGHTBOX_SPRING);
+    };
+    if (el.complete && el.naturalWidth > 0) start();
+    else el.addEventListener("load", start, { once: true });
+    return () => el.removeEventListener("load", start);
+  }, [reduced, thumb]);
+
+  function close() {
+    const el = img.current;
+    const back = backdrop.current;
+    if (closing.current || !el || !back) return;
+    closing.current = true;
+    const from = thumb.current?.getBoundingClientRect();
+    void animate(back, { opacity: 0 }, { duration: 0.2 });
+    if (reduced || !from || !final.current) {
+      void animate(el, { opacity: 0 }, { duration: 0.2 }).then(onClosed);
+      return;
+    }
+    const t = transformOnto(from, final.current);
+    void animate(el, { x: t.x, y: t.y, scale: t.scale }, { ...LIGHTBOX_SPRING, stiffness: 320 }).then(onClosed);
+  }
+
+  return createPortal(
+    <div
+      ref={backdrop}
+      role="dialog"
+      aria-label="Image preview"
+      data-image-lightbox
+      style={{ opacity: 0 }}
+      className="fixed inset-0 z-[60] grid place-items-center bg-zinc-950/85 p-8"
+      onClick={(e) => {
+        e.stopPropagation();
+        close();
+      }}
+    >
+      <img
+        ref={img}
+        src={src}
+        alt=""
+        referrerPolicy="no-referrer"
+        style={{ opacity: 0 }}
+        onClick={(e) => {
+          e.stopPropagation();
+          close();
+        }}
+        className="max-h-full max-w-full cursor-zoom-out rounded-lg object-contain shadow-2xl"
+      />
+    </div>,
+    document.body,
+  );
+}
+
 /**
  * A description image: clicking it shows the picture large over the whole screen (ported to the
- * body, so no card or sheet clipping applies). Clicking it again, or the dark area behind, closes.
+ * body, so no card or sheet clipping applies), growing out of the thumbnail. Clicking it again,
+ * or the dark area behind, shrinks it back and closes.
  */
 function PreviewImage({ src, alt }: { src: string; alt: string }) {
   const [open, setOpen] = useState(false);
+  const thumb = useRef<HTMLImageElement>(null);
 
   return (
     <>
@@ -74,33 +169,17 @@ function PreviewImage({ src, alt }: { src: string; alt: string }) {
         }}
         className="my-1 block max-w-full cursor-zoom-in"
       >
-        <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" className="max-h-48 max-w-full rounded-md" />
+        {/* Stays visible under the dimmed backdrop while enlarged: hiding it left a gap in the text until the picture landed back. */}
+        <img
+          ref={thumb}
+          src={src}
+          alt={alt}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          className="max-h-48 max-w-full rounded-md"
+        />
       </button>
-      {open &&
-        createPortal(
-          <div
-            role="dialog"
-            aria-label="Image preview"
-            data-image-lightbox
-            className="fixed inset-0 z-[60] grid place-items-center bg-zinc-950/85 p-8"
-            onClick={(e) => {
-              e.stopPropagation();
-              setOpen(false);
-            }}
-          >
-            <img
-              src={src}
-              alt=""
-              referrerPolicy="no-referrer"
-              onClick={(e) => {
-                e.stopPropagation();
-                setOpen(false);
-              }}
-              className="max-h-full max-w-full cursor-zoom-out rounded-lg object-contain shadow-2xl"
-            />
-          </div>,
-          document.body,
-        )}
+      {open && <Lightbox src={src} thumb={thumb} onClosed={() => setOpen(false)} />}
     </>
   );
 }
