@@ -21,6 +21,9 @@ export const projectStatus = z.enum(["planning", "active", "on_hold", "completed
 export const dependencyType = z.enum(["FS", "SS", "FF"]);
 export const colorTag = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Must be a hex colour like #6366f1");
 
+/** The app's accent colour: the profile colour of users who have not picked their own. */
+export const DEFAULT_ACCENT_COLOR = "#6366f1";
+
 export const PASSWORD_MIN_LENGTH = 12;
 export const password = z.string().min(PASSWORD_MIN_LENGTH, `Must be at least ${PASSWORD_MIN_LENGTH} characters`).max(200);
 
@@ -79,6 +82,8 @@ export const profileUpdateSchema = z
   .object({
     displayName: z.string().trim().min(1).max(100),
     themePreference,
+    /** The colour of the user's profile avatar (the Profile page); a `#rrggbb` hex. */
+    accentColor: colorTag,
     notificationSettings: notificationSettingsPatchSchema,
   })
   .partial();
@@ -103,7 +108,7 @@ export const projectCreateSchema = z
   .object({
     name: z.string().trim().min(1).max(200),
     description: z.string().max(10_000).default(""),
-    colorTag: colorTag.default("#6366f1"),
+    colorTag: colorTag.default(DEFAULT_ACCENT_COLOR),
     status: projectStatus.exclude(["archived"]).default("planning"),
     startDate: isoDate,
     predictedEndDate: isoDate,

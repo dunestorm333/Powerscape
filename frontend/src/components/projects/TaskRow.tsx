@@ -123,6 +123,13 @@ export function TaskRow({
       }}
       onDragEnd={c.endDrag}
       {...hover}
+      // The open task glows in the view's accent colour: its border alone can sit too close to the
+      // project-tinted header to read as selected. A filter, not a shadow, so the hover shadow doesn't replace it.
+      style={
+        selected
+          ? { filter: "drop-shadow(0 0 2px var(--color-indigo-400)) drop-shadow(0 0 12px var(--color-indigo-400))" }
+          : undefined
+      }
       className={`group overflow-hidden rounded-lg border-2 bg-zinc-900 transition-opacity ${
         c.layout === "vertical" ? "w-72 shrink-0" : ""
       } ${
@@ -276,9 +283,21 @@ function TaskSection({
       {...assignTarget.handlers}
       className={`${selected ? "bg-indigo-500/10" : ""} ${assignTarget.over ? "bg-indigo-500/15 outline-2 -outline-offset-2 outline-indigo-400" : ""}`}
     >
-      {/* The header: title and status on a tinted band, set off from the details below. The
-          description gets its own full-width row, so it isn't cramped beside the band's buttons. */}
-      <div className="border-b-2 border-zinc-600 bg-zinc-800">
+      {/* The header: title and status on a band tinted with the board's colour — the canvas is one
+          project, or My board wearing the user's own profile colour, so every card reads alike — set
+          off from the details below. The description gets its own full-width row, so it isn't
+          cramped beside the band's buttons. */}
+      <div
+        className="border-b-2 border-zinc-600 bg-zinc-800"
+        style={
+          c.projectColor
+            ? {
+                background: `color-mix(in oklab, ${c.projectColor} 22%, var(--color-zinc-800))`,
+                borderBottomColor: `color-mix(in oklab, ${c.projectColor} 55%, var(--color-zinc-600))`,
+              }
+            : undefined
+        }
+      >
         <div className="flex items-start gap-2 px-2 pb-1 pt-2">
           {c.canEdit && <GripVertical size={14} className="mt-0.5 -ml-1 shrink-0 text-zinc-600 group-hover:text-zinc-400" aria-hidden />}
           <div className="min-w-0 flex-1">

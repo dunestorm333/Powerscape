@@ -119,6 +119,9 @@ export function authRoutes(app: FastifyInstance, { config, db }: { config: Confi
     if (data.themePreference !== undefined) {
       await db`UPDATE users SET theme_preference = ${data.themePreference} WHERE id = ${user.id}`;
     }
+    if (data.accentColor !== undefined) {
+      await db`UPDATE users SET accent_color = ${data.accentColor} WHERE id = ${user.id}`;
+    }
     if (data.notificationSettings !== undefined) {
       const merged = { ...resolveNotificationSettings(user.notification_settings), ...data.notificationSettings };
       await db`UPDATE users SET notification_settings = ${json(db, merged)}::jsonb WHERE id = ${user.id}`;

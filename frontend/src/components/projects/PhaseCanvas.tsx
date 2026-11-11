@@ -2,10 +2,11 @@ import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { defaultCalendar, type PhaseDTO, type ProjectDetailDTO, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
 import { CalendarRange, ChevronsDownUp, ChevronsUpDown, Ellipsis, Plus } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { errorMessage } from "../../api/client";
 import { endpoints } from "../../api/endpoints";
 import { crossFade, pageIn, pageOut } from "../../lib/animations";
+import { contrastText } from "../../lib/color";
 import { usePhaseShift, type ShiftOutcome } from "../../hooks/usePhaseShift";
 import { splitHidden, toFullIndex, type KanbanFilterState } from "../../lib/kanbanFilters";
 import { celebrate } from "../../lib/confetti";
@@ -330,6 +331,8 @@ export function PhaseCanvas({
     canEdit,
     personal,
     backlog: false,
+    // My board is the user's own, not a team project: the card headers wear their profile colour.
+    projectColor: personal ? me.accentColor : project.colorTag,
     layout,
     hiddenCount: (phaseId) => shown.hidden.get(phaseId) ?? 0,
     phases,
@@ -559,8 +562,19 @@ export function PhaseCanvas({
 
   return (
     <CanvasContext.Provider value={api}>
-      {/* The canvas and, beside it, the task panel: the canvas narrows to the space left of the panel. */}
-      <div className="flex h-full min-h-0">
+      {/* The canvas and, beside it, the task panel: the canvas narrows to the space left of the panel.
+          My board wears the user's profile colour the way a focus view wears its project's (§ Phase
+          6.9): this scope remaps the indigo scale, so everything accent-styled inside it — the
+          selected card's glow, the sheet's divider, primary buttons like Save, focus rings and form
+          ticks — reads in the accent. Portals (dialogs, popovers) sit outside, as in the focus view. */}
+      <div
+        className={`flex h-full min-h-0 ${personal ? "project-accent" : ""}`}
+        style={
+          personal
+            ? ({ "--project-color": me.accentColor, "--on-accent": contrastText(me.accentColor) } as CSSProperties)
+            : undefined
+        }
+      >
       <div className="relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col">
         <div data-filter-bounds className="shrink-0 space-y-3 border-b border-zinc-800 px-6 pt-4 pb-3">
           {/* One row: the filters get priority for the width (chips overflow into lists); the canvas actions

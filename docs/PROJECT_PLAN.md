@@ -396,6 +396,7 @@ users
 ├── system_role (enum: admin, member)  — admins manage users, SSO and settings
 ├── is_active (boolean, default true)  — deactivated users cannot sign in
 ├── avatar_url (nullable)
+├── accent_color (hex, default the app's indigo)  — the user's profile colour, shown on their avatar
 └── created_at
 
 user_identities (external SSO identities)
@@ -579,6 +580,7 @@ startup (`schema_migrations`, one transaction per file, under an advisory lock).
 | **Task Board** | Kanban-style board filtered by project or across all projects. |
 | **Team Overview** | Per-user workload view (open tasks assigned, tasks per project). |
 | **Settings** | Account, appearance, SSO configuration, team management. |
+| **Profile** | Personal settings (Phase 6.9), opened by clicking the user's badge in the header — not a sidebar page — and closed by a ✕ that goes back. For now its one option is the profile accent colour, which tints the user's avatar. |
 
 ### 5.2 Interaction Design
 
@@ -2371,6 +2373,35 @@ deletes at once, so tasks gain an archive state.
 
 **Deliverable**: Archived projects and tasks can be reviewed on one page, restored, or removed
 permanently.
+
+---
+
+### Phase 6.9: The Profile page and the accent colour (short, between Phases 6.8 and 7)
+
+The signed-in user's badge in the header becomes a link, and personal settings get a page of their
+own. For now it holds one option, the profile accent colour.
+
+- [x] Profile page: `/profile`, opened by clicking the avatar-and-name badge at the right of the
+      header; sign-out stays its own button there. An ✕ at the page's top-right corner, or Escape,
+      takes the user back to where they came from (the roadmap if the page was opened directly).
+      It is not a sidebar page, so the sidebar links and the `g` chord keys are unchanged
+- [x] Profile accent colour: a swatch from the tag palette, saved straight to the account through
+      `PATCH /api/auth/me` (`accentColor` in the shared `profileUpdateSchema`), with a Reset to the
+      default indigo. Stored as `users.accent_color` (migration 007) — a `#rrggbb` hex, checked in
+      the database; `UserDTO.accentColor` carries it to the app
+- [x] Shown on the avatar: the disc is a light wash of the colour and the initial a tint of it
+      toward white, on the header badge and as a large preview on the page. A project-coloured
+      header keeps its legibility override (`[data-accent-avatar]` in index.css)
+- [x] My board wears the accent: a personal canvas sets `projectColor` to the user's accent colour
+      (the card header bands), and wraps the view in a `project-accent` scope — the mechanism the
+      project focus view uses for its colour — so the selected card's glow, the task sheet's
+      divider, primary buttons like Save, focus rings and form ticks all read in the accent too
+      (the roadmap keeps each project's colour; the shared backlog stays untinted)
+- [x] Tests: `backend/tests/auth.test.ts` covers the default, saving, per-user isolation and
+      rejecting a non-hex; `frontend/src/lib/pageTab.test.ts` maps `/profile` to its own tab
+
+**Deliverable**: a personal settings page exists, reached from the user's badge, and the profile
+colour can be changed and is seen on the avatar at once.
 
 ---
 

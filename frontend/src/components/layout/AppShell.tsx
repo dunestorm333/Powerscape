@@ -16,6 +16,7 @@ import { BacklogPage } from "../backlog/BacklogPage";
 import { ArchivedPage } from "../archive/ArchivedPage";
 import { TeamOverviewPage } from "../overview/TeamOverviewPage";
 import { SettingsPage } from "../settings/SettingsPage";
+import { ProfilePage } from "../settings/ProfilePage";
 import { CreateProjectDialog } from "../projects/CreateProjectDialog";
 import { DueBadge } from "../projects/TaskBadges";
 import { SearchHud } from "../search/SearchHud";
@@ -39,6 +40,7 @@ const PAGES: Record<ReturnType<typeof pageTab>, React.ComponentType> = {
   team: TeamOverviewPage,
   archived: ArchivedPage,
   settings: SettingsPage,
+  profile: ProfilePage,
 };
 
 /**
@@ -68,20 +70,34 @@ function headerStyle(color: string | null): React.CSSProperties | undefined {
   };
 }
 
-/** The signed-in user and the sign-out button, at the far right of the header. */
+/**
+ * The signed-in user and the sign-out button, at the far right of the header. The avatar and name
+ * are one link: they open the personal settings (the Profile page). The avatar wears the user's
+ * profile colour (see the [data-accent-avatar] rule in index.css).
+ */
 function UserBadge() {
   const me = useMe();
   const logout = useLogout();
   const navigate = useNavigate();
   return (
     <div className="flex items-center gap-2 border-l border-current/20 pl-3">
-      <div
-        className="flex size-8 shrink-0 items-center justify-center rounded-full bg-indigo-500/20 text-xs font-semibold text-indigo-200"
-        title={`${me.displayName} (${me.email})`}
+      <Link
+        to="/profile"
+        title={`Personal settings — ${me.displayName} (${me.email})`}
+        className="flex min-w-0 items-center gap-2 rounded-full py-1 pr-1 transition-colors hover:bg-current/10"
       >
-        {me.displayName.slice(0, 1).toUpperCase()}
-      </div>
-      <span className="hidden max-w-32 truncate text-sm font-medium lg:inline">{me.displayName}</span>
+        <span
+          data-app-avatar
+          data-accent-avatar
+          style={{ "--avatar-accent": me.accentColor } as React.CSSProperties}
+          className="flex size-8 shrink-0 items-center justify-center rounded-full border border-current/50 text-xs font-semibold"
+          aria-hidden
+        >
+          {me.displayName.slice(0, 1).toUpperCase()}
+        </span>
+        <span className="hidden max-w-32 truncate text-sm font-medium lg:inline">{me.displayName}</span>
+        <span className="sr-only">Personal settings</span>
+      </Link>
       <button
         type="button"
         aria-label="Sign out"
@@ -102,6 +118,7 @@ const PAGE_LABEL: Record<ReturnType<typeof pageTab>, string> = {
   team: "Team",
   archived: "Archived",
   settings: "Settings",
+  profile: "Profile",
 };
 
 /** Where the user is: the page, then the open project's name when a project focus view is up. */

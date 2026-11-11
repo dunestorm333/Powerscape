@@ -104,6 +104,26 @@
   color: inherit;
 }
 
+/*
+ * The user badge has the same problem on a coloured header: its indigo initial and ring can vanish
+ * against a project colour. Inheriting the header's on-colour text keeps the initial and its border
+ * legible on every colour.
+ */
+.project-colour-header [data-app-avatar] {
+  color: inherit;
+}
+
+/*
+ * An avatar in a user's profile colour (the Profile page's accent): the disc is a light wash of
+ * the colour and the letter a tint of it toward white, so both themes keep the current indigo
+ * look by default. --avatar-accent carries the "#rrggbb"; the fallback is the app's accent.
+ * Unlayered and on the element, so the coloured-header override above still wins for the badge.
+ */
+[data-accent-avatar] {
+  background-color: color-mix(in oklab, var(--avatar-accent, #6366f1) 20%, transparent);
+  color: color-mix(in oklab, var(--avatar-accent, #6366f1) 28%, white);
+}
+
 @layer base {
   html,
   body,

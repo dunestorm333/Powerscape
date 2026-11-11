@@ -181,6 +181,8 @@ export interface UserDTO {
   isActive: boolean;
   avatarUrl: string | null;
   themePreference: ThemePreference;
+  /** The colour of the user's profile avatar (see the Profile page); a "#rrggbb" hex. */
+  accentColor: string;
   notificationSettings: NotificationSettings;
 }
 

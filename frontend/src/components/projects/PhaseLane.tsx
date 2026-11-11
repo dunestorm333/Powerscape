@@ -26,9 +26,9 @@ function DropLine({ kind, layout }: { kind: "task" | "phase"; layout: "horizonta
     );
   }
   return layout === "vertical" ? (
-    <li className="pointer-events-none -mx-1 w-0.5 shrink-0 self-stretch rounded-full bg-indigo-400" aria-hidden />
+    <li className="pointer-events-none -mx-2 w-0.5 shrink-0 self-stretch rounded-full bg-indigo-400" aria-hidden />
   ) : (
-    <li className="pointer-events-none -my-1 h-0.5 rounded-full bg-indigo-400" aria-hidden />
+    <li className="pointer-events-none -my-2 h-0.5 rounded-full bg-indigo-400" aria-hidden />
   );
 }
 
@@ -154,7 +154,7 @@ export function PhaseLane({
       }}
       onDrop={onDrop}
       className={`relative flex shrink-0 flex-col rounded-xl border bg-zinc-900/70 ${
-        vertical ? "w-full" : "max-h-full w-[min(320px,calc(100vw-5rem))]"
+        vertical ? "w-full" : "max-h-full w-[min(352px,calc(100vw-5rem))]"
       } ${
         complete ? "border-emerald-500/30" : phase.isBlocked ? "border-zinc-700 border-dashed" : "border-zinc-800"
       } ${c.drag?.kind === "phase" && c.drag.phaseId === phase.id ? "opacity-40" : ""} ${
@@ -287,7 +287,7 @@ export function PhaseLane({
       {/* Positioned so absolute children (screen-reader text) are clipped here, not left to stretch the canvas. */}
       <div className={`relative p-2 ${vertical ? "" : "min-h-0 flex-1 overflow-y-auto"}`}>
         {/* Under the title and scrolling with the tasks: dates, progress and dependencies. */}
-        <div className={vertical ? "flex flex-wrap items-center gap-x-6 gap-y-2 px-1 pt-1 pb-1" : "space-y-2 px-1 pt-1 pb-3"}>
+        <div className={vertical ? "flex flex-wrap items-center gap-x-6 gap-y-2 px-1 pt-1 pb-1" : "space-y-2 px-1 pt-1 pb-4"}>
         {!c.personal && dates && (
           c.canEdit ? (
             <button
@@ -341,10 +341,12 @@ export function PhaseLane({
 
       {!c.personal && <PhaseDependencies phase={phase} />}
         </div>
+        {/* The list's padding and the gap between cards leave room for the selected card's glow
+            (up to ~14px), so the scrolling edge and the neighbouring card never clip it: 16px. */}
         <ul
           ref={listRef}
           className={`flex min-h-10 rounded-lg ${
-            vertical ? "-mx-2 flex-row items-start gap-3 overflow-x-auto px-3 pt-3 pb-4" : "flex-col gap-1.5"
+            vertical ? "-mx-2 flex-row items-start gap-4 overflow-x-auto px-4 pt-4 pb-4" : "flex-col gap-4 px-2 pb-2"
           } ${draggingTask && dropIndex !== null ? "bg-indigo-500/5" : ""}`}
           aria-label={`${phase.name} tasks`}
         >

@@ -18,6 +18,7 @@ export interface UserRow {
   is_active: boolean;
   avatar_url: string | null;
   theme_preference: ThemePreference;
+  accent_color: string;
   notification_settings: unknown;
   created_at: string;
 }
@@ -31,6 +32,7 @@ export function toUserDTO(row: UserRow): UserDTO {
     isActive: row.is_active,
     avatarUrl: row.avatar_url,
     themePreference: row.theme_preference,
+    accentColor: row.accent_color,
     notificationSettings: resolveNotificationSettings(row.notification_settings),
   };
 }

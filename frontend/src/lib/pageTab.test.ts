@@ -8,6 +8,7 @@ describe("pageTab", () => {
     expect(pageTab("/backlog")).toBe("backlog");
     expect(pageTab("/team")).toBe("team");
     expect(pageTab("/settings")).toBe("settings");
+    expect(pageTab("/profile")).toBe("profile");
   });
 
   it("counts project focus URLs as the roadmap", () => {

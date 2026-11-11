@@ -35,6 +35,20 @@ describe("bootstrap and invitations", () => {
     expect(bad.statusCode).toBe(400);
   });
 
+  it("saves each user's own profile accent colour", async () => {
+    const member = await createUser(ctx, "member@example.com");
+    // Accounts start in the app's default indigo, the colour the avatar wore before the Profile page.
+    expect((await as(ctx, member.cookie, { method: "GET", url: "/api/auth/me" })).json()).toMatchObject({
+      accentColor: "#6366f1",
+    });
+    const res = await as(ctx, member.cookie, { method: "PATCH", url: "/api/auth/me", payload: { accentColor: "#f59e0b" } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ accentColor: "#f59e0b" });
+    expect((await as(ctx, ctx.admin, { method: "GET", url: "/api/auth/me" })).json()).toMatchObject({ accentColor: "#6366f1" });
+    const bad = await as(ctx, member.cookie, { method: "PATCH", url: "/api/auth/me", payload: { accentColor: "orange" } });
+    expect(bad.statusCode).toBe(400);
+  });
+
   it("does not create a bootstrap invitation once users exist", async () => {
     const { bootstrapAdminInvitation } = await import("../src/services/authService.js");
     expect(await bootstrapAdminInvitation(ctx.db, "other@example.com")).toBeNull();

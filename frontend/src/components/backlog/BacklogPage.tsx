@@ -129,6 +129,8 @@ export function BacklogPage() {
     canEdit: true,
     personal: false,
     backlog: true,
+    // No single project: the cards come from many projects, so their headers stay neutral.
+    projectColor: null,
     layout: "horizontal",
     phases: [phase],
     tasks,

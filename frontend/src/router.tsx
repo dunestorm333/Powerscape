@@ -98,6 +98,12 @@ const settingsRoute = createRoute({
   path: "/settings",
 });
 
+/** The personal settings page, opened from the header's user badge rather than the sidebar. */
+const profileRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/profile",
+});
+
 /** Optional `tag` (tag id) pre-filters the board; `task` (task id) opens that task's sheet. */
 const boardRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -140,6 +146,7 @@ const routeTree = rootRoute.addChildren([
     teamRoute,
     archivedRoute,
     settingsRoute,
+    profileRoute,
   ]),
 ]);
 

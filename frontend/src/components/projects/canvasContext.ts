@@ -29,6 +29,12 @@ export interface CanvasApi {
   personal: boolean;
   /** The canvas shows the workspace's shared backlog: no phases, dates or project inspector. */
   backlog: boolean;
+  /**
+   * The colour tinting each card's header band, so a board reads as one thing: the project's colour
+   * on the roadmap's canvas, the signed-in user's profile accent colour on their personal board.
+   * Null on the shared backlog, where tasks come from many projects.
+   */
+  projectColor: string | null;
   /** Phases as columns with stacked cards (horizontal) or as rows with their cards left to right (vertical). */
   layout: PhaseLayout;
   /** How many of a phase's tasks the filters hide. */
