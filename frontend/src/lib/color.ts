@@ -16,10 +16,16 @@ function contrastRatio(a: number, b: number): number {
 const WHITE = "#ffffff";
 const INK = "#09090b";
 
-/** White or near-black, whichever reads better on `hex`. */
+/**
+ * Lowest white-on-colour contrast at which white text is still preferred. Picking whichever of
+ * white and ink has the higher ratio puts dark text on mid-dark colours such as purples, which
+ * look heavy there; light text reads better down to about this ratio.
+ */
+const WHITE_MIN_CONTRAST = 4;
+
+/** White on dark and mid-dark colours, near-black on light ones. */
 export function contrastText(hex: string): string {
-  const l = relativeLuminance(hex);
-  return contrastRatio(l, 1) >= contrastRatio(l, relativeLuminance(INK)) ? WHITE : INK;
+  return contrastRatio(relativeLuminance(hex), 1) >= WHITE_MIN_CONTRAST ? WHITE : INK;
 }
 
 /** `hex` mixed toward white by `amount` (0 = unchanged, 1 = white), as "#rrggbb". */

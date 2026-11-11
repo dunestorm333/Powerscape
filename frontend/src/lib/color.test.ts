@@ -10,6 +10,7 @@ describe("colour helpers", () => {
   it("picks readable text for project colours", () => {
     expect(contrastText("#6366f1")).toBe("#ffffff"); // indigo
     expect(contrastText("#3b82f6")).toBe("#09090b"); // mid blue: dark text has more contrast
+    expect(contrastText("#8b5cf6")).toBe("#ffffff"); // violet: mid-dark, light text preferred
     expect(contrastText("#eab308")).toBe("#09090b"); // yellow
     expect(contrastText("#22c55e")).toBe("#09090b"); // green
   });
