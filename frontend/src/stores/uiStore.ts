@@ -63,6 +63,19 @@ interface UiState {
   moveLockFor: number | null;
   loadMoveLock: (userId: number) => void;
   toggleMoveLock: () => void;
+  /** The sidebar is collapsed to an icon rail; remembered in this browser. */
+  sidebarCollapsed: boolean;
+  toggleSidebar: () => void;
+}
+
+const SIDEBAR_KEY = "powerscape-sidebar-collapsed";
+
+function readSidebarCollapsed(): boolean {
+  try {
+    return browserStorage()?.getItem(SIDEBAR_KEY) === "1";
+  } catch {
+    return false;
+  }
 }
 
 let nextToastId = 1;
@@ -125,6 +138,16 @@ export const useUiStore = create<UiState>((set, get) => ({
     set({ expandedProjects: next });
     const userId = get().expandedFor;
     if (userId !== null) writeExpanded(browserStorage(), userId, next);
+  },
+  sidebarCollapsed: readSidebarCollapsed(),
+  toggleSidebar: () => {
+    const sidebarCollapsed = !get().sidebarCollapsed;
+    set({ sidebarCollapsed });
+    try {
+      browserStorage()?.setItem(SIDEBAR_KEY, sidebarCollapsed ? "1" : "0");
+    } catch {
+      // Not fatal: the sidebar just starts expanded next time.
+    }
   },
   moveLocked: false,
   moveLockFor: null,

@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import type { PinnedTaskDTO } from "@powerscape/shared";
 import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
-import { GanttChart, Inbox, KanbanSquare, LogOut, Pin, Settings, Users } from "lucide-react";
+import { ChevronRight, GanttChart, Inbox, KanbanSquare, LogOut, PanelLeftClose, PanelLeftOpen, Pin, Settings, Users } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { crossFade, pageIn, pageOut } from "../../lib/animations";
 import { contrastText } from "../../lib/color";
@@ -19,6 +20,7 @@ import { DueBadge } from "../projects/TaskBadges";
 import { SearchHud } from "../search/SearchHud";
 import { RoadmapPage } from "../timeline/RoadmapPage";
 import { Toaster } from "../shared/ui";
+import { useUiStore } from "../../stores/uiStore";
 import { KeyboardShortcuts } from "./KeyboardShortcuts";
 
 const navLink =
@@ -64,6 +66,78 @@ function headerStyle(color: string | null): React.CSSProperties | undefined {
   };
 }
 
+/** The signed-in user and the sign-out button, at the far right of the header. */
+function UserBadge() {
+  const me = useMe();
+  const logout = useLogout();
+  const navigate = useNavigate();
+  return (
+    <div className="flex items-center gap-2 border-l border-current/20 pl-3">
+      <div
+        className="flex size-8 shrink-0 items-center justify-center rounded-full bg-indigo-500/20 text-xs font-semibold text-indigo-200"
+        title={`${me.displayName} (${me.email})`}
+      >
+        {me.displayName.slice(0, 1).toUpperCase()}
+      </div>
+      <span className="hidden max-w-32 truncate text-sm font-medium lg:inline">{me.displayName}</span>
+      <button
+        type="button"
+        aria-label="Sign out"
+        title="Sign out"
+        onClick={() => logout.mutate(undefined, { onSuccess: () => void navigate({ to: "/login" }) })}
+        className="rounded p-1.5 opacity-70 hover:bg-black/10 hover:opacity-100"
+      >
+        <LogOut size={15} />
+      </button>
+    </div>
+  );
+}
+
+const PAGE_LABEL: Record<ReturnType<typeof pageTab>, string> = {
+  roadmap: "Roadmap",
+  board: "My board",
+  backlog: "Shared Backlog",
+  team: "Team",
+  settings: "Settings",
+};
+
+/** Where the user is: the page, then the open project's name when a project focus view is up. */
+function Breadcrumb() {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const { projectId } = useParams({ strict: false }) as { projectId?: string };
+  const { data: list } = useProjects();
+  const tab = pageTab(pathname);
+  const project = projectId === undefined ? undefined : list?.projects.find((p) => p.id === Number(projectId));
+  const page = PAGE_LABEL[tab];
+  return (
+    <nav aria-label="Breadcrumb" className="min-w-0 border-l border-current/20 pl-4 text-sm">
+      <ol className="flex min-w-0 items-center gap-1.5">
+        <li className="shrink-0">
+          {project ? (
+            <Link to="/" className="font-bold hover:underline">
+              {page}
+            </Link>
+          ) : (
+            <span aria-current="page" className="font-bold">
+              {page}
+            </span>
+          )}
+        </li>
+        {project && (
+          <>
+            <li aria-hidden className="shrink-0 opacity-60">
+              <ChevronRight size={14} />
+            </li>
+            <li aria-current="page" className="min-w-0 truncate font-normal" title={project.name}>
+              {project.name}
+            </li>
+          </>
+        )}
+      </ol>
+    </nav>
+  );
+}
+
 export function AppShell() {
   const focusColor = useFocusColor();
   return (
@@ -73,18 +147,20 @@ export function AppShell() {
           top edge of the view; the search box (§5.3) stays usable above it. The colour eases in and out. */}
       <header
         data-app-header
-        className={`relative z-40 grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-zinc-800 bg-zinc-950 px-4 py-2 transition-colors duration-300 ${focusColor ? "project-colour-header" : ""}`}
+        className={`relative z-40 flex shrink-0 items-center gap-4 border-b border-zinc-800 bg-zinc-950 px-4 py-2 transition-colors duration-300 ${focusColor ? "project-colour-header" : ""}`}
         style={headerStyle(focusColor)}
       >
-        <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2.5">
           <img src="/favicon.svg" alt="" className="size-7 shrink-0" />
-          <span className="truncate text-base font-semibold tracking-tight">Powerscape</span>
+          <span className="text-base font-semibold tracking-tight">Powerscape</span>
         </div>
-        <div className="w-[min(28rem,45vw)]">
-          <SearchHud />
-        </div>
-        <div className="flex justify-end">
+        <Breadcrumb />
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className="w-[min(24rem,35vw)]">
+            <SearchHud />
+          </div>
           <NotificationBell />
+          <UserBadge />
         </div>
       </header>
       <div className="flex min-h-0 flex-1">
@@ -152,8 +228,9 @@ function PinnedLink({ task, children }: { task: PinnedTaskDTO; children: ReactNo
  * project. Anchored at the bottom of the sidebar, with one slowly pulsing red glow around the whole
  * group (not each task) while anything is pinned.
  */
-function PinnedList() {
+function PinnedList({ collapsed }: { collapsed: boolean }) {
   const { data: pinned = [] } = usePinnedTasks();
+  if (collapsed) return <PinnedPin pinned={pinned} />;
   return (
     <section
       aria-labelledby="pinned-heading"
@@ -171,7 +248,7 @@ function PinnedList() {
               <PinnedLink task={t}>
                 <span className="block truncate text-sm text-zinc-100">{t.title}</span>
                 <span className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-500">
-                  <span className="min-w-0 truncate">{t.isBacklog ? "Backlog" : t.isPersonal ? "My board" : t.projectName}</span>
+                  <span className="min-w-0 truncate">{t.isBacklog ? "Shared Backlog" : t.isPersonal ? "My board" : t.projectName}</span>
                   <DueBadge task={t} />
                 </span>
               </PinnedLink>
@@ -183,54 +260,121 @@ function PinnedList() {
   );
 }
 
+/**
+ * The collapsed sidebar's Pinned group: one glowing pin (only while something is pinned) that
+ * opens the list in a floating panel beside the rail.
+ */
+function PinnedPin({ pinned }: { pinned: PinnedTaskDTO[] }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  useEffect(() => {
+    if (pinned.length === 0) setOpen(false);
+  }, [pinned.length]);
+  if (pinned.length === 0) return null;
+  return (
+    <div ref={ref} className="relative mb-2 flex justify-center">
+      <button
+        type="button"
+        aria-label={`Pinned tasks (${pinned.length})`}
+        aria-expanded={open}
+        title={`Pinned (${pinned.length})`}
+        onClick={() => setOpen((o) => !o)}
+        className="pinned-glow flex size-9 items-center justify-center rounded-xl border text-red-300 hover:text-red-200"
+      >
+        <Pin size={16} aria-hidden />
+      </button>
+      {open && (
+        <div
+          role="region"
+          aria-label="Pinned"
+          className="absolute bottom-0 left-full z-50 ml-2 max-h-80 w-64 overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950 p-1.5 shadow-xl"
+          onClick={() => setOpen(false)}
+        >
+          <ul className="space-y-0.5">
+            {pinned.map((t) => (
+              <li key={t.id}>
+                <PinnedLink task={t}>
+                  <span className="block truncate text-sm text-zinc-100">{t.title}</span>
+                  <span className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-500">
+                    <span className="min-w-0 truncate">{t.isBacklog ? "Shared Backlog" : t.isPersonal ? "My board" : t.projectName}</span>
+                    <DueBadge task={t} />
+                  </span>
+                </PinnedLink>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Sidebar() {
-  const me = useMe();
-  const logout = useLogout();
-  const navigate = useNavigate();
+  const collapsed = useUiStore((s) => s.sidebarCollapsed);
+  const toggleSidebar = useUiStore((s) => s.toggleSidebar);
+  const items = [
+    { to: "/", label: "Roadmap", icon: GanttChart, exact: true },
+    { to: "/board", label: "My board", icon: KanbanSquare },
+    { to: "/backlog", label: "Shared Backlog", icon: Inbox },
+    { to: "/team", label: "Team", icon: Users },
+    { to: "/settings", label: "Settings", icon: Settings },
+  ] as const;
+  const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
+  const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
 
   return (
-    <nav aria-label="Main" className="flex w-60 shrink-0 flex-col border-r border-zinc-800 bg-zinc-950">
+    <nav
+      aria-label="Main"
+      data-app-sidebar
+      className={`relative z-[36] flex shrink-0 flex-col border-r border-zinc-800 bg-zinc-950 transition-[width] duration-200 ${collapsed ? "w-14" : "w-60"}`}
+    >
       <div className="space-y-0.5 px-2 pt-3">
-        <Link to="/" className={navLink} activeProps={{ className: navActive }} activeOptions={{ exact: true }}>
-          <GanttChart size={16} /> Roadmap
-        </Link>
-        <Link to="/board" className={navLink} activeProps={{ className: navActive }}>
-          <KanbanSquare size={16} /> My board
-        </Link>
-        <Link to="/backlog" className={navLink} activeProps={{ className: navActive }}>
-          <Inbox size={16} /> Backlog
-        </Link>
-        <Link to="/team" className={navLink} activeProps={{ className: navActive }}>
-          <Users size={16} /> Team
-        </Link>
-        <Link to="/settings" className={navLink} activeProps={{ className: navActive }}>
-          <Settings size={16} /> Settings
-        </Link>
+        {items.map(({ to, label, icon: Icon, ...rest }) => (
+          <Link
+            key={to}
+            to={to}
+            aria-label={collapsed ? label : undefined}
+            title={collapsed ? label : undefined}
+            className={`${navLink} ${collapsed ? "justify-center px-0" : ""}`}
+            activeProps={{ className: navActive }}
+            activeOptions={"exact" in rest ? { exact: true } : undefined}
+          >
+            <Icon size={16} className="shrink-0" />
+            {!collapsed && label}
+          </Link>
+        ))}
+        <div role="separator" className="mx-1 my-1.5 border-t border-zinc-800" />
+        <button
+          type="button"
+          aria-label={collapsed ? toggleLabel : undefined}
+          title={collapsed ? toggleLabel : undefined}
+          aria-expanded={!collapsed}
+          onClick={toggleSidebar}
+          className={`${navLink} w-full ${collapsed ? "justify-center px-0" : ""}`}
+        >
+          <ToggleIcon size={16} className="shrink-0" />
+          {!collapsed && toggleLabel}
+        </button>
       </div>
 
       {/* Reserved for a team / roadmap switcher; projects are opened from the roadmap itself. */}
       <div className="min-h-0 flex-1" />
 
-      <PinnedList />
+      <PinnedList collapsed={collapsed} />
 
-      <div className="flex items-center gap-2 border-t border-zinc-800 p-3">
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-indigo-500/20 text-xs font-semibold text-indigo-200">
-          {me.displayName.slice(0, 1).toUpperCase()}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium">{me.displayName}</div>
-          <div className="truncate text-xs text-zinc-500">{me.email}</div>
-        </div>
-        <button
-          type="button"
-          aria-label="Sign out"
-          title="Sign out"
-          onClick={() => logout.mutate(undefined, { onSuccess: () => void navigate({ to: "/login" }) })}
-          className="rounded p-1.5 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-100"
-        >
-          <LogOut size={15} />
-        </button>
-      </div>
     </nav>
   );
 }
