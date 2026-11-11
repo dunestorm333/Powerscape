@@ -2389,9 +2389,11 @@ own. For now it holds one option, the profile accent colour.
       `PATCH /api/auth/me` (`accentColor` in the shared `profileUpdateSchema`), with a Reset to the
       default indigo. Stored as `users.accent_color` (migration 007) — a `#rrggbb` hex, checked in
       the database; `UserDTO.accentColor` carries it to the app
-- [x] Shown on the avatar: the disc is a light wash of the colour and the initial a tint of it
-      toward white, on the header badge and as a large preview on the page. A project-coloured
-      header keeps its legibility override (`[data-accent-avatar]` in index.css)
+- [x] Shown on the avatar: the disc is a light wash of the colour and the initial is that colour
+      mixed toward the surface's ink — white in the dark theme, black in the light one — so every
+      selectable colour stays legible in both themes; on the header badge and as a large preview
+      on the page. A project-coloured header keeps its legibility override (`[data-accent-avatar]`
+      in index.css). Buttons stay legible by picking their text with `contrastText` (`--on-accent`)
 - [x] My board wears the accent: a personal canvas sets `projectColor` to the user's accent colour
       (the card header bands), and wraps the view in a `project-accent` scope — the mechanism the
       project focus view uses for its colour — so the selected card's glow, the task sheet's

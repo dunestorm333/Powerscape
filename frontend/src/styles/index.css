@@ -107,21 +107,32 @@
 /*
  * The user badge has the same problem on a coloured header: its indigo initial and ring can vanish
  * against a project colour. Inheriting the header's on-colour text keeps the initial and its border
- * legible on every colour.
+ * legible on every colour. The theme-prefixed repeat keeps the same promise against the light-mode
+ * accent rule below, which would otherwise out-rank it.
  */
 .project-colour-header [data-app-avatar] {
   color: inherit;
 }
 
+:root[data-theme="light"] .project-colour-header [data-app-avatar] {
+  color: inherit;
+}
+
 /*
  * An avatar in a user's profile colour (the Profile page's accent): the disc is a light wash of
- * the colour and the letter a tint of it toward white, so both themes keep the current indigo
- * look by default. --avatar-accent carries the "#rrggbb"; the fallback is the app's accent.
- * Unlayered and on the element, so the coloured-header override above still wins for the badge.
+ * the colour over the surface beneath, so the letter is the colour mixed toward that surface's
+ * ink — toward white in the dark theme, toward black in the light one, the same flip the accent
+ * tints get in the themes above. The letter is always mostly ink and the disc always mostly
+ * surface, so every selectable colour stays legible. --avatar-accent carries the "#rrggbb";
+ * the fallback is the app's accent.
  */
 [data-accent-avatar] {
   background-color: color-mix(in oklab, var(--avatar-accent, #6366f1) 20%, transparent);
   color: color-mix(in oklab, var(--avatar-accent, #6366f1) 28%, white);
+}
+
+:root[data-theme="light"] [data-accent-avatar] {
+  color: color-mix(in oklab, var(--avatar-accent, #6366f1) 60%, black);
 }
 
 @layer base {
