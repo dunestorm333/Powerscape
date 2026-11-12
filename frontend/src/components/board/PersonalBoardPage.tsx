@@ -1,6 +1,5 @@
-import { useSearch } from "@tanstack/react-router";
 import { useState } from "react";
-import { initialFilters, type KanbanFilterState } from "../../lib/kanbanFilters";
+import { NO_FILTERS, type KanbanFilterState } from "../../lib/kanbanFilters";
 import { usePersonalProject } from "../../queries/usePersonalBoard";
 import { PhaseCanvas } from "../projects/PhaseCanvas";
 import { ErrorText } from "../shared/ui";
@@ -11,15 +10,9 @@ import { ErrorText } from "../shared/ui";
  * the project inspector.
  */
 export function PersonalBoardPage() {
-  const { tag } = useSearch({ strict: false }) as { tag?: number };
   const project = usePersonalProject();
-  const [filters, setFilters] = useState<KanbanFilterState>(() => initialFilters(tag));
-  // A tag link while already on the board (search results) re-selects that tag.
-  const [seenTag, setSeenTag] = useState(tag);
-  if (tag !== seenTag) {
-    setSeenTag(tag);
-    setFilters(initialFilters(tag));
-  }
+  // The view's own filters: the search bar never touches them, so the board keeps what it had.
+  const [filters, setFilters] = useState<KanbanFilterState>(NO_FILTERS);
 
   return (
     <div className="flex h-full min-h-0 flex-col">

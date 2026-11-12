@@ -31,18 +31,66 @@ export const SEARCH_GROUP_LABEL: Record<SearchGroupKey, string> = {
   phases: "Phases",
 };
 
-/** Where a result opens. Mapped to router calls by the HUD. */
+/** Where a result opens. Mapped to router calls by the HUD. Everything the search bar filters by is a chip. */
 export type SearchTarget =
   | { to: "/projects/$projectId/tasks/$taskId"; params: { projectId: string; taskId: string } }
   | { to: "/projects/$projectId"; params: { projectId: string }; phaseId?: number }
-  | { to: "/board"; search?: { tag: number } | { task: number } }
-  | { to: "/backlog"; search?: { tag: number } | { task: number } }
-  /** A tag opened from the Roadmap scope: filters the roadmap, or the open project's focus view. */
-  | { to: "roadmap-tag"; tagId: number }
-  /** A member picked in the search panel: narrows the task results to their tasks. */
-  | { to: "member-filter"; memberId: number };
+  | { to: "/board"; search?: { task: number } }
+  | { to: "/backlog"; search?: { task: number } }
+  /** A member, tag, project or phase picked in the search panel: toggles its filter chip and stays open. */
+  | { to: "chip" };
 
-/** The scopes in Tab order. `key` is the digit that jumps straight to one with Alt (Alt+0 is All). */
+/** The kinds a search can be filtered by additively; picking one never leaves the panel. */
+export type SearchChipKind = Exclude<SearchGroupKey, "tasks">;
+
+export const SEARCH_CHIP_KINDS: readonly SearchChipKind[] = ["members", "tags", "projects", "phases"];
+
+export function isChipGroup(group: SearchGroupKey): group is SearchChipKind {
+  return group !== "tasks";
+}
+
+/** An active search-bar filter: one member, tag, project or phase. These never touch a view's filters. */
+export interface SearchChip {
+  kind: SearchChipKind;
+  id: number;
+  /** What to show on the chip; picked up from the result, which may no longer be listed once the query changes. */
+  label: string;
+  color?: string;
+}
+
+/** The chips after toggling `chip`: added when absent (last), removed when present. */
+export function toggleChip(chips: readonly SearchChip[], chip: SearchChip): SearchChip[] {
+  return chips.some((c) => c.kind === chip.kind && c.id === chip.id)
+    ? chips.filter((c) => !(c.kind === chip.kind && c.id === chip.id))
+    : [...chips, chip];
+}
+
+/** The ids selected for one kind, in the order they were added. */
+export function chipIds(chips: readonly SearchChip[], kind: SearchChipKind): number[] {
+  return chips.filter((c) => c.kind === kind).map((c) => c.id);
+}
+
+/**
+ * The chip an undo (backtick) removes: the most recently applied one **in scope** — a chip the
+ * current scope hides was not the last filter the user could act on, so it is not undone either.
+ */
+export function lastChip(chips: readonly SearchChip[], scope: SearchScope): SearchChip | null {
+  const active = scopeChips(chips, scope);
+  return active.length > 0 ? active[active.length - 1]! : null;
+}
+
+/**
+ * The chips that apply to a scope: My board holds only your own tasks in one hidden project, and the
+ * backlog is its own hidden project, so member, project and phase chips are hidden there (and come
+ * back when the scope switches) — the same rule the member filter always followed.
+ */
+export function scopeChips(chips: readonly SearchChip[], scope: SearchScope): SearchChip[] {
+  if (scope === "board") return chips.filter((c) => c.kind === "tags");
+  if (scope === "backlog") return chips.filter((c) => c.kind === "members" || c.kind === "tags");
+  return [...chips];
+}
+
+/** The scopes in Alt-key order. `key` is the digit that jumps straight to one with Alt (Alt+0 is All). */
 export const SEARCH_SCOPES: { scope: SearchScope; label: string; key: string }[] = [
   { scope: "all", label: "All", key: "0" },
   { scope: "roadmap", label: "Roadmap", key: "1" },
@@ -60,12 +108,6 @@ export function defaultScopeFor(pathname: string): SearchScope {
   if (pathname === "/backlog" || pathname.startsWith("/backlog/")) return "backlog";
   if (pathname === "/" || pathname.startsWith("/projects")) return "roadmap";
   return "all";
-}
-
-/** The scope after Tab (delta 1) or Shift+Tab (-1); wraps around. */
-export function cycleScope(current: SearchScope, delta: 1 | -1): SearchScope {
-  const i = SEARCH_SCOPES.findIndex((s) => s.scope === current);
-  return SEARCH_SCOPES[(i + delta + SEARCH_SCOPES.length) % SEARCH_SCOPES.length]!.scope;
 }
 
 /** The scope Alt+digit selects, or null for any other key. Uses `code` so Option+digit on macOS still matches. */
@@ -156,7 +198,8 @@ export function moveIndex(current: number, delta: 1 | -1, count: number): number
   return (current + delta + count) % count;
 }
 
-export function targetFor(item: SearchItem, scope: SearchScope = "roadmap"): SearchTarget {
+/** Where a result goes: tasks, projects and phases open; members and tags toggle a filter chip instead. */
+export function targetFor(item: SearchItem): SearchTarget {
   switch (item.group) {
     case "tasks":
       if (item.isBacklog) return { to: "/backlog", search: { task: item.id } };
@@ -167,21 +210,13 @@ export function targetFor(item: SearchItem, scope: SearchScope = "roadmap"): Sea
     case "projects":
       return { to: "/projects/$projectId", params: { projectId: String(item.id) } };
     case "members":
-      return { to: "member-filter", memberId: item.id };
     case "tags":
-      if (scope === "board") return { to: "/board", search: { tag: item.id } };
-      if (scope === "backlog") return { to: "/backlog", search: { tag: item.id } };
-      return { to: "roadmap-tag", tagId: item.id };
+      return { to: "chip" };
   }
 }
 
-/** The members after toggling `id` in the filter: added when absent, removed when present. */
-export function toggleMember(ids: readonly number[], id: number): number[] {
-  return ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
-}
-
-/** The prefixes that limit a search to one kind of result: "@" members, "#" tags, "%" projects, "!" tasks. */
-export const SEARCH_PREFIXES: Record<string, SearchKind> = { "@": "members", "#": "tags", "%": "projects", "!": "tasks" };
+/** The prefixes that limit a search to one kind of result: "@" members, "&" tags, "%" projects, "!" tasks. */
+export const SEARCH_PREFIXES: Record<string, SearchKind> = { "@": "members", "&": "tags", "%": "projects", "!": "tasks" };
 
 export interface ParsedSearch {
   /** What to search for, without the prefix. */
@@ -192,7 +227,7 @@ export interface ParsedSearch {
   prefix: string;
 }
 
-/** Splits a leading "@", "#", "%" or "!" off the input; it limits the results to that kind. */
+/** Splits a leading "@", "&", "%" or "!" off the input; it limits the results to that kind. */
 export function parseSearch(input: string): ParsedSearch {
   const text = input.trimStart();
   const kind = SEARCH_PREFIXES[text.charAt(0)];

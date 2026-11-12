@@ -1,15 +1,46 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import type { SearchScope } from "@powerscape/shared";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Search, X } from "lucide-react";
-import { cycleScope, defaultScopeFor, flattenGroups, groupResults, isEditableTarget, isSearchAllShortcut, isSearchShortcut, parseSearch, limitToScope, moveIndex, scopeForShortcut, SEARCH_SCOPES, targetFor, toggleMember, type SearchItem } from "../../lib/search";
-import { useUsers } from "../../queries/useTeam";
+import {
+  defaultScopeFor,
+  flattenGroups,
+  groupResults,
+  isChipGroup,
+  isEditableTarget,
+  isSearchAllShortcut,
+  isSearchShortcut,
+  lastChip,
+  limitToScope,
+  moveIndex,
+  scopeChips,
+  scopeForShortcut,
+  SEARCH_CHIP_KINDS,
+  SEARCH_SCOPES,
+  targetFor,
+  toggleChip,
+  type SearchChip,
+  type SearchChipKind,
+  type SearchItem,
+} from "../../lib/search";
 import { useSearch } from "../../queries/useSearch";
 import { useUiStore } from "../../stores/uiStore";
 
-/** The header search box; it expands into a results panel beneath it (combobox + listbox). */
+/** Chip-row labels, per filter kind. */
+const CHIP_LABEL: Record<SearchChipKind, string> = {
+  members: "Tasks owned by",
+  tags: "Tagged",
+  projects: "In projects",
+  phases: "In phases",
+};
+
+/**
+ * The header search box; it expands into a results panel beneath it (combobox + listbox). Its
+ * filters (members, tags, projects and phases picked as chips) narrow only these results — they
+ * never change what a view shows — and clear when the panel closes.
+ */
 export function SearchHud() {
   const [input, setInput] = useState("");
   const [open, setOpen] = useState(false);
@@ -21,24 +52,22 @@ export function SearchHud() {
   const reduce = useReducedMotion();
   const navigate = useNavigate();
   const setPhaseToFocus = useUiStore((s) => s.setPhaseToFocus);
-  const setRoadmapTagId = useUiStore((s) => s.setRoadmapTagId);
-  const setFocusTagId = useUiStore((s) => s.setFocusTagId);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const { projectId: focusedProject } = useParams({ strict: false }) as { projectId?: string };
-  // A search starts in the current view when opened with Ctrl+F, on All when opened with "/"; Tab,
-  // Alt+0-3 or the crumbs change it for this search.
+  // A search starts in the current view when opened with Ctrl+F, on All when opened with "/"; the
+  // crumbs or Alt+0-3 change it for this search.
   const [scope, setScope] = useState<SearchScope>(() => defaultScopeFor(pathname));
 
-  // Members whose tasks the results are narrowed to (not offered on the private board).
-  const [memberIds, setMemberIds] = useState<number[]>([]);
-  const owners = scope === "board" ? [] : memberIds;
-  const { data: users = [] } = useUsers();
-  const { data, isFetching, error, q, pending } = useSearch(input, scope, owners);
-  const groups = useMemo(() => groupResults(q && data ? limitToScope(data, scope) : undefined), [data, q, scope]);
-  const flat = useMemo(() => flattenGroups(groups), [groups]);
-  const parsed = parseSearch(input);
+  // The active filters: any of each kind, combined across kinds; removed one chip at a time.
+  const [chips, setChips] = useState<SearchChip[]>([]);
+  const narrowed = useMemo(() => scopeChips(chips, scope), [chips, scope]);
+  const { data, isFetching, error, pending } = useSearch(input, scope, chips);
   const hasQuery = input.trim().length > 0;
-  const expanded = open && (hasQuery || owners.length > 0);
+  // What counts: chips alone list the matching tasks in scope (the box can stay empty), a query or
+  // prefix lists what it finds, and nothing applied shows nothing.
+  const engaged = hasQuery || narrowed.length > 0;
+  const expanded = open && engaged;
+  const groups = useMemo(() => groupResults(engaged && data ? limitToScope(data, scope) : undefined), [data, engaged, scope]);
+  const flat = useMemo(() => flattenGroups(groups), [groups]);
   // The page only frosts over when the search reaches beyond the view it is opened from; searching
   // within the current view leaves it crisp, and switching scope fades the frost in or out.
   const frosted = open && scope !== defaultScopeFor(pathname);
@@ -46,6 +75,11 @@ export function SearchHud() {
   function show() {
     if (!open) setScope(defaultScopeFor(pathname));
     setOpen(true);
+  }
+  /** Leaving the panel drops the filters: a search starts fresh every time it is opened. */
+  function close() {
+    setOpen(false);
+    setChips([]);
   }
   const busy = pending || isFetching;
 
@@ -71,7 +105,7 @@ export function SearchHud() {
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+      if (!rootRef.current?.contains(e.target as Node)) close();
     };
     document.addEventListener("pointerdown", onDown);
     return () => document.removeEventListener("pointerdown", onDown);
@@ -82,29 +116,27 @@ export function SearchHud() {
     document.getElementById(`${uid}-opt-${flat[active]?.key}`)?.scrollIntoView({ block: "nearest" });
   }, [active, flat, uid]);
 
+  /** Toggle a member, tag, project or phase as a filter of these results; the panel stays open. */
+  function addChip(item: SearchItem) {
+    if (!isChipGroup(item.group)) return;
+    const kind = item.group;
+    setChips((cs) => toggleChip(cs, { kind, id: item.id, label: item.label, color: item.color }));
+    // Empty the box after a pick, prefix included: the next filter starts by typing its own.
+    setInput("");
+    inputRef.current?.focus();
+  }
+
   function choose(item: SearchItem) {
-    const t = targetFor(item, scope);
-    if (t.to === "member-filter") {
-      setMemberIds((ids) => toggleMember(ids, t.memberId));
-      // Typed with "@": keep the prefix so another member can be added straight away.
-      setInput(parsed.kind === "members" ? "@" : "");
-      inputRef.current?.focus();
+    const t = targetFor(item);
+    if (t.to === "chip") {
+      addChip(item);
       return;
     }
-    setOpen(false);
+    close();
     setInput("");
     inputRef.current?.blur();
     if (t.to === "/projects/$projectId" && t.phaseId !== undefined) setPhaseToFocus(t.phaseId);
-    if (t.to === "roadmap-tag") {
-      // On the Roadmap the tag filters the roadmap, or the open project's focus view; never the board.
-      if (focusedProject !== undefined) setFocusTagId(t.tagId);
-      else {
-        setRoadmapTagId(t.tagId);
-        if (pathname !== "/") void navigate({ to: "/" });
-      }
-    } else if (t.to === "/board") void navigate({ to: "/board", search: t.search ?? {} });
-    else if (t.to === "/backlog") void navigate({ to: "/backlog", search: t.search ?? {} });
-    else if (t.to === "/projects/$projectId") void navigate({ to: t.to, params: t.params });
+    if (t.to === "/board" || t.to === "/backlog") void navigate({ to: t.to, search: t.search ?? {} });
     else void navigate({ to: t.to, params: t.params });
   }
 
@@ -114,14 +146,29 @@ export function SearchHud() {
       e.preventDefault();
       setScope(jump);
       setOpen(true);
-    } else if (e.key === "Tab" && open && !e.ctrlKey && !e.altKey && !e.metaKey) {
-      // While the results are open Tab steps through the scopes rather than leaving the box.
+    } else if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey && expanded && flat[active] && flat[active]!.group !== "tasks") {
+      // Tab filters by the highlighted member, tag, project or phase instead of leaving the box.
       e.preventDefault();
-      setScope((s) => cycleScope(s, e.shiftKey ? -1 : 1));
+      addChip(flat[active]!);
     } else if (e.key === "Escape") {
       if (open) {
         e.preventDefault();
-        setOpen(false);
+        close();
+      }
+    } else if (e.key === "`" && !e.ctrlKey && !e.altKey && !e.metaKey && open) {
+      // Backtick undoes the filter applied last — mid-typing too, which is what sets it apart
+      // from Backspace. With nothing to undo it stays an ordinary character.
+      const last = lastChip(chips, scope);
+      if (last) {
+        e.preventDefault();
+        setChips((cs) => toggleChip(cs, last));
+      }
+    } else if (e.key === "Backspace" && !e.ctrlKey && !e.altKey && !e.metaKey && input === "") {
+      // With an empty box Backspace undoes the last filter as well.
+      const last = lastChip(chips, scope);
+      if (last) {
+        e.preventDefault();
+        setChips((cs) => toggleChip(cs, last));
       }
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
@@ -157,7 +204,7 @@ export function SearchHud() {
             aria-activedescendant={expanded && flat[active] ? `${uid}-opt-${flat[active]!.key}` : undefined}
             autoComplete="off"
             placeholder="Search tasks, tags, projects, phases"
-            title="Ctrl+F to search this view, / to search All. Tab or Alt+0-3 to change where. Start with @ for members, # for tags, % for projects, ! for tasks"
+            title="Ctrl+F to search this view, / to search All. Alt+0-3 to change where. Tab adds the highlighted member, tag, project or phase as a filter, ` takes the last one off. Start with @ for members, & for tags, % for projects, ! for tasks"
             value={input}
             onChange={(e) => {
               setInput(e.target.value);
@@ -177,7 +224,7 @@ export function SearchHud() {
               transition={{ duration: reduce ? 0 : 0.12 }}
               className="search-panel absolute top-full right-0 z-30 w-[max(100%,28rem)] max-w-[calc(100vw-2rem)] mt-1 max-h-96 overflow-y-auto p-1"
             >
-              <nav aria-label="Search scope (Tab or Alt+0 to 3 to change)" className="flex items-center gap-0.5 border-b border-zinc-800 px-2 py-1.5 text-xs whitespace-nowrap text-zinc-400">
+              <nav aria-label="Search scope (Alt+0 to 3 to change)" className="flex items-center gap-0.5 border-b border-zinc-800 px-2 py-1.5 text-xs whitespace-nowrap text-zinc-400">
                 <span className="mr-1">Search in</span>
                 {SEARCH_SCOPES.map((s, i) => (
                   <span key={s.scope} className="flex items-center gap-0.5">
@@ -198,20 +245,29 @@ export function SearchHud() {
                   </span>
                 ))}
               </nav>
-              {owners.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1 px-2 py-1.5 text-xs text-zinc-400">
-                  <span>Tasks owned by</span>
-                  {owners.map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setMemberIds((ids) => toggleMember(ids, id))}
-                      aria-label={`Remove ${users.find((u) => u.id === id)?.displayName ?? "member"} from the filter`}
-                      className="flex items-center gap-1 rounded-full bg-zinc-800 px-2 py-0.5 text-zinc-100 hover:bg-zinc-700"
-                    >
-                      {users.find((u) => u.id === id)?.displayName ?? `#${id}`} <X size={11} aria-hidden />
-                    </button>
-                  ))}
+              {narrowed.length > 0 && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-zinc-800 px-2 py-1.5 text-xs text-zinc-400">
+                  {SEARCH_CHIP_KINDS.map((kind) => {
+                    const ofKind = narrowed.filter((c) => c.kind === kind);
+                    if (ofKind.length === 0) return null;
+                    return (
+                      <span key={kind} className="flex flex-wrap items-center gap-1">
+                        <span>{CHIP_LABEL[kind]}</span>
+                        {ofKind.map((c) => (
+                          <button
+                            key={`${c.kind}-${c.id}`}
+                            type="button"
+                            onClick={() => setChips((cs) => toggleChip(cs, c))}
+                            aria-label={`Remove ${c.label} from the filter`}
+                            className="flex items-center gap-1 rounded-full bg-zinc-800 px-2 py-0.5 text-zinc-100 hover:bg-zinc-700"
+                          >
+                            {c.color && <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: c.color }} />}
+                            {c.label} <X size={11} aria-hidden />
+                          </button>
+                        ))}
+                      </span>
+                    );
+                  })}
                 </div>
               )}
               {expanded && (
@@ -244,6 +300,11 @@ export function SearchHud() {
                               {item.color && <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />}
                               <span className="min-w-0 flex-1 truncate">{item.label}</span>
                               {item.detail && <span className="max-w-[45%] shrink-0 truncate text-xs text-zinc-400">{item.detail}</span>}
+                              {item.group !== "tasks" && (
+                                <span aria-hidden className={`shrink-0 text-[10px] ${idx === active ? "text-zinc-300" : "text-zinc-500"}`}>
+                                  {chips.some((c) => c.kind === item.group && c.id === item.id) ? "filtered" : "Tab"}
+                                </span>
+                              )}
                             </li>
                           );
                         })}
@@ -259,8 +320,13 @@ export function SearchHud() {
               )}
                 </>
               )}
-              <p className="sticky bottom-0 mt-1 border-t border-zinc-800 bg-zinc-900 px-2 pt-1.5 pb-1 text-[11px] text-zinc-400">
-                <kbd>@</kbd> members · <kbd>#</kbd> tags · <kbd>%</kbd> projects · <kbd>!</kbd> tasks
+              <p className={`sticky bottom-0 mt-1 bg-zinc-900 px-2 pt-1.5 pb-1 text-[11px] text-zinc-400 ${expanded ? "border-t border-zinc-800" : ""}`}>
+                <span className="block">
+                  <span className="font-medium text-zinc-500">Filters:</span> <kbd>@</kbd> members · <kbd>&amp;</kbd> tags · <kbd>%</kbd> projects · <kbd>!</kbd> tasks
+                </span>
+                <span className="mt-1 block border-t border-zinc-800 pt-1">
+                  <span className="font-medium text-zinc-500">Actions:</span> <kbd>Tab</kbd> add filter · <kbd>Enter</kbd> open · <kbd>`</kbd> undo filter
+                </span>
               </p>
             </motion.div>
           )}

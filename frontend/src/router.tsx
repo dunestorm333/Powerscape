@@ -131,25 +131,23 @@ const profileRoute = createRoute({
   path: "/profile",
 });
 
-/** Optional `tag` (tag id) pre-filters the board; `task` (task id) opens that task's sheet. */
+/** Optional `task` (task id) opens that task's sheet. The search bar's filters never reach the views. */
 const boardRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/board",
-  validateSearch: (search: Record<string, unknown>): { tag?: number; task?: number } => {
-    const tag = Number(search.tag);
+  validateSearch: (search: Record<string, unknown>): { task?: number } => {
     const task = Number(search.task);
-    return { ...(Number.isInteger(tag) && tag > 0 ? { tag } : {}), ...(Number.isInteger(task) && task > 0 ? { task } : {}) };
+    return { ...(Number.isInteger(task) && task > 0 ? { task } : {}) };
   },
 });
 
-/** The shared backlog: same optional `tag` and `task` search params as the board. */
+/** The shared backlog: the same optional `task` search param as the board. */
 const backlogRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/backlog",
-  validateSearch: (search: Record<string, unknown>): { tag?: number; task?: number } => {
-    const tag = Number(search.tag);
+  validateSearch: (search: Record<string, unknown>): { task?: number } => {
     const task = Number(search.task);
-    return { ...(Number.isInteger(tag) && tag > 0 ? { tag } : {}), ...(Number.isInteger(task) && task > 0 ? { task } : {}) };
+    return { ...(Number.isInteger(task) && task > 0 ? { task } : {}) };
   },
 });
 

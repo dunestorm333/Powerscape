@@ -40,11 +40,6 @@ export function hasActiveFilters(f: KanbanFilterState): boolean {
   return f.tagIds.length > 0 || f.completion !== "all" || f.memberIds.length > 0;
 }
 
-/** The initial filters: the `?tag=` search param pre-selects that tag. */
-export function initialFilters(tagParam: number | undefined): KanbanFilterState {
-  return tagParam === undefined ? NO_FILTERS : { ...NO_FILTERS, tagIds: [tagParam] };
-}
-
 export function toggleId(ids: readonly number[], id: number): number[] {
   return ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id];
 }
@@ -86,9 +81,4 @@ export function toFullIndex(fullOthers: readonly { id: number }[], visibleOthers
   const found = fullOthers.findIndex((t) => t.id === anchor.id);
   if (found < 0) return fullOthers.length;
   return slot < visibleOthers.length ? found : found + 1;
-}
-
-/** The roadmap's project list narrowed to projects with at least one task carrying `tagId` (null = all). */
-export function filterProjectsByTag<T extends { tagIds: readonly number[] }>(projects: readonly T[], tagId: number | null): T[] {
-  return tagId === null ? [...projects] : projects.filter((p) => p.tagIds.includes(tagId));
 }

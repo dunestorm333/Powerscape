@@ -26,12 +26,9 @@ import { useUsers } from "../../queries/useTeam";
 import { taskMembers } from "../../lib/taskMembers";
 import { useLinkProjects, useProjectOwnerIds, useProjects, useUndo, useUnlinkProjects } from "../../queries/useProjects";
 import { errorMessage } from "../../api/client";
-import { useTags } from "../../queries/useTags";
 import { useUiStore } from "../../stores/uiStore";
 import { useIsMobile } from "../../lib/responsive";
 import { Button, ErrorText, PILL_GROUP, PILL_ITEM } from "../shared/ui";
-import { TagChip } from "../tags/TagChip";
-import { TaggedTaskList } from "./TaggedTaskList";
 import { centreOf, ChainBreak, ChainDrag, idUnder, type ChainTargeting } from "../projects/chain";
 import { curveFor, DependencyChain } from "./DependencyChain";
 import { ChainLinkGlyph, ProjectChainHandle, ProjectChainTarget } from "./ProjectChains";
@@ -84,12 +81,7 @@ export function TimelineView() {
     loadMoveLock(me.id);
   }, [me.id, loadExpanded, loadMoveLock]);
 
-  const roadmapTagId = useUiStore((s) => s.roadmapTagId);
-  const setRoadmapTagId = useUiStore((s) => s.setRoadmapTagId);
-  const { data: tags = [] } = useTags();
-  const allProjects = useMemo(() => data?.projects ?? [], [data]);
-  const projects = allProjects;
-  const filterTag = tags.find((t) => t.id === roadmapTagId);
+  const projects = useMemo(() => data?.projects ?? [], [data]);
   const dependencies = useMemo(() => data?.dependencies ?? [], [data]);
   const range = useMemo(
     () => computeRange(projects.flatMap((p) => [p.startDate, p.predictedEndDate]), today),
@@ -111,20 +103,9 @@ export function TimelineView() {
       <TimelineControls
         onToday={() => scrollRef.current?.scrollTo({ left: Math.max(0, scale.x(today) - 160), behavior: "smooth" })}
         onCreate={() => setCreateOpen(true)}
-        projectIds={allProjects.map((p) => p.id)}
+        projectIds={projects.map((p) => p.id)}
       />
-      {roadmapTagId !== null && (
-        <div className="flex items-center gap-2 border-b border-zinc-800 px-6 py-2 text-xs text-zinc-400">
-          <span>Showing tasks tagged</span>
-          {filterTag ? <TagChip tag={filterTag} /> : <span>(unknown tag)</span>}
-          <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => setRoadmapTagId(null)}>
-            Clear filter
-          </Button>
-        </div>
-      )}
-      {roadmapTagId !== null ? (
-        <TaggedTaskList tagId={roadmapTagId} />
-      ) : projects.length === 0 ? (
+      {projects.length === 0 ? (
         <div className="flex flex-1 items-center justify-center p-8">
           <div className="card max-w-sm text-center">
             <CalendarDays className="mx-auto mb-3 text-indigo-300" />

@@ -251,7 +251,7 @@ export function PhaseCanvas({
   function closeTask() {
     const taskId = sheetTaskId;
     const closed = personal
-      ? navigate({ to: "/board", search: ({ task: _task, ...rest }) => rest })
+      ? navigate({ to: "/board", search: (prev) => ({ ...prev, task: undefined }) })
       : navigate({ to: "/projects/$projectId", params: { projectId: String(projectId) } });
     void closed.then(() =>
       // After the canvas stops being inert: back to what opened the sheet, else the task's row.

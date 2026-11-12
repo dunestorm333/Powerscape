@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SearchResultsDTO } from "@powerscape/shared";
-import { debounce, flattenGroups, groupResults, limitToScope, moveIndex, cycleScope, defaultScopeFor, scopeForShortcut, SEARCH_SCOPES, isEditableTarget, isSearchAllShortcut, isSearchShortcut, parseSearch, targetFor, toggleMember } from "./search";
+import { chipIds, debounce, flattenGroups, groupResults, isChipGroup, lastChip, limitToScope, moveIndex, defaultScopeFor, scopeChips, scopeForShortcut, SEARCH_SCOPES, isEditableTarget, isSearchAllShortcut, isSearchShortcut, parseSearch, targetFor, toggleChip, type SearchChip } from "./search";
 
 const results: SearchResultsDTO = {
   tasks: [
@@ -59,14 +59,14 @@ describe("search helpers", () => {
     expect(by("tasks")).toEqual({ to: "/projects/$projectId/tasks/$taskId", params: { projectId: "7", taskId: "1" } });
     expect(by("phases")).toEqual({ to: "/projects/$projectId", params: { projectId: "7" }, phaseId: 3 });
     expect(by("projects")).toEqual({ to: "/projects/$projectId", params: { projectId: "7" } });
-    expect(targetFor(items.find((i) => i.group === "tags")!, "board")).toEqual({ to: "/board", search: { tag: 9 } });
   });
 
-  it("opens a tag from Roadmap scope as a roadmap filter, never the board", () => {
-    const tag = flattenGroups(groupResults({ ...results, tags: [{ id: 9, name: "x", color: "#000" }] })).find((i) => i.group === "tags")!;
-    expect(targetFor(tag, "roadmap")).toEqual({ to: "roadmap-tag", tagId: 9 });
-    expect(targetFor(tag)).toEqual({ to: "roadmap-tag", tagId: 9 });
-    expect(targetFor(tag, "board")).toEqual({ to: "/board", search: { tag: 9 } });
+  it("picks members and tags as filter chips, never as a view change", () => {
+    const items = flattenGroups(groupResults({ ...results, tags: [{ id: 9, name: "x", color: "#000" }] }));
+    expect(targetFor(items.find((i) => i.group === "tags")!)).toEqual({ to: "chip" });
+    expect(targetFor(items.find((i) => i.group === "members")!)).toEqual({ to: "chip" });
+    expect(isChipGroup("tags") && isChipGroup("members") && isChipGroup("projects") && isChipGroup("phases")).toBe(true);
+    expect(isChipGroup("tasks")).toBe(false);
   });
 });
 
@@ -83,14 +83,6 @@ describe("search scope", () => {
     expect(defaultScopeFor("/backlog")).toBe("backlog");
     expect(defaultScopeFor("/team")).toBe("all");
     expect(defaultScopeFor("/settings")).toBe("all");
-  });
-
-  it("cycles with Tab and Shift+Tab, wrapping", () => {
-    expect(cycleScope("all", 1)).toBe("roadmap");
-    expect(cycleScope("roadmap", 1)).toBe("board");
-    expect(cycleScope("board", 1)).toBe("backlog");
-    expect(cycleScope("backlog", 1)).toBe("all");
-    expect(cycleScope("all", -1)).toBe("backlog");
   });
 
   it("jumps with Alt+0-3 and ignores other chords", () => {
@@ -123,18 +115,48 @@ describe("search scope", () => {
   it("lists members as a result group that filters instead of navigating, and drops them on the board", () => {
     const group = groupResults(results).find((g) => g.key === "members");
     expect(group?.items.map((i) => i.label)).toEqual(["Carol Chen"]);
-    expect(targetFor(group!.items[0]!, "roadmap")).toEqual({ to: "member-filter", memberId: 4 });
+    expect(targetFor(group!.items[0]!)).toEqual({ to: "chip" });
     expect(limitToScope(results, "board").members).toEqual([]);
   });
 
-  it("toggles a member in the filter", () => {
-    expect(toggleMember([], 4)).toEqual([4]);
-    expect(toggleMember([4, 5], 4)).toEqual([5]);
+  it("toggles chips, added last and removed individually", () => {
+    const ann: SearchChip = { kind: "members", id: 4, label: "Ann" };
+    const urgent: SearchChip = { kind: "tags", id: 9, label: "urgent", color: "#f00" };
+    expect(toggleChip([], ann)).toEqual([ann]);
+    expect(toggleChip([ann], ann)).toEqual([]);
+    expect(toggleChip([ann], urgent)).toEqual([ann, urgent]);
+    expect(toggleChip([ann, urgent], urgent)).toEqual([ann]);
+    expect(chipIds([ann, urgent], "members")).toEqual([4]);
+    expect(chipIds([ann, urgent], "tags")).toEqual([9]);
+    expect(chipIds([ann, urgent], "projects")).toEqual([]);
   });
 
-  it("splits a leading @ # % ! prefix off the query", () => {
+  it("undoes the most recently applied filter of the current scope", () => {
+    const ann: SearchChip = { kind: "members", id: 4, label: "Ann" };
+    const urgent: SearchChip = { kind: "tags", id: 9, label: "urgent" };
+    const alpha: SearchChip = { kind: "projects", id: 7, label: "Alpha" };
+    expect(lastChip([], "roadmap")).toBeNull();
+    expect(lastChip([ann, urgent], "roadmap")).toEqual(urgent);
+    expect(lastChip([urgent, ann], "roadmap")).toEqual(ann);
+    // A chip the scope hides is not the last filter there either: the board undoes tags only.
+    expect(lastChip([alpha, urgent, ann], "board")).toEqual(urgent);
+    expect(lastChip([alpha], "board")).toBeNull();
+    expect(lastChip([ann, urgent, alpha], "backlog")).toEqual(urgent);
+  });
+
+  it("hides the chips a scope has nothing to filter by, and brings them back", () => {
+    const alpha: SearchChip = { kind: "projects", id: 7, label: "Alpha" };
+    const design: SearchChip = { kind: "phases", id: 3, label: "Design" };
+    const all: SearchChip[] = [{ kind: "members", id: 4, label: "Ann" }, { kind: "tags", id: 9, label: "urgent" }, alpha, design];
+    expect(scopeChips(all, "roadmap")).toEqual(all);
+    expect(scopeChips(all, "all")).toEqual(all);
+    expect(scopeChips(all, "board").map((c) => c.kind)).toEqual(["tags"]);
+    expect(scopeChips(all, "backlog").map((c) => c.kind)).toEqual(["members", "tags"]);
+  });
+
+  it("splits a leading @ & % ! prefix off the query", () => {
     expect(parseSearch("@ann")).toEqual({ term: "ann", kind: "members", prefix: "@" });
-    expect(parseSearch("  #urgent ")).toEqual({ term: "urgent", kind: "tags", prefix: "#" });
+    expect(parseSearch("  &urgent ")).toEqual({ term: "urgent", kind: "tags", prefix: "&" });
     expect(parseSearch("%alpha")).toEqual({ term: "alpha", kind: "projects", prefix: "%" });
     expect(parseSearch("!spec")).toEqual({ term: "spec", kind: "tasks", prefix: "!" });
     expect(parseSearch("@")).toEqual({ term: "", kind: "members", prefix: "@" });

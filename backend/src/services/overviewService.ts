@@ -83,24 +83,40 @@ export async function teamOverview(db: DB, user: UserRow, now = workspaceNow()):
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
+/** Ids the tasks are narrowed by, each list matching with "any" and the lists combining with "and". */
+export interface SearchNarrow {
+  tags?: readonly number[];
+  projects?: readonly number[];
+  phases?: readonly number[];
+}
+
 /**
  * `scope` limits the results: "roadmap" covers roadmap tasks, projects and phases the user can see
  * and the tags in use on them; "backlog" covers the shared backlog's tasks and their tags; "board"
  * covers only the user's own personal board (its tasks and the tags on them). Without a scope, or
- * with "all", all three are searched. Matching is case-insensitive.
+ * with "all", all three are searched. Matching is case-insensitive. `owners` and `narrow` filter
+ * the task results themselves (the pickers — tags, projects, phases, members — stay browsable so
+ * more filters can be added); nothing here changes what any view shows.
  */
-export async function search(db: DB, user: UserRow, rawQuery: string, searchScope?: SearchScope, owners: readonly number[] = [], kinds?: readonly SearchKind[]): Promise<SearchResultsDTO> {
+export async function search(db: DB, user: UserRow, rawQuery: string, searchScope?: SearchScope, owners: readonly number[] = [], kinds?: readonly SearchKind[], narrow: SearchNarrow = {}): Promise<SearchResultsDTO> {
   const q = rawQuery.trim();
   // "all" is the same as no scope: the roadmap, the backlog and the user's board together.
   const scope = searchScope === "all" ? undefined : searchScope;
   const empty: SearchResultsDTO = { tasks: [], tags: [], projects: [], phases: [], members: [] };
+  const clean = (ids: readonly number[] | undefined) => [...new Set(ids ?? [])].filter((id) => Number.isInteger(id) && id > 0 && id <= 2 ** 31 - 1);
   // Owners narrow the roadmap's tasks; the board only ever holds the user's own.
-  const ownerIds = scope === "board" ? [] : [...new Set(owners)].filter((id) => Number.isInteger(id) && id > 0 && id <= 2 ** 31 - 1);
-  // An empty query lists only when kinds were asked for (the "@", "#", "%" and "!" prefixes) or owners narrow the tasks.
+  const ownerIds = scope === "board" ? [] : clean(owners);
+  // Projects and phases only exist on the roadmap; the backlog and the board have hidden ones the search never offers.
+  const onRoadmap = scope === undefined || scope === "roadmap";
+  const tagIds = clean(narrow.tags);
+  const projectIds = onRoadmap ? clean(narrow.projects) : [];
+  const phaseIds = onRoadmap ? clean(narrow.phases) : [];
+  const narrowing = ownerIds.length > 0 || tagIds.length > 0 || projectIds.length > 0 || phaseIds.length > 0;
+  // An empty query lists only when kinds were asked for (the "@", "&", "%" and "!" prefixes) or the filters narrow the tasks.
   const wanted = kinds && kinds.length > 0 ? new Set<SearchKind>(kinds) : null;
   const include = (kind: SearchKind) =>
-    (wanted === null || wanted.has(kind)) && (q !== "" || (wanted?.has(kind) ?? false) || (kind === "tasks" && ownerIds.length > 0));
-  if (!q && ownerIds.length === 0 && wanted === null) return empty;
+    (wanted === null || wanted.has(kind)) && (q !== "" || (wanted?.has(kind) ?? false) || (kind === "tasks" && narrowing));
+  if (!q && !narrowing && wanted === null) return empty;
   const escaped = escapeLike(q);
   const contains = `%${escaped}%`;
   const prefix = `${escaped}%`;
@@ -123,6 +139,9 @@ export async function search(db: DB, user: UserRow, rawQuery: string, searchScop
                  OR (${backlog}::boolean AND p.is_backlog AND t.project_id IN (${taskProjects(db, user)}))
                  OR (${board}::boolean AND p.personal_owner_id = ${user.id}))
             ${ownerIds.length > 0 ? db`AND t.owner_id = ANY(${ownerIds}::int[])` : db``}
+            ${tagIds.length > 0 ? db`AND EXISTS (SELECT 1 FROM task_tags tt WHERE tt.task_id = t.id AND tt.tag_id = ANY(${tagIds}::int[]))` : db``}
+            ${projectIds.length > 0 ? db`AND t.project_id = ANY(${projectIds}::int[])` : db``}
+            ${phaseIds.length > 0 ? db`AND t.phase_id = ANY(${phaseIds}::int[])` : db``}
           ORDER BY t.title NOT ILIKE ${prefix}, lower(t.title), t.id LIMIT ${SEARCH_LIMIT}`;
 
     const tags = !include("tags")

@@ -907,25 +907,34 @@ TEAM
   DELETE /api/projects/:id/members/:userId
 
 SEARCH AND TAGS
-  GET    /api/search?q=&scope=&owners=&kinds=
-                                          → the Search HUD (Phases 4, 4.9). Results are
-                                            { tasks, members, tags, projects, phases }, at most 8 of
-                                            each, prefix matches first, limited to what the signed-in
-                                            user can access.
-                                            scope=roadmap: roadmap tasks, projects, phases and the tags
-                                            in use on them, plus members found by name.
-                                            scope=board: only the user's own personal-board tasks and
-                                            the tags on them; no projects, phases or members, and
-                                            `owners` is ignored. Without a scope both are searched.
-                                            owners=1,2: narrow the tasks to those owners; an empty q
-                                            then lists their tasks.
-                                            kinds=tags,members,…: return only those kinds (the @ # % !
-                                            prefixes send members, tags, projects, tasks); an empty q
-                                            then lists the first of each kind asked for. Unknown kinds
-                                            are ignored.
+  GET    /api/search?q=&scope=&owners=&tags=&projects=&phases=&kinds=
+                                           → the Search HUD (Phases 4, 4.9, 6.12). Results are
+                                             { tasks, members, tags, projects, phases }, at most 8 of
+                                             each, prefix matches first, limited to what the signed-in
+                                             user can access.
+                                             scope=roadmap: roadmap tasks, projects, phases and the tags
+                                             in use on them, plus members found by name.
+                                             scope=board: only the user's own personal-board tasks and
+                                             the tags on them; no projects, phases or members.
+                                             scope=backlog: only the shared backlog's tasks, the tags
+                                             on them and members found by name.
+                                             owners=1,2 / tags=3,4 / projects=5 / phases=6: the search
+                                             bar's filter chips (Phase 6.12). They narrow only the task
+                                             results — any id within a list, the lists combining with
+                                             and — and never what a view shows; the picker groups stay
+                                             unfiltered so more chips can be added. An empty q with any
+                                             of them lists the matching tasks. The board ignores owners,
+                                             projects and phases; the backlog ignores projects and
+                                             phases. Without a scope all three areas are searched.
+                                             kinds=tags,members,…: return only those kinds (the @ & % !
+                                             prefixes send members, tags, projects and tasks — tags
+                                             asked by "&" since Phase 6.12, "#" being awkward to type
+                                             on macOS keyboards); an empty q then lists the first of
+                                             each kind asked for. Unknown kinds are ignored.
   GET    /api/tags/:id/tasks              → the roadmap tasks carrying a tag, in projects the user can
-                                            see, grouped by project on the client (never personal
-                                            board tasks); shown when a tag is picked in the Roadmap scope
+                                             see, grouped by project on the client (never personal
+                                             board tasks); plain since Phase 6.12, when a tag picked in
+                                             Search became a chip instead of a view filter
   GET    /api/tags                        → all tags
   PUT    /api/tasks/:id/tags              → set a task's tags ({tagIds})
 
@@ -2612,6 +2621,50 @@ so the entry is recorded here.
 **Deliverable**: Anyone can scroll a roadmap or a board sideways by dragging a scrollbar that is
 always there, without a horizontal wheel, and can zoom the roadmap out to half-year bands to see
 years of projects at once.
+
+---
+
+### Phase 6.12: Search bar filters stay in the search bar (short, between Phases 6.11 and 7)
+
+The search bar's filters narrow only the results the bar itself shows; picking one never changes
+what a view displays. Filters add up — several members, tags, projects and phases can be active at
+once — and each comes off individually.
+
+- [x] Chips for the picker kinds: a member, tag, project or phase result can be filtered by. Each
+      becomes a removable chip in the panel (with the tag's or project's colour), the chips of one
+      kind combining with any (a task matching any selected member counts) and the kinds combining
+      across (a task must match the members and the tags and the projects and the phases). The
+      typed text combines with the chips too. The default list is tasks in scope — chips alone, with
+      an empty box, list the tasks they match; a prefix asks for another kind instead, and an empty
+      box with no filters shows nothing
+- [x] Enter and clicks keep opening things: task, project and phase results navigate as before;
+      member and tag results have no page, so they toggle their chip and the panel stays open.
+      Picking a tag never filters a view any more: the roadmap's "Showing tasks tagged…" banner,
+      the focus view's tag handoff and the board's and backlog's `?tag=` links are gone (GET
+      /api/tags/:id/tasks stays as a plain endpoint), and a search filter never replaces a Kanban
+      filter bar's own state
+- [x] Tab on a highlighted member, tag, project or phase result toggles its chip (rows show the
+      key, and "filtered" once on). Tab no longer steps through the scopes — the crumbs and
+      Alt+0-3 do that alone now. Backtick takes off the filter applied last, like undoing the Tab,
+      and works mid-typing; Backspace does the same with an empty box, and each chip's × takes it
+      off; the picker groups stay listed while chips are on, so more can be added
+- [x] Tag prefix: the search box asks for tags with `&urgent` instead of `#urgent`, `#` being
+      awkward to type on macOS keyboards; the panel's hint line, the box tooltip and the docs follow
+- [x] Box emptied after a pick: applying a filter chip clears what was typed, its prefix included,
+      so the next filter starts by typing its own prefix (`@`, `&`, `%` or `!`) instead of having
+      to delete the one left over from the last pick (the prefix no longer stays after picking)
+- [x] Chips clear when the panel closes: a search always starts fresh. Project and phase chips are
+      hidden and ignored on the board and backlog scopes the way member chips always were on the
+      board, and come back when the scope switches
+- [x] API: GET /api/search takes `tags=`, `projects=` and `phases=` beside `owners=`, narrowing
+      only the task results; the picker groups are returned unfiltered
+- [x] Tests: the chip helpers, targets and scope rules in `search.test.ts`; the four filter params,
+      their and/any combining and their scope rules in `personalBoard.test.ts`; the removed view
+      handoffs' tests go with them
+
+**Deliverable**: Filtering in the search bar changes only the list under the search bar — many
+members, tags, projects and phases at once, each removable — and every view keeps filtering by its
+own controls alone.
 
 ---
 

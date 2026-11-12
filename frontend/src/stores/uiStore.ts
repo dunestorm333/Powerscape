@@ -44,12 +44,6 @@ interface UiState {
   /** A phase to bring into view once its project's panel shows its phases (e.g. from a notification). */
   phaseToFocus: number | null;
   setPhaseToFocus: (phaseId: number | null) => void;
-  /** A tag the roadmap's project list is filtered by (from Search); null shows every project. */
-  roadmapTagId: number | null;
-  setRoadmapTagId: (tagId: number | null) => void;
-  /** A tag to filter the open project's focus view by (from Search); the panel consumes it. */
-  focusTagId: number | null;
-  setFocusTagId: (tagId: number | null) => void;
   /** Roadmap projects expanded to show their phases, for `expandedFor` (the signed-in user). */
   expandedProjects: ReadonlySet<number>;
   expandedFor: number | null;
@@ -116,10 +110,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   setToastHost: (toastHost) => set({ toastHost }),
   phaseToFocus: null,
   setPhaseToFocus: (phaseToFocus) => set({ phaseToFocus }),
-  roadmapTagId: null,
-  setRoadmapTagId: (roadmapTagId) => set({ roadmapTagId }),
-  focusTagId: null,
-  setFocusTagId: (focusTagId) => set({ focusTagId }),
   expandedProjects: new Set(),
   expandedFor: null,
   loadExpanded: (userId) => {

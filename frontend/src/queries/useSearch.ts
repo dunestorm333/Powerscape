@@ -2,7 +2,7 @@ import type { SearchScope } from "@powerscape/shared";
 import { useEffect, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { endpoints } from "../api/endpoints";
-import { debounce, parseSearch } from "../lib/search";
+import { chipIds, debounce, parseSearch, scopeChips, type SearchChip } from "../lib/search";
 
 export const SEARCH_DEBOUNCE_MS = 200;
 
@@ -17,15 +17,24 @@ export function useDebouncedValue<T>(value: T, ms: number): T {
   return debounced;
 }
 
-/** Searches as you type; an empty query does not hit the server unless members narrow it. */
-export function useSearch(input: string, scope: SearchScope, owners: readonly number[] = []) {
+/**
+ * Searches as you type; an empty query does not hit the server unless the chips narrow it. The
+ * chips only ever filter these results — no view's filters change because of them.
+ */
+export function useSearch(input: string, scope: SearchScope, chips: readonly SearchChip[] = []) {
   const q = useDebouncedValue(input.trim(), SEARCH_DEBOUNCE_MS);
-  // A leading @ # % ! limits the search to members, tags, projects or tasks and may leave the term empty.
+  // A leading @ & % ! limits the search to members, tags, projects or tasks and may leave the term empty.
   const { term, kind } = parseSearch(q);
+  const active = scopeChips(chips, scope);
+  const owners = chipIds(active, "members");
+  const tags = chipIds(active, "tags");
+  const projects = chipIds(active, "projects");
+  const phases = chipIds(active, "phases");
+  const narrowed = active.length > 0;
   const query = useQuery({
-    queryKey: ["search", scope, term, kind, owners],
-    queryFn: () => endpoints.search(term, scope, owners, kind ? [kind] : []),
-    enabled: term.length > 0 || kind !== null || owners.length > 0,
+    queryKey: ["search", scope, term, kind, owners, tags, projects, phases],
+    queryFn: () => endpoints.search({ q: term, scope, kinds: kind ? [kind] : [], owners, tags, projects, phases }),
+    enabled: term.length > 0 || kind !== null || narrowed,
     placeholderData: keepPreviousData,
     staleTime: 15_000,
   });

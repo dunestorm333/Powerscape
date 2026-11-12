@@ -5,7 +5,7 @@ import { AnimatePresence } from "motion/react";
 import { useMemo, useRef, useState, type DragEvent, type FormEvent, useEffect } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
 import { moveSubtaskInList, subtaskPosition, subtasksByParent, type OwnerOption } from "../../lib/phaseCanvas";
-import { splitHidden, toFullIndex, type KanbanFilterState, initialFilters } from "../../lib/kanbanFilters";
+import { splitHidden, toFullIndex, NO_FILTERS, type KanbanFilterState } from "../../lib/kanbanFilters";
 import { readSheetWidth, writeSheetWidth } from "../../lib/sheetWidth";
 import { browserStorage } from "../../lib/expandedProjects";
 import { useMe } from "../../queries/useAuth";
@@ -48,7 +48,7 @@ const NO_PHASE: PhaseDTO = {
 
 /** The workspace's shared backlog at /backlog: an unscheduled grid of everyone's backlog tasks. */
 export function BacklogPage() {
-  const { tag, task } = useSearch({ strict: false }) as { tag?: number; task?: number };
+  const { task } = useSearch({ strict: false }) as { task?: number };
   const navigate = useNavigate();
   const { data, isLoading, error } = useBacklog();
   const { data: users = [] } = useUsers();
@@ -58,12 +58,8 @@ export function BacklogPage() {
   const backlogToast = useBacklogToast();
   const createTask = useCreateBacklogTask();
   const reorder = useReorderBacklog();
-  const [filters, setFilters] = useState<KanbanFilterState>(() => initialFilters(tag));
-  const [seenTag, setSeenTag] = useState(tag);
-  if (tag !== seenTag) {
-    setSeenTag(tag);
-    setFilters(initialFilters(tag));
-  }
+  const [filters, setFilters] = useState<KanbanFilterState>(NO_FILTERS);
+  // The view's own filters: the search bar never touches them, so the backlog keeps what it had.
   const [sheetWidth, setSheetWidth] = useState(() => readSheetWidth(browserStorage()));
   const [collapsedSubtasks, setCollapsedSubtasks] = useState<ReadonlySet<number>>(new Set());
   const [descriptionsOpen, setDescriptionsOpen] = useState(false);
@@ -351,7 +347,7 @@ export function BacklogPage() {
                 }}
                 task={selected}
                 projectOwnerId={me.id}
-                onClose={() => void navigate({ to: "/backlog", search: ({ task: _task, ...rest }) => rest })}
+                onClose={() => void navigate({ to: "/backlog", search: (prev) => ({ ...prev, task: undefined }) })}
                 onSave={(target, changes) => patch(target, changes as Record<string, unknown>, `Saved “${target.title}”`)}
               />
             )}

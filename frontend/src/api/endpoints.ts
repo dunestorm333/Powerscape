@@ -36,7 +36,6 @@ import type {
   SearchResultsDTO,
   SearchKind,
   SearchScope,
-  SearchTaskHit,
   TagCreateInput,
   TagDTO,
   TagUpdateInput,
@@ -230,11 +229,27 @@ export const endpoints = {
   moveTaskToRoadmap: (taskId: number, body: TaskMoveToRoadmapInput) =>
     api<TaskDTO & { batchId: string | null }>(`/api/tasks/${taskId}/move-to-roadmap`, { method: "POST", body }),
   teamOverview: () => api<TeamOverviewDTO>("/api/overview/team"),
-  tagTasks: (tagId: number) => api<SearchTaskHit[]>(`/api/tags/${tagId}/tasks`),
-  search: (q: string, scope: SearchScope, owners: readonly number[] = [], kinds: readonly SearchKind[] = []) =>
-    api<SearchResultsDTO>(
-      `/api/search?q=${encodeURIComponent(q)}&scope=${scope}${owners.length > 0 ? `&owners=${owners.join(",")}` : ""}${kinds.length > 0 ? `&kinds=${kinds.join(",")}` : ""}`,
-    ),
+  search: (p: {
+    q: string;
+    scope: SearchScope;
+    owners?: readonly number[];
+    tags?: readonly number[];
+    projects?: readonly number[];
+    phases?: readonly number[];
+    kinds?: readonly SearchKind[];
+  }) => {
+    const params = new URLSearchParams({ q: p.q, scope: p.scope });
+    for (const [key, ids] of [
+      ["owners", p.owners],
+      ["tags", p.tags],
+      ["projects", p.projects],
+      ["phases", p.phases],
+      ["kinds", p.kinds],
+    ] as const) {
+      if (ids && ids.length > 0) params.set(key, ids.join(","));
+    }
+    return api<SearchResultsDTO>(`/api/search?${params}`);
+  },
   deleteTask: (id: number) => api<PhaseWriteResultDTO>(`/api/tasks/${id}`, { method: "DELETE" }),
 
   // ---- The Archived page ----

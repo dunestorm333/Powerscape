@@ -573,6 +573,33 @@ describe("search scope", () => {
     expect((await get("q=zebra&scope=roadmap&kinds=bogus")).tasks.map((t) => t.id)).toEqual([s.r.id]);
   });
 
+  it("narrows tasks by tag, project and phase filters — any of each kind, and across kinds together", async () => {
+    const s = await seed();
+    const other = await mkTag("zebra-other");
+    await json(ann.cookie, "PUT", `/api/tasks/${s.r.id}/tags`, { tagIds: [s.roadTag, other] });
+    const get = async (qs: string) => (await json<SearchResultsDTO>(ann.cookie, "GET", `/api/search?${qs}`)).body;
+    // Any one selected tag matches; a tag none of the hits carries matches none.
+    expect((await get(`q=zebra&scope=roadmap&tags=${s.roadTag}`)).tasks.map((t) => t.id)).toEqual([s.r.id]);
+    expect((await get(`q=zebra&scope=roadmap&tags=${other},${s.boardTag}`)).tasks.map((t) => t.id)).toEqual([s.r.id]);
+    expect((await get(`q=zebra&scope=roadmap&tags=${s.boardTag}`)).tasks).toEqual([]);
+    // An empty query lists the tasks a filter matches, and the pickers stay browsable.
+    const tagsOnly = await get(`q=&scope=roadmap&tags=${s.roadTag}`);
+    expect(tagsOnly.tasks.map((t) => t.id)).toContain(s.r.id);
+    expect(tagsOnly.tags).toEqual([]);
+    const browsable = await get(`q=zebra&scope=roadmap&tags=${s.roadTag}`);
+    expect(browsable.tags.map((t) => t.id)).toContain(other);
+    // Projects and phases narrow the same way.
+    expect((await get(`q=zebra&scope=roadmap&projects=${alpha}`)).tasks.map((t) => t.id)).toEqual([s.r.id]);
+    expect((await get(`q=zebra&scope=roadmap&projects=${s.zebra}`)).tasks).toEqual([]);
+    expect((await get(`q=zebra&scope=roadmap&phases=${general}`)).tasks.map((t) => t.id)).toEqual([s.r.id]);
+    // Across kinds every filter must match (and): owner and tag together, or none.
+    expect((await get(`q=zebra&scope=roadmap&owners=${ann.id}&tags=${s.roadTag}&projects=${alpha}&phases=${general}`)).tasks.map((t) => t.id)).toEqual([s.r.id]);
+    expect((await get(`q=zebra&scope=roadmap&owners=${bob.id}&tags=${s.roadTag}`)).tasks).toEqual([]);
+    // Off the roadmap the filters that don't exist there are ignored: the board narrows by tags only.
+    expect((await get(`q=zebra&scope=board&tags=${s.boardTag}&projects=${alpha}&phases=${general}`)).tasks.map((t) => t.id)).toEqual([s.p.id]);
+    expect((await get("q=zebra&scope=board&tags=" + s.roadTag)).tasks).toEqual([]);
+  });
+
   it("lists the roadmap tasks carrying a tag, never board tasks", async () => {
     const s = await seed();
     const road = await json<SearchResultsDTO["tasks"]>(ann.cookie, "GET", `/api/tags/${s.roadTag}/tasks`);

@@ -5,7 +5,7 @@ import { AnimatePresence, motion, useReducedMotion, type Transition, type Varian
 import { useEffect, useLayoutEffect, useState, type CSSProperties } from "react";
 import { contrastText } from "../../lib/color";
 import { barSpring, crossFade, instant, pageIn, pageOut } from "../../lib/animations";
-import { initialFilters, NO_FILTERS, type KanbanFilterState } from "../../lib/kanbanFilters";
+import { NO_FILTERS, type KanbanFilterState } from "../../lib/kanbanFilters";
 import { useLowPower } from "../../lib/lowPower";
 import { progressLabel } from "../../lib/phaseCanvas";
 import { usePersonalProject } from "../../queries/usePersonalBoard";
@@ -116,15 +116,6 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
   // the phase canvas: switch to it.
   const { taskId } = useParams({ strict: false }) as { taskId?: string };
   const phaseToFocus = useUiStore((s) => s.phaseToFocus);
-  // A tag chosen in Search while this project is open filters its phases.
-  const focusTagId = useUiStore((s) => s.focusTagId);
-  const setFocusTagId = useUiStore((s) => s.setFocusTagId);
-  useEffect(() => {
-    if (focusTagId === null) return;
-    setFilters(initialFilters(focusTagId));
-    setView("phases");
-    setFocusTagId(null);
-  }, [focusTagId, setFocusTagId]);
   const [shownFor, setShownFor] = useState<string | number | null>(null);
   // The personal project is not on the roadmap: a link to it (an old Pinned or search link) goes to
   // the board. It is recognised by being absent from the project list while still readable.
