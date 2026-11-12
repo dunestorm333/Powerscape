@@ -156,6 +156,18 @@
     @apply w-full rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-400 focus:outline-none disabled:opacity-60;
   }
 
+  /* Dropdowns draw their own chevron: the native arrow sits hard against the right border on macOS.
+     The chevron is a mid grey that reads on both themes' surfaces, inset 10px from the edge, with
+     the text kept clear of it. */
+  select.input {
+    appearance: none;
+    padding-right: 2rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238b8b94' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.625rem center;
+    background-size: 1rem;
+  }
+
   .label {
     @apply mb-1 block text-xs font-medium text-zinc-400;
   }
