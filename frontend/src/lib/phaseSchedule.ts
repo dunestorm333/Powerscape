@@ -2,7 +2,7 @@
  * Helpers for the project's Schedule dialog (PROJECT_PLAN.md Phase 4.6): one table of every
  * phase's dates edited together. Pure, so unit-tested; the dialog only renders them.
  */
-import { addDays, daysBetween, type ISODate, type PhaseDateEdit, type WorkingCalendar } from "@powerscape/shared";
+import { type ISODate, type PhaseDateEdit, type WorkingCalendar } from "@powerscape/shared";
 
 export interface ScheduleRow {
   id: number;
@@ -55,26 +55,30 @@ export function compactRows(rows: readonly ScheduleRow[], cal: WorkingCalendar):
 }
 
 /**
- * The phases stretched across the project in the order given: they split the project's span, from
- * its start to its end, into consecutive blocks of equal calendar days, so the first phase starts
- * when the project does and the last ends when it does. A span that doesn't divide evenly gives
- * the spare day to the earlier phases; when there are more phases than days every phase still gets
- * one day, running past the project's end (the dialog flags it, as it does for Compact).
+ * The phases stretched across the project in the order given: they split the project's working
+ * days, from its start to its end, into consecutive blocks of equal working days, so the first
+ * phase starts when the project does and the last ends when it does. Weekends are never a start or
+ * an end, and each phase starts the working day after the previous one ends, as Compact does. A
+ * span that doesn't divide evenly gives the spare day to the earlier phases; when there are more
+ * phases than working days every phase still gets one day, running past the project's end (the
+ * dialog flags it, as it does for Compact).
  */
 export function expandRows(
   rows: readonly ScheduleRow[],
   project: { startDate: ISODate; predictedEndDate: ISODate },
+  cal: WorkingCalendar,
 ): ScheduleRow[] {
   if (rows.length === 0) return [];
-  const total = daysBetween(project.startDate, project.predictedEndDate) + 1;
+  const total = workingDaysOf({ startDate: project.startDate, endDate: project.predictedEndDate }, cal);
   const length = Math.floor(total / rows.length);
   const spare = total % rows.length;
-  let startDate = project.startDate;
+  let next: ISODate = project.startDate;
   return rows.map((r, i) => {
-    const endDate = addDays(startDate, Math.max(length + (i < spare ? 1 : 0), 1) - 1);
-    const row = { ...r, startDate, endDate };
-    startDate = addDays(endDate, 1);
-    return row;
+    const startDate = next;
+    const span = Math.max(length + (i < spare ? 1 : 0), 1);
+    const endDate = cal.addWorkingDays(startDate, cal.isWorkingDay(startDate) ? span - 1 : span);
+    next = cal.addWorkingDays(endDate, 1);
+    return { ...r, startDate, endDate };
   });
 }
 

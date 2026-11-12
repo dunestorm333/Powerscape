@@ -118,7 +118,7 @@ function ScheduleForm({
   }
 
   function expand() {
-    setDraft((rows) => expandRows(rows, { startDate: projectDraft.startDate, predictedEndDate: projectEnd }));
+    setDraft((rows) => expandRows(rows, { startDate: projectDraft.startDate, predictedEndDate: projectEnd }, cal));
   }
 
   function select(id: Target) {

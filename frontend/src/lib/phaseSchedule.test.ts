@@ -87,39 +87,62 @@ describe("schedule rows", () => {
     expect(compactRows(overlap, cal)[1]).toMatchObject({ startDate: "2026-11-09", endDate: "2026-11-13" });
   });
 
-  it("expands the phases into equal calendar-day blocks from the project's start to its end", () => {
-    const expanded = expandRows(rows, project);
-    // 60 calendar days (2 Nov–31 Dec) over 3 phases is 20 each, weekends included.
-    expect(expanded.map((r) => [r.startDate, r.endDate])).toEqual([
-      ["2026-11-02", "2026-11-21"],
-      ["2026-11-22", "2026-12-11"],
-      ["2026-12-12", "2026-12-31"],
-    ]);
+  it("expands the phases into equal working-day blocks from the project's start to its end", () => {
+    const expanded = expandRows(rows, project, cal);
+    const total = workingDaysOf({ startDate: project.startDate, endDate: project.predictedEndDate }, cal);
+    // Contiguous, weekday-only blocks: each starts the working day after the previous one ends.
+    expect(expanded[0]!.startDate).toBe(project.startDate);
+    expect(expanded[expanded.length - 1]!.endDate).toBe(project.predictedEndDate);
+    for (let i = 1; i < expanded.length; i++) {
+      expect(expanded[i]!.startDate).toBe(cal.addWorkingDays(expanded[i - 1]!.endDate, 1));
+    }
+    for (const r of expanded) {
+      expect(cal.isWorkingDay(r.startDate)).toBe(true);
+      expect(cal.isWorkingDay(r.endDate)).toBe(true);
+    }
+    // The working days split as evenly as possible, earlier phases taking the spare days.
+    const lengths = expanded.map((r) => workingDaysOf(r, cal));
+    expect(lengths.reduce((a, b) => a + b, 0)).toBe(total);
+    expect(Math.max(...lengths) - Math.min(...lengths)).toBeLessThanOrEqual(1);
     expect(expanded.map((r) => r.name)).toEqual(rows.map((r) => r.name));
     expect(rows[0]).toEqual({ id: 1, name: "Research", startDate: "2026-11-02", endDate: "2026-11-06" });
   });
 
-  it("gives the spare day to the earlier phases when the span doesn't divide evenly", () => {
+  it("never starts a phase on a weekend, even when the previous one ends on a Friday", () => {
+    // Two phases over 2 Nov–13 Nov 2026 (two work weeks, 10 working days): 5 each.
+    const two: ScheduleRow[] = [
+      { id: 1, name: "Assessment", startDate: "2026-11-02", endDate: "2026-11-06" },
+      { id: 2, name: "Move", startDate: "2026-11-09", endDate: "2026-11-13" },
+    ];
+    expect(expandRows(two, { startDate: "2026-11-02", predictedEndDate: "2026-11-13" }, cal).map((r) => [r.startDate, r.endDate])).toEqual([
+      ["2026-11-02", "2026-11-06"],
+      ["2026-11-09", "2026-11-13"],
+    ]);
+  });
+
+  it("gives the spare working day to the earlier phases when the span doesn't divide evenly", () => {
     const ten: ScheduleRow[] = [
       { id: 1, name: "a", startDate: "2026-11-02", endDate: "2026-11-03" },
       { id: 2, name: "b", startDate: "2026-11-04", endDate: "2026-11-05" },
       { id: 3, name: "c", startDate: "2026-11-06", endDate: "2026-11-06" },
     ];
-    expect(expandRows(ten, { startDate: "2026-11-02", predictedEndDate: "2026-11-11" }).map((r) => [r.startDate, r.endDate])).toEqual([
+    // 2–13 Nov is 10 working days; over 3 phases that's 4, 3, 3.
+    expect(expandRows(ten, { startDate: "2026-11-02", predictedEndDate: "2026-11-13" }, cal).map((r) => [r.startDate, r.endDate])).toEqual([
       ["2026-11-02", "2026-11-05"],
-      ["2026-11-06", "2026-11-08"],
-      ["2026-11-09", "2026-11-11"],
+      ["2026-11-06", "2026-11-10"],
+      ["2026-11-11", "2026-11-13"],
     ]);
   });
 
   it("stretches a lone phase over the whole project and leaves no phases alone", () => {
-    expect(expandRows([rows[0]!], project)[0]).toMatchObject({ startDate: "2026-11-02", endDate: "2026-12-31" });
-    expect(expandRows([], project)).toEqual([]);
+    expect(expandRows([rows[0]!], project, cal)[0]).toMatchObject({ startDate: "2026-11-02", endDate: "2026-12-31" });
+    expect(expandRows([], project, cal)).toEqual([]);
   });
 
-  it("gives every phase one day and runs past the project when there are more phases than days", () => {
+  it("gives every phase one working day and runs past the project when there are more phases than days", () => {
     const many: ScheduleRow[] = Array.from({ length: 5 }, (_, i) => ({ id: i + 1, name: `${i + 1}`, startDate: "2026-11-02", endDate: "2026-11-02" }));
-    expect(expandRows(many, { startDate: "2026-11-02", predictedEndDate: "2026-11-04" }).map((r) => [r.startDate, r.endDate])).toEqual([
+    // Mon 2 – Wed 4 Nov is 3 working days, so the last two phases run past the project's end.
+    expect(expandRows(many, { startDate: "2026-11-02", predictedEndDate: "2026-11-04" }, cal).map((r) => [r.startDate, r.endDate])).toEqual([
       ["2026-11-02", "2026-11-02"],
       ["2026-11-03", "2026-11-03"],
       ["2026-11-04", "2026-11-04"],
