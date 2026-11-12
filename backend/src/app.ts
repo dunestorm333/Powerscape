@@ -24,6 +24,7 @@ import { subscriberRoutes } from "./routes/subscribers.js";
 import { tagRoutes } from "./routes/tags.js";
 import { teamRoutes } from "./routes/team.js";
 import { createMailService, type MailService } from "./services/mailService.js";
+import { notificationMailSettled, setNotificationMailer } from "./services/notificationService.js";
 import { ResetMailThrottle } from "./services/resetThrottle.js";
 import { setWorkspaceTimezone } from "./services/workspaceTime.js";
 
@@ -55,6 +56,19 @@ export async function buildApp(
   app.decorate("stopOnClose", [] as (() => void | Promise<void>)[]);
   app.addHook("onClose", async () => {
     for (const stop of app.stopOnClose) await stop();
+  });
+
+  // Notification emails (Phase 6.13) go out through this app's mail service, linking to PUBLIC_URL.
+  // A failed send is logged and not retried; the in-app notification is already committed.
+  const removeMailer = setNotificationMailer({
+    mail,
+    publicUrl: config.publicUrl,
+    onFailure: (details) => app.log.warn(details, "Notification email was not sent"),
+  });
+  // After the stopOnClose jobs (the reminder job may still be raising some), finish the sends under way.
+  app.addHook("onClose", async () => {
+    await notificationMailSettled();
+    removeMailer();
   });
 
   await app.register(cookie, { secret: config.sessionSecret });

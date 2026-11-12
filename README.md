@@ -35,7 +35,7 @@ Phases 1–3 of the plan (except phase escalation):
   move actions; coloured task tags; filters by tags, completion and member; a Team Overview of
   per-user workload; and a header Search HUD
 
-Phase escalation and Microsoft Entra SSO are still to come.
+Microsoft Entra SSO is still to come.
 
 ## Repository layout
 

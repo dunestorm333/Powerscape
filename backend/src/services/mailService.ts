@@ -38,8 +38,21 @@ export interface PasswordResetMail {
   resetUrl: string;
 }
 
+/** One notification, emailed (§Phase 6.13): the bell's wording and the place it opens. */
+export interface NotificationMail {
+  to: string;
+  /** The notification's title, as the bell shows it; the subject line. */
+  title: string;
+  /** The bell's secondary line, or null. */
+  detail: string | null;
+  /** PUBLIC_URL + where the bell opens it; null when it names no place. */
+  url: string | null;
+  /** PUBLIC_URL + Settings > Notifications, for the footer. */
+  settingsUrl: string;
+}
+
 /**
- * Outbound mail for invitations and password resets (§Phase 6.10). One transport-agnostic
+ * Outbound mail for invitations and password resets (§Phase 6.10), and notifications (§Phase 6.13). One transport-agnostic
  * interface over SMTP (nodemailer); tests and development swap in a recording transport. Every
  * method is safe to call on a disabled service — it does nothing and reports `sent: false` — so
  * routes do not branch on the configuration: they always attempt the send, and fall back to
@@ -52,6 +65,7 @@ export interface MailService {
   readonly enabled: boolean;
   sendInvitation(mail: InvitationMail): Promise<SendOutcome>;
   sendPasswordReset(mail: PasswordResetMail): Promise<SendOutcome>;
+  sendNotification(mail: NotificationMail): Promise<SendOutcome>;
 }
 
 const APP_NAME = "Powerscape";
@@ -118,6 +132,21 @@ function resetBodies(mail: PasswordResetMail): { subject: string; text: string; 
   return { subject, text, html };
 }
 
+function notificationBodies(mail: NotificationMail): { subject: string; text: string; html: string } {
+  const footer = `You get this because email is on for this notification. Change what is emailed in Settings > Notifications: ${mail.settingsUrl}`;
+  const text = [mail.detail, mail.url ? `Open in ${APP_NAME}: ${mail.url}` : null, footer].filter(Boolean).join("\n\n");
+  const settings = escapeHtml(mail.settingsUrl);
+  const html = `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:16px;line-height:1.5">
+<p><strong>${escapeHtml(mail.title)}</strong></p>
+${mail.detail ? `<p>${escapeHtml(mail.detail)}</p>\n` : ""}${
+    mail.url
+      ? `<p><a href="${escapeHtml(mail.url)}" style="display:inline-block;padding:10px 16px;background:#6366f1;color:#fff;text-decoration:none;border-radius:8px">Open in ${APP_NAME}</a></p>\n`
+      : ""
+  }<p style="font-size:12px;color:#666">You get this because email is on for this notification. <a href="${settings}">Change what is emailed in Settings &gt; Notifications</a>.</p>
+</div>`;
+  return { subject: mail.title, text, html };
+}
+
 /** The nodemailer relay the server uses in every real deployment. */
 function smtpTransport(settings: MailSettings): MailTransport {
   const relay = createTransport({
@@ -152,6 +181,7 @@ function mailServiceFrom(enabled: boolean, transport: MailTransport | null): Mai
     enabled,
     sendInvitation: (mail) => send(invitationBodies(mail), mail.to),
     sendPasswordReset: (mail) => send(resetBodies(mail), mail.to),
+    sendNotification: (mail) => send(notificationBodies(mail), mail.to),
   };
 }
 

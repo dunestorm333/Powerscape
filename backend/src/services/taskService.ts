@@ -152,7 +152,7 @@ export async function createTask(db: DB, user: UserRow, projectId: number, input
             fromUserId: null,
           },
         },
-        { exceptUserId: user.id, setting: "assigned" },
+        { exceptUserId: user.id },
       );
     }
     // A new open task in a completed phase re-blocks its successors.
@@ -365,7 +365,7 @@ export async function updateTask(db: DB, user: UserRow, taskId: number, input: u
               fromUserId,
             },
           },
-          { exceptUserId: user.id, setting: "assigned" },
+          { exceptUserId: user.id },
         );
       }
     }

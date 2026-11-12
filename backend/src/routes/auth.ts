@@ -22,7 +22,7 @@ import {
   hashPassword,
   hashToken,
   isCommonPassword,
-  toUserDTO,
+  toMeDTO,
   verifyPassword,
   type UserRow,
 } from "../services/authService.js";
@@ -83,7 +83,7 @@ export function authRoutes(
       }
       throttle.succeed(email);
       setSessionCookie(reply, config, await createSession(db, user.id));
-      return toUserDTO(user);
+      return toMeDTO(user, mail.enabled);
     },
   );
 
@@ -120,7 +120,7 @@ export function authRoutes(
       });
       setSessionCookie(reply, config, await createSession(db, user.id));
       reply.code(201);
-      return toUserDTO(user);
+      return toMeDTO(user, mail.enabled);
     },
   );
 
@@ -130,7 +130,7 @@ export function authRoutes(
     reply.code(204);
   });
 
-  app.get("/api/auth/me", async (req) => toUserDTO(requireUser(req)));
+  app.get("/api/auth/me", async (req) => toMeDTO(requireUser(req), mail.enabled));
 
   app.patch("/api/auth/me", async (req) => {
     const user = requireUser(req);
@@ -148,8 +148,11 @@ export function authRoutes(
       const merged = { ...resolveNotificationSettings(user.notification_settings), ...data.notificationSettings };
       await db`UPDATE users SET notification_settings = ${json(db, merged)}::jsonb WHERE id = ${user.id}`;
     }
+    if (data.emailNotifications !== undefined) {
+      await db`UPDATE users SET email_notifications = ${data.emailNotifications} WHERE id = ${user.id}`;
+    }
     const [row] = await db<UserRow[]>`SELECT * FROM users WHERE id = ${user.id}`;
-    return toUserDTO(row!);
+    return toMeDTO(row!, mail.enabled);
   });
 
   /**

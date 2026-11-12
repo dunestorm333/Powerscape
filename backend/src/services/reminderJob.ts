@@ -11,6 +11,9 @@ import { workspaceNow, workspaceToday } from "./workspaceTime.js";
  * - `task_reminder` ("due"): when the reminder time is reached;
  * - `task_overdue`: the user's overdue delay (default 24 h) after the reminder, if still not done.
  *
+ * Each goes out in the app and by email as the user's In-app and Email switches for that row say
+ * (Phase 6.13); emails leave once the pass's transaction commits (see `notify`).
+ *
  * Done tasks, sub-tasks and tasks of paused (on hold), archived and completed projects are
  * skipped, and so are unowned tasks. "Once" is stored: `reminder_sent_for` on the task for the due
  * notification, and a `task_alerts_sent` row per task, user and kind for the other two. They
@@ -72,9 +75,12 @@ interface DueRow {
   is_personal: boolean;
 }
 
-/** The open, reminded tasks a stage applies to, with the users to tell: owner and subscribers who haven't switched it off. */
+/**
+ * The open, reminded tasks a stage applies to, with the users to tell: owner and subscribers.
+ * Their In-app and Email switches are applied by `notify`, one channel at a time (Phase 6.13), so a
+ * user is listed whatever their switches say; the stage is marked as done for them either way.
+ */
 function dueRows(tx: DB, stage: Stage, now: string): Promise<DueRow[]> {
-  const enabled = stage === "due_soon" ? "dueSoon" : stage;
   const timing =
     stage === "due"
       ? tx`t.reminder_at <= ${now}::timestamp AND t.reminder_sent_for IS DISTINCT FROM t.reminder_at`
@@ -102,7 +108,6 @@ function dueRows(tx: DB, stage: Stage, now: string): Promise<DueRow[]> {
       SELECT x.user_id FROM task_subscribers x WHERE x.task_id = t.id AND NOT x.is_excluded
     ) r ON true
     JOIN users u ON u.id = r.user_id AND u.is_active
-      AND COALESCE((u.notification_settings ->> ${enabled}::text)::boolean, true)
     WHERE t.parent_id IS NULL AND t.archived_at IS NULL AND t.status <> 'done' AND t.owner_id IS NOT NULL AND t.reminder_at IS NOT NULL
       AND ${timing}
       AND p.status NOT IN ('on_hold', 'archived', 'completed')
@@ -179,7 +184,7 @@ export async function runReminderCheck(sql: Sql, now: Date = new Date(), onError
       for (const t of await dueRows(tx, stage, local)) {
         try {
           // A savepoint per task: one failure doesn't undo the others.
-          const count = await tx.begin(async (step) => {
+          const count = await transaction(tx, async (step) => {
             if (stage === "due") {
               // Not through the audit log or updated_at: firing isn't a user edit and must not block undo.
               await step`UPDATE tasks SET reminder_sent_for = reminder_at WHERE id = ${t.id}`;

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
-import { resolveNotificationSettings, type SystemRole, type ThemePreference, type UserDTO } from "@powerscape/shared";
+import { resolveNotificationSettings, type SystemRole, type ThemePreference, type MeDTO, type UserDTO } from "@powerscape/shared";
 import { nowISO, transaction, type DB } from "../db/postgres.js";
 
 const DAY_MS = 86_400_000;
@@ -20,6 +20,7 @@ export interface UserRow {
   theme_preference: ThemePreference;
   accent_color: string;
   notification_settings: unknown;
+  email_notifications: boolean;
   created_at: string;
 }
 
@@ -35,7 +36,13 @@ export function toUserDTO(row: UserRow): UserDTO {
     accentColor: row.accent_color,
     hasPassword: row.password_hash !== null,
     notificationSettings: resolveNotificationSettings(row.notification_settings),
+    emailNotifications: row.email_notifications,
   };
+}
+
+/** The signed-in user's own account, plus whether the workspace can email them at all. */
+export function toMeDTO(row: UserRow, mailConfigured: boolean): MeDTO {
+  return { ...toUserDTO(row), mailConfigured };
 }
 
 export function newToken(): string {

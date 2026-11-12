@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { NotificationListDTO, PinnedTaskDTO, TaskDTO } from "@powerscape/shared";
+import { NOTIFICATION_SETTING_DEFAULTS, type NotificationListDTO, type PinnedTaskDTO, type TaskDTO } from "@powerscape/shared";
 import { setWorkspaceTimezone } from "../src/services/workspaceTime.js";
 import { runReminderCheck, startReminderJob } from "../src/services/reminderJob.js";
 import { as, column, createProject, createUser, setup, type TestContext } from "./helpers.js";
@@ -352,7 +352,7 @@ describe("almost due and overdue notifications", () => {
 describe("notification settings", () => {
   it("default on, merge on change and reject unknown or invalid values", async () => {
     const me = async () => ((await as(ctx, ctx.admin, { method: "GET", url: "/api/auth/me" })).json() as { notificationSettings: Record<string, unknown> }).notificationSettings;
-    expect(await me()).toEqual({ dueSoon: true, dueSoonHours: 24, due: true, overdue: true, overdueAfterHours: 24, assigned: true, subscribed: true });
+    expect(await me()).toEqual(NOTIFICATION_SETTING_DEFAULTS);
     const patchSettings = (notificationSettings: unknown) => as(ctx, ctx.admin, { method: "PATCH", url: "/api/auth/me", payload: { notificationSettings } });
     expect((await patchSettings({ dueSoon: false })).statusCode).toBe(200);
     expect((await patchSettings({ overdueAfterHours: 48 })).statusCode).toBe(200);

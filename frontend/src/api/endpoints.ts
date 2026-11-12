@@ -14,6 +14,7 @@ import type {
   ImageUploadDTO,
   LoginInput,
   MemberAddInput,
+  MeDTO,
   MemberDTO,
   MoveInput,
   MoveResultDTO,
@@ -133,12 +134,12 @@ export const endpoints = {
   appConfig: () => api<AppConfigDTO>("/api/config"),
 
   // Auth
-  me: () => api<UserDTO>("/api/auth/me"),
-  updateMe: (body: ProfileUpdateInput) => api<UserDTO>("/api/auth/me", { method: "PATCH", body }),
-  login: (body: LoginInput) => api<UserDTO>("/api/auth/local/login", { method: "POST", body }),
+  me: () => api<MeDTO>("/api/auth/me"),
+  updateMe: (body: ProfileUpdateInput) => api<MeDTO>("/api/auth/me", { method: "PATCH", body }),
+  login: (body: LoginInput) => api<MeDTO>("/api/auth/local/login", { method: "POST", body }),
   logout: () => api<void>("/api/auth/logout", { method: "POST" }),
   lookupInvitation: (token: string) => api<InvitationLookupDTO>(`/api/auth/invitations/${encodeURIComponent(token)}`),
-  register: (body: RegisterInput) => api<UserDTO>("/api/auth/local/register", { method: "POST", body }),
+  register: (body: RegisterInput) => api<MeDTO>("/api/auth/local/register", { method: "POST", body }),
   /** "Forgot password?": the answer is the same whichever address was named. */
   requestPasswordReset: (body: PasswordResetRequestInput) => api<{ message: string }>("/api/auth/password-reset", { method: "POST", body }),
   /** Redeem a reset link's token with a new password. */

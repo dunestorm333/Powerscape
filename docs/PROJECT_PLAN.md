@@ -185,7 +185,7 @@ Every project has **subscribers** — users who are accountable or need visibili
   - Task-level overrides are allowed: add a subscriber (or change their role) for one task, or exclude an inherited project subscriber from one task.
 - A user has one subscriber role per project (and per task override).
 - Subscriber badges appear on the timeline and in project detail views.
-- **Notifications** go to subscribers at milestone events (project started, completed, delayed by auto-shift). MVP delivery is in-app (a `notifications` table + bell icon in the header); email is a post-MVP extension.
+- **Notifications** go to subscribers at milestone events (project started, completed, delayed by auto-shift). Delivery is in-app (a `notifications` table + bell icon in the header) and by email (Phase 6.13): each notification type has its own In-app and Email switch in Settings > Notifications, the Profile page has a master email switch, all default on, and nothing is emailed when the workspace has no mail configured.
 
 ### 2.6 Eisenhower Matrix
 
@@ -430,6 +430,7 @@ users
 ├── is_active (boolean, default true)  — deactivated users cannot sign in
 ├── avatar_url (nullable)
 ├── accent_color (hex, default the app's indigo)  — the user's profile colour, shown on their avatar
+├── email_notifications (boolean, default true)  — the Profile page's master switch for notification emails (Phase 6.13)
 └── created_at
 
 user_identities (external SSO identities)
@@ -862,7 +863,8 @@ AUTH
   GET    /api/auth/entra/authorize     → 302 to Microsoft (sets state/nonce/PKCE cookie)
   GET    /api/auth/entra/callback      ← Microsoft OIDC callback (response_mode=query)
   POST   /api/auth/entra/link          → link Entra identity to the signed-in local account
-  GET    /api/auth/me                  → current user info
+  GET    /api/auth/me                  → current user info, incl. notification settings, the email
+                                         master switch and whether mail is configured (`mailConfigured`)
   POST   /api/auth/me/password         → change one's own password (signed-in; Phase 6.10)
   POST   /api/auth/password-reset      → "Forgot password?": emails a reset link (Phase 6.10)
   POST   /api/auth/password-reset/:token → redeem a reset link with a new password (Phase 6.10)
@@ -2699,6 +2701,62 @@ own controls alone.
 
 ---
 
+### Phase 6.13: Email notifications (short, between Phases 6.12 and 7)
+
+Notifications only reach people in the bell, so anyone not looking at the app misses them. This
+phase lets every notification also go out by email through the Phase 6.10 mail service. It adds
+an In-app and an Email switch per notification in Settings, and a master email switch on the
+Profile page. It moves "Email notifications" out of §12's future extensions.
+
+- [x] Two switches per row: each row of Settings > Notifications (still saved per user) gets an
+      **In-app** and an **Email** switch side by side, replacing today's single checkbox, which
+      becomes the In-app switch. The "Notify me before / after" hours apply to both channels. Each
+      channel is independent: email is sent even when that row's In-app switch is off
+- [x] Every notification can be emailed: besides today's five rows (Almost due, Due, Overdue
+      (tasks, and phases of projects you manage), Assigned to me, Subscribed to a task), new rows
+      cover the notifications that have no switch today. These are **Project started**,
+      **Project completed**, **Project delayed** (auto-shift), **Phase can start**
+      (`phase_unblocked`) and **Schedule conflict**. Each new row has both switches. Today's rows
+      sit under a "Tasks" heading and the new ones under "Projects". Project pausing was removed
+      from the product, so there is no paused/resumed row, the `project_paused` /
+      `project_resumed` notification types are gone and projects have no "On hold" status *(nothing raises `project_schedule_conflict`
+      yet, so its row has no effect until that notification is built)*
+- [x] Master switch on the Profile page: one **Email notifications** switch. Off stops every
+      email whatever the rows say, and the Email column in Settings is greyed out with "Email is
+      off in your profile" and a link to it. On follows the rows. In-app notifications are never
+      affected by it
+- [x] Defaults on: for a user who has never changed anything, the master switch and every In-app
+      and Email switch are on, the new milestone rows included. Users get emails as soon as the
+      workspace has mail configured. Stored in `notification_settings` (per-row `email` flags,
+      the new rows' in-app flags) and a new `email_notifications` user flag; missing keys
+      resolve to on
+- [x] Sent immediately: one email per notification, sent when the notification is raised (by a
+      request or the reminder job), to the recipient's account address, after the transaction
+      that raises it commits. Recipients are exactly the in-app recipients. A failed send is
+      logged and not retried, and it never blocks or undoes the in-app notification. Deactivated
+      users get nothing. With several replicas, only the process that raises a notification sends
+      it, so nothing is mailed twice
+- [x] Mail content: subject is the notification's title ("“Build” is overdue"), the body its
+      detail line plus a link to the same place the bell opens (`PUBLIC_URL` + the in-app
+      target). A footer links to Settings > Notifications to change what is emailed. Plain text and
+      simple HTML, no tracking, as Phase 6.10's mails
+- [x] No mail configured: when SMTP isn't set up (Phase 6.10), nothing is sent. The Email
+      switches and the Profile master switch are shown disabled with "Email isn't set up for
+      this workspace". The API tells the client whether mail is configured
+- [x] Tests: settings default to all on and resolve missing keys to on; each row's In-app and
+      Email switches are honoured independently for every notification type, milestones
+      included; the master switch off sends no email and leaves in-app alone; one email per
+      notification to exactly the in-app recipients, with the right subject and link; a failed
+      send logs and keeps the in-app notification; a rolled-back action sends nothing; nothing is
+      sent without mail configured, and the client is told so; the Settings rows and the Profile
+      switch render, save, and grey out with the master off or no mail
+
+**Deliverable**: Every notification can reach people by email as well as in the bell. Each user
+chooses per notification with In-app and Email switches in Settings, and can turn all email off
+from their Profile.
+
+---
+
 ### Phase 7: Launch Prep
 
 - [ ] E2E tests (Playwright) against the Docker image
@@ -2763,7 +2821,6 @@ own controls alone.
 
 ## 12. Future Extensions (Post-MVP)
 
-- [ ] **Email notifications** — deliver subscriber notifications by email as well as in-app
 - [ ] **Real-time collaboration** — WebSockets for live timeline editing
 - [ ] **Cloud sync** — Optional hosted offering on a managed Postgres
 - [ ] **Reporting** — Burndown charts, velocity, resource allocation

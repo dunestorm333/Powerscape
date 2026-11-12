@@ -1,4 +1,12 @@
-import { NOTIFICATION_HOUR_CHOICES, type NotificationSettings, type SystemRole, type ThemePreference } from "@powerscape/shared";
+import {
+  NOTIFICATION_HOUR_CHOICES,
+  notificationEmailKey,
+  type NotificationRowKey,
+  type NotificationSettings,
+  type SystemRole,
+  type ThemePreference,
+} from "@powerscape/shared";
+import { Link } from "@tanstack/react-router";
 import { Check, Copy, MailPlus, Monitor, Moon, RotateCw, Send, Sun, Trash2 } from "lucide-react";
 import { motion } from "motion/react";
 import { useState, type FormEvent } from "react";
@@ -21,7 +29,7 @@ import { filterTags } from "../../lib/tags";
 import { useCreateTag, useDeleteTag, useTags, useUpdateTag } from "../../queries/useTags";
 import { SwatchPicker } from "../tags/TagPicker";
 import { TagChip } from "../tags/TagChip";
-import { Badge, Button, ErrorText, Field, formatDate } from "../shared/ui";
+import { Badge, Button, ErrorText, Field, formatDate, Switch } from "../shared/ui";
 
 export function SettingsPage() {
   const me = useMe();
@@ -106,79 +114,150 @@ function hoursLabel(hours: number): string {
   return hours === 1 ? "1 hour" : `${hours} hours`;
 }
 
-type SwitchKey = "dueSoon" | "due" | "overdue" | "assigned" | "subscribed";
 type HoursKey = "dueSoonHours" | "overdueAfterHours";
 
-const NOTIFICATION_ROWS: { key: SwitchKey; label: string; hint: string; hours?: { key: HoursKey; label: string } }[] = [
+interface NotificationRow {
+  key: NotificationRowKey;
+  label: string;
+  hint: string;
+  hours?: { key: HoursKey; label: string };
+}
+
+/** Settings > Notifications (Phase 6.13): each row has an In-app and an Email switch. */
+const NOTIFICATION_GROUPS: { heading: string; rows: NotificationRow[] }[] = [
   {
-    key: "dueSoon",
-    label: "Almost due",
-    hint: "Before a task's reminder time.",
-    hours: { key: "dueSoonHours", label: "Notify me before" },
+    heading: "Tasks",
+    rows: [
+      {
+        key: "dueSoon",
+        label: "Almost due",
+        hint: "Before a task's reminder time.",
+        hours: { key: "dueSoonHours", label: "Notify me before" },
+      },
+      { key: "due", label: "Due", hint: "When a task reaches its reminder time." },
+      {
+        key: "overdue",
+        label: "Overdue",
+        hint: "When a task is still not done after its reminder time, and when a phase of a project you manage passes its end date with tasks open.",
+        hours: { key: "overdueAfterHours", label: "Notify me after" },
+      },
+      { key: "assigned", label: "Assigned to me", hint: "When a task is given to you." },
+      { key: "subscribed", label: "Subscribed to a task", hint: "When you're added as a subscriber of a task." },
+    ],
   },
-  { key: "due", label: "Due", hint: "When a task reaches its reminder time." },
   {
-    key: "overdue",
-    label: "Overdue",
-    hint: "When a task is still not done after its reminder time.",
-    hours: { key: "overdueAfterHours", label: "Notify me after" },
+    heading: "Projects",
+    rows: [
+      { key: "projectStarted", label: "Project started", hint: "When a project you're subscribed to starts." },
+      { key: "projectCompleted", label: "Project completed", hint: "When a project you're subscribed to is complete." },
+      { key: "projectDelayed", label: "Project delayed", hint: "When auto-shift pushes back a project you're subscribed to." },
+      { key: "phaseUnblocked", label: "Phase can start", hint: "When a phase you have open tasks in can start, because the phases before it are done." },
+      { key: "scheduleConflict", label: "Schedule conflict", hint: "When a project you're subscribed to has a schedule conflict." },
+    ],
   },
-  { key: "assigned", label: "Assigned to me", hint: "When a task is given to you." },
-  { key: "subscribed", label: "Subscribed to a task", hint: "When you're added as a subscriber of a task." },
 ];
 
-function NotificationsSection() {
+/** Why the Email column is greyed out, or null when email follows the rows. */
+function emailBlocker(me: { mailConfigured: boolean; emailNotifications: boolean }): "no-mail" | "master-off" | null {
+  if (!me.mailConfigured) return "no-mail";
+  if (!me.emailNotifications) return "master-off";
+  return null;
+}
+
+export function NotificationsSection() {
   const me = useMe();
   const update = useUpdateProfile();
   const toast = useUiStore((s) => s.toast);
   const settings = me.notificationSettings;
+  const blocker = emailBlocker(me);
   const change = (patch: Partial<NotificationSettings>) =>
     update.mutate({ notificationSettings: patch }, { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) });
   return (
-    <section className="card space-y-3">
+    <section id="notifications" className="card scroll-mt-6 space-y-3">
       <div>
         <h2 className="font-semibold">Notifications</h2>
         <p className="text-xs text-zinc-500">
-          Saved to your account. Tasks notify their owner and subscribers once their reminder is set; a task without a reminder never does.
+          Saved to your account. Each notification can reach you in the app, by email, or both. Tasks notify their owner and subscribers
+          once their reminder is set; a task without a reminder never does.
         </p>
       </div>
-      <ul className="divide-y divide-zinc-800">
-        {NOTIFICATION_ROWS.map(({ key, label, hint, hours }) => (
-          <li key={key} className="flex flex-wrap items-center justify-between gap-3 py-2">
-            <label className="flex min-w-56 flex-1 cursor-pointer items-start gap-3">
-              <input
-                type="checkbox"
-                className="mt-1"
-                checked={settings[key]}
-                onChange={(e) => change({ [key]: e.target.checked })}
-              />
-              <span>
-                <span className="font-medium">{label}</span>
-                <span className="block text-xs text-zinc-500">{hint}</span>
-              </span>
-            </label>
-            {hours && (
-              <label className="flex items-center gap-2 text-xs text-zinc-400">
-                {hours.label}
-                <select
-                  className="input w-auto py-1 text-xs"
-                  disabled={!settings[key]}
-                  value={settings[hours.key]}
-                  onChange={(e) => change({ [hours.key]: Number(e.target.value) })}
-                >
-                  {[...new Set([...NOTIFICATION_HOUR_CHOICES, settings[hours.key]])]
-                    .sort((a, b) => a - b)
-                    .map((h) => (
-                      <option key={h} value={h}>
-                        {hoursLabel(h)}
-                      </option>
-                    ))}
-                </select>
-              </label>
-            )}
-          </li>
-        ))}
-      </ul>
+      {blocker === "no-mail" && (
+        <p className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-400">Email isn't set up for this workspace.</p>
+      )}
+      {blocker === "master-off" && (
+        <p className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-400">
+          Email is off in your profile.{" "}
+          <Link to="/profile" className="text-indigo-300 hover:text-indigo-200 hover:underline">
+            Turn it on in your profile
+          </Link>
+        </p>
+      )}
+      {NOTIFICATION_GROUPS.map(({ heading, rows }) => (
+        <div key={heading}>
+          <div className="flex items-end justify-between gap-3 border-b border-zinc-800 pb-1">
+            <h3 className="label mb-0">{heading}</h3>
+            {/* Column headings for sighted users; each switch carries its full name. */}
+            <div aria-hidden className="flex gap-3 text-xs text-zinc-500">
+              <span className="w-12 text-center">In-app</span>
+              <span className={`w-12 text-center ${blocker ? "opacity-50" : ""}`}>Email</span>
+            </div>
+          </div>
+          <ul className="divide-y divide-zinc-800">
+            {rows.map(({ key, label, hint, hours }) => {
+              const emailKey = notificationEmailKey(key);
+              const anyOn = settings[key] || (!blocker && settings[emailKey]);
+              return (
+                <li key={key} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                  <div className="min-w-56 flex-1">
+                    <span className="font-medium">{label}</span>
+                    <span className="block text-xs text-zinc-500">{hint}</span>
+                  </div>
+                  {hours && (
+                    <label className="flex items-center gap-2 text-xs text-zinc-400">
+                      {hours.label}
+                      <select
+                        className="input w-auto py-1 text-xs"
+                        disabled={!anyOn}
+                        value={settings[hours.key]}
+                        onChange={(e) => change({ [hours.key]: Number(e.target.value) })}
+                      >
+                        {[...new Set([...NOTIFICATION_HOUR_CHOICES, settings[hours.key]])]
+                          .sort((a, b) => a - b)
+                          .map((h) => (
+                            <option key={h} value={h}>
+                              {hoursLabel(h)}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
+                  <div className="flex gap-3">
+                    <span className="flex w-12 justify-center">
+                      <Switch label={`${label} — in-app`} hideLabel checked={settings[key]} onChange={(on) => change({ [key]: on })} />
+                    </span>
+                    <span className="flex w-12 justify-center">
+                      <Switch
+                        label={`${label} — email`}
+                        hideLabel
+                        checked={settings[emailKey]}
+                        disabled={blocker !== null}
+                        title={
+                          blocker === "no-mail"
+                            ? "Email isn't set up for this workspace"
+                            : blocker === "master-off"
+                              ? "Email is off in your profile"
+                              : undefined
+                        }
+                        onChange={(on) => change({ [emailKey]: on })}
+                      />
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
     </section>
   );
 }

@@ -53,25 +53,92 @@ export const passwordChangeSchema = z.object({
 });
 
 /**
+ * The rows of Settings > Notifications (Phase 6.13). Each row has an in-app switch (the row's own
+ * key) and an email switch (`<row>Email`, see `notificationEmailKey`), independent of each other.
+ * The first five are about tasks, the rest about projects.
+ */
+export const NOTIFICATION_ROW_KEYS = [
+  "dueSoon",
+  "due",
+  "overdue",
+  "assigned",
+  "subscribed",
+  "projectStarted",
+  "projectCompleted",
+  "projectDelayed",
+  "phaseUnblocked",
+  "scheduleConflict",
+] as const;
+export type NotificationRowKey = (typeof NOTIFICATION_ROW_KEYS)[number];
+export type NotificationEmailKey = `${NotificationRowKey}Email`;
+
+/** The email switch of a row: "overdue" -> "overdueEmail". */
+export function notificationEmailKey(row: NotificationRowKey): NotificationEmailKey {
+  return `${row}Email`;
+}
+
+/**
+ * The row whose switches govern each notification type. Every type a build raises has one; the
+ * SLA types are leftovers that nothing raises, so no row covers them (in-app always, email
+ * following only the master switch).
+ */
+export const NOTIFICATION_TYPE_ROW: Record<z.infer<typeof notificationType>, NotificationRowKey | null> = {
+  project_started: "projectStarted",
+  project_completed: "projectCompleted",
+  project_delayed: "projectDelayed",
+  phase_unblocked: "phaseUnblocked",
+  project_schedule_conflict: "scheduleConflict",
+  task_sla_at_risk: null,
+  task_sla_breached: null,
+  task_delegated: "assigned",
+  task_reminder: "due",
+  task_due_soon: "dueSoon",
+  task_overdue: "overdue",
+  task_subscribed: "subscribed",
+  phase_overdue: "overdue",
+};
+
+/**
  * A user's notification settings (Settings > Notifications). Every key has a default, so a
- * stored object can be empty or partial; `notificationSettingsPatchSchema` is what a change may carry.
+ * stored object can be empty or partial; `notificationSettingsPatchSchema` is what a change may
+ * carry. Everything defaults on: a key that was never stored (a row added later) resolves to on.
  */
 export const NOTIFICATION_SETTING_DEFAULTS = {
   /** Tell me shortly before a task of mine (or one I follow) is due. */
   dueSoon: true,
-  /** How long before the reminder, in hours. */
+  dueSoonEmail: true,
+  /** How long before the reminder, in hours (both channels). */
   dueSoonHours: 24,
   /** Tell me when a task reaches its reminder time. */
   due: true,
-  /** Tell me when a task is still not done some time after its reminder. */
+  dueEmail: true,
+  /** Tell me when a task is still not done some time after its reminder (or a phase I manage is past its end). */
   overdue: true,
-  /** How long after the reminder, in hours. */
+  overdueEmail: true,
+  /** How long after the reminder, in hours (both channels). */
   overdueAfterHours: 24,
   /** Tell me when a task is given to me. */
   assigned: true,
+  assignedEmail: true,
   /** Tell me when I'm added as a subscriber of a task. */
   subscribed: true,
-} as const;
+  subscribedEmail: true,
+  /** A project I follow has started. */
+  projectStarted: true,
+  projectStartedEmail: true,
+  /** A project I follow is complete. */
+  projectCompleted: true,
+  projectCompletedEmail: true,
+  /** A project I follow was pushed back by auto-shift. */
+  projectDelayed: true,
+  projectDelayedEmail: true,
+  /** A phase I have work in can start. */
+  phaseUnblocked: true,
+  phaseUnblockedEmail: true,
+  /** A project I follow has a schedule conflict. */
+  scheduleConflict: true,
+  scheduleConflictEmail: true,
+} as const satisfies NotificationSettings;
 
 /** The lead and delay choices the settings offer, in hours. */
 export const NOTIFICATION_HOUR_CHOICES = [1, 2, 4, 8, 24, 48, 72, 168] as const;
@@ -81,12 +148,27 @@ const hourChoice = z.number().int().min(1).max(720);
 export const notificationSettingsPatchSchema = z
   .object({
     dueSoon: z.boolean(),
+    dueSoonEmail: z.boolean(),
     dueSoonHours: hourChoice,
     due: z.boolean(),
+    dueEmail: z.boolean(),
     overdue: z.boolean(),
+    overdueEmail: z.boolean(),
     overdueAfterHours: hourChoice,
     assigned: z.boolean(),
+    assignedEmail: z.boolean(),
     subscribed: z.boolean(),
+    subscribedEmail: z.boolean(),
+    projectStarted: z.boolean(),
+    projectStartedEmail: z.boolean(),
+    projectCompleted: z.boolean(),
+    projectCompletedEmail: z.boolean(),
+    projectDelayed: z.boolean(),
+    projectDelayedEmail: z.boolean(),
+    phaseUnblocked: z.boolean(),
+    phaseUnblockedEmail: z.boolean(),
+    scheduleConflict: z.boolean(),
+    scheduleConflictEmail: z.boolean(),
   })
   .strict()
   .partial();
@@ -99,6 +181,8 @@ export const profileUpdateSchema = z
     /** The colour of the user's profile avatar (the Profile page); a `#rrggbb` hex. */
     accentColor: colorTag,
     notificationSettings: notificationSettingsPatchSchema,
+    /** The master email switch (the Profile page): off sends no notification email at all. */
+    emailNotifications: z.boolean(),
   })
   .partial();
 
@@ -338,8 +422,19 @@ export type TaskUpdateInput = z.input<typeof taskUpdateSchema>;
 export type SubscriberSetInput = z.input<typeof subscriberSetSchema>;
 export type TaskSubscriberSetInput = z.input<typeof taskSubscriberSetSchema>;
 
-/** Stored settings (possibly empty or partial, from an older build) with the defaults filled in. */
+/**
+ * Stored settings (possibly empty or partial, from an older build) with the defaults filled in.
+ * Each key is read on its own, so one bad or unknown key never discards the others.
+ */
 export function resolveNotificationSettings(stored: unknown): NotificationSettings {
-  const parsed = notificationSettingsPatchSchema.safeParse(stored);
-  return { ...NOTIFICATION_SETTING_DEFAULTS, ...(parsed.success ? parsed.data : {}) };
+  const resolved: Record<string, unknown> = { ...NOTIFICATION_SETTING_DEFAULTS };
+  if (stored !== null && typeof stored === "object" && !Array.isArray(stored)) {
+    const shape = notificationSettingsPatchSchema.shape;
+    for (const [key, value] of Object.entries(stored)) {
+      if (!(key in shape)) continue;
+      const parsed = shape[key as keyof typeof shape].safeParse(value);
+      if (parsed.success && parsed.data !== undefined) resolved[key] = parsed.data;
+    }
+  }
+  return resolved as unknown as NotificationSettings;
 }

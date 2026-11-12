@@ -9,7 +9,7 @@ import { notify } from "./notificationService.js";
  * It runs inside the write transaction that unblocked the phases, after their `unblocked_at`
  * has been set, so the notification rows commit or roll back
  * with that change. It is not called for undo/redo or during dry-run previews
- * (phaseSchedule.ts reconcileBlocking). In-app rows only: no external side effects from here.
+ * (phaseSchedule.ts reconcileBlocking). Emails (Phase 6.13) leave only once that transaction commits.
  */
 export async function phasesUnblocked(db: DB, projectId: number, phaseIds: readonly number[], batchId: string, actorId: number): Promise<void> {
   const [project] = await db<{ name: string }[]>`SELECT name FROM projects WHERE id = ${projectId}`;

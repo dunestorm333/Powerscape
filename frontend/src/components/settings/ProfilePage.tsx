@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { DEFAULT_ACCENT_COLOR, PASSWORD_MIN_LENGTH } from "@powerscape/shared";
-import { useNavigate, useRouter } from "@tanstack/react-router";
 import { X } from "lucide-react";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { errorMessage } from "../../api/client";
 import { useChangePassword, useMe, useUpdateProfile } from "../../queries/useAuth";
 import { useUiStore } from "../../stores/uiStore";
 import { SwatchPicker } from "../tags/TagPicker";
-import { Button, ErrorText, Field } from "../shared/ui";
+import { Button, ErrorText, Field, Switch } from "../shared/ui";
 
 /**
  * The personal settings page (§ Profile, PROJECT_PLAN.md Phase 6.9), opened by clicking the user's
@@ -83,8 +83,43 @@ export function ProfilePage() {
           </div>
         </div>
       </section>
+      <EmailNotificationsSection />
       {me.hasPassword && <ChangePasswordSection />}
     </div>
+  );
+}
+
+/**
+ * The master email switch (§Phase 6.13). Off, no notification is emailed whatever the Email
+ * switches in Settings > Notifications say; in-app notifications are never affected. Disabled when
+ * the workspace has no mail set up, since nothing could be sent anyway.
+ */
+export function EmailNotificationsSection() {
+  const me = useMe();
+  const update = useUpdateProfile();
+  const toast = useUiStore((s) => s.toast);
+  return (
+    <section className="card space-y-3">
+      <div>
+        <h2 className="font-semibold">Email notifications</h2>
+        <p className="text-xs text-zinc-500">
+          Saved to your account. When on, notifications are also emailed to {me.email} as you choose in{" "}
+          <Link to="/settings" hash="notifications" className="text-indigo-300 hover:text-indigo-200 hover:underline">
+            Settings &gt; Notifications
+          </Link>
+          . When off, nothing is emailed; notifications in the app stay as they are.
+        </p>
+      </div>
+      <Switch
+        label="Email notifications"
+        checked={me.emailNotifications}
+        disabled={!me.mailConfigured}
+        onChange={(emailNotifications) =>
+          update.mutate({ emailNotifications }, { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) })
+        }
+      />
+      {!me.mailConfigured && <p className="text-xs text-zinc-500">Email isn't set up for this workspace.</p>}
+    </section>
   );
 }
 

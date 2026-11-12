@@ -1,6 +1,6 @@
 import type { NotificationDTO } from "@powerscape/shared";
 import { describe, expect, it } from "vitest";
-import { badgeText, bellLabel, notificationTarget, notificationText, relativeTime } from "./notifications";
+import { badgeText, bellLabel, notificationTarget, notificationText, relativeTime, shortDay } from "./notifications";
 
 function n(type: string, payload: unknown, entityType = "project", entityId = 1): NotificationDTO {
   return {
@@ -73,6 +73,16 @@ describe("notification text", () => {
     for (const type of ["task_due_soon", "task_overdue", "task_subscribed"] as const) {
       expect(notificationTarget(n(type, payload, "task", 7))).toEqual({ projectId: 4, taskId: 7 });
     }
+  });
+
+  it("a phase overdue notice names the phase and its end date and opens the project at that phase", () => {
+    const payload = { projectId: 4, projectName: "Apollo", phaseId: 9, phaseName: "Build", endDate: "2026-11-03" };
+    expect(notificationText(n("phase_overdue", payload, "phase", 9))).toMatchObject({
+      title: "“Build” is overdue",
+      detail: `Apollo · Was due to end ${shortDay("2026-11-03")}`,
+      tone: "danger",
+    });
+    expect(notificationTarget(n("phase_overdue", payload, "phase", 9))).toEqual({ projectId: 4, phaseId: 9 });
   });
 
   it("a reminder on a personal-board task opens the board", () => {

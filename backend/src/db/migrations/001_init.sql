@@ -18,6 +18,7 @@ CREATE TABLE users (
   avatar_url       text,
   theme_preference text           NOT NULL DEFAULT 'system' CHECK (theme_preference IN ('system', 'light', 'dark')),
   notification_settings jsonb     NOT NULL DEFAULT '{}'::jsonb, -- overrides of the defaults in packages/shared
+  email_notifications boolean     NOT NULL DEFAULT true, -- the Profile page's master switch for notification emails
   created_at       timestamptz(3) NOT NULL DEFAULT now()
 );
 

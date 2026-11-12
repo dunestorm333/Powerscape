@@ -256,7 +256,7 @@ async function notifySubscribed(db: DB, actorId: number, task: TaskRow, userId: 
         role,
       },
     },
-    { exceptUserId: actorId, setting: "subscribed" },
+    { exceptUserId: actorId },
   );
 }
 

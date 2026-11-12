@@ -4,6 +4,8 @@ import type { DueStatus } from "./eisenhower.js";
 import type { PhaseDateChange, PhaseEscalation, Progress, ReminderChange, TaskStatus } from "./phases.js";
 import type { Conflict, DateChange, DependencyType, ProjectId } from "./scheduler.js";
 import type {
+  NotificationEmailKey,
+  NotificationRowKey,
   notificationSettingsPatchSchema,
   notificationType,
   projectRole,
@@ -16,15 +18,14 @@ import type {
 export type SubscriberRole = z.infer<typeof subscriberRole>;
 export type NotificationType = z.infer<typeof notificationType>;
 
-export interface NotificationSettings {
-  dueSoon: boolean;
+/**
+ * Settings > Notifications, resolved: an in-app switch (the row's key) and an email switch
+ * (`<row>Email`) per row, plus the "almost due" lead and "overdue" delay, which apply to both.
+ */
+export type NotificationSettings = { [K in NotificationRowKey | NotificationEmailKey]: boolean } & {
   dueSoonHours: number;
-  due: boolean;
-  overdue: boolean;
   overdueAfterHours: number;
-  assigned: boolean;
-  subscribed: boolean;
-}
+};
 export type NotificationSettingsPatch = z.infer<typeof notificationSettingsPatchSchema>;
 
 export interface PhaseDTO {
@@ -190,6 +191,14 @@ export interface UserDTO {
   /** False for accounts that sign in without a password (SSO-only); they cannot change or reset one. */
   hasPassword: boolean;
   notificationSettings: NotificationSettings;
+  /** The master email switch (the Profile page): off, no notification is emailed whatever the rows say. */
+  emailNotifications: boolean;
+}
+
+/** The signed-in user's own account (GET/PATCH /api/auth/me, sign-in and registration). */
+export interface MeDTO extends UserDTO {
+  /** True when this workspace has mail set up (SMTP), so notification emails can go out at all. */
+  mailConfigured: boolean;
 }
 
 export interface ProjectDTO {

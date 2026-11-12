@@ -115,10 +115,10 @@ const MAX_ATTEMPTS = 20;
  * all its reads inside. Inside a transaction it is a savepoint on the same connection.
  */
 export async function transaction<T>(db: DB, fn: (tx: Tx) => Promise<T>): Promise<T> {
-  if (isTransaction(db)) return (await db.begin(fn)) as T;
+  if (isTransaction(db)) return savepoint(db, fn);
   for (let attempt = 1; ; attempt++) {
     try {
-      return (await db.begin("isolation level serializable", fn)) as T;
+      return await topLevel(fn, (body) => db.begin("isolation level serializable", body) as Promise<T>);
     } catch (err) {
       const code = (err as { code?: string }).code;
       if (!code || !RETRYABLE.has(code) || attempt >= MAX_ATTEMPTS) throw err;
@@ -126,6 +126,54 @@ export async function transaction<T>(db: DB, fn: (tx: Tx) => Promise<T>): Promis
       await new Promise((r) => setTimeout(r, Math.random() * Math.min(200, 5 * 2 ** attempt)));
     }
   }
+}
+
+// ---- After commit: side effects that must only happen once a transaction has committed ----
+
+/** The callbacks waiting for the innermost transaction (or savepoint) running in this async context. */
+const afterCommitContext = new AsyncLocalStorage<(() => void)[]>();
+
+/**
+ * Runs a top-level transaction (`begin` opens it around `body`) and, once it has committed, the
+ * callbacks `afterCommit` queued inside it. A transaction that throws (or a retry's failed
+ * attempt) drops its queue, so a rolled-back action has no after-commit effects.
+ */
+async function topLevel<T>(fn: (tx: Tx) => Promise<T>, begin: (body: (tx: Tx) => Promise<T>) => Promise<T>): Promise<T> {
+  const queue: (() => void)[] = [];
+  const value = await begin((tx) => afterCommitContext.run(queue, () => fn(tx)));
+  runAll(queue);
+  return value;
+}
+
+/** A savepoint inside a transaction: its callbacks join the enclosing queue only if it releases. */
+async function savepoint<T>(tx: Tx, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  const parent = afterCommitContext.getStore();
+  const queue: (() => void)[] = [];
+  const value = (await tx.begin((step) => afterCommitContext.run(queue, () => fn(step)))) as T;
+  if (parent) parent.push(...queue);
+  else runAll(queue);
+  return value;
+}
+
+function runAll(queue: readonly (() => void)[]): void {
+  for (const cb of queue) {
+    try {
+      cb();
+    } catch {
+      // An after-commit effect must never undo or fail the committed action; callbacks log their own failures.
+    }
+  }
+}
+
+/**
+ * Runs `cb` once the work `db` belongs to has committed: straight away for the pool (its statements
+ * commit as they run), or when the enclosing `transaction`/`withJobLock` commits. Dropped when it
+ * rolls back, including a savepoint (`transaction` inside a transaction) that rolls back on its own.
+ */
+export function afterCommit(db: DB, cb: () => void): void {
+  const queue = afterCommitContext.getStore();
+  if (queue && isTransaction(db)) queue.push(cb);
+  else runAll([cb]);
 }
 
 /** Runs several reads against one snapshot (a read-only transaction), or in the caller's transaction. */
@@ -165,11 +213,15 @@ export function inDryRun(): boolean {
 
 /** Runs `fn` only if this instance gets the advisory lock `key` (for jobs that one replica at a time should run). */
 export async function withJobLock<T>(sql: Sql, key: number, fn: (tx: Tx) => Promise<T>): Promise<{ ran: true; value: T } | { ran: false }> {
-  return sql.begin(async (tx) => {
-    const [row] = await tx<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(${key}) AS locked`;
-    if (!row!.locked) return { ran: false as const };
-    return { ran: true as const, value: await fn(tx) };
-  }) as Promise<{ ran: true; value: T } | { ran: false }>;
+  type Result = { ran: true; value: T } | { ran: false };
+  return topLevel<Result>(
+    async (tx) => {
+      const [row] = await tx<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(${key}) AS locked`;
+      if (!row!.locked) return { ran: false };
+      return { ran: true, value: await fn(tx) };
+    },
+    (body) => sql.begin(body) as Promise<Result>,
+  );
 }
 
 /** A jsonb parameter (audit snapshots, notification payloads); null stays SQL NULL. */

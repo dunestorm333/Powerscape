@@ -5,8 +5,8 @@ import type {
   PasswordResetConfirmInput,
   PasswordResetRequestInput,
   ProfileUpdateInput,
+  MeDTO,
   RegisterInput,
-  UserDTO,
 } from "@powerscape/shared";
 import { ApiError } from "../api/client";
 import { endpoints } from "../api/endpoints";
@@ -14,7 +14,7 @@ import { endpoints } from "../api/endpoints";
 /** The signed-in user, or null when signed out. */
 export const meQuery = queryOptions({
   queryKey: ["me"],
-  queryFn: async (): Promise<UserDTO | null> => {
+  queryFn: async (): Promise<MeDTO | null> => {
     try {
       return await endpoints.me();
     } catch (err) {
@@ -25,7 +25,7 @@ export const meQuery = queryOptions({
   staleTime: 5 * 60_000,
 });
 
-export function useMe(): UserDTO {
+export function useMe(): MeDTO {
   const { data } = useQuery(meQuery);
   // Routes under the app layout only render once the user is loaded.
   return data!;
@@ -67,7 +67,7 @@ export function useUpdateProfile() {
       const previous = qc.getQueryData(meQuery.queryKey);
       if (previous) {
         const { notificationSettings, ...rest } = input;
-        const next: UserDTO = { ...previous, ...rest, notificationSettings: { ...previous.notificationSettings, ...notificationSettings } };
+        const next: MeDTO = { ...previous, ...rest, notificationSettings: { ...previous.notificationSettings, ...notificationSettings } };
         qc.setQueryData(meQuery.queryKey, next);
       }
       return { previous };

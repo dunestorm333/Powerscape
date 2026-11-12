@@ -30,6 +30,48 @@ export function Button({
 }
 
 /**
+ * An on/off switch: a real checkbox (role "switch") named by `label`, drawn as a small track. The
+ * label is visually hidden when the surrounding layout already shows what the switch is for (a
+ * table's column heading), so screen readers still hear it in full, e.g. "Overdue — email".
+ */
+export function Switch({
+  label,
+  checked,
+  onChange,
+  disabled = false,
+  hideLabel = false,
+  title,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+  hideLabel?: boolean;
+  title?: string;
+}) {
+  return (
+    <label
+      title={title}
+      className={`inline-flex items-center gap-2 ${disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
+    >
+      <input
+        type="checkbox"
+        role="switch"
+        className="peer sr-only"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span
+        aria-hidden
+        className="relative h-5 w-9 shrink-0 rounded-full bg-zinc-700 transition-colors peer-checked:bg-indigo-500 peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-400 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-zinc-900 after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4"
+      />
+      <span className={hideLabel ? "sr-only" : "text-sm"}>{label}</span>
+    </label>
+  );
+}
+
+/**
  * An in-app confirmation, used where `window.confirm` isn't dependable (embedded browsers
  * suppress native dialogs, so the action silently never ran). `onConfirm` runs on the confirm
  * button; the caller closes the dialog (usually in `onCancel`/after the write).

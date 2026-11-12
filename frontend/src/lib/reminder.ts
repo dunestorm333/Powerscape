@@ -5,15 +5,8 @@
  */
 import { isValidDateTime } from "@powerscape/shared";
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** "12 Jan, 09:00" for a reminder; the input unchanged when it isn't a date and time. */
-export function formatReminder(value: string): string {
-  if (!isValidDateTime(value)) return value;
-  const [date, time] = value.split("T") as [string, string];
-  const [, month, day] = date.split("-").map(Number) as [number, number, number];
-  return `${day} ${MONTHS[month - 1]}, ${time}`;
-}
+/** "12 Jan, 09:00" for a reminder; shared with the notification wording. */
+export { formatReminder } from "@powerscape/shared";
 
 /** The value of a `datetime-local` input for a reminder ("" for none). They share one format. */
 export function toInputValue(reminder: string | null): string {

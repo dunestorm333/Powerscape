@@ -1,13 +1,28 @@
-import type { NotificationDTO, NotificationListDTO, NotificationSettings, NotificationType, ProjectChangeDTO } from "@powerscape/shared";
-import { inDryRun, json, nowISO, single, type DB } from "../db/postgres.js";
+import {
+  NOTIFICATION_SETTINGS_PATH,
+  NOTIFICATION_TYPE_ROW,
+  notificationEmailKey,
+  notificationPath,
+  notificationTarget,
+  notificationText,
+  resolveNotificationSettings,
+  type NotificationDTO,
+  type NotificationListDTO,
+  type NotificationType,
+  type ProjectChangeDTO,
+} from "@powerscape/shared";
+import { afterCommit, inDryRun, json, nowISO, single, type DB } from "../db/postgres.js";
 import { notFound } from "../errors.js";
 import type { UserRow } from "./authService.js";
+import type { MailService } from "./mailService.js";
 import type { ProjectRow } from "./projectService.js";
 
 /**
- * In-app notifications (spec §2.5): rows in `notifications`, read by the header bell. Rows are
- * written inside the transaction of the change that caused them, so they commit or roll back
- * with it. There is no outbound I/O (email, push) here.
+ * Notifications (spec §2.5): rows in `notifications`, read by the header bell, and the same
+ * notification by email (Phase 6.13). Rows are written inside the transaction of the change that
+ * caused them, so they commit or roll back with it. Emails are sent by this process once that
+ * transaction has committed (`afterCommit`), so a rolled-back action mails nothing and, with
+ * several replicas, only the instance that raised a notification sends it.
  */
 
 interface NotificationRow {
@@ -36,8 +51,64 @@ export interface NotifyOptions {
   exceptUserId?: number;
   /** Timestamp to record (the reminder job passes its clock). Defaults to now. */
   createdAt?: string;
-  /** A boolean notification setting; recipients who switched it off are skipped. */
-  setting?: { [K in keyof NotificationSettings]: NotificationSettings[K] extends boolean ? K : never }[keyof NotificationSettings];
+}
+
+// ---- Email delivery (Phase 6.13) ----
+
+/** How this process emails notifications: set by `buildApp` from its mail service and PUBLIC_URL. */
+export interface NotificationMailer {
+  mail: MailService;
+  /** PUBLIC_URL, without a trailing slash; links in the mail start with it. */
+  publicUrl: string;
+  /** Where a failed send is reported (it is not retried). */
+  onFailure: (details: { type: NotificationType; userId: number; error: string }) => void;
+}
+
+let mailer: NotificationMailer | null = null;
+const pendingSends = new Set<Promise<void>>();
+
+/** Installs (or with null removes) the mailer; returns a function that removes it again if it is still the one installed. */
+export function setNotificationMailer(next: NotificationMailer | null): () => void {
+  mailer = next;
+  return () => {
+    if (mailer === next) mailer = null;
+  };
+}
+
+/** Resolves once every notification email started so far has been handed to the transport (tests, shutdown). */
+export async function notificationMailSettled(): Promise<void> {
+  while (pendingSends.size > 0) await Promise.all([...pendingSends]);
+}
+
+interface Recipient {
+  id: number;
+  email: string;
+  notification_settings: unknown;
+  email_notifications: boolean;
+}
+
+/** One email per recipient, sent after the surrounding transaction commits; failures are logged, never thrown. */
+function emailAfterCommit(db: DB, n: NewNotification, recipients: readonly Recipient[]): void {
+  const m = mailer;
+  if (!m || recipients.length === 0) return;
+  const text = notificationText(n);
+  const target = notificationTarget(n);
+  const url = target ? `${m.publicUrl}${notificationPath(target)}` : null;
+  const settingsUrl = `${m.publicUrl}${NOTIFICATION_SETTINGS_PATH}`;
+  afterCommit(db, () => {
+    for (const r of recipients) {
+      const send = m.mail
+        .sendNotification({ to: r.email, title: text.title, detail: text.detail, url, settingsUrl })
+        .then(
+          (outcome) => {
+            if (!outcome.sent && outcome.error) m.onFailure({ type: n.type, userId: r.id, error: outcome.error });
+          },
+          (err: unknown) => m.onFailure({ type: n.type, userId: r.id, error: err instanceof Error ? err.message : String(err) }),
+        )
+        .finally(() => pendingSends.delete(send));
+      pendingSends.add(send);
+    }
+  });
 }
 
 function toDTO(row: NotificationRow): NotificationDTO {
@@ -54,27 +125,47 @@ function toDTO(row: NotificationRow): NotificationDTO {
 }
 
 /**
- * Writes one notification per distinct, active recipient. Does nothing inside a dry run, so
- * previews never notify even before their rollback. Returns the number of rows written.
+ * Tells each distinct, active recipient, on each channel their settings allow for the type's row
+ * (`NOTIFICATION_TYPE_ROW`): an in-app row when its In-app switch is on, and an email (after
+ * commit) when the workspace has mail, their master "Email notifications" switch is on and the
+ * row's Email switch is on. The channels are independent. Does nothing inside a dry run, so
+ * previews never notify even before their rollback. Returns the number of recipients told on
+ * either channel.
  */
 export async function notify(db: DB, recipients: Iterable<number>, n: NewNotification, options: NotifyOptions = {}): Promise<number> {
   if (inDryRun()) return 0;
   const ids = [...new Set(recipients)].filter((id) => id !== options.exceptUserId);
   if (ids.length === 0) return 0;
   const createdAt = options.createdAt ?? nowISO();
-  const setting = options.setting ?? null;
-  // One row per active recipient, in the order given.
-  const written = await db<{ user_id: number }[]>`
-    INSERT INTO notifications (user_id, type, entity_type, entity_id, payload, created_at)
-    SELECT r.id, ${n.type}::text, ${n.entityType}::text, ${n.entityId}::int, ${json(db, n.payload)}::jsonb, ${createdAt}::timestamptz
-    FROM unnest(${ids}::int[]) WITH ORDINALITY AS r(id, ord)
-    JOIN users u ON u.id = r.id AND u.is_active
-      AND (${setting}::text IS NULL OR COALESCE((u.notification_settings ->> ${setting}::text)::boolean, true))
-    ORDER BY r.ord
-    RETURNING user_id`;
-  // Delivered to listeners (the live stream) when the surrounding transaction commits.
-  if (written.length > 0) await db`SELECT pg_notify(${NOTIFICATION_CHANNEL}::text, ${JSON.stringify(written.map((r) => r.user_id))}::text)`;
-  return written.count;
+  const row = NOTIFICATION_TYPE_ROW[n.type];
+  const emailing = mailer?.mail.enabled ?? false;
+  const users = new Map(
+    (
+      await db<Recipient[]>`
+        SELECT id, email, notification_settings, email_notifications FROM users WHERE id = ANY(${ids}::int[]) AND is_active`
+    ).map((u) => [u.id, u]),
+  );
+  const inApp: number[] = [];
+  const byEmail: Recipient[] = [];
+  for (const id of ids) {
+    const user = users.get(id);
+    if (!user) continue;
+    const settings = resolveNotificationSettings(user.notification_settings);
+    if (row === null || settings[row]) inApp.push(id);
+    if (emailing && user.email_notifications && (row === null || settings[notificationEmailKey(row)])) byEmail.push(user);
+  }
+  if (inApp.length > 0) {
+    // One row per in-app recipient, in the order given.
+    await db`
+      INSERT INTO notifications (user_id, type, entity_type, entity_id, payload, created_at)
+      SELECT r.id, ${n.type}::text, ${n.entityType}::text, ${n.entityId}::int, ${json(db, n.payload)}::jsonb, ${createdAt}::timestamptz
+      FROM unnest(${inApp}::int[]) WITH ORDINALITY AS r(id, ord)
+      ORDER BY r.ord`;
+    // Delivered to listeners (the live stream) when the surrounding transaction commits.
+    await db`SELECT pg_notify(${NOTIFICATION_CHANNEL}::text, ${JSON.stringify(inApp)}::text)`;
+  }
+  emailAfterCommit(db, n, byEmail);
+  return new Set([...inApp, ...byEmail.map((u) => u.id)]).size;
 }
 
 // ---- Reading and marking (a user only ever sees their own) ----
