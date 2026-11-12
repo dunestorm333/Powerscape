@@ -44,6 +44,7 @@ packages/shared   Types, Zod schemas, working calendar, the auto-shift scheduler
                   due-status and subscriber rules
 backend           Fastify + postgres.js API (also serves the built frontend in production)
 frontend          React 19 + Vite SPA
+scripts           Shell helpers for local work, run through the npm scripts that wrap them
 ```
 
 ## Development
@@ -107,6 +108,14 @@ npm run typecheck
 ```bash
 npm run build
 ```
+
+```bash
+npm run docker:rebuild
+```
+
+Stops the Compose stack and starts it again with a fresh image build (`docker compose down`, then
+`up --build -d`), for when the running container is behind the code. The script itself is
+`scripts/force-docker-rebuild.sh`.
 
 ## Production (Docker)
 

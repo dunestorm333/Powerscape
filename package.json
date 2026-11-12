@@ -16,6 +16,7 @@
     "dev": "npm run db && npm run build -w @powerscape/shared && concurrently -k -n shared,api,web -c gray,cyan,magenta \"npm run dev -w @powerscape/shared\" \"npm run dev -w @powerscape/backend\" \"npm run dev -w @powerscape/frontend\"",
     "build": "npm run build -w @powerscape/shared && npm run build -w @powerscape/backend && npm run build -w @powerscape/frontend",
     "start": "node backend/dist/server.js",
+    "docker:rebuild": "sh scripts/force-docker-rebuild.sh",
     "typecheck": "npm run typecheck --workspaces",
     "test": "npm run test --workspaces --if-present"
   },
