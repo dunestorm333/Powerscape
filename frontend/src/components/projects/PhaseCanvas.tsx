@@ -641,7 +641,8 @@ export function PhaseCanvas({
                     vertical
                       ? /* pb keeps the last element one row gap (24px) above the floating dock (it sits 16px up and is ~44px tall) */
                         `flex-col overflow-x-hidden overflow-y-auto scroll-py-6 pr-6 pt-6 pb-21 ${skipsColumns ? "pl-12" : "pl-6"}`
-                      : `items-stretch overflow-x-auto overflow-y-hidden scroll-px-6 px-6 pt-6 pb-3 ${skipsColumns ? "pt-8" : ""}`
+                      : /* h-scroll keeps a grabbable sideways bar in the pb-3 (Phase 6.11) */
+                        `h-scroll items-stretch overflow-x-auto overflow-y-hidden scroll-px-6 px-6 pt-6 pb-3 ${skipsColumns ? "pt-8" : ""}`
                   }`}
                 >
                   {phases.map((phase, i) => {

@@ -1,7 +1,7 @@
 import type { PhaseDTO, TaskDTO } from "@powerscape/shared";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Ban, CalendarRange, CircleCheck, Ellipsis, GripVertical, Link2, Pencil, Trash2, TriangleAlert } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { progressLabel, subtasksByParent } from "../../lib/phaseCanvas";
 import { phaseMoveLabels, phaseSlot, taskSlot } from "../../lib/phaseLayout";
 import { shortDate } from "../../lib/timelineScale";
@@ -342,13 +342,33 @@ export function PhaseLane({
       {!c.personal && <PhaseDependencies phase={phase} />}
         </div>
         {/* The list's padding and the gap between cards leave room for the selected card's glow
-            (up to ~14px), so the scrolling edge and the neighbouring card never clip it: 16px. */}
+            (up to ~14px), so the scrolling edge and the neighbouring card never clip it: 16px. In
+            rows it also carries the always-visible sideways bar (`.h-scroll`, Phase 6.11) in that
+            bottom padding, and takes the arrow keys as scroll while the strip itself — not a card
+            inside it — has focus. The step (a card's 280 px plus the gap) is instant, so there is
+            nothing for prefers-reduced-motion to damp. */}
         <ul
           ref={listRef}
           className={`flex min-h-10 rounded-lg ${
-            vertical ? "-mx-2 flex-row items-start gap-4 overflow-x-auto px-4 pt-4 pb-4" : "flex-col gap-4 px-2 pb-2"
+            vertical ? "h-scroll -mx-2 flex-row items-start gap-4 overflow-x-auto px-4 pt-4 pb-4" : "flex-col gap-4 px-2 pb-2"
           } ${draggingTask && dropIndex !== null ? "bg-indigo-500/5" : ""}`}
           aria-label={`${phase.name} tasks`}
+          tabIndex={vertical ? 0 : undefined}
+          onKeyDown={
+            vertical
+              ? (e: KeyboardEvent<HTMLUListElement>) => {
+                  if (e.target !== e.currentTarget) return;
+                  const step = Math.min(296, e.currentTarget.clientWidth);
+                  if (e.key === "ArrowLeft") {
+                    e.preventDefault();
+                    e.currentTarget.scrollBy({ left: -step });
+                  } else if (e.key === "ArrowRight") {
+                    e.preventDefault();
+                    e.currentTarget.scrollBy({ left: step });
+                  }
+                }
+              : undefined
+          }
         >
           {tasks.map((task, i) => {
             const slot = others.indexOf(task);

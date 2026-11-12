@@ -203,6 +203,62 @@
   .card {
     @apply rounded-xl border border-zinc-800 bg-zinc-900/60 p-5;
   }
+
+  /*
+   * The always-visible horizontal scrollbar for sideways scrollers (Phase 6.11): a wheel that only
+   * scrolls vertically shouldn't be the only way sideways, so the roadmap canvas, the Horizontal
+   * column scroller, the Vertical card strips and the backlog grid carry a real bar you can grab
+   * instead of the overlay that hides itself. `scrollbar-width: thin` and `scrollbar-color` cover
+   * Firefox and current Chromium (which draw a persistent standard bar once a colour is set, and
+   * then ignore the webkit rules below); the `::-webkit-scrollbar` pseudo-elements are what make
+   * the bar persistent rather than an overlay in Safari and older Chromium on macOS, with a 10 px
+   * channel, a rounded 6 px thumb and visible hover and pressed states. Colour comes from the
+   * theme's zinc scale, which light mode inverts (see the top of this file); the light variant
+   * deepens the thumb so it stays legible against the pale track. Only `:horizontal` is styled —
+   * a surface that needs a vertical bar keeps its default one, and nothing is added where none is
+   * needed. The bar sits inside each scroller's own bottom padding (pb-3 on the roadmap canvas and
+   * the Horizontal column scroller, pb-4 on a Vertical strip), so it covers nothing and costs no
+   * layout. No `scroll-behavior: smooth` here: scrolling stays instant, so prefers-reduced-motion
+   * has no surprise left to damp.
+   */
+  .h-scroll {
+    --h-scroll-thumb: var(--color-zinc-500);
+    --h-scroll-thumb-hover: var(--color-zinc-400);
+    --h-scroll-thumb-active: var(--color-zinc-300);
+    scrollbar-width: thin;
+    scrollbar-color: var(--h-scroll-thumb) var(--color-zinc-900);
+  }
+
+  :root[data-theme="light"] .h-scroll {
+    --h-scroll-thumb: var(--color-zinc-400);
+    --h-scroll-thumb-hover: var(--color-zinc-300);
+    --h-scroll-thumb-active: var(--color-zinc-200);
+  }
+
+  .h-scroll::-webkit-scrollbar:horizontal {
+    height: 10px;
+  }
+
+  .h-scroll::-webkit-scrollbar-track:horizontal {
+    background-color: var(--color-zinc-900);
+  }
+
+  .h-scroll::-webkit-scrollbar-thumb:horizontal {
+    background-color: var(--h-scroll-thumb);
+    background-clip: padding-box;
+    /* The 2 px border carves the 6 px thumb out of the 10 px channel, like the thin standard bar. */
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    min-width: 32px;
+  }
+
+  .h-scroll::-webkit-scrollbar-thumb:horizontal:hover {
+    background-color: var(--h-scroll-thumb-hover);
+  }
+
+  .h-scroll::-webkit-scrollbar-thumb:horizontal:active {
+    background-color: var(--h-scroll-thumb-active);
+  }
 }
 
 @keyframes pinned-pulse {

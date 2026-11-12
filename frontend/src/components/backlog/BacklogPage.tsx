@@ -310,7 +310,9 @@ export function BacklogPage() {
         {/* The grid narrows beside the task panel, as in the project focus view. */}
         <div className="flex min-h-0 flex-1">
           <div className="relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col">
-            <div ref={gridRef} className="min-h-0 flex-1 overflow-y-auto px-6 pt-6 pb-28">
+            {/* h-scroll: the wrapping grid can still run sideways on very narrow windows (a 280 px
+                minimum column), where it gets the same grabbable bar as the other scrollers (§ Phase 6.11). */}
+            <div ref={gridRef} className="h-scroll min-h-0 flex-1 overflow-y-auto px-6 pt-6 pb-28">
               {error ? (
                 <ErrorText error={error} />
               ) : isLoading ? (

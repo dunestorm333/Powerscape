@@ -1,9 +1,16 @@
 import { addDays, daysBetween, type ISODate } from "@powerscape/shared";
 
-export type Zoom = "week" | "month" | "quarter";
+export type Zoom = "week" | "month" | "quarter" | "half";
 
-/** Pixels per day at each zoom level. */
-export const PX_PER_DAY: Record<Zoom, number> = { week: 32, month: 10, quarter: 3.5 };
+/** Pixels per day at each zoom level. Half-year sits at 1.8 so its band (~328 px) reads about as
+ *  wide as a quarter's does today (3.5 px/day, ~320 px) — Phase 6.11. */
+export const PX_PER_DAY: Record<Zoom, number> = { week: 32, month: 10, quarter: 3.5, half: 1.8 };
+
+/** The levels as the Zoom pill lists them: finest first, coarsest (half-year) last. */
+export const ZOOM_LEVELS: readonly Zoom[] = ["week", "month", "quarter", "half"];
+
+/** The pill's labels. "Half" alone reads badly, so the coarsest level is named in full. */
+export const ZOOM_LABELS: Record<Zoom, string> = { week: "Week", month: "Month", quarter: "Quarter", half: "Half-year" };
 
 export interface Range {
   start: ISODate;
@@ -101,6 +108,19 @@ export function ticks(scale: Scale, zoom: Zoom): { major: Tick[]; minor: Tick[] 
         label: `Q${(Number(d.slice(5, 7)) + 2) / 3} ${d.slice(0, 4)}`,
       })),
       minor: months.map((d) => ({ date: d, x: scale.x(d), label: MONTHS[Number(d.slice(5, 7)) - 1]! })),
+    };
+  }
+
+  if (zoom === "half") {
+    // Major bands are half-years, labelled H1 / H2 on the Jan 1 and Jul 1 boundaries. Months would
+    // sit ~54 px apart here, so the minor lines fall to the quarter starts.
+    const halfOf = (d: ISODate) => Math.floor((Number(d.slice(5, 7)) - 1) / 6) + 1;
+    const halves = months.filter((d) => (Number(d.slice(5, 7)) - 1) % 6 === 0);
+    return {
+      major: halves.map((d) => ({ date: d, x: scale.x(d), label: `H${halfOf(d)} ${d.slice(0, 4)}` })),
+      minor: months
+        .filter((d) => (Number(d.slice(5, 7)) - 1) % 3 === 0)
+        .map((d) => ({ date: d, x: scale.x(d), label: `Q${(Number(d.slice(5, 7)) + 2) / 3}` })),
     };
   }
 

@@ -43,7 +43,7 @@ Q1 2026           Q2 2026           Q3 2026           Q4 2026
 - **Project labels** are a block to the left of each bar: the project's colour dot, its title, and — when one is set — its description wrapping below the title over up to three lines (longer text fades with an ellipsis; the full description is in the focus panel).
 - **Drag-to-move**: grab a project bar and slide it — dependent projects follow.
 - **Pinned projects**: a project can be pinned (`is_pinned`) so auto-shift never moves it. A pinned project can't be chained to another project at either end, since the link couldn't move its dates; unpin it to add a link. A link that predates the pin stays, and a shift that would violate a pinned project's constraints is reported as a conflict instead.
-- **Zoom levels**: quarter, month, week.
+- **Zoom levels**: half-year, quarter, month, week.
 - **Dates**: all dates are calendar dates (no time component) stored as ISO `YYYY-MM-DD`. Durations and shifts are counted in working days using a working calendar (Mon–Fri by default, configurable per workspace). Projects, project phases and tasks all have dates; a phase's end date is the due date of its last task (§2.4).
 
 ### 2.2 Dependencies
@@ -2482,6 +2482,106 @@ page, which needs no mail.
 a signed-in user can change their own password from the Profile page after confirming the
 current one, and a user who forgot their password can reset it from the login page or have an admin
 send them a link; without one, everything still works through copied links.
+
+---
+
+### Phase 6.11: Visible horizontal scrollbars and a half-year zoom (short, between Phases 6.10 and 7)
+
+Both gaps are about reading a roadmap you can't scroll sideways in: a lot of mice have a wheel that
+scrolls vertically only, so a surface whose only sideways control is a horizontal wheel gesture is
+hard to move, and the coarsest zoom (Quarter) still leaves a multi-year roadmap off-screen. This
+phase gives every sideways scroller a scrollbar you can grab, and adds a half-year scale above
+Quarter.
+
+- [x] Visible horizontal scrollbar: every surface that scrolls sideways keeps a real, always-visible
+       horizontal scrollbar rather than only the OS overlay that appears while you scroll and then
+       hides — so someone with a two-button mouse, or no wheel at all, can grab the thumb and drag
+       it. Covered are the roadmap canvas (`[data-timeline-scroll]` in `TimelineView.tsx`), the
+       per-phase card strip in Vertical layout (`PhaseLane.tsx`, `overflow-x-auto`), and — my
+       extension of the brief, since the same rule applies — the phase canvas's column scroller in
+       Horizontal (`PhaseCanvas.tsx`), which My board shares. The shared backlog is horizontal-only
+       (it pins `layout: "horizontal"`), so it gets the column-scroller case and has no row strips.
+       Nothing else changes behaviour: no vertical bar is added where none is needed, and surfaces
+       that fit are left alone.
+- [x] One shared style for all of them: a `@layer components` utility in `styles/index.css`
+       (e.g. `.h-scroll`) applied to those scrollers rather than per-component rules, using
+       `scrollbar-width: thin` and `scrollbar-color` for Firefox and Chromium on Windows/Linux and a
+       themed `::-webkit-scrollbar { height: 10px }` with track and thumb colours for Safari and
+       Chromium on macOS, where this is what makes the bar persistent instead of an overlay. Both
+       themes are legible (a `[data-theme="light"]` variant), the thumb has a visible hover and
+       pressed state, and `prefers-reduced-motion` is respected (no smooth-scroll surprises).
+- [x] It costs no layout: the bar sits in the scroller's own padding (`pb-3` on the Horizontal
+       canvas, `pb-4` on the Vertical strip, the roadmap canvas's bottom edge), so nothing shifts
+       when it appears and it never covers the roadmap's date ruler, the project-label column, the
+       phase headers, the drop insertion lines or the task dock. A drag on the thumb is not a card
+       drag and never starts a project move; the move lock is unaffected.
+- [x] Keyboard and the existing ways still work: the roadmap canvas and a Vertical card strip are
+       focusable and move sideways with Left/Right (and Page Up/Page Down on the canvas) without
+       stealing focus from the cards, and the "Today" button, clicking a ruler band, `focusPhase`'s
+       `scrollIntoView` and the drag-to-scroll near an edge behave as they do today.
+- [x] Half-year zoom: a fourth option in the roadmap's Zoom pill, the coarsest of the four
+       (week · month · quarter · half-year), so a two- or three-year roadmap fits on one screen.
+       `Zoom` gains `"half"` in `frontend/src/lib/timelineScale.ts` and `PX_PER_DAY.half = 1.8`,
+       chosen so a band is about the same width as a quarter's today (a quarter is 3.5 px/day and
+       ≈320 px wide; a half-year at 1.8 px/day is ≈328 px). The pill keeps the shared
+       `PILL_GROUP`/`PILL_ITEM` style, the `radiogroup` role and the existing wrap-on-narrow
+       behaviour that AGENTS.md's header rules ask for, and is labelled "Half-year" — a small
+       label map, since the pill currently renders the raw value through `capitalize` and "Half"
+       reads badly.
+- [x] Its ruler: major bands are half-years, labelled `H1 2026` / `H2 2026` on the Jan 1 and Jul 1
+       boundaries, shaded alternately by the existing `bands()`; minor grid lines fall to the
+       quarter starts labelled `Q1`–`Q4` (months would be ~54 px apart, unreadable here),
+       and the "today" line and the project bars are drawn as at every other zoom. `computeRange`
+       keeps its whole-month padding, and the bar's minimum width is unchanged so a two-week project
+       is still grabbable at 1.8 px/day.
+- [x] Behaviour around the new option: switching to or from Half-year keeps today in view as the
+       other zoom changes do (the `useEffect` on `scale`), a project stays at the same dates across
+       the switch, and the choice is not persisted — `zoom` stays session-only in `uiStore` like the
+       other three, unlike the move lock.
+- [ ] Tests: extend `frontend/src/lib/timelineScale.test.ts` with the half-year ticks (major on Jan 1
+       and Jul 1 labelled `H1`/`H2`, minor on quarter starts labelled `Q1`–`Q4`), the px-per-day
+       ordering week > month > quarter > half, and `bands()` shading across a half-year boundary; a
+       component test that the Zoom pill renders all four options in order, marks the selected one
+       and switches scale on click. The scrollbars are visual and need a browser check on the
+       roadmap and a project focus view and My board in both layouts and both themes: the bar is
+       visible at rest, draggable, and covers nothing (still no `e2e/` suite, so this is manual).
+       *(The automated cases are written and pass: `timelineScale.test.ts` gained the three half-year
+       cases, and `ZoomPill.test.tsx` — the app's first component test, run in a jsdom environment
+       with `@testing-library/react` (with `@testing-library/dom` and `jsdom`, now frontend
+       devDependencies) — asserts the pill renders Week · Month · Quarter · Half-year in order,
+       marks the selected one with `aria-checked`, and stores the click; 301 frontend tests pass.
+       The scrollbars' browser check is still to be done by hand.)*
+
+*Implementation notes (2026-11-12).* `.h-scroll` in `frontend/src/styles/index.css` (a
+`@layer components` utility) sets `scrollbar-width: thin` and `scrollbar-color` — Firefox and
+current Chromium, which draw a persistent standard bar once a colour is set — plus a 10 px
+`::-webkit-scrollbar:horizontal` channel with a rounded 6 px thumb and hover and pressed states
+(Safari and older Chromium on macOS, where those rules are what make the bar persistent instead
+of an overlay). Colours read the theme's zinc variables, which light mode inverts, with a
+`[data-theme="light"]` rule deepening the thumb; only `:horizontal` is styled, so no vertical bar
+is added, and nothing sets `scroll-behavior`, so there is no smooth-scroll surprise for
+`prefers-reduced-motion`. Applied to: `[data-timeline-scroll]` in `TimelineView.tsx`, which also
+gains `pb-3`, `tabIndex={0}`, `role="region" aria-label="Roadmap timeline"`, and answers Left/Right
+(a label column's width) and Page Up/Page Down (a screen of timeline) while the region itself —
+never a bar or label inside it — has focus; the Horizontal branch of the phase canvas scroller in
+`PhaseCanvas.tsx` (its `pb-3` hosts the bar); the Vertical card strip in `PhaseLane.tsx`
+(focusable, Left/Right a card step, its `pb-4` hosts the bar); and the backlog grid wrapper — the
+backlog builds its own scroller rather than reusing `PhaseCanvas`, so its sideways case is that
+grid, which only overflows sideways on very narrow windows. The Zoom pill moved to its own
+`ZoomPill.tsx` rendering `ZOOM_LEVELS`/`ZOOM_LABELS` from `timelineScale.ts` in place of the raw
+value through `capitalize`; `Zoom` gained `"half"` at 1.8 px/day and `ticks()` breaks major bands
+on the Jan 1 / Jul 1 boundaries (`H1 2026`) with minor lines at the quarter starts (`Q1`–`Q4`);
+keep-today-in-view, bar dates and the session-only choice needed no change.
+
+**Decisions (2026-11-12).** "Bi-annually" is taken as *twice a year* — half-year bands, coarser than
+Quarter — rather than every two months or every two years, and the option is labelled "Half-year"
+because "biannual" reads both ways in English. The visible bar is extended to the Horizontal column
+scroller as well as the Vertical strips named in the brief. This plan has no §14 Decisions section,
+so the entry is recorded here.
+
+**Deliverable**: Anyone can scroll a roadmap or a board sideways by dragging a scrollbar that is
+always there, without a horizontal wheel, and can zoom the roadmap out to half-year bands to see
+years of projects at once.
 
 ---
 

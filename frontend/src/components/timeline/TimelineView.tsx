@@ -37,6 +37,7 @@ import { curveFor, DependencyChain } from "./DependencyChain";
 import { ChainLinkGlyph, ProjectChainHandle, ProjectChainTarget } from "./ProjectChains";
 import { BlockedHatch, PhaseSubBars, type DatedPhaseDTO } from "./PhaseSubBars";
 import { canEdit, ProjectBar, ProjectLabel, type BarHandlers } from "./ProjectRow";
+import { ZoomPill } from "./ZoomPill";
 
 export const HEADER_H = 56;
 const HEADER_ROW = 28;
@@ -151,8 +152,6 @@ export function TimelineView() {
 }
 
 function TimelineControls({ onToday, onCreate, projectIds }: { onToday: () => void; onCreate: () => void; projectIds: readonly number[] }) {
-  const zoom = useUiStore((s) => s.zoom);
-  const setZoom = useUiStore((s) => s.setZoom);
   const locked = useUiStore((s) => s.moveLocked);
   const toggleMoveLock = useUiStore((s) => s.toggleMoveLock);
   const expanded = useUiStore((s) => s.expandedProjects);
@@ -163,20 +162,7 @@ function TimelineControls({ onToday, onCreate, projectIds }: { onToday: () => vo
     <div className="flex flex-wrap items-center gap-3 border-b border-zinc-800 px-6 py-3">
       {/* The zoom pill sits on the left and the actions pill on the right; justify-between keeps them apart, and they wrap together when the view is narrow. */}
       <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3">
-        <div role="radiogroup" aria-label="Zoom" className={`flex shrink-0 ${PILL_GROUP}`}>
-          {(["week", "month", "quarter"] as Zoom[]).map((z) => (
-            <button
-              key={z}
-              type="button"
-              role="radio"
-              aria-checked={zoom === z}
-              onClick={() => setZoom(z)}
-              className={`${PILL_ITEM} capitalize ${zoom === z ? "bg-zinc-800 text-zinc-100" : "text-zinc-500 hover:text-zinc-200"}`}
-            >
-              {z}
-            </button>
-          ))}
-        </div>
+        <ZoomPill />
         <div className={`flex shrink-0 ${PILL_GROUP}`}>
         <button
           type="button"
@@ -550,8 +536,37 @@ function TimelineCanvas({
     : null;
   const activeRow = active ? layout.byId.get(active.project.id) : undefined;
 
+  // Sideways keyboard scrolling for the region (Phase 6.11): only when the region itself has focus,
+  // so the arrow keys keep their meanings on the bars, labels and steppers inside it. The step is
+  // instant — no smooth scroll, so there is nothing for prefers-reduced-motion to damp.
+  function scrollWithKeys(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.target !== e.currentTarget) return;
+    const page = Math.max(LABEL_W, e.currentTarget.clientWidth - LABEL_W);
+    const dx =
+      e.key === "ArrowLeft" ? -LABEL_W
+      : e.key === "ArrowRight" ? LABEL_W
+      : e.key === "PageUp" ? -page
+      : e.key === "PageDown" ? page
+      : null;
+    if (dx === null) return;
+    e.preventDefault();
+    e.currentTarget.scrollBy({ left: dx });
+  }
+
   return (
-    <div ref={scrollRef} data-timeline-scroll className={`relative flex-1 overflow-auto ${drag?.moved ? "cursor-grabbing select-none" : ""}`}>
+    <div
+      ref={scrollRef}
+      data-timeline-scroll
+      // A keyboard-reachable scroll region (Phase 6.11): it takes the always-visible sideways bar
+      // (`.h-scroll`), whose 10 px sits in the bottom padding so nothing shifts and the bar covers
+      // no content, and while the region itself — not a bar or label inside it — has focus,
+      // Left/Right and Page Up/Down scroll the timeline.
+      tabIndex={0}
+      role="region"
+      aria-label="Roadmap timeline"
+      onKeyDown={scrollWithKeys}
+      className={`h-scroll relative flex-1 overflow-auto pb-3 ${drag?.moved ? "cursor-grabbing select-none" : ""}`}
+    >
       <div className="relative" style={{ width: LABEL_W + scale.width, minHeight: "100%" }}>
         {/* Header */}
         <div className="sticky top-0 z-20 flex" style={{ height: HEADER_H }}>

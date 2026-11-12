@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bands, computeRange, isoWeek, Scale, shortDate, ticks } from "./timelineScale";
+import { bands, computeRange, isoWeek, PX_PER_DAY, Scale, shortDate, ticks } from "./timelineScale";
 
 describe("timeline scale", () => {
   it("pads the range to whole months around projects and today", () => {
@@ -21,6 +21,39 @@ describe("timeline scale", () => {
     const { major, minor } = ticks(scale, "quarter");
     expect(major.map((t) => t.label)).toEqual(["Q1 2026", "Q2 2026"]);
     expect(minor).toHaveLength(6);
+  });
+
+  it("labels half-years with quarters as minor lines at half-year zoom", () => {
+    const scale = new Scale({ start: "2026-01-01", end: "2027-01-01" }, "half");
+    const { major, minor } = ticks(scale, "half");
+    // Major bands break on the Jan 1 and Jul 1 boundaries and carry the year.
+    expect(major.map((t) => t.date)).toEqual(["2026-01-01", "2026-07-01"]);
+    expect(major.map((t) => t.label)).toEqual(["H1 2026", "H2 2026"]);
+    expect(major.map((t) => t.x)).toEqual([0, scale.x("2026-07-01")]);
+    // Months would be ~54 px apart here, so the minor lines fall to the quarter starts.
+    expect(minor.map((t) => t.date)).toEqual(["2026-01-01", "2026-04-01", "2026-07-01", "2026-10-01"]);
+    expect(minor.map((t) => t.label)).toEqual(["Q1", "Q2", "Q3", "Q4"]);
+  });
+
+  it("orders the zoom levels finest to coarsest", () => {
+    // Half-year is the coarsest of the four (Phase 6.11), yet one at 1.8 px/day (~328 px) reads
+    // about as wide as a quarter does at 3.5 px/day (~320 px).
+    expect(PX_PER_DAY.week).toBeGreaterThan(PX_PER_DAY.month);
+    expect(PX_PER_DAY.month).toBeGreaterThan(PX_PER_DAY.quarter);
+    expect(PX_PER_DAY.quarter).toBeGreaterThan(PX_PER_DAY.half);
+    expect(181 * PX_PER_DAY.half).toBeCloseTo(90 * PX_PER_DAY.quarter, -2);
+  });
+
+  it("alternates band shading across half-year boundaries", () => {
+    // The range opens mid-half-year, so the first band starts at Jan 1, not at the range start.
+    const scale = new Scale({ start: "2025-12-01", end: "2026-12-01" }, "half");
+    const { major } = ticks(scale, "half");
+    expect(major.map((t) => t.label)).toEqual(["H1 2026", "H2 2026"]);
+    const bs = bands(major, scale.width);
+    expect(bs.map((b) => b.shaded)).toEqual([false, true]);
+    expect(bs[0]!.x).toBeCloseTo(31 * PX_PER_DAY.half, 6);
+    expect(bs[0]!.width).toBeCloseTo(181 * PX_PER_DAY.half, 6); // H1: 1 Jan → 1 Jul
+    expect(bs[1]!.width).toBeCloseTo(153 * PX_PER_DAY.half, 6); // H2: 1 Jul → the range end
   });
 
   it("puts minor ticks on Mondays at month zoom", () => {
