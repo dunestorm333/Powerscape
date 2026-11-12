@@ -1,5 +1,5 @@
 import { BACKLOG_REMINDER_NOTE, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
-import { Archive, ArrowDown, ArrowUp, CornerUpRight, Copy, Forward, Inbox, Link2, Link2Off, Lock, Pin, Trash2, X } from "lucide-react";
+import { Archive, ArrowDown, ArrowUp, CornerDownRight, CornerUpRight, Copy, Forward, Inbox, Link2, Link2Off, Lock, Pin, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { subtaskPosition } from "../../lib/phaseCanvas";
@@ -479,8 +479,19 @@ function TaskSheetBody({
             </>
           )}
           {c.canEdit && task.parentId !== null && (c.findTask(task.parentId)?.linkedWithId ?? null) === null && (
-            <Button onClick={() => c.promoteTask(task)} disabled={busy}>
-              <CornerUpRight size={14} aria-hidden /> Make this a task
+            <>
+              <Button onClick={() => c.promoteTask(task)} disabled={busy}>
+                <CornerUpRight size={14} aria-hidden /> Make this a task
+              </Button>
+              <Button onClick={() => c.pickParent(task)} disabled={busy}>
+                <CornerDownRight size={14} aria-hidden /> Move to another task…
+              </Button>
+            </>
+          )}
+          {/* A linked task shares its list, so it is unlinked before it can become a sub-task. */}
+          {c.canEdit && task.parentId === null && task.linkedWithId === null && (
+            <Button onClick={() => c.pickParent(task)} disabled={busy}>
+              <CornerDownRight size={14} aria-hidden /> Make sub-task of…
             </Button>
           )}
           {c.canEdit && (

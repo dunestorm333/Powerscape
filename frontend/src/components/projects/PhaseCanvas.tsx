@@ -32,6 +32,7 @@ import {
   useDeleteTask,
   useDuplicateTask,
   invalidateProject,
+  useNestTask,
   usePromoteTask,
   usePhaseList,
   useProjectSubscribers,
@@ -56,6 +57,8 @@ const ACTION_CLASS =
 import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
 import { LinkSubtasksDialog } from "./LinkSubtasksDialog";
+import { NestTaskDialog } from "./NestTaskDialog";
+import { canNestInto, nestConfirmMessage } from "../../lib/nestTask";
 import { TaskDock } from "./TaskDock";
 import { TaskSheet } from "./TaskSheet";
 import { centreOf, ChainDrag, ChainLinks, idUnder, type ChainTargeting } from "./chain";
@@ -125,6 +128,7 @@ export function PhaseCanvas({
   const deleteTask = useDeleteTask(projectId);
   const duplicateTask = useDuplicateTask(projectId);
   const promote = usePromoteTask(projectId);
+  const nest = useNestTask(projectId);
   const qc = useQueryClient();
   const createPhase = useCreatePhase(projectId);
   const updatePhase = useUpdatePhase(projectId);
@@ -141,6 +145,7 @@ export function PhaseCanvas({
   const [drop, setDrop] = useState<DropTarget>(null);
   const [delegating, setDelegating] = useState<TaskDTO | null>(null);
   const [linking, setLinking] = useState<TaskDTO | null>(null);
+  const [parenting, setParenting] = useState<TaskDTO | null>(null);
   const [boarding, setBoarding] = useState<TaskDTO | null>(null);
   const [backlogging, setBacklogging] = useState<TaskDTO | null>(null);
   /** The Schedule dialog: closed, or open on a phase (null: the first phase). */
@@ -449,11 +454,38 @@ export function PhaseCanvas({
         onSuccess: (result) => writeToast(`Duplicated “${task.title}”`, result),
         onError: fail,
       }),
-    promoteTask: (task) =>
-      promote.mutate(task.id, {
-        onSuccess: (result) => writeToast(`“${task.title}” promoted to a task`, result),
-        onError: fail,
-      }),
+    promoteTask: (task, place) => {
+      // `place.index` counts the cards on screen; translate it to the phase's full card order.
+      const at = place
+        ? toFullIndex(groups.get(place.phaseId) ?? [], shown.visible.get(place.phaseId) ?? [], place.index)
+        : undefined;
+      promote.mutate(
+        { id: task.id, place: place ? { phaseId: place.phaseId, orderIndex: at } : undefined },
+        {
+          onSuccess: (result) =>
+            writeToast(
+              place && place.phaseId !== task.phaseId
+                ? `“${task.title}” is now a task in ${phaseName(place.phaseId)}`
+                : `“${task.title}” promoted to a task`,
+              result,
+            ),
+          onError: fail,
+        },
+      );
+    },
+    nestTask: (task, parent, index) => {
+      if (!canNestInto(task, parent, tasks)) return;
+      const message = nestConfirmMessage(task, parent, tasks.filter((t) => t.parentId === task.id).length);
+      if (message && !window.confirm(message)) return;
+      nest.mutate(
+        { id: task.id, parentId: parent.id, orderIndex: index },
+        {
+          onSuccess: (result) => writeToast(`“${task.title}” is now a sub-task of “${parent.title}”`, result),
+          onError: fail,
+        },
+      );
+    },
+    pickParent: setParenting,
     linkSubtasks: setLinking,
     unlinkSubtasks: (task) =>
       endpoints
@@ -717,6 +749,7 @@ export function PhaseCanvas({
           patch(task, { ownerId }, `Delegated “${task.title}” to ${names.get(ownerId) ?? "them"}`);
         }}
       />
+      <NestTaskDialog task={parenting} tasks={tasks} phaseName={phaseName} onClose={() => setParenting(null)} onPick={(task, parent) => api.nestTask(task, parent)} />
       <LinkSubtasksDialog
         task={linking}
         onClose={() => setLinking(null)}

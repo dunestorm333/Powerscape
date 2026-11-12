@@ -51,6 +51,8 @@ import type {
   TaskMoveToBoardInput,
   TaskMoveToRoadmapInput,
   TaskLinkInput,
+  TaskNestInput,
+  TaskPromoteInput,
   TaskUpdateInput,
   ProfileUpdateInput,
   ProjectCreateInput,
@@ -198,8 +200,14 @@ export const endpoints = {
   createTask: (projectId: number, body: TaskCreateInput) =>
     api<TaskWriteResultDTO>(`/api/projects/${projectId}/tasks`, { method: "POST", body }),
   duplicateTask: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/duplicate`, { method: "POST" }),
-  /** Promotes a sub-task to a top-level task, placed after its parent; the backend refuses a top-level task or a mirrored one. */
-  promoteTask: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/promote`, { method: "POST" }),
+  /**
+   * Promotes a sub-task to a top-level task, placed after its parent or at `place` (a phase and an
+   * index among its top-level tasks); the backend refuses a top-level task or a mirrored one.
+   */
+  promoteTask: (id: number, place?: TaskPromoteInput) =>
+    api<TaskWriteResultDTO>(`/api/tasks/${id}/promote`, { method: "POST", ...(place ? { body: place } : {}) }),
+  /** Makes a task (or another task's sub-task) a sub-task of `parentId`; one undoable batch. */
+  nestTask: (id: number, body: TaskNestInput) => api<TaskWriteResultDTO>(`/api/tasks/${id}/nest`, { method: "POST", body }),
   /** Candidates to link `id`'s sub-tasks to: other top-level, unlinked tasks of the same board, searchable by title. */
   linkCandidates: (id: number, q = "") =>
     api<LinkCandidateDTO[]>(`/api/tasks/${id}/link-candidates${q.trim() === "" ? "" : `?q=${encodeURIComponent(q.trim())}`}`),

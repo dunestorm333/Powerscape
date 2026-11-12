@@ -395,6 +395,29 @@ export const taskLinkSchema = z
   })
   .strict();
 
+/**
+ * Makes a task a sub-task of `parentId` (a top-level task of the same board), at `orderIndex` among
+ * its sub-tasks (the end when omitted). A sub-task given here moves to the other task's list.
+ */
+export const taskNestSchema = z
+  .object({
+    parentId: positiveId,
+    orderIndex: z.number().int().min(0).optional(),
+  })
+  .strict();
+
+/**
+ * Where a promoted sub-task lands: `phaseId` (its parent's phase when omitted) and `orderIndex`
+ * among that phase's top-level tasks (directly after its former parent when both are omitted).
+ */
+export const taskPromoteSchema = z
+  .object({
+    phaseId: positiveId,
+    orderIndex: z.number().int().min(0),
+  })
+  .partial()
+  .strict();
+
 export const linkCandidatesQuerySchema = z.object({ q: z.string().trim().max(300).optional() });
 
 export const subscriberSetSchema = z.object({
@@ -409,6 +432,8 @@ export const taskSubscriberSetSchema = z.discriminatedUnion("isExcluded", [
 ]);
 
 export type TaskLinkInput = z.input<typeof taskLinkSchema>;
+export type TaskNestInput = z.input<typeof taskNestSchema>;
+export type TaskPromoteInput = z.input<typeof taskPromoteSchema>;
 export type PhaseCreateInput = z.input<typeof phaseCreateSchema>;
 export type PhaseUpdateInput = z.input<typeof phaseUpdateSchema>;
 export type PhaseMoveInput = z.input<typeof phaseMoveSchema>;

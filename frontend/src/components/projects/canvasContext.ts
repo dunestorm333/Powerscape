@@ -8,6 +8,8 @@ import type { PhaseLayout } from "../../lib/phaseLayout";
 /** What is being dragged on the phase canvas (HTML5 drag and drop). */
 export type DragItem =
   | { kind: "task"; taskId: number; phaseId: number }
+  /** A sub-task row: reordered in its list, moved to another task's list, or dropped on a phase to become a task. */
+  | { kind: "subtask"; taskId: number; parentId: number; phaseId: number }
   | { kind: "phase"; phaseId: number }
   /** A tag or member chip from the filter bar, dropped on a task to add the tag or make that member the owner. */
   | { kind: "assign"; what: "tag" | "member"; id: number };
@@ -82,8 +84,19 @@ export interface CanvasApi {
   moveToRoadmap: (task: TaskDTO) => void;
   /** Duplicates a task with its sub-tasks, placed after it; shows an Undo toast. */
   duplicateTask: (task: TaskDTO) => void;
-  /** Promotes a sub-task to a top-level task, placed after its parent; shows an Undo toast. */
-  promoteTask: (task: TaskDTO) => void;
+  /**
+   * Promotes a sub-task to a top-level task, placed after its parent, or at `place` when it is
+   * dropped on a phase (`index` counts the cards on screen, like `moveTask`); shows an Undo toast.
+   */
+  promoteTask: (task: TaskDTO, place?: { phaseId: number; index: number }) => void;
+  /**
+   * Makes a task a sub-task of `parent` at `index` of its sub-tasks (the end when omitted), or moves
+   * a sub-task to `parent`'s list. Confirms first when a top-level task would lose something (its
+   * sub-tasks, an in-between status, its reminder or pin); shows an Undo toast.
+   */
+  nestTask: (task: TaskDTO, parent: TaskDTO, index?: number) => void;
+  /** Opens the "Make sub-task of…" picker for a task (or "Move to another task…" for a sub-task). */
+  pickParent: (task: TaskDTO) => void;
   /** Opens the linking menu: pick another top-level task on the board to share this task's sub-task list with. */
   linkSubtasks: (task: TaskDTO) => void;
   /** Unlinks the task from its partner (each keeps its own copy of the sub-tasks); shows an Undo toast. */
@@ -142,7 +155,7 @@ export function useCanvas(): CanvasApi {
 }
 
 export const TASK_DRAG_TYPE = "application/x-powerscape-task";
-/** A sub-task dragged within its parent's list (never handed to the canvas). */
+/** A sub-task row being dragged (its list, another card's sub-tasks, or a phase). */
 export const SUBTASK_DRAG_TYPE = "application/x-powerscape-subtask";
 export const PHASE_DRAG_TYPE = "application/x-powerscape-phase";
 export const ASSIGN_DRAG_TYPE = "application/x-powerscape-assign";

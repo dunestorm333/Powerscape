@@ -7,6 +7,7 @@ import { phaseMoveLabels, phaseSlot, taskSlot } from "../../lib/phaseLayout";
 import { shortDate } from "../../lib/timelineScale";
 import { ESC_LOCAL, Menu } from "../shared/Menu";
 import { PHASE_DRAG_TYPE, useCanvas } from "./canvasContext";
+import { isMirrored } from "../../lib/nestTask";
 import { PhaseDependencies } from "./PhaseDependencies";
 import { PhaseEscalationBadge } from "./PhaseEscalationBadge";
 import { AddTaskRow } from "./TaskForm";
@@ -90,7 +91,10 @@ export function PhaseLane({
             ? "over"
             : "open";
 
-  const draggingTask = c.drag?.kind === "task" ? c.drag : null;
+  // A card being moved, or a sub-task being dragged out of its card to become a task here. A
+  // sub-task mirrored in a linked partner's list can't leave it, so it isn't one.
+  const draggingTask =
+    c.drag?.kind === "task" || (c.drag?.kind === "subtask" && !isMirrored({ parentId: c.drag.parentId }, c.tasks)) ? c.drag : null;
   // Drop slots count the other tasks only: the dragged row stays (faded) where it was, so the
   // drag keeps its source element, but it isn't a slot of its own.
   const others = draggingTask ? tasks.filter((t) => t.id !== draggingTask.taskId) : tasks;
@@ -99,9 +103,10 @@ export function PhaseLane({
   function onDragOver(e: DragEvent) {
     const drag = c.drag;
     if (!c.canEdit || !drag || drag.kind === "assign") return;
+    if (drag.kind === "subtask" && draggingTask === null) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
-    if (drag.kind === "task") {
+    if (drag.kind === "task" || drag.kind === "subtask") {
       const rows = [...(listRef.current?.querySelectorAll<HTMLElement>(":scope > [data-task-row]") ?? [])].filter(
         (el) => Number(el.dataset.taskRow) !== drag.taskId,
       );
@@ -127,6 +132,10 @@ export function PhaseLane({
     if (c.drag.kind === "task" && drop?.kind === "task") {
       const moving = c.findTask(c.drag.taskId);
       if (moving) c.moveTask(moving, drop.phaseId, drop.index);
+    } else if (c.drag.kind === "subtask" && drop?.kind === "task") {
+      // A sub-task dropped between cards becomes a task there.
+      const moving = c.findTask(c.drag.taskId);
+      if (moving && draggingTask) c.promoteTask(moving, { phaseId: drop.phaseId, index: drop.index });
     } else if (c.drag.kind === "phase" && drop?.kind === "phase") {
       c.placePhase(c.drag.phaseId, drop.index);
     }

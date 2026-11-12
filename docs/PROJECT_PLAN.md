@@ -2164,7 +2164,8 @@ sub-task leave its parent.
       drops before or after another sub-task of the same task, with the usual drop indicator. It
       can't be dropped outside its parent's list — on another card, another task's sub-tasks, a
       phase lane or the dock — and a refused drop changes nothing. A sub-task still can't get
-      another parent, and cards keep their own order. New sub-tasks still go at the end
+      another parent, and cards keep their own order. New sub-tasks still go at the end *(Phase
+      6.14 later lets a sub-task be dropped on a phase or another task's list)*
 - [x] Move up and Move down: in the sub-task's "..." menu and in its task sheet, the two entries
       move it one place among its siblings and are disabled at either end. They appear in both
       places in the same change, as the card menu and the sheet must match
@@ -2760,6 +2761,50 @@ Profile page. It moves "Email notifications" out of §12's future extensions.
 **Deliverable**: Every notification can reach people by email as well as in the bell. Each user
 chooses per notification with In-app and Email switches in Settings, and can turn all email off
 from their Profile.
+
+---
+
+### Phase 6.14: Dragging tasks into and out of sub-tasks (short, between Phases 6.13 and 7)
+
+Tasks and sub-tasks could only be converted one way, with "Make this a task" placing the promoted
+sub-task after its parent, and sub-task rows could only be dragged within their own list (Phase
+6.45). This phase lets a card be dropped into another card's sub-task list to become a sub-task,
+and a sub-task row be dragged out onto a phase (or the backlog grid) to become a task there, on
+the roadmap's focus view, the backlog and My board alike.
+
+- [x] Task into sub-task: a card dropped on another card's sub-task area (any card of the same
+      board, in any phase) becomes a sub-task of it at the slot under the pointer, with the usual
+      drop line; a card with no sub-tasks (or folded ones) highlights and takes it at the end. It
+      moves into its new parent's phase. A drop the card can't take (itself, a linked card) passes
+      through, so a card dragged over its own sub-tasks still just moves
+- [x] What it loses: In progress and Review become To do (Done stays Done), and its reminder, pin
+      and own sub-tasks are dropped (sub-tasks are one level deep, so its sub-tasks are deleted).
+      A confirmation lists exactly what will be lost before it happens; a task that loses
+      nothing is converted straight away. It keeps its title, description, owner, tags and
+      subscriber overrides. A Done parent that gains an open sub-task falls back to Review
+- [x] Sub-task out to a task: a sub-task row dragged between cards of a phase (or onto the
+      backlog grid) is promoted there, at that slot, instead of after its former parent
+- [x] Sub-task to another task: a sub-task row dropped in another card's sub-task list moves
+      there as it is (Phase 6.45's "a sub-task can't get another parent" no longer holds);
+      within its own list it is still reordered
+- [x] Linked tasks: a linked card, and a sub-task mirrored in a linked partner's list, can't be
+      nested or dragged out until unlinked (the drop is refused and the menu entries hidden).
+      Nesting into a linked card mirrors the new sub-task into its partner's list, as adding one
+      does
+- [x] Menu and sheet: **Make sub-task of…** in a card's "..." menu and its task sheet, and
+      **Move to another task…** in a sub-task's menu and sheet, open a searchable picker of the
+      board's other top-level tasks (phase and sub-task count under each). This is the
+      keyboard-accessible counterpart of the drags
+- [x] One undoable batch each, with an Undo toast (`POST /api/tasks/:id/nest`, and
+      `POST /api/tasks/:id/promote` with an optional `phaseId` and `orderIndex`)
+- [x] Tests: nesting at a slot and appending, following the parent's phase, dropped status,
+      reminder, pin and sub-tasks, Done kept and a Done parent reopened, moving a sub-task between
+      lists, one undo restoring everything, mirroring into a linked parent, the refusals and
+      editor access; promoting at a slot of the same or another phase; the client's nesting rules
+      and confirmation text
+
+**Deliverable**: Tasks and sub-tasks convert both ways by dragging, with a picker as the keyboard
+fallback and a warning before anything is lost.
 
 ---
 

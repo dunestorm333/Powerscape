@@ -21,6 +21,7 @@ import {
   listPinnedTasks,
   listTasks,
   promoteTask,
+  nestTask,
   updateTask,
 } from "../services/taskService.js";
 import { linkSubtasks, linkCandidates, unlinkSubtasks } from "../services/linkedSubtasksService.js";
@@ -138,7 +139,11 @@ export function phaseRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   );
 
   app.post<{ Params: { id: string } }>("/api/tasks/:id/promote", async (req) =>
-    promoteTask(db, requireUser(req), parseId(req.params.id)),
+    promoteTask(db, requireUser(req), parseId(req.params.id), req.body),
+  );
+
+  app.post<{ Params: { id: string } }>("/api/tasks/:id/nest", async (req) =>
+    nestTask(db, requireUser(req), parseId(req.params.id), req.body),
   );
 
   app.delete<{ Params: { id: string } }>("/api/tasks/:id", async (req) =>

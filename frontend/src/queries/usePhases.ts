@@ -1,5 +1,5 @@
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import type { PhaseCreateInput, PhaseListDTO, PhaseScheduleInput, PhaseUpdateInput, TaskCreateInput, TaskDTO, TaskUpdateInput } from "@powerscape/shared";
+import type { PhaseCreateInput, PhaseListDTO, PhaseScheduleInput, PhaseUpdateInput, TaskCreateInput, TaskDTO, TaskNestInput, TaskPromoteInput, TaskUpdateInput } from "@powerscape/shared";
 import { errorMessage } from "../api/client";
 import { endpoints, type PhaseWriteResultDTO } from "../api/endpoints";
 import { moveSubtaskInList, moveTaskInList, patchTask, removeTask, reorderPhasesInList } from "../lib/phaseCanvas";
@@ -180,11 +180,23 @@ export function useDuplicateTask(projectId: number) {
   });
 }
 
-/** Promotes a sub-task to a top-level task, placed after its parent (POST /api/tasks/:id/promote); one undoable batch. */
+/**
+ * Promotes a sub-task to a top-level task, placed after its parent or at `place` (POST
+ * /api/tasks/:id/promote); one undoable batch.
+ */
 export function usePromoteTask(projectId: number) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => endpoints.promoteTask(id),
+    mutationFn: ({ id, place }: { id: number; place?: TaskPromoteInput }) => endpoints.promoteTask(id, place),
+    onSettled: () => invalidateProject(qc, projectId),
+  });
+}
+
+/** Makes a task a sub-task of another (POST /api/tasks/:id/nest); one undoable batch. */
+export function useNestTask(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, parentId, orderIndex }: { id: number } & TaskNestInput) => endpoints.nestTask(id, { parentId, orderIndex }),
     onSettled: () => invalidateProject(qc, projectId),
   });
 }

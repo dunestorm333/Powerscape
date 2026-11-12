@@ -1,10 +1,11 @@
 import { useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import type { TaskDTO } from "@powerscape/shared";
-import { Archive, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerUpRight, Copy, Ellipsis, Forward, GripVertical, Inbox, KanbanSquare, Link2, Link2Off, Milestone, Pencil, Pin, Trash2, X } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerDownRight, CornerUpRight, Copy, Ellipsis, Forward, GripVertical, Inbox, KanbanSquare, Link2, Link2Off, Milestone, Pencil, Pin, Trash2, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { isSubtaskDimmed } from "../../lib/kanbanFilters";
 import { contrastText } from "../../lib/color";
 import { formatReminder } from "../../lib/reminder";
+import { canNestInto, isMirrored } from "../../lib/nestTask";
 import { insertionIndex, subtaskDropIndex } from "../../lib/phaseCanvas";
 import { resolveTags } from "../../lib/tags";
 import { useMe } from "../../queries/useAuth";
@@ -197,7 +198,7 @@ function TaskSection({
   const pinnedForMe = task.isPinned && task.ownerId === me.id;
   const otherPhases = c.phases.filter((p) => p.id !== task.phaseId);
   const assignTarget = useAssignTarget(task);
-  const subDrag = useSubtaskDrag(task, subtasks);
+  const subDrop = useSubtaskDrop(task, subtasks);
   const selected = c.selectedTaskId === task.id;
 
   const items: MenuEntry[] = [
@@ -241,6 +242,10 @@ function TaskSection({
     ...(c.canEdit
       ? [
           { label: "Duplicate", icon: <Copy size={14} />, onSelect: () => c.duplicateTask(task) },
+          // A linked task shares its list, so it is unlinked before it can become a sub-task.
+          ...(task.linkedWithId === null
+            ? [{ label: "Make sub-task of…", icon: <CornerDownRight size={14} />, onSelect: () => c.pickParent(task) }]
+            : []),
           ...(task.parentId !== null
             ? []
             : [
@@ -401,7 +406,17 @@ function TaskSection({
         </div>
       </div>
       {(subtasks.length > 0 || c.canEdit) && (
-        <div className={`border-t border-zinc-700 py-1.5 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"}`}>
+        <div
+          data-subtask-area={task.id}
+          data-subtask-drop={subDrop.nesting ? "" : undefined}
+          {...subDrop.areaHandlers}
+          className={`border-t border-zinc-700 py-1.5 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"} ${
+            subDrop.nesting ? "bg-indigo-500/10 outline-2 -outline-offset-2 outline-indigo-400" : ""
+          }`}
+        >
+          {subDrop.nesting && (subtasks.length === 0 || folded) && (
+            <p className="mb-1 text-xs text-indigo-300">Drop to make it a sub-task</p>
+          )}
           {subtasks.length > 0 && (
             <button
               type="button"
@@ -414,22 +429,19 @@ function TaskSection({
             </button>
           )}
           {subtasks.length > 0 && !folded && (
-            <ul ref={subDrag.listRef} aria-label={`Sub-tasks of ${task.title}`} className="space-y-0.5" {...subDrag.listHandlers}>
+            <ul ref={subDrop.listRef} aria-label={`Sub-tasks of ${task.title}`} className="space-y-0.5">
               {subtasks.map((sub, i) => (
-                <SubtaskSlot key={sub.id} line={subDrag.lineAt === i}>
+                <SubtaskSlot key={sub.id} line={subDrop.lineAt === i}>
                   <SubtaskRow
                     task={sub}
                     index={i}
                     count={subtasks.length}
                     blocked={blocked}
                     dimmed={isSubtaskDimmed(task, sub, c.filters)}
-                    dragging={subDrag.draggingId === sub.id}
-                    onDragStart={() => subDrag.start(sub.id)}
-                    onDragEnd={subDrag.end}
                   />
                 </SubtaskSlot>
               ))}
-              {subDrag.lineAt === subtasks.length && <SubtaskDropLine />}
+              {subDrop.lineAt === subtasks.length && <SubtaskDropLine />}
             </ul>
           )}
           {!folded && <AddSubtaskRow parent={task} />}
@@ -440,48 +452,59 @@ function TaskSection({
 }
 
 /**
- * Dragging a sub-task within its parent's list: the rows' midpoints give the slot under the
- * pointer, a line shows where it would land, and a drop saves the new order. The drag is this
- * list's own (the canvas doesn't see it), so phases, the dock, other cards and other sub-task
- * lists refuse it, and a drop anywhere else changes nothing.
+ * A card's sub-task area as a drop target. A sub-task row dragged within its own list is reordered
+ * (the rows' midpoints give the slot under the pointer, and a line shows where it would land). A
+ * sub-task of another task, or another top-level card, dropped here becomes a sub-task of this task
+ * at that slot (the area highlights; a card with no sub-tasks, or folded ones, takes it at the end).
+ * Drags it can't take (the card itself, a linked card, a mirrored sub-task) pass through to the
+ * phase, so a card dragged over its own sub-tasks still just moves.
  */
-function useSubtaskDrag(parent: TaskDTO, subtasks: readonly TaskDTO[]) {
+function useSubtaskDrop(parent: TaskDTO, subtasks: readonly TaskDTO[]) {
   const c = useCanvas();
   const listRef = useRef<HTMLUListElement>(null);
-  const [drag, setDrag] = useState<{ id: number; slot: number | null } | null>(null);
-  const from = drag ? subtasks.findIndex((s) => s.id === drag.id) : -1;
-  const target = drag && drag.slot !== null && from !== -1 ? subtaskDropIndex(from, drag.slot) : null;
-  const ours = (e: DragEvent) => drag !== null && e.dataTransfer.types.includes(SUBTASK_DRAG_TYPE);
+  const [slot, setSlot] = useState<number | null>(null);
+  const d = c.drag;
+  const moving = d && (d.kind === "task" || d.kind === "subtask") ? c.findTask(d.taskId) : undefined;
+  const own = moving !== undefined && moving.parentId === parent.id;
+  const accepts = c.canEdit && moving !== undefined && (own || canNestInto(moving, parent, c.tasks));
+  const from = own ? subtasks.findIndex((s) => s.id === moving.id) : -1;
+  const live = accepts && slot !== null;
+  // The API's orderIndex: a reorder skips the dragged row; a newcomer goes in at the slot.
+  const target = !live ? null : own ? (from === -1 ? null : subtaskDropIndex(from, slot)) : slot;
+  const listShown = subtasks.length > 0 && !c.collapsedSubtasks.has(parent.id);
   return {
     listRef,
-    draggingId: drag?.id ?? null,
     // The line sits before the row at the slot, or after the last row; none when the drop wouldn't move it.
-    lineAt: target === null ? null : drag!.slot,
-    start: (id: number) => setDrag({ id, slot: null }),
-    end: () => setDrag(null),
-    listHandlers: {
+    lineAt: target === null || !listShown ? null : slot,
+    nesting: live && !own,
+    areaHandlers: {
       onDragOver: (e: DragEvent) => {
-        if (!ours(e)) return;
+        if (!accepts) return;
         e.preventDefault();
         e.stopPropagation();
         e.dataTransfer.dropEffect = "move";
+        // Over this area the card isn't headed for a phase slot.
+        if (c.drop) c.setDrop(null);
         const mids = [...(listRef.current?.querySelectorAll<HTMLElement>(":scope > li > [data-subtask-row]") ?? [])].map((el) => {
           const r = el.getBoundingClientRect();
           return r.top + r.height / 2;
         });
-        const slot = insertionIndex(mids, e.clientY);
-        if (drag!.slot !== slot) setDrag({ ...drag!, slot });
+        const next = listShown ? insertionIndex(mids, e.clientY) : subtasks.length;
+        if (slot !== next) setSlot(next);
       },
       onDragLeave: (e: DragEvent) => {
-        if (drag && !listRef.current?.contains(e.relatedTarget as Node | null)) setDrag({ ...drag, slot: null });
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSlot(null);
       },
       onDrop: (e: DragEvent) => {
-        if (!ours(e)) return;
+        if (!accepts || !moving) return;
         e.preventDefault();
         e.stopPropagation();
-        const moving = subtasks[from];
-        setDrag(null);
-        if (moving && moving.parentId === parent.id && target !== null) c.moveSubtask(moving, target);
+        const at = target;
+        setSlot(null);
+        c.endDrag();
+        if (at === null) return;
+        if (own) c.moveSubtask(moving, at);
+        else c.nestTask(moving, parent, at);
       },
     },
   };
@@ -542,9 +565,6 @@ function SubtaskRow({
   count,
   blocked,
   dimmed = false,
-  dragging = false,
-  onDragStart,
-  onDragEnd,
 }: {
   task: TaskDTO;
   /** Position among its parent's sub-tasks, for Move up / Move down. */
@@ -552,11 +572,11 @@ function SubtaskRow({
   count: number;
   blocked: boolean;
   dimmed?: boolean;
-  dragging?: boolean;
-  onDragStart: () => void;
-  onDragEnd: () => void;
 }) {
   const c = useCanvas();
+  const dragging = c.drag?.kind === "subtask" && c.drag.taskId === task.id;
+  // A sub-task mirrored in a linked partner's list stays in its list until they are unlinked.
+  const mirrored = isMirrored(task, c.tasks);
   const done = task.status === "done";
   const owner = c.ownerName(task.ownerId);
   const assignTarget = useAssignTarget(task);
@@ -573,8 +593,11 @@ function SubtaskRow({
     "separator",
     ...(c.canEdit ? [{ label: "Duplicate", icon: <Copy size={14} />, onSelect: () => c.duplicateTask(task) }] : []),
     // Promoting resets a mirrored sub-task (its parent is a linked task), so it isn't offered there.
-    ...(c.canEdit && task.parentId !== null && c.findTask(task.parentId)?.linkedWithId == null
-      ? [{ label: "Make this a task", icon: <CornerUpRight size={14} />, onSelect: () => c.promoteTask(task) }]
+    ...(c.canEdit && task.parentId !== null && !mirrored
+      ? [
+          { label: "Make this a task", icon: <CornerUpRight size={14} />, onSelect: () => c.promoteTask(task) },
+          { label: "Move to another task…", icon: <CornerDownRight size={14} />, onSelect: () => c.pickParent(task) },
+        ]
       : []),
     // A sub-task goes to the roadmap with its parent, never alone.
     ...(c.canEdit && !c.personal && !c.backlog ? [moveEntries(task, c)[0]!] : []),
@@ -593,11 +616,11 @@ function SubtaskRow({
         e.dataTransfer.effectAllowed = "move";
         e.dataTransfer.setData(SUBTASK_DRAG_TYPE, String(task.id));
         e.dataTransfer.setData("text/plain", task.title);
-        onDragStart();
+        c.setDrag({ kind: "subtask", taskId: task.id, parentId: task.parentId!, phaseId: task.phaseId });
       }}
       onDragEnd={(e) => {
         e.stopPropagation();
-        onDragEnd();
+        c.endDrag();
       }}
       {...assignTarget.handlers}
       className={`group/sub relative flex items-center gap-1.5 rounded-md py-0.5 pr-0.5 hover:bg-zinc-800/60 ${dimmed ? "opacity-45" : ""} ${

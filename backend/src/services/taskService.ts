@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import {
   taskCreateSchema,
+  taskNestSchema,
+  taskPromoteSchema,
   taskUpdateSchema,
   copyTitle,
   type PinnedTaskDTO,
@@ -221,14 +223,16 @@ export async function duplicateTask(db: DB, user: UserRow, taskId: number): Prom
 }
 
 /**
- * Promotes a sub-task to a top-level task, directly after its former parent among the phase's
- * top-level tasks. It keeps its title, description, owner, pin, status
+ * Promotes a sub-task to a top-level task: directly after its former parent among the phase's
+ * top-level tasks, or at `orderIndex` of `phaseId` (a phase of the same board) when it is dropped
+ * there. It keeps its title, description, owner, pin, status
  * and completed_at, tags and subscriber overrides; its simple To do / Done status maps directly
  * onto the full four-step one, and it can be set to in_progress / review like any task from then
  * on. Sub-tasks have no reminder, so it keeps having none. Phases own their dates now, so the
  * phase's dates are untouched. A sub-task shared with a linked task has to be unlinked first. One audit batch, so one undo puts it back under its parent.
  */
-export async function promoteTask(db: DB, user: UserRow, taskId: number): Promise<TaskResultDTO> {
+export async function promoteTask(db: DB, user: UserRow, taskId: number, input: unknown = {}): Promise<TaskResultDTO> {
+  const data = taskPromoteSchema.parse(input ?? {});
   return transaction(db, async (tx) => {
     const sub = await getTaskRow(tx, taskId);
     await requireProjectRole(tx, user, sub.project_id, "editor");
@@ -239,16 +243,106 @@ export async function promoteTask(db: DB, user: UserRow, taskId: number): Promis
     if ((await twinOf(tx, sub)) || (await linkedPartner(tx, parent))) {
       throw badRequest("This sub-task is shared with a linked task — use 'Unlink sub-tasks' on the task first");
     }
+    const phase = await getPhaseRow(tx, data.phaseId ?? sub.phase_id);
+    if (phase.project_id !== sub.project_id) throw badRequest("That phase belongs to a different project");
+    // A Done sub-task dropped into a blocked phase would be started work there (the To-do gate).
+    if (phase.id !== sub.phase_id && sub.status !== "todo") await requireUnblocked(tx, phase);
     const batchId = randomUUID();
     const w = await beginPhaseWrite(tx, user.id, batchId, sub.project_id);
-    // Land directly after the former parent among the phase's top-level tasks: planOrder with the
-    // task as the mover shifts the later siblings down.
-    const { at, moves } = await planOrder(tx, sub.phase_id, taskId, parent.order_index + 1, null);
-    await saveTask(tx, user.id, batchId, sub, { parent_id: null, order_index: at });
+    // Land at the drop, or directly after the former parent among the phase's top-level tasks:
+    // planOrder with the task as the mover shifts the later siblings down.
+    const index = data.orderIndex ?? (data.phaseId === undefined || data.phaseId === parent.phase_id ? parent.order_index + 1 : undefined);
+    const { at, moves } = await planOrder(tx, phase.id, taskId, index, null);
+    await saveTask(tx, user.id, batchId, sub, { parent_id: null, phase_id: phase.id, order_index: at });
     await applySiblingOrder(tx, user.id, batchId, moves);
     // The sub-tasks it leaves behind close the gap, keeping their order.
     await applySiblingOrder(tx, user.id, batchId, (await planOrder(tx, parent.phase_id, null, undefined, parent.id)).moves);
-    const result = await completePhaseWrite(w, { touched: [sub.phase_id] });
+    const result = await completePhaseWrite(w, { touched: [sub.phase_id, phase.id] });
+    return { task: await taskDTO(tx, taskId), ...result, batchId };
+  });
+}
+
+/**
+ * Makes a task a sub-task of another top-level task of the same board, at `orderIndex` of its
+ * sub-tasks (the end when omitted), in the new parent's phase. A top-level task loses what a
+ * sub-task can't have: In progress and Review become To do (Done stays Done), and its reminder,
+ * pin and own sub-tasks (deleted, since sub-tasks are one level deep) are dropped. It keeps its
+ * title, description, owner, tags and subscriber overrides. A sub-task given here moves to the
+ * other task's list as it is. A linked task, or a sub-task mirrored in one, has to be unlinked
+ * first; nesting into a linked task mirrors the new sub-task into its partner's list, as adding
+ * one does. A Done parent that gains an open sub-task falls back to Review. One audit batch, so
+ * one undo puts everything back.
+ */
+export async function nestTask(db: DB, user: UserRow, taskId: number, input: unknown): Promise<TaskResultDTO> {
+  const data = taskNestSchema.parse(input ?? {});
+  return transaction(db, async (tx) => {
+    const task = await getTaskRow(tx, taskId);
+    await requireProjectRole(tx, user, task.project_id, "editor");
+    if (data.parentId === taskId) throw badRequest("A task can't be its own sub-task");
+    const parent = await getTaskRow(tx, data.parentId);
+    if (parent.project_id !== task.project_id) throw badRequest("Tasks can only become sub-tasks within the same board");
+    if (parent.parent_id !== null) throw badRequest("Sub-tasks can't have sub-tasks");
+    if (parent.archived_at !== null || task.archived_at !== null) throw badRequest("Archived tasks can't be moved");
+    if (task.parent_id === null && task.linked_with_id !== null) {
+      throw badRequest("This task shares its sub-tasks with a linked task — use 'Unlink sub-tasks' first");
+    }
+    if (task.parent_id !== null && task.twin_id !== null) {
+      throw badRequest("This sub-task is shared with a linked task — use 'Unlink sub-tasks' on the task first");
+    }
+    if (task.parent_id === data.parentId) throw badRequest("It is already a sub-task of that task");
+
+    const status = task.status === "done" ? "done" : "todo";
+    const phase = await getPhaseRow(tx, parent.phase_id);
+    // A Done task moved into a blocked phase would be started work there (the To-do gate).
+    if (phase.id !== task.phase_id && status !== "todo") await requireUnblocked(tx, phase);
+    const batchId = randomUUID();
+    const w = await beginPhaseWrite(tx, user.id, batchId, task.project_id);
+
+    // Its own sub-tasks go: sub-tasks are one level deep. Deleted first, each audited, so undo
+    // (which runs backwards) restores the task as a parent before them.
+    const dropped = task.parent_id === null ? await children(tx, taskId) : [];
+    for (const child of dropped) {
+      await auditTaskSubscribersRemoved(tx, user.id, batchId, child);
+      await tx`DELETE FROM tasks WHERE id = ${child.id}`;
+      await writeAudit(tx, user.id, batchId, "task_deleted", "task", child.id, child, null);
+    }
+
+    const { at, moves } = await planOrder(tx, phase.id, taskId, data.orderIndex, parent.id);
+    const patch: Partial<TaskRow> = {
+      parent_id: parent.id,
+      phase_id: phase.id,
+      order_index: at,
+      status,
+      is_pinned: false,
+      reminder_at: null,
+      reminder_sent_for: null,
+    };
+    Object.assign(patch, completionPatch(task, { status }));
+    const nested = await saveTask(tx, user.id, batchId, await getTaskRow(tx, taskId), patch);
+    await applySiblingOrder(tx, user.id, batchId, moves);
+    // The list it left closes the gap: the phase's top-level tasks, or its former parent's sub-tasks.
+    await applySiblingOrder(tx, user.id, batchId, (await planOrder(tx, task.phase_id, null, undefined, task.parent_id)).moves);
+
+    // Nesting into a linked task adds the sub-task to the partner's shared list too (To do there).
+    const partner = await linkedPartner(tx, parent);
+    if (partner) {
+      const mirror = await planOrder(tx, partner.phase_id, -1, at, partner.id);
+      const twin = await insertCopy(tx, user.id, batchId, nested, {
+        parent_id: partner.id,
+        phase_id: partner.phase_id,
+        order_index: mirror.at,
+        is_pinned: false,
+        reminder_at: null,
+      });
+      await applySiblingOrder(tx, user.id, batchId, mirror.moves);
+      await saveTask(tx, user.id, batchId, twin, { twin_id: nested.id });
+      await saveTask(tx, user.id, batchId, nested, { twin_id: twin.id });
+      await reopenDoneParent(tx, user.id, batchId, partner.id);
+    }
+    if (status === "todo") await reopenDoneParent(tx, user.id, batchId, parent.id);
+
+    const touched = [task.phase_id, phase.id, ...(partner ? [partner.phase_id] : [])];
+    const result = await completePhaseWrite(w, { touched });
     return { task: await taskDTO(tx, taskId), ...result, batchId };
   });
 }

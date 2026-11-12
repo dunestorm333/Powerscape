@@ -21,6 +21,8 @@ import { MoveToRoadmapDialog } from "../board/MoveToRoadmapDialog";
 import { CanvasContext, type CanvasApi, type DragItem } from "../projects/canvasContext";
 import { DelegateDialog } from "../projects/PhaseDialogs";
 import { LinkSubtasksDialog } from "../projects/LinkSubtasksDialog";
+import { NestTaskDialog } from "../projects/NestTaskDialog";
+import { canNestInto, isMirrored, nestConfirmMessage } from "../../lib/nestTask";
 import { TaskDock } from "../projects/TaskDock";
 import { TaskSheet } from "../projects/TaskSheet";
 import { TaskRow } from "../projects/TaskRow";
@@ -72,6 +74,9 @@ export function BacklogPage() {
   // Any drag on the grid: a task being reordered, or a tag/member chip from the filter bar.
   const [drag, setDrag] = useState<DragItem | null>(null);
   const dragging = drag?.kind === "task" ? drag.taskId : null;
+  // A sub-task dragged out of its card onto the grid becomes a backlog task there (not a mirrored one).
+  const lifting = drag?.kind === "subtask" && !isMirrored({ parentId: drag.parentId }, data?.tasks ?? []) ? drag.taskId : null;
+  const [parenting, setParenting] = useState<TaskDTO | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
 
@@ -183,9 +188,24 @@ export function BacklogPage() {
     duplicateTask: (target) => {
       endpoints.duplicateTask(target.id).then((r) => backlogToast(`Duplicated “${target.title}”`, r.batchId)).catch((err) => toast({ message: errorMessage(err), tone: "error" })).finally(() => void invalidateBacklog(qc));
     },
-    promoteTask: (target) => {
-      endpoints.promoteTask(target.id).then((r) => backlogToast(`“${target.title}” promoted to a task`, r.batchId)).catch((err) => toast({ message: errorMessage(err), tone: "error" })).finally(() => void invalidateBacklog(qc));
+    promoteTask: (target, place) => {
+      endpoints
+        .promoteTask(target.id, place ? { orderIndex: place.index } : undefined)
+        .then((r) => backlogToast(`“${target.title}” promoted to a task`, r.batchId))
+        .catch((err) => toast({ message: errorMessage(err), tone: "error" }))
+        .finally(() => void invalidateBacklog(qc));
     },
+    nestTask: (target, parent, index) => {
+      if (!canNestInto(target, parent, tasks)) return;
+      const message = nestConfirmMessage(target, parent, tasks.filter((t) => t.parentId === target.id).length);
+      if (message && !window.confirm(message)) return;
+      endpoints
+        .nestTask(target.id, { parentId: parent.id, orderIndex: index })
+        .then((r) => backlogToast(`“${target.title}” is now a sub-task of “${parent.title}”`, r.batchId))
+        .catch((err) => toast({ message: errorMessage(err), tone: "error" }))
+        .finally(() => void invalidateBacklog(qc));
+    },
+    pickParent: setParenting,
     linkSubtasks: setLinking,
     unlinkSubtasks: (target) => {
       endpoints
@@ -259,6 +279,15 @@ export function BacklogPage() {
   }
 
   function onDrop(e: DragEvent) {
+    if (lifting !== null) {
+      e.preventDefault();
+      const moving = tasks.find((t) => t.id === lifting);
+      setDrag(null);
+      // The slot among the visible cards, translated to the full order the server keeps.
+      const at = toFullIndex(top.map((t) => ({ id: t.id })), shown.map((t) => ({ id: t.id })), dropIndex(e));
+      if (moving) api.promoteTask(moving, { phaseId: phase.id, index: at });
+      return;
+    }
     if (dragging === null) return;
     e.preventDefault();
     // Reorder among every top-level task (the server needs the full order), even when filters
@@ -322,7 +351,7 @@ export function BacklogPage() {
                   ref={listRef}
                   aria-label="Backlog tasks"
                   onDragOver={(e) => {
-                    if (dragging !== null) e.preventDefault();
+                    if (dragging !== null || lifting !== null) e.preventDefault();
                   }}
                   onDrop={onDrop}
                   className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-6"
@@ -361,6 +390,7 @@ export function BacklogPage() {
             void patch(target, { ownerId }, `Delegated “${target.title}” to ${ownerName(ownerId)}`);
           }}
         />
+        <NestTaskDialog task={parenting} tasks={tasks} onClose={() => setParenting(null)} onPick={(target, parent) => api.nestTask(target, parent)} />
         <LinkSubtasksDialog
           task={linking}
           onClose={() => setLinking(null)}
