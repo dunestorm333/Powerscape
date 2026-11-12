@@ -229,7 +229,7 @@ cards and in task detail.
 
 - **Notifications** (Phase 6.55): a task's reminder drives three in-app notifications, sent once
   each to the task's owner and effective subscribers by the reminder job, and skipped for done,
-  sub-task, unowned, backlog and paused/archived/completed-project tasks: *almost due*
+  sub-task, unowned, backlog and archived/completed-project tasks: *almost due*
   (`task_due_soon`, 24 hours before by default), *due* (`task_reminder`, at the reminder) and
   *overdue* (`task_overdue`, 24 hours after by default). Being given a task (`task_delegated`,
   also on creation) or subscribed to one (`task_subscribed`) notifies the person too. Each user
@@ -464,7 +464,7 @@ projects
 ├── name
 ├── description (TEXT)
 ├── color_tag (string)
-├── status (enum: planning, active, on_hold, completed, archived)
+├── status (enum: planning, active, completed, archived)  — no "on hold": project pausing was removed
 ├── start_date (date, NOT NULL)
 ├── predicted_end_date (date, NOT NULL) — CHECK(predicted_end_date >= start_date)
 ├── actual_end_date (date, nullable) — set when status = completed

@@ -79,7 +79,7 @@ CREATE TABLE projects (
   description        text           NOT NULL DEFAULT '',
   color_tag          text           NOT NULL DEFAULT '#6366f1',
   status             text           NOT NULL DEFAULT 'planning'
-                       CHECK (status IN ('planning', 'active', 'on_hold', 'completed', 'archived')),
+                       CHECK (status IN ('planning', 'active', 'completed', 'archived')),
   start_date         date           NOT NULL,
   predicted_end_date date           NOT NULL,
   actual_end_date    date,

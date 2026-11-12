@@ -221,8 +221,8 @@ function projectPayload(project: Pick<ProjectRow, "id" | "name">) {
 }
 
 /**
- * Project started (planning -> active) and completed (-> completed). Resuming from on hold and
- * reopening a completed project are not "started"; pause/resume notifications are Phase 4's.
+ * Project started (planning -> active) and completed (-> completed). Reopening a completed
+ * project is not "started".
  */
 export async function notifyProjectStatusChange(db: DB, actorId: number, before: ProjectRow, after: ProjectRow): Promise<void> {
   let type: NotificationType | null = null;

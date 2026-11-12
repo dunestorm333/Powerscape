@@ -116,7 +116,7 @@ describe("reminder notification", () => {
     expect(await reminders(ctx.admin)).toHaveLength(0);
   });
 
-  it("skips tasks without a reminder, done tasks, sub-tasks and paused, archived or completed projects", async () => {
+  it("skips tasks without a reminder, done tasks, sub-tasks and archived or completed projects", async () => {
     await mkTask();
     const done = await mkTask({ reminderAt: "2030-01-08T09:00" });
     await patch(done.id, { status: "done" });
@@ -126,7 +126,7 @@ describe("reminder notification", () => {
     expect((await runReminderCheck(ctx.db, now)).notified).toEqual([]);
 
     const open = await mkTask({ reminderAt: "2030-01-08T09:00" });
-    for (const status of ["on_hold", "archived", "completed"]) {
+    for (const status of ["archived", "completed"]) {
       await ctx.db.unsafe("UPDATE projects SET status = $1 WHERE id = $2", [status, pid]);
       expect((await runReminderCheck(ctx.db, now)).notified).toEqual([]);
     }

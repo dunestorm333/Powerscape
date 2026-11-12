@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { REMINDER_JOB_LOCK, withJobLock, type DB, type Sql } from "../db/postgres.js";
+import { REMINDER_JOB_LOCK, transaction, withJobLock, type DB, type Sql } from "../db/postgres.js";
 import { notify } from "./notificationService.js";
 import { workspaceNow, workspaceToday } from "./workspaceTime.js";
 
@@ -14,7 +14,7 @@ import { workspaceNow, workspaceToday } from "./workspaceTime.js";
  * Each goes out in the app and by email as the user's In-app and Email switches for that row say
  * (Phase 6.13); emails leave once the pass's transaction commits (see `notify`).
  *
- * Done tasks, sub-tasks and tasks of paused (on hold), archived and completed projects are
+ * Done tasks, sub-tasks and tasks of archived and completed projects are
  * skipped, and so are unowned tasks. "Once" is stored: `reminder_sent_for` on the task for the due
  * notification, and a `task_alerts_sent` row per task, user and kind for the other two. They
  * record the reminder value that already notified, so a pass is idempotent and safe to run as
@@ -110,7 +110,7 @@ function dueRows(tx: DB, stage: Stage, now: string): Promise<DueRow[]> {
     JOIN users u ON u.id = r.user_id AND u.is_active
     WHERE t.parent_id IS NULL AND t.archived_at IS NULL AND t.status <> 'done' AND t.owner_id IS NOT NULL AND t.reminder_at IS NOT NULL
       AND ${timing}
-      AND p.status NOT IN ('on_hold', 'archived', 'completed')
+      AND p.status NOT IN ('archived', 'completed')
       AND NOT p.is_backlog
     GROUP BY t.id, p.id
     ORDER BY t.reminder_at, t.id`;

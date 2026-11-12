@@ -130,7 +130,7 @@ function DetailsCard({ project, canEdit, isAdmin }: { project: ProjectDTO; canEd
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Status">
             <select className="input" value={form.status} onChange={(e) => set("status", e.target.value as ProjectStatus)}>
-              {(["planning", "active", "on_hold", "completed"] as const).map((s) => (
+              {(["planning", "active", "completed"] as const).map((s) => (
                 <option key={s} value={s}>
                   {STATUS_LABEL[s]}
                 </option>

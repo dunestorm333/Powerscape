@@ -194,7 +194,7 @@ interface ProjectSpec {
   name: string;
   description: string;
   color: string;
-  status: "planning" | "active" | "on_hold" | "completed" | "archived";
+  status: "planning" | "active" | "completed" | "archived";
   start: number;
   end: number;
   actualEnd?: number;
@@ -581,7 +581,7 @@ const projects: ProjectSpec[] = [
     name: "Orbit design system",
     description: "A shared component library and token set for every product.",
     color: "#8b5cf6",
-    status: "on_hold",
+    status: "active",
     start: -40,
     end: 20,
     owner: "grace",
@@ -815,11 +815,9 @@ function statusFor(projectStatus: ProjectSpec["status"], start: number, due: num
   if (projectStatus === "completed" || projectStatus === "archived") return "done";
   if (projectStatus === "planning") return "todo";
   if (due < 0) {
-    if (projectStatus === "on_hold") return chance(0.85) ? "done" : "review";
     return chance(0.8) ? "done" : chance(0.5) ? "review" : "in_progress";
   }
   if (start <= 0) {
-    if (projectStatus === "on_hold") return chance(0.6) ? "todo" : chance(0.7) ? "in_progress" : "review";
     return pick(["todo", "in_progress", "in_progress", "review"] as const);
   }
   return "todo";
@@ -843,10 +841,6 @@ async function transition(spec: ProjectSpec, projectId: number): Promise<void> {
   if (spec.status === "planning") return;
   await updateProject(sql, admin, projectId, { status: "active" });
   if (spec.status === "active") return;
-  if (spec.status === "on_hold") {
-    await updateProject(sql, admin, projectId, { status: "on_hold" });
-    return;
-  }
   await updateProject(sql, admin, projectId, {
     status: "completed",
     actualEndDate: day(spec.actualEnd ?? spec.end),

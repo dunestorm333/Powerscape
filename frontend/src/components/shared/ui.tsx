@@ -320,7 +320,6 @@ export function Toaster() {
 export const STATUS_LABEL = {
   planning: "Planning",
   active: "Active",
-  on_hold: "On hold",
   completed: "Completed",
   archived: "Archived",
 } as const;
@@ -328,7 +327,6 @@ export const STATUS_LABEL = {
 export const STATUS_TONE = {
   planning: "zinc",
   active: "indigo",
-  on_hold: "amber",
   completed: "emerald",
   archived: "zinc",
 } as const;

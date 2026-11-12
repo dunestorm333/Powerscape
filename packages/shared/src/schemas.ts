@@ -17,7 +17,7 @@ export const email = z
 export const systemRole = z.enum(["admin", "member"]);
 export const themePreference = z.enum(["system", "light", "dark"]);
 export const projectRole = z.enum(["viewer", "editor", "admin"]);
-export const projectStatus = z.enum(["planning", "active", "on_hold", "completed", "archived"]);
+export const projectStatus = z.enum(["planning", "active", "completed", "archived"]);
 export const dependencyType = z.enum(["FS", "SS", "FF"]);
 export const colorTag = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Must be a hex colour like #6366f1");
 
@@ -272,8 +272,6 @@ export const notificationType = z.enum([
   "project_completed",
   "project_delayed",
   "phase_unblocked",
-  "project_paused",
-  "project_resumed",
   "project_schedule_conflict",
   "task_sla_at_risk",
   "task_sla_breached",

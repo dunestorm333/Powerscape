@@ -71,10 +71,10 @@ describe("project milestone notifications", () => {
     expect((await inbox({ cookie: ctx.admin, id: await adminId() })).notifications).toEqual([]);
   });
 
-  it("resuming from on hold or reopening isn't 'started'", async () => {
+  it("reopening isn't 'started', and on hold is no longer a status", async () => {
     await addSubscriber(pid, sam.id);
-    await req("PATCH", `/api/projects/${pid}`, ctx.admin, { status: "on_hold" });
-    await req("PATCH", `/api/projects/${pid}`, ctx.admin, { status: "active" });
+    const onHold = await req("PATCH", `/api/projects/${pid}`, ctx.admin, { status: "on_hold" });
+    expect(onHold.statusCode).toBe(400);
     expect(await types(sam)).toEqual([]);
   });
 
