@@ -5,7 +5,7 @@ import rateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
 import { ZodError } from "zod";
-import { MAX_IMAGE_BYTES, type ApiErrorDTO } from "@powerscape/shared";
+import { MAX_IMAGE_BYTES, type ApiErrorDTO, type AppConfigDTO } from "@powerscape/shared";
 import type { Config } from "./config.js";
 import type { Sql } from "./db/postgres.js";
 import { HttpError } from "./errors.js";
@@ -87,6 +87,10 @@ export async function buildApp(
     await db`SELECT 1`;
     return { status: "ok" };
   });
+
+  // Public: the frontend reads the environment before (and without) signing in, and shows it in
+  // the header while the instance isn't production.
+  app.get("/api/config", async () => ({ env: config.appEnv }) satisfies AppConfigDTO);
 
   authRoutes(app, { config, db });
   imageRoutes(app, { config, db });

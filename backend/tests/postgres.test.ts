@@ -54,6 +54,17 @@ describe("startup", () => {
     expect(loadConfig({ ...production, DATABASE_URL: "postgres://db/x" }).databasePoolSize).toBe(10);
   });
 
+  it("reads APP_ENV, defaults it from NODE_ENV and refuses unknown values", () => {
+    const production = { NODE_ENV: "production", SESSION_SECRET: "x".repeat(32), DATABASE_URL: "postgres://db/x" };
+    expect(loadConfig(production).appEnv).toBe("production");
+    expect(loadConfig({ NODE_ENV: "test" }).appEnv).toBe("development");
+    expect(loadConfig({ ...production, APP_ENV: "staging" }).appEnv).toBe("staging");
+    // Trimmed and lower-cased, so a compose file can pass it in any shape.
+    expect(loadConfig({ ...production, APP_ENV: " Staging " }).appEnv).toBe("staging");
+    expect(loadConfig({ ...production, APP_ENV: "" }).appEnv).toBe("production");
+    expect(() => loadConfig({ ...production, APP_ENV: "prod" })).toThrow(/APP_ENV must be one of/);
+  });
+
   it("refuses to open a database it can't reach, without printing the password", async () => {
     const err = await openDatabase("postgres://app:secret@127.0.0.1:1/powerscape").then(
       () => null,

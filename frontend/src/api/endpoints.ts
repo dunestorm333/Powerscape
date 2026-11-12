@@ -1,5 +1,6 @@
 import type {
   ApiErrorDTO,
+  AppConfigDTO,
   ArchiveDTO,
   BacklogDTO,
   BacklogTaskCreateInput,
@@ -125,6 +126,9 @@ export async function uploadTaskImage(taskId: number, file: File): Promise<Image
 }
 
 export const endpoints = {
+  // Instance configuration (public)
+  appConfig: () => api<AppConfigDTO>("/api/config"),
+
   // Auth
   me: () => api<UserDTO>("/api/auth/me"),
   updateMe: (body: ProfileUpdateInput) => api<UserDTO>("/api/auth/me", { method: "PATCH", body }),

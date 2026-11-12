@@ -29,6 +29,7 @@ services:
       - SESSION_SECRET=${SESSION_SECRET:-}
       - PUBLIC_URL=${PUBLIC_URL:-http://localhost:8080}
       - INITIAL_ADMIN_EMAIL=${INITIAL_ADMIN_EMAIL:-}
+      - APP_ENV=${APP_ENV:-}
     depends_on:
       postgres:
         condition: service_healthy

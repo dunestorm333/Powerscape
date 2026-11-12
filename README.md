@@ -122,6 +122,10 @@ be healthy. The app listens on port 8080. Look for the first-admin sign-up link 
 - The app needs `DATABASE_URL` (a Postgres connection string) and refuses to start, with a
   message saying why, when it is missing or the database can't be reached. `DATABASE_POOL_SIZE`
   sets the connections per instance (default 10). Migrations run on startup.
+- `APP_ENV` says which environment an instance is (`development`, `staging` or `production`,
+  defaulting from `NODE_ENV`). Anything but production shows the environment in red under the
+  app name in the header, so a staging deployment is never mistaken for the real thing. The same
+  image serves both: only the variable differs.
 - The app keeps no state of its own, so it can run as several replicas behind a load balancer
   and be updated with rolling updates. The reminder job and the expired-session purge run on one
   instance at a time (a Postgres advisory lock). Login rate limits are counted per instance.

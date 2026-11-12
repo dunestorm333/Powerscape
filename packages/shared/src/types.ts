@@ -306,6 +306,14 @@ export interface ApiErrorDTO {
   code?: string;
 }
 
+/** Which environment an instance runs as (APP_ENV); the UI warns while it isn't production. */
+export type AppEnv = "development" | "staging" | "production";
+
+/** GET /api/config: public instance configuration the frontend needs before (and without) signing in. */
+export interface AppConfigDTO {
+  env: AppEnv;
+}
+
 /** How two sub-task lists are combined when linking tasks that both have sub-tasks. */
 export type LinkSubtasksMode = "merge" | "overwrite";
 

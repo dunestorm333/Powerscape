@@ -16,6 +16,13 @@ describe("health", () => {
   });
 });
 
+describe("config", () => {
+  it("reports the environment publicly, so the UI can warn when it isn't production", async () => {
+    const res = await ctx.app.inject({ method: "GET", url: "/api/config" });
+    expect(res.json()).toEqual({ env: "development" });
+  });
+});
+
 describe("bootstrap and invitations", () => {
   it("makes the bootstrap user a system admin", async () => {
     const res = await as(ctx, ctx.admin, { method: "GET", url: "/api/auth/me" });

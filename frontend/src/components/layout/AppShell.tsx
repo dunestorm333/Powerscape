@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { PinnedTaskDTO } from "@powerscape/shared";
+import type { AppEnv, PinnedTaskDTO } from "@powerscape/shared";
 import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { Archive, ChevronRight, GanttChart, Inbox, KanbanSquare, LogOut, PanelLeftClose, PanelLeftOpen, Pin, Settings, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -8,6 +8,7 @@ import { crossFade, pageIn, pageOut } from "../../lib/animations";
 import { contrastText } from "../../lib/color";
 import { pageTab } from "../../lib/pageTab";
 import { useMe, useLogout } from "../../queries/useAuth";
+import { useAppEnv } from "../../queries/useAppConfig";
 import { usePinnedTasks } from "../../queries/usePhases";
 import { useProjects } from "../../queries/useProjects";
 import { NotificationBell } from "../notifications/NotificationBell";
@@ -70,6 +71,31 @@ function headerStyle(color: string | null): React.CSSProperties | undefined {
   };
 }
 
+/** The label shown under the app's name for each non-production environment. */
+const ENV_LABELS: Partial<Record<AppEnv, string>> = {
+  development: "Development Mode",
+  staging: "Staging Mode",
+};
+
+/**
+ * A red second line under the app's name while this instance runs as development or staging
+ * (APP_ENV on the server, GET /api/config), so nobody mistakes it for production. In production
+ * it renders nothing and the name sits alone.
+ */
+function EnvLabel() {
+  const env = useAppEnv();
+  const label = env ? ENV_LABELS[env] : undefined;
+  if (!label) return null;
+  return (
+    <span
+      title={`This Powerscape instance runs in ${env} mode`}
+      className="text-[10px] leading-none font-bold tracking-[0.18em] text-red-500 uppercase"
+    >
+      {label}
+    </span>
+  );
+}
+
 /**
  * The signed-in user and the sign-out button, at the far right of the header. The avatar and name
  * are one link: they open the personal settings (the Profile page). The avatar wears the user's
@@ -130,7 +156,7 @@ function Breadcrumb() {
   const project = projectId === undefined ? undefined : list?.projects.find((p) => p.id === Number(projectId));
   const page = PAGE_LABEL[tab];
   return (
-    <nav aria-label="Breadcrumb" className="min-w-0 border-l border-current/20 pl-4 text-sm">
+    <nav aria-label="Breadcrumb" className="ml-2 min-w-0 border-l border-current/20 pl-4 text-sm">
       <ol className="flex min-w-0 items-center gap-1.5">
         <li className="shrink-0">
           {project ? (
@@ -172,7 +198,10 @@ export function AppShell() {
       >
         <div className="flex shrink-0 items-center gap-2.5">
           <img src="/favicon.svg" alt="" className="size-7 shrink-0" />
-          <span className="text-base font-semibold tracking-tight">Powerscape</span>
+          <span className="flex flex-col justify-center gap-0.5">
+            <span className="text-base leading-none font-semibold tracking-tight">Powerscape</span>
+            <EnvLabel />
+          </span>
         </div>
         <Breadcrumb />
         <div className="ml-auto flex shrink-0 items-center gap-2">
