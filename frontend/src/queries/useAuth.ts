@@ -1,5 +1,13 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { LoginInput, ProfileUpdateInput, RegisterInput, UserDTO } from "@powerscape/shared";
+import type {
+  LoginInput,
+  PasswordChangeInput,
+  PasswordResetConfirmInput,
+  PasswordResetRequestInput,
+  ProfileUpdateInput,
+  RegisterInput,
+  UserDTO,
+} from "@powerscape/shared";
 import { ApiError } from "../api/client";
 import { endpoints } from "../api/endpoints";
 
@@ -68,5 +76,28 @@ export function useUpdateProfile() {
       if (context?.previous) qc.setQueryData(meQuery.queryKey, context.previous);
     },
     onSuccess: (user) => qc.setQueryData(meQuery.queryKey, user),
+  });
+}
+
+/** "Forgot password?": asks for a link to be emailed to an address. */
+export function useRequestPasswordReset() {
+  return useMutation({ mutationFn: (input: PasswordResetRequestInput) => endpoints.requestPasswordReset(input) });
+}
+
+/** Redeems a reset link. Afterwards every session of the user is gone, this browser included. */
+export function useResetPassword() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ token, password }: { token: string } & PasswordResetConfirmInput) => endpoints.resetPassword(token, { password }),
+    onSuccess: () => qc.setQueryData(meQuery.queryKey, null),
+  });
+}
+
+/** The Profile page's change-password form. Keeps this session, kills the others. */
+export function useChangePassword() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: PasswordChangeInput) => endpoints.changePassword(input),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["me"] }),
   });
 }

@@ -331,6 +331,7 @@ uses the Compose `postgres` service on `localhost:5432` (started by `npm run dev
 | **Updates** | Rolling updates are fine: instances share nothing but the database |
 | **Migrations** | Run automatically at startup, one transaction per file, under an advisory lock so replicas starting together apply each file once |
 | **Backups** | Postgres's job: `pg_dump` / `pg_restore` (see the README), or the hosting provider's managed backups. The app has no backup schedule of its own |
+| **Mail** | Optional outbound email for invitations and password resets (Phase 6.10): `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURE`, `MAIL_FROM`. With the host and sender unset the app sends nothing and links are copied and sent by hand; a half-set configuration stops the app at startup. Emailed links are built from `PUBLIC_URL`; the sender domain needs SPF, DKIM and DMARC (see the README) |
 | **Resource limits** | 512 MB RAM + 1 CPU core (sensible default) |
 
 #### docker-compose.yml
@@ -363,6 +364,13 @@ services:
       - ENTRA_TENANT_ID=${ENTRA_TENANT_ID}
       - ENTRA_CLIENT_ID=${ENTRA_CLIENT_ID}
       - ENTRA_CLIENT_SECRET=${ENTRA_CLIENT_SECRET}
+      # Optional mail (Phase 6.10): unset = no email, links are copied and sent by hand.
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_SECURE=${SMTP_SECURE:-}
+      - MAIL_FROM=${MAIL_FROM:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -832,10 +840,14 @@ AUTH
   GET    /api/auth/entra/callback      ← Microsoft OIDC callback (response_mode=query)
   POST   /api/auth/entra/link          → link Entra identity to the signed-in local account
   GET    /api/auth/me                  → current user info
+  POST   /api/auth/me/password         → change one's own password (signed-in; Phase 6.10)
+  POST   /api/auth/password-reset      → "Forgot password?": emails a reset link (Phase 6.10)
+  POST   /api/auth/password-reset/:token → redeem a reset link with a new password (Phase 6.10)
 
 INVITATIONS (system admin)
   GET    /api/invitations
-  POST   /api/invitations
+  POST   /api/invitations               → create (and email the link when mail is on; Phase 6.10)
+  POST   /api/invitations/:id/resend    → new token + email again (invalidates the old link; Phase 6.10)
   DELETE /api/invitations/:id
 
 PROJECTS
@@ -888,6 +900,8 @@ TASKS
 TEAM
   GET    /api/users
   POST   /api/users
+  POST   /api/users/:id/password-reset  → admin emails the user a reset link, or hands back one
+                                          to pass on when mail is off (Phase 6.10)
   GET    /api/projects/:id/members
   POST   /api/projects/:id/members
   DELETE /api/projects/:id/members/:userId
@@ -2417,40 +2431,42 @@ user's password can be reset through an emailed link. Email stays optional, so a
 no mail server behaves as it does today. Users can also change their own password from the Profile
 page, which needs no mail.
 
-- [ ] Mail service: `services/mailService.ts` with one transport-agnostic interface
+- [x] Mail service: `services/mailService.ts` with one transport-agnostic interface
       (`sendInvitation`, `sendPasswordReset`), implemented over SMTP with `nodemailer`. Tests and
       development swap in a recording transport. Mail is sent after the database transaction
       commits, never inside it, and the links it carries are never logged
-- [ ] Mail configuration: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURE`
+- [x] Mail configuration: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURE`
       and `MAIL_FROM` in `config.ts`, `.env.example`, `docker-compose.yml` and
       `docker-compose.prod.yml`. All optional: with `SMTP_HOST` and `MAIL_FROM` unset, mail is
       disabled and the app keeps the copy-the-link behaviour; a half-set configuration stops the
       app at startup with a clear message. Links are built from `PUBLIC_URL`
-- [ ] Emailed invitations: `POST /api/invitations` emails the link to the invitee once the
+- [x] Emailed invitations: `POST /api/invitations` emails the link to the invitee once the
       invitation is stored. The mail says who invited them, the role and when the link expires
       (7 days). The response gains `emailSent` (and `emailError` when it failed); a send failure
       never rolls back the invitation or blocks the admin, who still gets `inviteUrl` to copy
-- [ ] Resend: a Resend action on each pending invitation (Settings → Team) issues a new token,
+- [x] Resend: a Resend action on each pending invitation (Settings → Team) issues a new token,
       invalidates the old link and emails it again; the existing re-invite behaviour (a new
       invitation for the same address replaces the pending one) is kept. The raw token is never
-      stored, so a resend always means a new link
-- [ ] Settings invitation form: shows "Invitation sent to …" when `emailSent` is true and keeps
+      stored, so a resend always means a new link (`POST /api/invitations/:id/resend`; the
+      original expiry is kept, and the mail names the link's real expiry date)
+- [x] Settings invitation form: shows "Invitation sent to …" when `emailSent` is true and keeps
       the copy-link box when it is false or mail is disabled; `InvitationDTO` and the create
-      response are extended in `@powerscape/shared`
-- [ ] Password reset by an admin: a "Send password reset" action on a user in Settings → Team
+      response are extended in `@powerscape/shared` (the create/resend response
+      `InvitationCreatedDTO` carries `emailSent`/`emailError`; the list row itself is unchanged)
+- [x] Password reset by an admin: a "Send password reset" action on a user in Settings → Team
       (`POST /api/users/:id/password-reset`, system admin). It emails the user a reset link. When
       mail is disabled the admin is shown the link to pass on instead, as with invitations
-- [ ] Password reset by the user: a "Forgot password?" link on the login page opens a form for an
+- [x] Password reset by the user: a "Forgot password?" link on the login page opens a form for an
       email address (`POST /api/auth/password-reset`). The answer is always the same
       ("If that address has an account, we've sent a link"), whether or not the account exists,
       and takes the same time, so it never reveals which emails have accounts. Hidden while mail
-      is disabled
-- [ ] Reset link: `/reset/:token` shows a new-password form (`POST /api/auth/password-reset/:token`)
+      is disabled (`mailEnabled` on `GET /api/config` says whether this instance can mail)
+- [x] Reset link: `/reset/:token` shows a new-password form (`POST /api/auth/password-reset/:token`)
       that applies the same password rules as registration (minimum length 12, common-password
       list). The token is random, stored only as a hash, single-use and expires after 1 hour;
       asking for another link invalidates earlier ones. A successful reset deletes all the user's
       sessions, signs them in nowhere and sends them to the login page
-- [ ] Change password from the Profile page: a "Change password" section on `/profile` with fields
+- [x] Change password from the Profile page: a "Change password" section on `/profile` with fields
       for the current password, the new password and a confirmation
       (`POST /api/auth/me/password`, signed-in user). The current password must be typed and
       verified first; a wrong one is refused with "Current password is incorrect" and counts
@@ -2458,17 +2474,17 @@ page, which needs no mail.
       rules and must differ from the current one. On success the user's other sessions are
       deleted and the current one is kept, so they stay signed in on this device. It works with
       mail disabled, and accounts with no password (Phase 8's SSO-only users) don't see it
-- [ ] Reset storage: migration for a `password_resets` table (hashed token, user, expiry, used
+- [x] Reset storage: migration for a `password_resets` table (hashed token, user, expiry, used
       time), cleaned up by the existing expired-session purge. Per the pre-1.0 rule it is folded
       into the fresh 1.0 schema rather than shipped as an upgrade step
-- [ ] Abuse limits: the reset request endpoint is rate-limited per IP and per address (the same
+- [x] Abuse limits: the reset request endpoint is rate-limited per IP and per address (the same
       throttle as login), and a user gets at most one reset mail per few minutes. Accounts with
       no password (Phase 8's SSO-only users) are skipped without any visible difference
-- [ ] Mail content: plain-text and simple HTML bodies, an app-name subject, no tracking, and a
+- [x] Mail content: plain-text and simple HTML bodies, an app-name subject, no tracking, and a
       note that the message can be ignored if it wasn't requested. A deployment guide section
       covers choosing a provider, SPF, DKIM and DMARC for the sender domain, and allowing the
       SMTP host through the network policy
-- [ ] Tests: `backend/tests/mail.test.ts` with a recording transport covers an invitation mailed,
+- [x] Tests: `backend/tests/mail.test.ts` with a recording transport covers an invitation mailed,
       mail disabled, a failed send that still returns the invitation, resend invalidating the old
       token, and a half-set configuration being refused at startup; `auth.test.ts` covers a password
       change (wrong current password refused and throttled, new password rules, same password
@@ -2482,6 +2498,20 @@ page, which needs no mail.
 a signed-in user can change their own password from the Profile page after confirming the
 current one, and a user who forgot their password can reset it from the login page or have an admin
 send them a link; without one, everything still works through copied links.
+
+*Implementation notes (2026-11-12).* `config.ts` exposes `loadMailSettings` / a `MailSettings` type;
+the app's `Config.mail` is null when mail is off, and `loadMailSettings` throws for a half-set
+configuration (only `SMTP_HOST`/`SMTP_PASSWORD`-without-user etc.), which `server.ts` catches and
+refuses to start. `mailService.ts` is transport-agnostic (`MailTransport`); `smtpTransport` uses
+nodemailer, `recordingTransport` and `disabledMailService` stand in for tests and mail-off
+deployments. Reset tokens live in `password_resets` (folded into `001_init.sql`, so a pre-existing
+development database must be rebuilt to pick it up); the expired-session purge clears them. The
+forgot-password mail is sent after the response and an unknown address still spends a bcrypt
+comparison, so the answer's timing is not an oracle. The Profile change-password card is hidden for
+accounts where `UserDTO.hasPassword` is false (SSO-only, Phase 8). The reset request endpoint is
+limited per IP by Fastify (as login) and per address by `ResetMailThrottle`. The invitation
+create/resend endpoint and the admin password-reset endpoint report `emailSent` / `emailError`, and
+the admin reset also returns `resetUrl` for hand-off when mail cannot go out.
 
 ---
 

@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect, useRouter } from "@tanstack/react-router";
 import { ApiError, errorMessage } from "./api/client";
 import { Button } from "./components/shared/ui";
-import { AcceptInvitePage, LoginPage } from "./components/auth/AuthPages";
+import { AcceptInvitePage, ForgotPasswordPage, LoginPage, ResetPasswordPage } from "./components/auth/AuthPages";
 import { AppShell } from "./components/layout/AppShell";
 import { useThemeSync } from "./lib/theme";
 import { meQuery } from "./queries/useAuth";
@@ -39,10 +39,37 @@ const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/login",
+  // `justReset=1` arrives from the reset page: the sign-in card says so, since nothing else
+  // explains why the old password stopped working.
+  validateSearch: (search: Record<string, unknown>): { justReset?: "1" } => (search.justReset === "1" ? { justReset: "1" } : {}),
   beforeLoad: async ({ context }) => {
     if (await context.queryClient.ensureQueryData(meQuery)) throw redirect({ to: "/" });
   },
-  component: LoginPage,
+  component: function Login() {
+    const { justReset } = loginRoute.useSearch();
+    return <LoginPage justReset={justReset === "1"} />;
+  },
+});
+
+/** The "Forgot password?" form; the login page only links here when mail is on. */
+const forgotPasswordRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/forgot-password",
+  beforeLoad: async ({ context }) => {
+    if (await context.queryClient.ensureQueryData(meQuery)) throw redirect({ to: "/" });
+  },
+  component: ForgotPasswordPage,
+});
+
+/** The page a reset link opens. No sign-in redirect: a link lands here from an email, and
+ * redeeming one signs every session out anyway — including a session this browser still holds. */
+const resetPasswordRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/reset/$token",
+  component: function ResetPasswordRoute() {
+    const { token } = resetPasswordRoute.useParams();
+    return <ResetPasswordPage token={token} />;
+  },
 });
 
 const inviteRoute = createRoute({
@@ -138,6 +165,8 @@ const archivedRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
+  forgotPasswordRoute,
+  resetPasswordRoute,
   inviteRoute,
   appRoute.addChildren([
     roadmapRoute.addChildren([timelineRoute, projectRoute, projectTaskRoute]),

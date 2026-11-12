@@ -24,6 +24,14 @@ const app = await buildApp(config, db, {
   level: process.env.LOG_LEVEL ?? "info",
 });
 
+// Say up front whether links will be emailed or handed out to copy (Phase 6.10). Host and sender
+// are configuration, not secrets; the links themselves are never logged.
+if (config.mail) {
+  app.log.info(`Mail enabled: sending via ${config.mail.smtp.host}:${config.mail.smtp.port} from ${config.mail.from}`);
+} else {
+  app.log.info("Mail disabled (set SMTP_HOST and MAIL_FROM to enable): invitations and resets copy links");
+}
+
 // One replica at a time purges expired sessions.
 const purge = () =>
   withJobLock(db, SESSION_PURGE_LOCK, (tx) => purgeExpiredSessions(tx)).catch((err: unknown) =>

@@ -1,19 +1,33 @@
 import type { FastifyInstance } from "fastify";
-import { loginSchema, profileUpdateSchema, registerSchema, resolveNotificationSettings, type InvitationLookupDTO } from "@powerscape/shared";
+import {
+  loginSchema,
+  passwordChangeSchema,
+  passwordResetConfirmSchema,
+  passwordResetRequestSchema,
+  profileUpdateSchema,
+  registerSchema,
+  resolveNotificationSettings,
+  type InvitationLookupDTO,
+} from "@powerscape/shared";
 import type { Config } from "../config.js";
 import { json, nowISO, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, HttpError, notFound, unauthorized } from "../errors.js";
 import { clearSessionCookie, requireUser, setSessionCookie } from "../middleware/auth.js";
 import {
+  consumePasswordReset,
+  createPasswordReset,
   createSession,
   deleteSession,
   findPendingInvitation,
   hashPassword,
+  hashToken,
   isCommonPassword,
   toUserDTO,
   verifyPassword,
   type UserRow,
 } from "../services/authService.js";
+import type { MailService } from "../services/mailService.js";
+import type { ResetMailThrottle } from "../services/resetThrottle.js";
 
 const LOCKOUT_THRESHOLD = 5;
 const LOCKOUT_BASE_MS = 60_000;
@@ -44,7 +58,15 @@ class LoginThrottle {
   }
 }
 
-export function authRoutes(app: FastifyInstance, { config, db }: { config: Config; db: DB }): void {
+const RESET_RATE_LIMIT = { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } };
+
+/** The answer to a reset request, whichever address was named and whether or not it exists. */
+const RESET_ANSWER = { message: "If that address has an account, we've sent a link." };
+
+export function authRoutes(
+  app: FastifyInstance,
+  { config, db, mail, resetThrottle }: { config: Config; db: DB; mail: MailService; resetThrottle: ResetMailThrottle },
+): void {
   const throttle = new LoginThrottle();
 
   app.post(
@@ -128,5 +150,75 @@ export function authRoutes(app: FastifyInstance, { config, db }: { config: Confi
     }
     const [row] = await db<UserRow[]>`SELECT * FROM users WHERE id = ${user.id}`;
     return toUserDTO(row!);
+  });
+
+  /**
+   * "Forgot password?" (§Phase 6.10). The answer is always RESET_ANSWER, whether or not the
+   * address has an account, and every path spends a password comparison, so the reply is neither
+   * an oracle for which emails have accounts nor for how fast the mail server is. Accounts with
+   * no password (SSO-only, Phase 8) are skipped the same invisible way. The per-address window
+   * keeps the mails to one per few minutes whoever asks, and Fastify limits the endpoint per IP
+   * as login is.
+   */
+  app.post("/api/auth/password-reset", RESET_RATE_LIMIT, async (req): Promise<typeof RESET_ANSWER> => {
+    if (!mail.enabled) throw badRequest("This instance does not send emails, so passwords cannot be reset by link");
+    const { email } = passwordResetRequestSchema.parse(req.body);
+    const [user] = await db<UserRow[]>`SELECT * FROM users WHERE email = ${email}`;
+    const live = user && user.is_active && user.password_hash !== null && resetThrottle.waitSeconds(email) === 0;
+    // Spend the comparison whatever the answer — real, or against the dummy hash for an unknown
+    // address (login does the same) — so a timer cannot tell an account from none.
+    await verifyPassword(email, user?.password_hash ?? null, config.bcryptCost);
+    if (live) {
+      const token = await createPasswordReset(db, user!.id);
+      // The window counts from the ask, not the delivery: a second request cannot slip a second
+      // mail in while the first is still on its way.
+      resetThrottle.markSent(email);
+      // Never awaited: its time must not show in the response, and a failed send is nothing the
+      // asker is allowed to learn. A lost link is re-asked after the window.
+      void mail.sendPasswordReset({ to: user!.email, resetUrl: `${config.publicUrl}/reset/${token}` });
+    }
+    return RESET_ANSWER;
+  });
+
+  /** Redeeming a reset link: the new password, then every session of the user is gone. */
+  app.post<{ Params: { token: string } }>("/api/auth/password-reset/:token", RESET_RATE_LIMIT, async (req, reply) => {
+    const { password } = passwordResetConfirmSchema.parse(req.body);
+    if (isCommonPassword(password)) throw badRequest("That password is too common. Choose another.");
+    const userId = await consumePasswordReset(db, req.params.token);
+    if (userId === null) throw notFound("This reset link is invalid or has expired");
+    const passwordHash = await hashPassword(password, config.bcryptCost);
+    await transaction(db, async (tx) => {
+      await tx`UPDATE users SET password_hash = ${passwordHash} WHERE id = ${userId}`;
+      // "signs them in nowhere": old sessions must not outlive the password they were made with.
+      await tx`DELETE FROM sessions WHERE user_id = ${userId}`;
+    });
+    reply.code(204);
+  });
+
+  /**
+   * Changing one's own password from the Profile page (needs no mail). The current password is
+   * verified first, and a wrong one feeds the same per-account lockout as a wrong login, so this
+   * page is not a second door for guessing. Afterwards the user's other sessions are deleted and
+   * this one is kept.
+   */
+  app.post("/api/auth/me/password", async (req, reply) => {
+    const user = requireUser(req);
+    if (!user.password_hash) throw badRequest("This account signs in without a password");
+    throttle.check(user.email);
+    const { currentPassword, newPassword } = passwordChangeSchema.parse(req.body);
+    if (!(await verifyPassword(currentPassword, user.password_hash, config.bcryptCost))) {
+      throttle.fail(user.email);
+      throw badRequest("Current password is incorrect");
+    }
+    if (newPassword === currentPassword) throw badRequest("The new password must be different from the current one");
+    if (isCommonPassword(newPassword)) throw badRequest("That password is too common. Choose another.");
+    const passwordHash = await hashPassword(newPassword, config.bcryptCost);
+    const currentSession = req.sessionToken ? hashToken(req.sessionToken) : "";
+    await transaction(db, async (tx) => {
+      await tx`UPDATE users SET password_hash = ${passwordHash} WHERE id = ${user.id}`;
+      await tx`DELETE FROM sessions WHERE user_id = ${user.id} AND id <> ${currentSession}`;
+    });
+    throttle.succeed(user.email);
+    reply.code(204);
   });
 }

@@ -28,6 +28,14 @@ services:
       - DATABASE_POOL_SIZE=${DATABASE_POOL_SIZE:-10}
       # production by default; a staging deployment sets APP_ENV=staging and the UI says so in red.
       - APP_ENV=${APP_ENV:-production}
+      # Optional mail (Phase 6.10). The provider's SMTP relay (see the README's email section);
+      # unset, invitations and resets stay copy-the-link.
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_SECURE=${SMTP_SECURE:-}
+      - MAIL_FROM=${MAIL_FROM:-}
     deploy:
       resources:
         limits:

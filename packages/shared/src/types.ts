@@ -183,6 +183,8 @@ export interface UserDTO {
   themePreference: ThemePreference;
   /** The colour of the user's profile avatar (see the Profile page); a "#rrggbb" hex. */
   accentColor: string;
+  /** False for accounts that sign in without a password (SSO-only); they cannot change or reset one. */
+  hasPassword: boolean;
   notificationSettings: NotificationSettings;
 }
 
@@ -275,11 +277,25 @@ export interface InvitationCreatedDTO {
   invitation: InvitationDTO;
   /** Shown once to the admin; the token is stored hashed. */
   inviteUrl: string;
+  /** Whether the invitation was emailed. False (with `emailError` on a failure) means mail is off. */
+  emailSent: boolean;
+  /** Why the email failed, when `emailSent` is false and mail is configured. */
+  emailError?: string;
 }
 
 export interface InvitationLookupDTO {
   email: string;
   systemRole: SystemRole;
+}
+
+/**
+ * POST /api/users/:id/password-reset: the outcome of an admin-triggered reset. `resetUrl` is set
+ * only when mail is disabled, so the admin can pass the link on themselves (like an invitation).
+ */
+export interface PasswordResetSendDTO {
+  emailSent: boolean;
+  emailError?: string;
+  resetUrl?: string;
 }
 
 export interface AuditEntryDTO {
@@ -312,6 +328,8 @@ export type AppEnv = "development" | "staging" | "production";
 /** GET /api/config: public instance configuration the frontend needs before (and without) signing in. */
 export interface AppConfigDTO {
   env: AppEnv;
+  /** True when an SMTP server is configured, so invitations and password resets can be emailed. */
+  mailEnabled: boolean;
 }
 
 /** How two sub-task lists are combined when linking tasks that both have sub-tasks. */

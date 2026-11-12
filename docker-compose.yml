@@ -30,6 +30,14 @@ services:
       - PUBLIC_URL=${PUBLIC_URL:-http://localhost:8080}
       - INITIAL_ADMIN_EMAIL=${INITIAL_ADMIN_EMAIL:-}
       - APP_ENV=${APP_ENV:-}
+      # Optional mail (Phase 6.10): set both SMTP_HOST and MAIL_FROM to email invitations and
+      # password resets; with neither, the app keeps handing out links to copy.
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_SECURE=${SMTP_SECURE:-}
+      - MAIL_FROM=${MAIL_FROM:-}
     depends_on:
       postgres:
         condition: service_healthy

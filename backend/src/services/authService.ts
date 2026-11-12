@@ -33,6 +33,7 @@ export function toUserDTO(row: UserRow): UserDTO {
     avatarUrl: row.avatar_url,
     themePreference: row.theme_preference,
     accentColor: row.accent_color,
+    hasPassword: row.password_hash !== null,
     notificationSettings: resolveNotificationSettings(row.notification_settings),
   };
 }
@@ -147,6 +148,54 @@ export async function deleteUserSessions(db: DB, userId: number): Promise<void> 
 
 export async function purgeExpiredSessions(db: DB): Promise<void> {
   await db`DELETE FROM sessions WHERE expires_at <= ${nowISO()}`;
+  await db`DELETE FROM password_resets WHERE expires_at <= ${nowISO()} OR used_at IS NOT NULL`;
+}
+
+// ---- Password resets ----
+
+/** How long a reset link stays open. */
+export const PASSWORD_RESET_TTL_MS = 60 * 60_000;
+
+export interface PasswordResetRow {
+  id: number;
+  token_hash: string;
+  user_id: number;
+  created_at: string;
+  expires_at: string;
+  used_at: string | null;
+}
+
+/**
+ * Opens a reset link for a user and returns its raw token. Any still-open link of theirs is
+ * deleted first, so asking again invalidates the earlier one; the token is kept only as a hash.
+ */
+export async function createPasswordReset(db: DB, userId: number): Promise<string> {
+  const token = newToken();
+  await transaction(db, async (tx) => {
+    await tx`DELETE FROM password_resets WHERE user_id = ${userId} AND used_at IS NULL`;
+    await tx`
+      INSERT INTO password_resets (token_hash, user_id, expires_at)
+      VALUES (${hashToken(token)}, ${userId}, ${new Date(Date.now() + PASSWORD_RESET_TTL_MS).toISOString()})`;
+  });
+  return token;
+}
+
+/**
+ * Redeems a raw reset token: finds an open, unexpired row and marks it used, atomically, so a
+ * token can be spent only once even if two requests race. Returns the user id, or null if the
+ * token is unknown, already used or expired.
+ */
+export async function consumePasswordReset(db: DB, token: string): Promise<number | null> {
+  const id = hashToken(token);
+  return transaction(db, async (tx) => {
+    const [row] = await tx<PasswordResetRow[]>`
+      SELECT * FROM password_resets
+      WHERE token_hash = ${id} AND used_at IS NULL AND expires_at > ${nowISO()}
+      FOR UPDATE`;
+    if (!row) return null;
+    await tx`UPDATE password_resets SET used_at = ${nowISO()} WHERE id = ${row.id}`;
+    return row.user_id;
+  });
 }
 
 // ---- Invitations ----

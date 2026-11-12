@@ -127,7 +127,8 @@ be healthy. The app listens on port 8080. Look for the first-admin sign-up link 
   app name in the header, so a staging deployment is never mistaken for the real thing. The same
   image serves both: only the variable differs.
 - The app keeps no state of its own, so it can run as several replicas behind a load balancer
-  and be updated with rolling updates. The reminder job and the expired-session purge run on one
+  and be updated with rolling updates. The reminder job and the expired-session purge (which also
+  clears used and expired password-reset links) run on one
   instance at a time (a Postgres advisory lock). Login rate limits are counted per instance.
 - Back up the database with `pg_dump`, or use your provider's managed backups:
 
@@ -140,3 +141,34 @@ be healthy. The app listens on port 8080. Look for the first-admin sign-up link 
   used for invitation links and cross-origin request checks. Sessions use `Secure` cookies
   when it starts with `https://`.
 - Behind a reverse proxy, set `TRUST_PROXY=1` so rate limiting sees client IPs.
+
+### Email (invitations and password resets)
+
+Email is optional. With neither `SMTP_HOST` nor `MAIL_FROM` set the app sends nothing:
+invitations are handed to you as a link to copy, and password resets only work through a link
+an admin passes on. Setting exactly one of the two stops the app at startup, naming the other.
+
+```bash
+SMTP_HOST=smtp.sendgrid.net SMTP_PORT=587 SMTP_USER=apikey SMTP_PASSWORD=<key> \
+MAIL_FROM="Powerscape <powerscape@example.com>" docker compose up -d
+```
+
+- **Choose a provider** — any SMTP relay works (SES, Postmark, SendGrid, Mailgun, or your own
+  mail server). Set `SMTP_SECURE=1` for an implicit-TLS connection (usually port 465); leave it
+  unset for STARTTLS (usually 587), which nodemailer uses whenever the server offers it.
+  `SMTP_USER`/`SMTP_PASSWORD` are only needed when the relay asks for auth; a password without a
+  user is refused at startup, as half a configuration.
+- **Emailed links come from `PUBLIC_URL`**, so set it to the address users actually visit before
+  turning mail on; nobody should receive a link to `localhost`.
+- **Authenticate the sender domain**: publish **SPF** (include the provider's sending servers),
+  enable **DKIM** signing (the provider gives you the keys to publish), and set a **DMARC** record
+  (`_dmarc.example.com`, e.g. `v=DMARC1; p=none; rua=mailto:dmarc@example.com` to start). Use the
+  MAIL_FROM domain itself — sending `example.com` mail from a `sendgrid.net` address lands in
+  spam. The provider's own onboarding wizard walks through the three DNS entries.
+- **Let SMTP out**: the container must reach the relay, usually port 587 or 465 outbound. A
+  provider network policy or firewall that blocks outbound 25/587/465 silently turns every send
+  into a failed `emailError` on the admin's screen, so allow the relay host through before
+  expecting mail. Providers commonly block port 25; prefer 587/465.
+- **Troubleshooting**: a failed send never rolls back the invitation or the reset — the admin's
+  screen shows *why* and still gives the link to pass on. The links themselves are never written
+  to the logs.

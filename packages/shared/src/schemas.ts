@@ -38,6 +38,20 @@ export const registerSchema = z.object({
   password,
 });
 
+/** The email address typed into the login page's "Forgot password?" form. */
+export const passwordResetRequestSchema = z.object({ email });
+
+/** A new password reached through a reset link's token. Same rules as registration. */
+export const passwordResetConfirmSchema = z.object({
+  password,
+});
+
+/** A signed-in user changing their own password: the current one, verified first, plus the new one. */
+export const passwordChangeSchema = z.object({
+  currentPassword: z.string().min(1).max(200),
+  newPassword: password,
+});
+
 /**
  * A user's notification settings (Settings > Notifications). Every key has a default, so a
  * stored object can be empty or partial; `notificationSettingsPatchSchema` is what a change may carry.
@@ -153,6 +167,9 @@ export const memberAddSchema = z
 
 export type LoginInput = z.input<typeof loginSchema>;
 export type RegisterInput = z.input<typeof registerSchema>;
+export type PasswordResetRequestInput = z.input<typeof passwordResetRequestSchema>;
+export type PasswordResetConfirmInput = z.input<typeof passwordResetConfirmSchema>;
+export type PasswordChangeInput = z.input<typeof passwordChangeSchema>;
 export type InvitationCreateInput = z.input<typeof invitationCreateSchema>;
 export type ProfileUpdateInput = z.input<typeof profileUpdateSchema>;
 export type UserUpdateInput = z.input<typeof userUpdateSchema>;

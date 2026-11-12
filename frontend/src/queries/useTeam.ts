@@ -33,3 +33,17 @@ export function useRevokeInvitation() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["invitations"] }),
   });
 }
+
+/** Resend an invitation: the server issues a new token (killing the old link) and mails it again. */
+export function useResendInvitation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => endpoints.resendInvitation(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["invitations"] }),
+  });
+}
+
+/** Admin: hand a user a reset link — emailed, or returned to copy when mail is off. */
+export function useSendPasswordReset() {
+  return useMutation({ mutationFn: (id: number) => endpoints.sendPasswordReset(id) });
+}

@@ -1,0 +1,194 @@
+import { createTransport } from "nodemailer";
+import type { SystemRole } from "@powerscape/shared";
+import type { Config, MailSettings } from "../config.js";
+
+/** One finished message, addressed and ready for a transport. */
+export interface OutgoingMail {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}
+
+/** How a message leaves this process: an SMTP relay, or the recording transport used by tests. */
+export interface MailTransport {
+  send(mail: OutgoingMail): Promise<void>;
+}
+
+/** What a send produced: did the message leave, and if not, the failure to show the admin. */
+export interface SendOutcome {
+  sent: boolean;
+  error?: string;
+}
+
+export interface InvitationMail {
+  to: string;
+  /** The full sign-up link; it is put in the message but never logged. */
+  inviteUrl: string;
+  /** Who sent the invitation; null for the bootstrap, which nobody invited. */
+  invitedBy: string | null;
+  systemRole: SystemRole;
+  /** ISO timestamp; the mail says the date the link expires on. */
+  expiresAt: string;
+}
+
+export interface PasswordResetMail {
+  to: string;
+  /** The full reset link; it is put in the message but never logged. */
+  resetUrl: string;
+}
+
+/**
+ * Outbound mail for invitations and password resets (§Phase 6.10). One transport-agnostic
+ * interface over SMTP (nodemailer); tests and development swap in a recording transport. Every
+ * method is safe to call on a disabled service — it does nothing and reports `sent: false` — so
+ * routes do not branch on the configuration: they always attempt the send, and fall back to
+ * showing the link when it did not go out. A failed send never throws: the caller keeps its
+ * already-committed row and only tells the admin the email did not leave. Links are put in the
+ * message bodies and never logged.
+ */
+export interface MailService {
+  /** True when SMTP_HOST and MAIL_FROM are configured, so sending is attempted at all. */
+  readonly enabled: boolean;
+  sendInvitation(mail: InvitationMail): Promise<SendOutcome>;
+  sendPasswordReset(mail: PasswordResetMail): Promise<SendOutcome>;
+}
+
+const APP_NAME = "Powerscape";
+
+/** The one HTML wrapper both mails share: plain enough for every client, no tracking of any kind. */
+function htmlBody(paragraphs: string[], action: { label: string; url: string }): string {
+  const url = escapeHtml(action.url);
+  return `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:16px;line-height:1.5">
+${paragraphs.map((p) => `<p>${p}</p>`).join("\n")}
+<p><a href="${url}" style="display:inline-block;padding:10px 16px;background:#6366f1;color:#fff;text-decoration:none;border-radius:8px">${action.label}</a></p>
+<p style="font-size:12px">Or copy this link into your browser:<br><span style="font-family:monospace;word-break:break-all">${url}</span></p>
+<p style="font-size:12px;color:#666">If you didn't ask for this, you can ignore this message.</p>
+</div>`;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/** The expiry date as it reads in a sentence, e.g. "19 November 2026" (UTC, month names spelled). */
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+function expiresOn(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
+function invitationBodies(mail: InvitationMail): { subject: string; text: string; html: string } {
+  const who = mail.invitedBy ? `${escapeHtml(mail.invitedBy)} has invited you` : `You've been invited`;
+  const subject = `${APP_NAME} — you're invited`;
+  const text = [
+    mail.invitedBy ? `${mail.invitedBy} has invited you to ${APP_NAME}.` : `You've been invited to ${APP_NAME}.`,
+    `Your account will be an ${mail.systemRole}.`,
+    `Accept the invitation: ${mail.inviteUrl}`,
+    `The link expires on ${expiresOn(mail.expiresAt)}.`,
+    "If you weren't expecting this, you can ignore it.",
+  ].join("\n\n");
+  const html = htmlBody(
+    [
+      `${who} to <strong>${APP_NAME}</strong>.`,
+      `Your account will be <strong>${mail.systemRole}</strong>.`,
+      `The link expires on ${expiresOn(mail.expiresAt)}.`,
+    ],
+    { label: "Accept the invitation", url: mail.inviteUrl },
+  );
+  return { subject, text, html };
+}
+
+function resetBodies(mail: PasswordResetMail): { subject: string; text: string; html: string } {
+  const subject = `${APP_NAME} — reset your password`;
+  const text = [
+    `Someone has asked to reset the ${APP_NAME} password for ${mail.to}.`,
+    `Choose a new password: ${mail.resetUrl}`,
+    "The link works once and expires in one hour.",
+    "If you didn't ask for a password reset, you can ignore this message.",
+  ].join("\n\n");
+  const html = htmlBody(
+    [
+      `Someone has asked to reset the <strong>${APP_NAME}</strong> password for ${escapeHtml(mail.to)}.`,
+      "The link works once and expires in one hour.",
+    ],
+    { label: "Choose a new password", url: mail.resetUrl },
+  );
+  return { subject, text, html };
+}
+
+/** The nodemailer relay the server uses in every real deployment. */
+function smtpTransport(settings: MailSettings): MailTransport {
+  const relay = createTransport({
+    host: settings.smtp.host,
+    port: settings.smtp.port,
+    secure: settings.smtp.secure,
+    ...(settings.smtp.user ? { auth: { user: settings.smtp.user, pass: settings.smtp.password ?? "" } } : {}),
+  });
+  return {
+    send: (mail) =>
+      relay
+        .sendMail({ from: settings.from, ...mail })
+        .then(() => undefined),
+  };
+}
+
+/** The shared body of both services: which transport (if any) sends, and how failures are reported. */
+function mailServiceFrom(enabled: boolean, transport: MailTransport | null): MailService {
+  const send = async (build: { subject: string; text: string; html: string }, to: string): Promise<SendOutcome> => {
+    if (!enabled || !transport) return { sent: false };
+    try {
+      await transport.send({ to, ...build });
+      return { sent: true };
+    } catch (err) {
+      // The failure message reaches the admin's screen; keep it short, and never the message
+      // itself, so a link can't slip into a log or the UI through an error.
+      const reason = err instanceof Error ? err.message : String(err);
+      return { sent: false, error: reason.slice(0, 300) };
+    }
+  };
+  return {
+    enabled,
+    sendInvitation: (mail) => send(invitationBodies(mail), mail.to),
+    sendPasswordReset: (mail) => send(resetBodies(mail), mail.to),
+  };
+}
+
+/** A service that never sends: mail is off, and every caller falls back to showing its link. */
+export function disabledMailService(): MailService {
+  return mailServiceFrom(false, null);
+}
+
+/**
+ * The app's mail service, from its configuration. A `transport` overrides the SMTP relay — tests
+ * pass a recording one — but an unconfigured instance is disabled whatever it is given, because
+ * the flag on the service is what says whether links are emailed or copied.
+ */
+export function createMailService(config: Pick<Config, "mail">, transport?: MailTransport): MailService {
+  if (!config.mail) return disabledMailService();
+  return mailServiceFrom(true, transport ?? smtpTransport(config.mail));
+}
+
+/** A transport that keeps every message instead of sending it: what tests and development use. */
+export interface RecordingMailTransport extends MailTransport {
+  readonly sent: OutgoingMail[];
+  /** Set to make every send fail, to exercise a send that does not go out. */
+  failNext: boolean;
+}
+
+export function recordingTransport(): RecordingMailTransport {
+  const sent: OutgoingMail[] = [];
+  const transport: RecordingMailTransport = {
+    sent,
+    failNext: false,
+    send: async (mail) => {
+      if (transport.failNext) {
+        transport.failNext = false;
+        throw new Error("the mail server refused the message");
+      }
+      sent.push(mail);
+    },
+  };
+  return transport;
+}

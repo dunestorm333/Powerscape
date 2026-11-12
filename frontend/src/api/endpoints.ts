@@ -19,6 +19,10 @@ import type {
   MoveResultDTO,
   NotificationDTO,
   NotificationListDTO,
+  PasswordChangeInput,
+  PasswordResetConfirmInput,
+  PasswordResetRequestInput,
+  PasswordResetSendDTO,
   PhaseCreateInput,
   PhaseDependencyDTO,
   PhaseDateChange,
@@ -136,13 +140,24 @@ export const endpoints = {
   logout: () => api<void>("/api/auth/logout", { method: "POST" }),
   lookupInvitation: (token: string) => api<InvitationLookupDTO>(`/api/auth/invitations/${encodeURIComponent(token)}`),
   register: (body: RegisterInput) => api<UserDTO>("/api/auth/local/register", { method: "POST", body }),
+  /** "Forgot password?": the answer is the same whichever address was named. */
+  requestPasswordReset: (body: PasswordResetRequestInput) => api<{ message: string }>("/api/auth/password-reset", { method: "POST", body }),
+  /** Redeem a reset link's token with a new password. */
+  resetPassword: (token: string, body: PasswordResetConfirmInput) =>
+    api<void>(`/api/auth/password-reset/${encodeURIComponent(token)}`, { method: "POST", body }),
+  /** Change one's own password from the Profile page; stays signed in on this device. */
+  changePassword: (body: PasswordChangeInput) => api<void>("/api/auth/me/password", { method: "POST", body }),
 
   // Team
   users: () => api<UserDTO[]>("/api/users"),
   updateUser: (id: number, body: UserUpdateInput) => api<UserDTO>(`/api/users/${id}`, { method: "PATCH", body }),
+  /** Admin: email the user a reset link, or hand back one to pass on when mail is off. */
+  sendPasswordReset: (id: number) => api<PasswordResetSendDTO>(`/api/users/${id}/password-reset`, { method: "POST" }),
   invitations: () => api<InvitationDTO[]>("/api/invitations"),
   createInvitation: (body: InvitationCreateInput) =>
     api<InvitationCreatedDTO>("/api/invitations", { method: "POST", body }),
+  /** Admin: new token for a pending invitation (the old link dies), emailed again. */
+  resendInvitation: (id: number) => api<InvitationCreatedDTO>(`/api/invitations/${id}/resend`, { method: "POST" }),
   revokeInvitation: (id: number) => api<void>(`/api/invitations/${id}`, { method: "DELETE" }),
 
   // Projects

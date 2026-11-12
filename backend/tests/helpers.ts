@@ -6,6 +6,7 @@ import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import type { Sql } from "../src/db/postgres.js";
 import { bootstrapAdminInvitation } from "../src/services/authService.js";
+import { createMailService, recordingTransport, type RecordingMailTransport } from "../src/services/mailService.js";
 import { freshDatabase } from "./db.js";
 
 export const PASSWORD = "correct horse battery staple";
@@ -15,37 +16,70 @@ export interface TestContext {
   db: Sql;
   /** Session cookie for the bootstrap admin. */
   admin: string;
+  /** The mail the app "sent": every message stays here instead of leaving the process. */
+  mail: RecordingMailTransport;
 }
 
-/** An app on an empty database (shared by the file's tests, emptied before each). */
-export async function setup(): Promise<TestContext> {
-  const db = await freshDatabase();
-  const app = await testApp(db);
-  const token = (await bootstrapAdminInvitation(db, "admin@example.com"))!;
-  const res = await app.inject({
-    method: "POST",
-    url: "/api/auth/local/register",
-    payload: { token, displayName: "Ada Admin", password: PASSWORD },
-  });
-  return { app, db, admin: sessionCookie(res.headers["set-cookie"]) };
+/** The fake mail settings a test app runs with: enabled (so sends are attempted) and inert. */
+export const TEST_MAIL_SETTINGS = {
+  smtp: { host: "mail.test", port: 25, user: null, password: null, secure: false },
+  from: "Powerscape <powerscape@mail.test>",
+};
+
+export interface TestApp {
+  app: FastifyInstance;
+  /** The messages the app "sent"; empty forever on a mail-disabled app. */
+  mail: RecordingMailTransport;
 }
 
-/** An app on `db`, configured for tests. */
-export function testApp(db: Sql): Promise<FastifyInstance> {
+/** An app on `db`, configured for tests. Mail records instead of sending; pass `mail: null` for a
+ *  mail-disabled instance, which is how deployments without an SMTP server run. */
+export async function testApp(db: Sql, opts: { mail?: null } = {}): Promise<TestApp> {
+  const transport = recordingTransport();
   const config = {
     ...loadConfig({ NODE_ENV: "test" }),
     bcryptCost: 4,
     publicUrl: "http://localhost:8080",
     // Uploaded images go to a throwaway directory the test run leaves behind.
     storageDir: mkdtempSync(join(tmpdir(), "powerscape-images-")),
+    mail: opts.mail === null ? null : TEST_MAIL_SETTINGS,
   };
-  return buildApp(config, db);
+  // A mail-disabled config builds a disabled service whatever transport it is handed.
+  const app = await buildApp(config, db, false, { mail: createMailService(config, transport) });
+  return { app, mail: transport };
+}
+
+/** The first admin on an empty app: bootstraps the invitation and signs the admin up. */
+export async function bootstrap(test: TestApp, db: Sql): Promise<TestContext> {
+  const token = (await bootstrapAdminInvitation(db, "admin@example.com"))!;
+  const res = await test.app.inject({
+    method: "POST",
+    url: "/api/auth/local/register",
+    payload: { token, displayName: "Ada Admin", password: PASSWORD },
+  });
+  return { app: test.app, db, admin: sessionCookie(res.headers["set-cookie"]), mail: test.mail };
+}
+
+/** An app on an empty database (shared by the file's tests, emptied before each). */
+export async function setup(): Promise<TestContext> {
+  const db = await freshDatabase();
+  return bootstrap(await testApp(db), db);
 }
 
 export function sessionCookie(header: string | string[] | undefined): string {
   const value = [header ?? []].flat().find((c) => c.startsWith("ps_session="));
   if (!value) throw new Error("No session cookie set");
   return value.split(";")[0]!;
+}
+
+/**
+ * Wait until at least `count` mails have landed in the recording transport. The reset-request
+ * endpoint sends after responding (so the answer's timing says nothing about the address), so
+ * tests that read a just-asked-for mail must give the send a moment.
+ */
+export async function waitForMails(mail: RecordingMailTransport, count: number): Promise<void> {
+  for (let i = 0; i < 200 && mail.sent.length < count; i++) await new Promise((r) => setTimeout(r, 5));
+  if (mail.sent.length < count) throw new Error(`Only ${mail.sent.length} mails were sent, expected ${count}`);
 }
 
 /** Inject as a signed-in user. */

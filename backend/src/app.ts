@@ -23,6 +23,8 @@ import { projectRoutes } from "./routes/projects.js";
 import { subscriberRoutes } from "./routes/subscribers.js";
 import { tagRoutes } from "./routes/tags.js";
 import { teamRoutes } from "./routes/team.js";
+import { createMailService, type MailService } from "./services/mailService.js";
+import { ResetMailThrottle } from "./services/resetThrottle.js";
 import { setWorkspaceTimezone } from "./services/workspaceTime.js";
 
 declare module "fastify" {
@@ -38,9 +40,15 @@ export async function buildApp(
   config: Config,
   db: Sql,
   logger: FastifyServerOptions["logger"] = false,
+  /** A `mail` override is how tests and development swap in the recording transport. */
+  deps: { mail?: MailService } = {},
 ): Promise<FastifyInstance> {
   setWorkspaceTimezone(config.workspaceTimezone);
   const app = Fastify({ logger, trustProxy: process.env.TRUST_PROXY === "1" });
+  const mail = deps.mail ?? createMailService(config);
+  // Shared between the user-facing reset request and the admin's "Send password reset", so one
+  // address is mailed at most once per window whoever asks.
+  const resetThrottle = new ResetMailThrottle();
 
   // Background jobs register their stop functions here (hooks can't be added once the app is
   // ready); they run when the server closes, before the caller closes the database.
@@ -89,12 +97,13 @@ export async function buildApp(
   });
 
   // Public: the frontend reads the environment before (and without) signing in, and shows it in
-  // the header while the instance isn't production.
-  app.get("/api/config", async () => ({ env: config.appEnv }) satisfies AppConfigDTO);
+  // the header while the instance isn't production. `mailEnabled` says whether links are emailed
+  // or copied by hand, which decides if "Forgot password?" exists at all.
+  app.get("/api/config", async () => ({ env: config.appEnv, mailEnabled: mail.enabled }) satisfies AppConfigDTO);
 
-  authRoutes(app, { config, db });
+  authRoutes(app, { config, db, mail, resetThrottle });
   imageRoutes(app, { config, db });
-  teamRoutes(app, { config, db });
+  teamRoutes(app, { config, db, mail, resetThrottle });
   projectRoutes(app, { db });
   phaseRoutes(app, { db });
   subscriberRoutes(app, { db });

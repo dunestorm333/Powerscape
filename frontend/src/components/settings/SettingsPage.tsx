@@ -1,11 +1,21 @@
 import { NOTIFICATION_HOUR_CHOICES, type NotificationSettings, type SystemRole, type ThemePreference } from "@powerscape/shared";
-import { Check, Copy, MailPlus, Monitor, Moon, Sun, Trash2 } from "lucide-react";
+import { Check, Copy, MailPlus, Monitor, Moon, RotateCw, Send, Sun, Trash2 } from "lucide-react";
 import { motion } from "motion/react";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { barSpring } from "../../lib/animations";
+import { invitationSendView, passwordResetSendView, type MailSendView } from "../../lib/mailForms";
+import { useMailEnabled } from "../../queries/useAppConfig";
 import { useMe, useUpdateProfile } from "../../queries/useAuth";
-import { useCreateInvitation, useInvitations, useRevokeInvitation, useUpdateUser, useUsers } from "../../queries/useTeam";
+import {
+  useCreateInvitation,
+  useInvitations,
+  useResendInvitation,
+  useRevokeInvitation,
+  useSendPasswordReset,
+  useUpdateUser,
+  useUsers,
+} from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { filterTags } from "../../lib/tags";
 import { useCreateTag, useDeleteTag, useTags, useUpdateTag } from "../../queries/useTags";
@@ -173,14 +183,41 @@ function NotificationsSection() {
   );
 }
 
+/** One read-only link with a Copy button: how a mail that could not be sent reaches its person. */
+function LinkCopyBox({ label, url }: { label: string; url: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="rounded-lg border border-indigo-900 bg-indigo-950/40 p-3">
+      <p className="mb-2 text-indigo-200">{label}</p>
+      <div className="flex gap-2">
+        <input readOnly className="input font-mono text-xs" value={url} onFocus={(e) => e.target.select()} />
+        <Button
+          onClick={() => {
+            void navigator.clipboard.writeText(url).then(() => setCopied(true));
+          }}
+        >
+          {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? "Copied" : "Copy"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function InvitationsSection() {
   const { data: invitations = [] } = useInvitations(true);
   const create = useCreateInvitation();
+  const resend = useResendInvitation();
   const revoke = useRevokeInvitation();
+  const mailEnabled = useMailEnabled();
+  const toast = useUiStore((s) => s.toast);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<SystemRole>("member");
-  const [link, setLink] = useState<{ email: string; url: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [sent, setSent] = useState<{ view: MailSendView; url: string } | null>(null);
+  const [resendingId, setResendingId] = useState<number | null>(null);
+
+  function show(result: { invitation: { email: string }; inviteUrl: string; emailSent: boolean; emailError?: string }) {
+    setSent({ view: invitationSendView(result), url: result.inviteUrl });
+  }
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -188,19 +225,37 @@ function InvitationsSection() {
       { email, systemRole: role },
       {
         onSuccess: (result) => {
-          setLink({ email: result.invitation.email, url: result.inviteUrl });
-          setCopied(false);
+          show(result);
           setEmail("");
         },
       },
     );
   }
 
+  function resendOne(id: number, emailOf: string) {
+    setResendingId(id);
+    resend.mutate(id, {
+      onSuccess: (result) => {
+        setResendingId(null);
+        if (result.emailSent) toast({ message: `Invitation sent to ${emailOf}.` });
+        else show(result);
+      },
+      onError: (err) => {
+        setResendingId(null);
+        toast({ message: errorMessage(err), tone: "error" });
+      },
+    });
+  }
+
   return (
     <section className="card space-y-4">
       <div>
         <h2 className="font-semibold">Invite people</h2>
-        <p className="text-xs text-zinc-500">Invitation links are valid for 7 days. Send the link to the person yourself.</p>
+        <p className="text-xs text-zinc-500">
+          {mailEnabled
+            ? "Invitations are emailed to the address. Links are valid for 7 days."
+            : "Invitation links are valid for 7 days. This instance sends no email, so send the link to the person yourself."}
+        </p>
       </div>
       <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
         <div className="min-w-56 flex-1">
@@ -215,25 +270,19 @@ function InvitationsSection() {
           </select>
         </Field>
         <Button type="submit" variant="primary" className="py-2" disabled={create.isPending}>
-          <MailPlus size={14} /> Create invitation
+          <MailPlus size={14} /> {mailEnabled ? "Email invitation" : "Create invitation"}
         </Button>
       </form>
       <ErrorText error={create.error} />
-      {link && (
-        <div className="rounded-lg border border-indigo-900 bg-indigo-950/40 p-3">
-          <p className="mb-2 text-indigo-200">Invitation link for {link.email} (shown once):</p>
-          <div className="flex gap-2">
-            <input readOnly className="input font-mono text-xs" value={link.url} onFocus={(e) => e.target.select()} />
-            <Button
-              onClick={() => {
-                void navigator.clipboard.writeText(link.url).then(() => setCopied(true));
-              }}
-            >
-              {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? "Copied" : "Copy"}
-            </Button>
+      {sent &&
+        (sent.view.kind === "sent" ? (
+          <p className="rounded-lg border border-emerald-900 bg-emerald-950/40 px-3 py-2 text-sm text-emerald-200">{sent.view.message}</p>
+        ) : (
+          <div className="space-y-2">
+            <p className="text-sm text-amber-200">{sent.view.message}</p>
+            <LinkCopyBox label="Invitation link (shown once):" url={sent.url} />
           </div>
-        </div>
-      )}
+        ))}
       {invitations.length > 0 && (
         <div>
           <h3 className="label">Pending</h3>
@@ -244,9 +293,22 @@ function InvitationsSection() {
                   {inv.email} <Badge>{inv.systemRole}</Badge>
                   <span className="ml-2 text-xs text-zinc-500">expires {formatDate(inv.expiresAt.slice(0, 10))}</span>
                 </span>
-                <Button variant="ghost" aria-label={`Revoke invitation for ${inv.email}`} onClick={() => revoke.mutate(inv.id)}>
-                  <Trash2 size={14} />
-                </Button>
+                <div className="flex items-center gap-1">
+                  {mailEnabled && (
+                    <Button
+                      variant="ghost"
+                      disabled={resendingId === inv.id}
+                      aria-label={`Resend the invitation to ${inv.email}`}
+                      title="Issue a new link and email it again"
+                      onClick={() => resendOne(inv.id, inv.email)}
+                    >
+                      <RotateCw size={14} />
+                    </Button>
+                  )}
+                  <Button variant="ghost" aria-label={`Revoke invitation for ${inv.email}`} onClick={() => revoke.mutate(inv.id)}>
+                    <Trash2 size={14} />
+                  </Button>
+                </div>
               </li>
             ))}
           </ul>
@@ -260,8 +322,31 @@ function UsersSection() {
   const me = useMe();
   const { data: users = [] } = useUsers();
   const update = useUpdateUser();
+  const sendReset = useSendPasswordReset();
+  const mailEnabled = useMailEnabled();
   const toast = useUiStore((s) => s.toast);
   const onError = (err: unknown) => toast({ message: errorMessage(err), tone: "error" });
+  const [resetLink, setResetLink] = useState<{ email: string; url: string; notice: string } | null>(null);
+  const [resettingId, setResettingId] = useState<number | null>(null);
+
+  function sendPasswordReset(id: number, emailOf: string) {
+    setResettingId(id);
+    sendReset.mutate(id, {
+      onSuccess: (result) => {
+        setResettingId(null);
+        const view = passwordResetSendView(result, emailOf);
+        if (view.kind === "sent") toast({ message: view.message });
+        // The hand-over link exists only when mail is off or the send failed; the token was
+        // shown once, so it is kept here for the admin to copy.
+        else if (result.resetUrl) setResetLink({ email: emailOf, url: result.resetUrl, notice: view.message });
+        else toast({ message: view.message, tone: "error" });
+      },
+      onError: (err) => {
+        setResettingId(null);
+        onError(err);
+      },
+    });
+  }
 
   return (
     <section className="card space-y-3">
@@ -279,6 +364,14 @@ function UsersSection() {
               <Badge tone="indigo">You</Badge>
             ) : (
               <div className="flex items-center gap-2">
+                <Button
+                  variant="ghost"
+                  disabled={resettingId === u.id}
+                  title={mailEnabled ? "Email this person a link to choose a new password" : "No email here: you get the link to hand over"}
+                  onClick={() => sendPasswordReset(u.id, u.email)}
+                >
+                  <Send size={14} /> Reset password
+                </Button>
                 <select
                   aria-label={`Role for ${u.displayName}`}
                   className="input w-auto py-1 text-xs"
@@ -296,6 +389,14 @@ function UsersSection() {
           </li>
         ))}
       </ul>
+      {resetLink && (
+        <div className="space-y-2">
+          <p className="text-sm text-amber-200">
+            {resetLink.notice} <span className="text-zinc-400">For {resetLink.email}:</span>
+          </p>
+          <LinkCopyBox label="Password reset link (shown once, works for one hour):" url={resetLink.url} />
+        </div>
+      )}
     </section>
   );
 }

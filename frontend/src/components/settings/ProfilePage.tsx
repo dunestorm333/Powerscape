@@ -1,12 +1,12 @@
-import { useCallback, useEffect, type CSSProperties } from "react";
-import { DEFAULT_ACCENT_COLOR } from "@powerscape/shared";
+import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import { DEFAULT_ACCENT_COLOR, PASSWORD_MIN_LENGTH } from "@powerscape/shared";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { errorMessage } from "../../api/client";
-import { useMe, useUpdateProfile } from "../../queries/useAuth";
+import { useChangePassword, useMe, useUpdateProfile } from "../../queries/useAuth";
 import { useUiStore } from "../../stores/uiStore";
 import { SwatchPicker } from "../tags/TagPicker";
-import { Button } from "../shared/ui";
+import { Button, ErrorText, Field } from "../shared/ui";
 
 /**
  * The personal settings page (§ Profile, PROJECT_PLAN.md Phase 6.9), opened by clicking the user's
@@ -83,6 +83,86 @@ export function ProfilePage() {
           </div>
         </div>
       </section>
+      {me.hasPassword && <ChangePasswordSection />}
     </div>
+  );
+}
+
+/**
+ * Change one's own password (§Phase 6.10). The current password is verified first, and a wrong one
+ * counts towards the same lockout as a wrong sign-in; the new one follows the registration rules.
+ * On success this device stays signed in and every other one is signed out. Not shown to accounts
+ * that sign in without a password (SSO-only, Phase 8).
+ */
+function ChangePasswordSection() {
+  const change = useChangePassword();
+  const toast = useUiStore((s) => s.toast);
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const mismatch = confirm.length > 0 && confirm !== next;
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (mismatch) return;
+    change.mutate(
+      { currentPassword: current, newPassword: next },
+      {
+        onSuccess: () => {
+          setCurrent("");
+          setNext("");
+          setConfirm("");
+          toast({ message: "Password changed. Your other devices were signed out." });
+        },
+      },
+    );
+  }
+
+  return (
+    <section className="card space-y-4">
+      <div>
+        <h2 className="font-semibold">Change password</h2>
+        <p className="text-xs text-zinc-500">Confirm your current password, then choose a new one. This device stays signed in.</p>
+      </div>
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="Current password">
+          <input
+            type="password"
+            className="input"
+            autoComplete="current-password"
+            required
+            value={current}
+            onChange={(e) => setCurrent(e.target.value)}
+          />
+        </Field>
+        <Field label="New password" hint={`At least ${PASSWORD_MIN_LENGTH} characters.`}>
+          <input
+            type="password"
+            className="input"
+            autoComplete="new-password"
+            required
+            minLength={PASSWORD_MIN_LENGTH}
+            value={next}
+            onChange={(e) => setNext(e.target.value)}
+          />
+        </Field>
+        <Field label="Confirm new password">
+          <input
+            type="password"
+            className="input"
+            autoComplete="new-password"
+            required
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            aria-invalid={mismatch}
+          />
+        </Field>
+        {mismatch && <p className="text-xs text-rose-300">Passwords don't match.</p>}
+        <ErrorText error={change.error} />
+        <Button type="submit" variant="primary" disabled={change.isPending || mismatch || !current || !next}>
+          {change.isPending ? "Changing…" : "Change password"}
+        </Button>
+      </form>
+    </section>
   );
 }

@@ -13,3 +13,11 @@ export const appConfigQuery = queryOptions({
 export function useAppEnv(): AppEnv | undefined {
   return useQuery(appConfigQuery).data?.env;
 }
+
+/**
+ * Whether this instance can email anyone (SMTP_HOST and MAIL_FROM set). It decides whether
+ * "Forgot password?" exists and whether invitation forms talk about sending or copying.
+ */
+export function useMailEnabled(): boolean {
+  return useQuery(appConfigQuery).data?.mailEnabled ?? false;
+}

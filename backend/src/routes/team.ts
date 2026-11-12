@@ -1,10 +1,28 @@
 import type { FastifyInstance } from "fastify";
-import { invitationCreateSchema, userUpdateSchema, type InvitationDTO, type UserDTO } from "@powerscape/shared";
+import {
+  invitationCreateSchema,
+  userUpdateSchema,
+  type InvitationCreatedDTO,
+  type InvitationDTO,
+  type PasswordResetSendDTO,
+  type UserDTO,
+} from "@powerscape/shared";
 import type { Config } from "../config.js";
 import { nowISO, single, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, notFound } from "../errors.js";
 import { requireAdmin, requireUser } from "../middleware/auth.js";
-import { createInvitation, deleteUserSessions, toUserDTO, type InvitationRow, type UserRow } from "../services/authService.js";
+import {
+  createInvitation,
+  createPasswordReset,
+  deleteUserSessions,
+  hashToken,
+  newToken,
+  toUserDTO,
+  type InvitationRow,
+  type UserRow,
+} from "../services/authService.js";
+import type { MailService } from "../services/mailService.js";
+import type { ResetMailThrottle } from "../services/resetThrottle.js";
 
 function toInvitationDTO(row: InvitationRow): InvitationDTO {
   return {
@@ -17,7 +35,20 @@ function toInvitationDTO(row: InvitationRow): InvitationDTO {
   };
 }
 
-export function teamRoutes(app: FastifyInstance, { config, db }: { config: Config; db: DB }): void {
+/** The create/resend answer, with the mail's outcome beside the link. */
+function invitationResult(config: Config, row: InvitationRow, token: string, outcome: { sent: boolean; error?: string }): InvitationCreatedDTO {
+  return {
+    invitation: toInvitationDTO(row),
+    inviteUrl: `${config.publicUrl}/invite/${token}`,
+    emailSent: outcome.sent,
+    ...(outcome.error ? { emailError: outcome.error } : {}),
+  };
+}
+
+export function teamRoutes(
+  app: FastifyInstance,
+  { config, db, mail, resetThrottle }: { config: Config; db: DB; mail: MailService; resetThrottle: ResetMailThrottle },
+): void {
   // ---- Users ----
 
   app.get("/api/users", async (req): Promise<UserDTO[]> => {
@@ -73,8 +104,44 @@ export function teamRoutes(app: FastifyInstance, { config, db }: { config: Confi
       await tx`DELETE FROM invitations WHERE email = ${data.email} AND accepted_at IS NULL`;
       return createInvitation(tx, data.email, data.systemRole, admin.id);
     });
+    // The mail goes after the commit, never inside the transaction: a mail server that is down
+    // must not roll back an invitation, and a slow one must not hold the database open.
+    const outcome = await mail.sendInvitation({
+      to: row.email,
+      inviteUrl: `${config.publicUrl}/invite/${token}`,
+      invitedBy: admin.display_name,
+      systemRole: row.system_role,
+      expiresAt: row.expires_at,
+    });
     reply.code(201);
-    return { invitation: toInvitationDTO(row), inviteUrl: `${config.publicUrl}/invite/${token}` };
+    return invitationResult(config, row, token, outcome);
+  });
+
+  /**
+   * Resend: a new token on the same invitation, which invalidates the old link (the raw token is
+   * never stored, so there is nothing to re-mail without one), and the mail again. The answer
+   * carries the fresh link either way, so the admin can always copy it if the send fails.
+   */
+  app.post<{ Params: { id: string } }>("/api/invitations/:id/resend", async (req): Promise<InvitationCreatedDTO> => {
+    const admin = requireAdmin(req);
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) throw notFound("Invitation not found");
+    const token = newToken();
+    const row = await transaction(db, async (tx) => {
+      const [row] = await tx<InvitationRow[]>`
+        SELECT * FROM invitations WHERE id = ${id} AND accepted_at IS NULL AND expires_at > ${nowISO()} FOR UPDATE`;
+      if (!row) throw notFound("This invitation is no longer pending");
+      await tx`UPDATE invitations SET token_hash = ${hashToken(token)} WHERE id = ${id}`;
+      return row;
+    });
+    const outcome = await mail.sendInvitation({
+      to: row.email,
+      inviteUrl: `${config.publicUrl}/invite/${token}`,
+      invitedBy: admin.display_name,
+      systemRole: row.system_role,
+      expiresAt: row.expires_at,
+    });
+    return invitationResult(config, row, token, outcome);
   });
 
   app.delete<{ Params: { id: string } }>("/api/invitations/:id", async (req, reply) => {
@@ -84,5 +151,30 @@ export function teamRoutes(app: FastifyInstance, { config, db }: { config: Confi
     const result = await db`DELETE FROM invitations WHERE id = ${id} AND accepted_at IS NULL`;
     if (result.count === 0) throw notFound("Invitation not found");
     reply.code(204);
+  });
+
+  /**
+   * Send password reset (system admin). The reset link is made in the database, then mailed; if
+   * mail is off — or the send fails, or the per-address window has not passed — the admin is
+   * handed the link to pass on, as with an invitation.
+   */
+  app.post<{ Params: { id: string } }>("/api/users/:id/password-reset", async (req): Promise<PasswordResetSendDTO> => {
+    requireAdmin(req);
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) throw notFound("User not found");
+    const [target] = await db<UserRow[]>`SELECT * FROM users WHERE id = ${id}`;
+    if (!target) throw notFound("User not found");
+    const token = await createPasswordReset(db, target.id);
+    const resetUrl = `${config.publicUrl}/reset/${token}`;
+    if (!mail.enabled) return { emailSent: false, resetUrl };
+    if (resetThrottle.waitSeconds(target.email) > 0) {
+      return { emailSent: false, emailError: "A reset mail went to this address a moment ago; try again shortly.", resetUrl };
+    }
+    const outcome = await mail.sendPasswordReset({ to: target.email, resetUrl });
+    if (outcome.sent) {
+      resetThrottle.markSent(target.email);
+      return { emailSent: true };
+    }
+    return { emailSent: false, ...(outcome.error ? { emailError: outcome.error } : {}), resetUrl };
   });
 }
