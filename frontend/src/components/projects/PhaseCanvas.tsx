@@ -44,7 +44,7 @@ import {
 } from "../../queries/usePhases";
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
-import { Button, ErrorText, PILL_GROUP, PILL_ITEM } from "../shared/ui";
+import { ErrorText, PILL_GROUP, PILL_ITEM } from "../shared/ui";
 import { CanvasContext, useCanvas, type CanvasApi, type ChainDragState, type DragItem, type DropTarget } from "./canvasContext";
 import { Menu, type MenuEntry } from "../shared/Menu";
 import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog } from "./PhaseDialogs";
@@ -775,9 +775,6 @@ export function PhaseCanvas({
     </CanvasContext.Provider>
   );
 }
-
-/** Full canvas width where the actions pill still fits before collapsing into a menu (§6.6). */
-const ACTIONS_MIN_WIDTH = "900px";
 
 /**
  * The canvas actions (§6.6): a pill of controls beside the Kanban filters. The filters get priority

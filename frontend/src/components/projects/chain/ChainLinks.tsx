@@ -126,6 +126,7 @@ export function ChainLinks({ container }: { container: HTMLElement | null }) {
       .filter((l) => !ids.has(l.dep.id) && phaseIds.has(l.source.id) && phaseIds.has(l.target.id))
       .map((l) => ({ key: performance.now() + l.dep.id, path: l.route.points.map(toScreen), at: toScreen(l.route.glyph), waiting: l.waiting }));
     if (broken.length > 0) setBreaks((b) => [...b, ...broken]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs only when the links change; phases and layout are read as they are then.
   }, [c.dependencies]);
   useEffect(() => {
     drawn.current = new Map(links.map((l) => [l.dep.id, l]));

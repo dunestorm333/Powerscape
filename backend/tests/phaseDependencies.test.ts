@@ -116,7 +116,7 @@ describe("adding and removing phase dependencies", () => {
     const outsider = await createUser(ctx, "o@example.com");
     await post(`/api/projects/${pid}/members`, { userId: viewer.id, role: "viewer" });
     const B = await mkPhase("B", "2030-01-21");
-    const t = await mkTask(A);
+    await mkTask(A);
     const dep = await link(B, A);
 
     expect(pairs(await list(pid, viewer.cookie))).toEqual([[A, B]]);
@@ -245,7 +245,7 @@ describe("blocking and unblocking", () => {
   it("undo of an unblocking change re-blocks the phase; redo restores the original unblocking", async () => {
     const p1 = (await mkTask(P, {}, past)).task;
     await link(Q, P);
-    const q1 = (await mkTask(Q, {}, past)).task;
+    await mkTask(Q, {}, past);
     unblockCalls.length = 0;
     const done = (await (await patch(p1.id, { status: "done" })).json()) as TaskResultDTO;
     const unblockedAt = done.phases.find((p) => p.id === Q)!.unblockedAt;

@@ -55,7 +55,7 @@ export async function openDatabase(url: string, options: ConnectOptions = {}): P
   } catch (err) {
     await sql.end({ timeout: 1 }).catch(() => {});
     const reason = err instanceof Error ? err.message : String(err);
-    throw new Error(`Can't reach the database at ${redact(url)}: ${reason}`);
+    throw new Error(`Can't reach the database at ${redact(url)}: ${reason}`, { cause: err });
   }
   await migrate(sql);
   return sql;

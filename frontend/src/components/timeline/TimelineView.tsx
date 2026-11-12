@@ -32,7 +32,7 @@ import { Button, ErrorText, PILL_GROUP, PILL_ITEM } from "../shared/ui";
 import { centreOf, ChainBreak, ChainDrag, idUnder, type ChainTargeting } from "../projects/chain";
 import { curveFor, DependencyChain } from "./DependencyChain";
 import { ChainLinkGlyph, ProjectChainHandle, ProjectChainTarget } from "./ProjectChains";
-import { BlockedHatch, PhaseSubBars, type DatedPhaseDTO } from "./PhaseSubBars";
+import { BlockedHatch, PhaseSubBars } from "./PhaseSubBars";
 import { canEdit, ProjectBar, ProjectLabel, type BarHandlers } from "./ProjectRow";
 import { ZoomPill } from "./ZoomPill";
 
@@ -71,7 +71,6 @@ export function TimelineView() {
   const loadMoveLock = useUiStore((s) => s.loadMoveLock);
   const me = useMe();
   const move = useMoveProject();
-  const isMobile = useIsMobile();
   const scrollRef = useRef<HTMLDivElement>(null);
   const today = todayISO();
 

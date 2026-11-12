@@ -1230,8 +1230,13 @@ fixed schedule.
 ### Phase 1: Foundation
 
 - [x] Scaffold npm workspaces monorepo (`packages/shared`, `frontend`, `backend`), commit lockfile
-- [ ] CI pipeline: typecheck, lint, test, Docker build *(the workflow runs typecheck, tests on PGlite and a real Postgres service, the build and a Compose smoke test, but there is still no lint step — no `lint` script or ESLint config exists — and it has not been run on GitHub, since this checkout has no remote)*
-- [ ] Single-image Dockerfile + docker-compose.yml; `docker compose up` works from day one *(the image builds and the stack serves `/api/health`, but `docker compose up --wait` reports the app unhealthy: the healthcheck's `localhost` resolves to `::1` while Fastify binds IPv4, which also fails the CI Docker job. Point the healthcheck at `127.0.0.1`)*
+- [ ] CI pipeline: typecheck, lint, test, Docker build *(the workflow runs typecheck, lint
+      (`eslint.config.js`: typescript-eslint recommended + react-hooks, `npm run lint`), tests on
+      PGlite and a real Postgres service, the build and a Compose smoke test; every step passes
+      locally (2026-11-12). Still to confirm: a run on the remote's CI. The remote is a self-hosted
+      git server, not GitHub. ESLint needs a root `typescript@~6.0` until typescript-eslint
+      supports TypeScript 7; the workspaces still compile with 7.0.2)*
+- [x] Single-image Dockerfile + docker-compose.yml; `docker compose up` works from day one *(the healthcheck probes `127.0.0.1`, so `docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build --wait` reports both services healthy and `/api/health` returns ok, checked 2026-11-12)*
 - [x] SQLite connection, pragmas, migration runner, initial schema
 - [x] Server-side sessions, auth middleware, rate-limited local login
 - [x] Admin bootstrap + invitation flow

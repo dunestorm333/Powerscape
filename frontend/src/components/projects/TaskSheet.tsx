@@ -75,7 +75,6 @@ export function TaskSheet({
   // than its own minimum is barely usable): the sheet covers the whole view instead.
   const fullscreen = useWindowShape().width < SHEET_FULLSCREEN_BELOW;
   const ref = useRef<HTMLDivElement>(null);
-  const c = useCanvas();
 
   useEffect(() => {
     ref.current?.focus({ preventScroll: true });

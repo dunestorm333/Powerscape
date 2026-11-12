@@ -220,8 +220,8 @@ export function KanbanFilters({
         return { shown, fits: cost(shown) <= room };
       };
       // Beside the completion toggle if it can; on a row of its own (the whole bar's width) only when even the emptiest pill won't fit there.
-      let { shown, fits } = reduce(avail);
-      if (!fits) ({ shown } = reduce(root.clientWidth - (clear ? clear.offsetWidth + gap : 0)));
+      const beside = reduce(avail);
+      const { shown } = beside.fits ? beside : reduce(root.clientWidth - (clear ? clear.offsetWidth + gap : 0));
       const keep = new Set(shown.flat());
       const next = new Set(sections.flat().filter((k) => !keep.has(k)));
       setHidden((prev) => (prev.size === next.size && [...next].every((k) => prev.has(k)) ? prev : next));

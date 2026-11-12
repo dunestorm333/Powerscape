@@ -1,19 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MoveResultDTO, PhaseDTO, PhaseListDTO, TaskDTO } from "@powerscape/shared";
-import { as, createProject, setup, value, type TestContext } from "./helpers.js";
-import { createSession } from "../src/services/authService.js";
+import { as, createProject, setup, type TestContext } from "./helpers.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 
 // 2030-01-07 is a Monday. Project A runs 2030-01-07 .. 2030-03-29 (a Friday).
 let ctx: TestContext;
-let adminId: number;
 
 const req = (method: "GET" | "POST", url: string, payload?: unknown) =>
   as(ctx, ctx.admin, { method, url, ...(payload === undefined ? {} : { payload: payload as object }) });
-const setNow = async (iso: string) => {
-  vi.setSystemTime(new Date(iso));
-  ctx.admin = `ps_session=${await createSession(ctx.db, adminId)}`;
-};
 
 async function mkTask(pid: number, phaseId: number, extra: Record<string, unknown> = {}): Promise<TaskDTO> {
   const res = await req("POST", `/api/projects/${pid}/tasks`, {
@@ -42,7 +36,6 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2030-01-07T09:00:00.000Z"));
   ctx = await setup();
-  adminId = await value(ctx.db.unsafe("SELECT id FROM users WHERE email = 'admin@example.com'")) as number;
 });
 afterEach(async () => {
   vi.useRealTimers();

@@ -18,6 +18,7 @@
     "start": "node backend/dist/server.js",
     "docker:rebuild": "sh scripts/force-docker-rebuild.sh",
     "typecheck": "npm run typecheck --workspaces",
+    "lint": "eslint .",
     "test": "npm run test --workspaces --if-present"
   },
   "allowScripts": {
@@ -25,6 +26,12 @@
     "esbuild@0.28.2": true
   },
   "devDependencies": {
-    "concurrently": "^10.0.6"
+    "@eslint/js": "^10.0.1",
+    "concurrently": "^10.0.6",
+    "eslint": "^10.14.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.72.2"
   }
 }

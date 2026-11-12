@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Archive, GanttChart, Inbox, KanbanSquare, Settings, Users, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { CHORD_TIMEOUT_MS, createShortcutMatcher, type ShortcutAction } from "../../lib/shortcuts";
+import { CHORD_TIMEOUT_MS, createShortcutMatcher } from "../../lib/shortcuts";
 import { useUiStore } from "../../stores/uiStore";
 import { Modal } from "../shared/ui";
 
@@ -109,6 +109,7 @@ export function KeyboardShortcuts() {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- armGoMode/disarmGoMode only touch a ref and the stable store setter.
   }, [matcher, navigate, setCreateProjectOpen]);
 
   return (

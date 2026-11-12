@@ -75,7 +75,7 @@ export function BacklogPage() {
   const listRef = useRef<HTMLUListElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
 
-  const tasks = data?.tasks ?? [];
+  const tasks = useMemo(() => data?.tasks ?? [], [data]);
   const phase: PhaseDTO = data ? { ...NO_PHASE, ...data.phase, startDate: null, endDate: null } : NO_PHASE;
   const owners: OwnerOption[] = useMemo(
     () => users.filter((u) => u.isActive).map((u) => ({ id: u.id, name: u.displayName })).sort((a, b) => a.name.localeCompare(b.name)),

@@ -9,8 +9,6 @@ import {
   type DependencyResultDTO,
   type MoveResultDTO,
   type ProjectChangeDTO,
-  type ScheduleDependency,
-  type ShiftResult,
   type UndoResultDTO,
 } from "@powerscape/shared";
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
@@ -24,7 +22,7 @@ import { beginPhaseWrite, completePhaseWrite, type PhaseWrite } from "./phaseSch
 import { undoTaskTagsRow } from "./tagService.js";
 import { undoPhaseDependencyRow, undoPhaseTaskRow } from "./phaseUndo.js";
 import { notifyProjectsDelayed } from "./notificationService.js";
-import { getProjectRow, toDependencyDTO, type DependencyRow, type ProjectRow } from "./projectService.js";
+import { getProjectRow, toDependencyDTO, type DependencyRow } from "./projectService.js";
 import { SUBSCRIBER_ACTIONS, undoSubscriberRow } from "./subscriberService.js";
 
 const cal = defaultCalendar;

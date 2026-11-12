@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ArchiveDTO, ArchivedProjectDTO, ArchivedTaskDTO, ProjectRole } from "@powerscape/shared";
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
-import { badRequest, conflict, notFound } from "../errors.js";
+import { badRequest, conflict } from "../errors.js";
 import { requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";

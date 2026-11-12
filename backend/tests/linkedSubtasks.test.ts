@@ -3,7 +3,6 @@ import type { BacklogDTO, LinkCandidateDTO, PhaseDTO, PhaseListDTO, ProjectDetai
 import { as, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
 import type { LinkResultDTO } from "../src/services/linkedSubtasksService.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
-import { runReminderCheck } from "../src/services/reminderJob.js";
 
 type User = { cookie: string; id: number };
 

@@ -9,7 +9,6 @@ import {
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict } from "../errors.js";
 import { requireProjectRole } from "./accessService.js";
-import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite } from "./phaseSchedule.js";
 import { PERSONAL_PHASE_START, getTaskRow, loadPhaseList, taskDTO, toTaskDTOs, type TaskRow } from "./phaseService.js";

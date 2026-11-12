@@ -29,6 +29,7 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
+      - run: npm run lint
       # On PGlite, in-process, as on a developer's machine.
       - run: npm test
       # The backend suite again on a real Postgres server: concurrent sessions and advisory locks.

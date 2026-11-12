@@ -5,7 +5,6 @@ import {
   copyTitle,
   type PinnedTaskDTO,
   type TaskDTO,
-  type TaskStatus,
 } from "@powerscape/shared";
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
 import { badRequest } from "../errors.js";

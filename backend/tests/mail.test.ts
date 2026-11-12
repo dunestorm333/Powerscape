@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
-import { bootstrapAdminInvitation } from "../src/services/authService.js";
 import { as, bootstrap, PASSWORD, sessionCookie, setup, testApp, type TestContext } from "./helpers.js";
 
 /**
