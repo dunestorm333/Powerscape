@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { toFullIndex } from "./kanbanFilters";
 import {
+  autoLayout,
+  DEFAULT_LAYOUT_MODE,
   LAYOUT_KEY,
   modeForKey,
   phaseMoveLabels,
@@ -19,10 +21,13 @@ function memoryStorage(initial: Record<string, string> = {}) {
 }
 
 describe("auto layout rule", () => {
-  it("is Vertical when the window is at least as wide as it is tall, Horizontal when taller", () => {
-    expect(resolveLayout("auto", 1440, 900)).toBe("vertical");
-    expect(resolveLayout("auto", 900, 900)).toBe("vertical");
-    expect(resolveLayout("auto", 390, 844)).toBe("horizontal");
+  it("is Horizontal when the window is wider than tall, Vertical when taller, Horizontal when square", () => {
+    expect(autoLayout(1440, 900)).toBe("horizontal");
+    expect(autoLayout(390, 844)).toBe("vertical");
+    expect(autoLayout(900, 900)).toBe("horizontal");
+    expect(resolveLayout("auto", 1440, 900)).toBe("horizontal");
+    expect(resolveLayout("auto", 390, 844)).toBe("vertical");
+    expect(resolveLayout("auto", 900, 900)).toBe("horizontal");
   });
 
   it("re-evaluates on resize only in Auto; a locked mode is never overridden", () => {
@@ -30,29 +35,34 @@ describe("auto layout rule", () => {
       expect(resolveLayout("horizontal", w, h)).toBe("horizontal");
       expect(resolveLayout("vertical", w, h)).toBe("vertical");
     }
-    expect(resolveLayout("auto", 1200, 800)).toBe("vertical");
-    expect(resolveLayout("auto", 800, 1200)).toBe("horizontal");
+    expect(resolveLayout("auto", 1200, 800)).toBe("horizontal");
+    expect(resolveLayout("auto", 800, 1200)).toBe("vertical");
   });
 });
 
 describe("remembered layout choice", () => {
-  it("starts at Horizontal and is remembered per user", () => {
+  it("starts at Vertical and is remembered per user", () => {
     const s = memoryStorage();
+    expect(DEFAULT_LAYOUT_MODE).toBe("vertical");
+    expect(readLayoutMode(s, 1)).toBe("vertical");
+    writeLayoutMode(s, 1, "horizontal");
     expect(readLayoutMode(s, 1)).toBe("horizontal");
     writeLayoutMode(s, 1, "vertical");
     expect(readLayoutMode(s, 1)).toBe("vertical");
-    expect(readLayoutMode(s, 2)).toBe("horizontal");
+    expect(readLayoutMode(s, 2)).toBe("vertical");
     writeLayoutMode(s, 2, "horizontal");
     expect(readLayoutMode(s, 1)).toBe("vertical");
     expect(readLayoutMode(s, 2)).toBe("horizontal");
+    writeLayoutMode(s, 1, "auto");
+    expect(readLayoutMode(s, 1)).toBe("auto");
   });
 
-  it("falls back to Auto for an invalid stored value, garbage, or unavailable or throwing storage", () => {
-    expect(readLayoutMode(memoryStorage({ [LAYOUT_KEY]: JSON.stringify({ 1: "diagonal" }) }), 1)).toBe("horizontal");
-    expect(readLayoutMode(memoryStorage({ [LAYOUT_KEY]: JSON.stringify({ 1: 3 }) }), 1)).toBe("horizontal");
-    expect(readLayoutMode(memoryStorage({ [LAYOUT_KEY]: "{nope" }), 1)).toBe("horizontal");
-    expect(readLayoutMode(memoryStorage({ [LAYOUT_KEY]: "[]" }), 1)).toBe("horizontal");
-    expect(readLayoutMode(undefined, 1)).toBe("horizontal");
+  it("falls back to Vertical for an invalid stored value, garbage, or unavailable or throwing storage", () => {
+    expect(readLayoutMode(memoryStorage({ [LAYOUT_KEY]: JSON.stringify({ 1: "diagonal" }) }), 1)).toBe("vertical");
+    expect(readLayoutMode(memoryStorage({ [LAYOUT_KEY]: JSON.stringify({ 1: 3 }) }), 1)).toBe("vertical");
+    expect(readLayoutMode(memoryStorage({ [LAYOUT_KEY]: "{nope" }), 1)).toBe("vertical");
+    expect(readLayoutMode(memoryStorage({ [LAYOUT_KEY]: "[]" }), 1)).toBe("vertical");
+    expect(readLayoutMode(undefined, 1)).toBe("vertical");
     const throwing = {
       getItem: () => {
         throw new Error("blocked");
@@ -61,7 +71,7 @@ describe("remembered layout choice", () => {
         throw new Error("blocked");
       },
     };
-    expect(readLayoutMode(throwing, 1)).toBe("horizontal");
+    expect(readLayoutMode(throwing, 1)).toBe("vertical");
     expect(() => writeLayoutMode(throwing, 1, "vertical")).not.toThrow();
     expect(() => writeLayoutMode(undefined, 1, "vertical")).not.toThrow();
   });

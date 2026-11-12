@@ -1,9 +1,10 @@
 /*
  * The phase canvas's layout (PROJECT_PLAN.md Phase 6.6): phases as columns (Horizontal) or as
  * full-width rows with their cards running left to right (Vertical). The viewer picks Auto,
- * Horizontal or Vertical; Auto follows the window's shape. The choice is remembered per user in this
- * browser, like the roadmap's move lock: storage can be missing or throw, in which case reads say
- * "horizontal" (the default) and writes are dropped.
+ * Horizontal or Vertical; Auto follows the window's shape. Vertical is the default, as in most
+ * project and task tools; Auto is only ever the user's own choice. The choice is remembered per user
+ * in this browser, like the roadmap's move lock: storage can be missing or throw, in which case reads
+ * say "vertical" (the default) and writes are dropped.
  */
 import { useEffect, useState } from "react";
 import type { Store } from "./expandedProjects";
@@ -13,17 +14,21 @@ export type LayoutMode = "auto" | "horizontal" | "vertical";
 export type PhaseLayout = "horizontal" | "vertical";
 
 export const LAYOUT_MODES: readonly LayoutMode[] = ["auto", "horizontal", "vertical"];
-export const DEFAULT_LAYOUT_MODE: LayoutMode = "horizontal";
+export const DEFAULT_LAYOUT_MODE: LayoutMode = "vertical";
 export const LAYOUT_KEY = "powerscape-phase-layout";
 
 export function isLayoutMode(value: unknown): value is LayoutMode {
   return value === "auto" || value === "horizontal" || value === "vertical";
 }
 
-/** Auto: Vertical when the window is at least as wide as it is tall, Horizontal when taller than wide. A locked mode is kept as is. */
+/** The layout Auto picks for a window: Horizontal when it is at least as wide as it is tall (a square too), Vertical when taller than wide. */
+export function autoLayout(width: number, height: number): PhaseLayout {
+  return width >= height ? "horizontal" : "vertical";
+}
+
+/** The layout to show: Auto follows the window's shape; a locked Horizontal or Vertical is kept as is, whatever the size. */
 export function resolveLayout(mode: LayoutMode, width: number, height: number): PhaseLayout {
-  if (mode !== "auto") return mode;
-  return width >= height ? "vertical" : "horizontal";
+  return mode === "auto" ? autoLayout(width, height) : mode;
 }
 
 function readAll(storage: Store | undefined): Record<string, unknown> {
@@ -36,7 +41,7 @@ function readAll(storage: Store | undefined): Record<string, unknown> {
   }
 }
 
-/** The user's remembered mode; Horizontal (the default) when nothing (or something invalid) is stored. */
+/** The user's remembered mode; Vertical (the default) when nothing (or something invalid) is stored. */
 export function readLayoutMode(storage: Store | undefined, userId: number): LayoutMode {
   const stored = readAll(storage)[String(userId)];
   return isLayoutMode(stored) ? stored : DEFAULT_LAYOUT_MODE;
@@ -48,7 +53,7 @@ export function writeLayoutMode(storage: Store | undefined, userId: number, mode
     all[String(userId)] = mode;
     storage?.setItem(LAYOUT_KEY, JSON.stringify(all));
   } catch {
-    // Not fatal: the canvas just starts at Horizontal next time.
+    // Not fatal: the canvas just starts at Vertical next time.
   }
 }
 
@@ -90,6 +95,25 @@ export function useWindowShape(): { width: number; height: number } {
     };
   }, []);
   return shape;
+}
+
+/**
+ * The canvas's layout state for one user: the remembered mode (read once, written on every change)
+ * and the layout it resolves to. In Auto the layout follows the window as it is resized or rotated;
+ * a locked Horizontal or Vertical stays put.
+ */
+export function usePhaseLayout(storage: Store | undefined, userId: number): {
+  mode: LayoutMode;
+  setMode: (mode: LayoutMode) => void;
+  layout: PhaseLayout;
+} {
+  const [mode, setModeState] = useState<LayoutMode>(() => readLayoutMode(storage, userId));
+  const shape = useWindowShape();
+  const setMode = (next: LayoutMode) => {
+    setModeState(next);
+    writeLayoutMode(storage, userId, next);
+  };
+  return { mode, setMode, layout: resolveLayout(mode, shape.width, shape.height) };
 }
 
 export interface Rect {

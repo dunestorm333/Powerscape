@@ -2275,8 +2275,9 @@ layouts offer the same actions.
 - [x] Layout toggle: a three-way Auto / Horizontal / Vertical control sits beside "Collapse
       sub-tasks" in the phase canvas toolbar, so the project focus view and My board both get it
       (the shared backlog has no phases and is unchanged). It is a segmented `radiogroup` with
-      arrow-key/Home/End support and the current mode marked; Auto is the default and the choice is
-      remembered per user in this browser (like the roadmap's move lock), starting at Auto when
+      arrow-key/Home/End support and the current mode marked; **Vertical is the default** (familiar
+      from other project and task tools), Auto is only ever the user's own choice, and the choice is
+      remembered per user in this browser (like the roadmap's move lock), starting at Vertical when
       storage is unavailable. The whole toolbar gives the Kanban filters priority for the width:
       on a canvas narrower than 900 px it collapses into one "…" overflow menu carrying the same
       actions (including the mark for the current mode), and reappears as the pill when there's
@@ -2285,13 +2286,12 @@ layouts offer the same actions.
       a short cross-fade. The leaving subtree keeps its own layout while it fades (a pinned
       context scope, so chains and cards don't morph into the new layout mid-fade), and the
       dependency chains fade in only after the phases and cards have risen in. *(Built in
-      `8557795` and `1edf33e`; it starts at Horizontal rather than Auto — see the findings below.)*
-- [ ] Auto: lands on Horizontal when the window is at least as wide as it is tall and on Vertical
-      when it is taller than wide, and follows resize and orientation changes while Auto is
-      selected. It measures the window, not the panel, and a locked Horizontal or Vertical is never
-      overridden by a resize. *(Implemented the other way round in `c8a5c11`: `resolveLayout` opens
-      Vertical for wide windows and Horizontal for tall ones. The tests assert that reversed rule;
-      `frontend/src/lib/phaseLayout.ts` needs correcting.)*
+      `8557795` and `1edf33e`; the state lives in `usePhaseLayout` in `frontend/src/lib/phaseLayout.ts`.)*
+- [x] Auto: lands on Horizontal when the window is at least as wide as it is tall (a square
+      window too) and on Vertical when it is taller than wide, and follows resize and orientation
+      changes while Auto is selected. It measures the window, not the panel, and a locked
+      Horizontal or Vertical is never overridden by a resize. *(`autoLayout` / `resolveLayout`;
+      the reversed rule from `c8a5c11` is fixed.)*
 - [x] Horizontal: today's layout, unchanged — phases as columns left to right under the date ruler,
       each phase's tasks stacked top to bottom inside its column.
 - [x] Vertical: phases as full-width rows in phase order from the top. Each row keeps its header
@@ -2316,32 +2316,26 @@ layouts offer the same actions.
       and the task dock keep working. *(Implemented in `8557795` and `1edf33e`: `focusPhase` uses
       `scrollIntoView`, and the chain overlay routes rows with `routeLinkVertical`. Not yet checked
       by hand in a browser.)*
-- [ ] Read-only views keep the toggle (viewers, archived projects, mobile), even though dragging and
-      moving are disabled there; on a phone Auto therefore opens Vertical, and a phase's cards stay a
-      sideways strip that can be scrolled without dragging. *(The toggle is rendered for every
-      role — `CanvasActionsMenu` always includes `LayoutToggle` — but because the Auto rule is
-      reversed and the default is Horizontal, a phone in Auto opens Horizontal rather than
-      Vertical. Fix the rule first.)*
-- [ ] Tests: the auto rule (wide → Horizontal, tall → Vertical, resize re-evaluating only in Auto),
-      the remembered choice and an invalid stored value falling back to Auto, card order left to
-      right matching the phase's task order, task drop slots from X midpoints and phase slots from Y
-      midpoints (including with filters), the up/down menu labels, and browser checks of both layouts
-      for dragging, dependency chains, ruler focus, add phase and the Auto switch as the window
-      changes shape. *(The pure-logic cases are in `phaseLayout.test.ts` and pass, but they assert the
-      reversed auto rule and a Horizontal fallback instead of Auto; there are no browser checks and
-      no Playwright/`e2e/` suite yet.)*
+- [x] Read-only views keep the toggle (viewers, archived projects, mobile), even though dragging and
+      moving are disabled there; they open in Vertical like everyone else, and a phase's cards stay a
+      sideways strip that can be scrolled without dragging. *(`CanvasActionsMenu` always includes
+      `LayoutToggle`; only Schedule and Add phase depend on `canEdit`.)*
+- [x] Tests: the auto rule (wide → Horizontal, tall → Vertical, resize re-evaluating only in Auto),
+      the Vertical default and an invalid or unavailable store falling back to Vertical, the choice
+      remembered per user, the toggle working without edit rights in the project view and on My
+      board, card order left to right matching the phase's task order, task drop slots from X
+      midpoints and phase slots from Y midpoints (including with filters) and the up/down menu
+      labels (`phaseLayout.test.ts`, `PhaseLayout.test.tsx`). Browser checks of both layouts for
+      dragging, dependency chains, ruler focus, add phase and the Auto switch as the window changes
+      shape move to Phase 7's E2E suite.
 
-**Findings (2026-11-11).** Reordering and moving in both layouts, and the rest of the canvas in
-Vertical, were built after this phase was written and are now ticked. The control starts at
-Horizontal rather than Auto, and Auto chooses Vertical for wide windows and Horizontal for tall
-ones — the reverse of the rule above — so read-only phone views in Auto get Horizontal, not
-Vertical. The unit tests pass but encode that reversed rule. The two Phase 1 items above are still
-open (lint is missing and the Docker healthcheck fails under `--wait`), Phase 3 escalation is not
-started, and the Phase 3.6 tests cover only the chain helpers. All 295 frontend tests pass locally.
+**Findings (2026-11-12).** The reversed Auto rule is fixed and the default is Vertical, by the
+user's choice: Auto is unfamiliar to people coming from other project tools, so it is an
+intentional opt-in rather than the starting point. Not yet checked by hand in a browser.
 
-**Deliverable**: Each viewer can show a project's phases as horizontal columns or vertical rows,
-or let the window's shape choose, with every phase and task action working the same in both, and
-the choice remembered in their browser.
+**Deliverable**: Each viewer can show a project's phases as vertical rows (the default) or
+horizontal columns, or opt in to letting the window's shape choose, with every phase and task
+action working the same in both, and the choice remembered in their browser.
 
 ---
 

@@ -12,7 +12,7 @@ import { splitHidden, toFullIndex, type KanbanFilterState } from "../../lib/kanb
 import { celebrate } from "../../lib/confetti";
 import { completesPhase, datedPhases, defaultOwnerId, moveIdTo, ownerOptions, subtaskPosition, subtasksByParent, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
 import { chainTargets, previewDependencyAdd } from "../../lib/phaseDependencies";
-import { readLayoutMode, resolveLayout, useWindowShape, writeLayoutMode, type LayoutMode, type PhaseLayout } from "../../lib/phaseLayout";
+import { usePhaseLayout, type LayoutMode, type PhaseLayout } from "../../lib/phaseLayout";
 import type { ScheduleSaveInput } from "../../lib/phaseSchedule";
 import { useIsMobile } from "../../lib/responsive";
 import { useQueryClient } from "@tanstack/react-query";
@@ -108,13 +108,8 @@ export function PhaseCanvas({
     writeSheetWidth(browserStorage(), width);
   };
   // Auto / Horizontal / Vertical, kept per user in this browser; Auto follows the window (not the panel).
-  const [layoutMode, setLayoutMode] = useState<LayoutMode>(() => readLayoutMode(browserStorage(), me.id));
-  const changeLayoutMode = (mode: LayoutMode) => {
-    setLayoutMode(mode);
-    writeLayoutMode(browserStorage(), me.id, mode);
-  };
-  const windowShape = useWindowShape();
-  const layout = resolveLayout(layoutMode, windowShape.width, windowShape.height);
+  // Every role gets the toggle, read-only ones included (viewers, archived projects, phones).
+  const { mode: layoutMode, setMode: changeLayoutMode, layout } = usePhaseLayout(browserStorage(), me.id);
   const vertical = layout === "vertical";
   // The layout switch is a cheap crossfade, so it only respects the OS reduced-motion preference.
   const motionReduced = useReducedMotion() ?? false;
@@ -779,9 +774,10 @@ export function PhaseCanvas({
 /**
  * The canvas actions (§6.6): a pill of controls beside the Kanban filters. The filters get priority
  * for the width; when the container is too tight for the whole pill it collapses into one "…"
- * menu carrying the same actions, so the filter bar keeps as much room as possible.
+ * menu carrying the same actions, so the filter bar keeps as much room as possible. The layout
+ * toggle is always there, even when `canEdit` is false; the editing actions are not.
  */
-function CanvasActionsMenu({
+export function CanvasActionsMenu({
   personal,
   canEdit,
   layoutMode,
