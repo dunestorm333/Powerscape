@@ -111,7 +111,6 @@ export function TimelineView() {
         onToday={() => scrollRef.current?.scrollTo({ left: Math.max(0, scale.x(today) - 160), behavior: "smooth" })}
         onCreate={() => setCreateOpen(true)}
         projectIds={allProjects.map((p) => p.id)}
-        isMobile={isMobile}
       />
       {roadmapTagId !== null && (
         <div className="flex items-center gap-2 border-b border-zinc-800 px-6 py-2 text-xs text-zinc-400">
@@ -151,7 +150,7 @@ export function TimelineView() {
   );
 }
 
-function TimelineControls({ onToday, onCreate, projectIds, isMobile }: { onToday: () => void; onCreate: () => void; projectIds: readonly number[]; isMobile: boolean }) {
+function TimelineControls({ onToday, onCreate, projectIds }: { onToday: () => void; onCreate: () => void; projectIds: readonly number[] }) {
   const zoom = useUiStore((s) => s.zoom);
   const setZoom = useUiStore((s) => s.setZoom);
   const locked = useUiStore((s) => s.moveLocked);
@@ -162,18 +161,8 @@ function TimelineControls({ onToday, onCreate, projectIds, isMobile }: { onToday
   const anyExpanded = projectIds.some((id) => expanded.has(id));
   return (
     <div className="flex flex-wrap items-center gap-3 border-b border-zinc-800 px-6 py-3">
-      {/* Left: the title and the zoom pill, styled like the board's Canvas actions pill. */}
-      <div className="flex items-center gap-4">
-        <div>
-          <h1 className="text-lg font-semibold">Roadmap</h1>
-          <p className="text-xs text-zinc-500">
-            {isMobile
-              ? "Projects are read-only on mobile."
-              : locked
-                ? "Roadmap locked. Unlock it to move projects."
-                : "Drag a project to reschedule it. Dependent projects follow."}
-          </p>
-        </div>
+      {/* The zoom pill sits on the left and the actions pill on the right; justify-between keeps them apart, and they wrap together when the view is narrow. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3">
         <div role="radiogroup" aria-label="Zoom" className={`flex shrink-0 ${PILL_GROUP}`}>
           {(["week", "month", "quarter"] as Zoom[]).map((z) => (
             <button
@@ -188,9 +177,7 @@ function TimelineControls({ onToday, onCreate, projectIds, isMobile }: { onToday
             </button>
           ))}
         </div>
-      </div>
-      {/* Right: the actions in their own pill, styled like the zoom pill; ml-auto keeps it on the right even when it wraps to its own row. */}
-      <div className={`ml-auto flex shrink-0 ${PILL_GROUP}`}>
+        <div className={`flex shrink-0 ${PILL_GROUP}`}>
         <button
           type="button"
           aria-pressed={locked}
@@ -224,6 +211,7 @@ function TimelineControls({ onToday, onCreate, projectIds, isMobile }: { onToday
           <Plus size={14} aria-hidden />
           New project
         </button>
+        </div>
       </div>
     </div>
   );
