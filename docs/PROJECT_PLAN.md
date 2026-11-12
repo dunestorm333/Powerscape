@@ -2409,6 +2409,82 @@ colour can be changed and is seen on the avatar at once.
 
 ---
 
+### Phase 6.10: Email delivery: invitations and password reset (short, between Phases 6.9 and 7)
+
+Until now an invitation is only a link the admin copies and sends by hand, and there is no way to
+recover a password. This phase adds outbound email, used for both: invitations are emailed, and a
+user's password can be reset through an emailed link. Email stays optional, so a deployment with
+no mail server behaves as it does today. Users can also change their own password from the Profile
+page, which needs no mail.
+
+- [ ] Mail service: `services/mailService.ts` with one transport-agnostic interface
+      (`sendInvitation`, `sendPasswordReset`), implemented over SMTP with `nodemailer`. Tests and
+      development swap in a recording transport. Mail is sent after the database transaction
+      commits, never inside it, and the links it carries are never logged
+- [ ] Mail configuration: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURE`
+      and `MAIL_FROM` in `config.ts`, `.env.example`, `docker-compose.yml` and
+      `docker-compose.prod.yml`. All optional: with `SMTP_HOST` and `MAIL_FROM` unset, mail is
+      disabled and the app keeps the copy-the-link behaviour; a half-set configuration stops the
+      app at startup with a clear message. Links are built from `PUBLIC_URL`
+- [ ] Emailed invitations: `POST /api/invitations` emails the link to the invitee once the
+      invitation is stored. The mail says who invited them, the role and when the link expires
+      (7 days). The response gains `emailSent` (and `emailError` when it failed); a send failure
+      never rolls back the invitation or blocks the admin, who still gets `inviteUrl` to copy
+- [ ] Resend: a Resend action on each pending invitation (Settings → Team) issues a new token,
+      invalidates the old link and emails it again; the existing re-invite behaviour (a new
+      invitation for the same address replaces the pending one) is kept. The raw token is never
+      stored, so a resend always means a new link
+- [ ] Settings invitation form: shows "Invitation sent to …" when `emailSent` is true and keeps
+      the copy-link box when it is false or mail is disabled; `InvitationDTO` and the create
+      response are extended in `@powerscape/shared`
+- [ ] Password reset by an admin: a "Send password reset" action on a user in Settings → Team
+      (`POST /api/users/:id/password-reset`, system admin). It emails the user a reset link. When
+      mail is disabled the admin is shown the link to pass on instead, as with invitations
+- [ ] Password reset by the user: a "Forgot password?" link on the login page opens a form for an
+      email address (`POST /api/auth/password-reset`). The answer is always the same
+      ("If that address has an account, we've sent a link"), whether or not the account exists,
+      and takes the same time, so it never reveals which emails have accounts. Hidden while mail
+      is disabled
+- [ ] Reset link: `/reset/:token` shows a new-password form (`POST /api/auth/password-reset/:token`)
+      that applies the same password rules as registration (minimum length 12, common-password
+      list). The token is random, stored only as a hash, single-use and expires after 1 hour;
+      asking for another link invalidates earlier ones. A successful reset deletes all the user's
+      sessions, signs them in nowhere and sends them to the login page
+- [ ] Change password from the Profile page: a "Change password" section on `/profile` with fields
+      for the current password, the new password and a confirmation
+      (`POST /api/auth/me/password`, signed-in user). The current password must be typed and
+      verified first; a wrong one is refused with "Current password is incorrect" and counts
+      towards the same per-account throttle as login. The new password follows the registration
+      rules and must differ from the current one. On success the user's other sessions are
+      deleted and the current one is kept, so they stay signed in on this device. It works with
+      mail disabled, and accounts with no password (Phase 8's SSO-only users) don't see it
+- [ ] Reset storage: migration for a `password_resets` table (hashed token, user, expiry, used
+      time), cleaned up by the existing expired-session purge. Per the pre-1.0 rule it is folded
+      into the fresh 1.0 schema rather than shipped as an upgrade step
+- [ ] Abuse limits: the reset request endpoint is rate-limited per IP and per address (the same
+      throttle as login), and a user gets at most one reset mail per few minutes. Accounts with
+      no password (Phase 8's SSO-only users) are skipped without any visible difference
+- [ ] Mail content: plain-text and simple HTML bodies, an app-name subject, no tracking, and a
+      note that the message can be ignored if it wasn't requested. A deployment guide section
+      covers choosing a provider, SPF, DKIM and DMARC for the sender domain, and allowing the
+      SMTP host through the network policy
+- [ ] Tests: `backend/tests/mail.test.ts` with a recording transport covers an invitation mailed,
+      mail disabled, a failed send that still returns the invitation, resend invalidating the old
+      token, and a half-set configuration being refused at startup; `auth.test.ts` covers a password
+      change (wrong current password refused and throttled, new password rules, same password
+      refused, other sessions deleted and the current one kept), an
+      unknown address answering identically, a valid reset, an expired, reused and superseded
+      token, the password rules, sessions being deleted, the rate limit, and the admin-triggered
+      reset being refused to non-admins; the Settings and login forms cover both the sent and the
+      copy-link states
+
+**Deliverable**: with an SMTP server configured, invitations arrive by email and can be resent,
+a signed-in user can change their own password from the Profile page after confirming the
+current one, and a user who forgot their password can reset it from the login page or have an admin
+send them a link; without one, everything still works through copied links.
+
+---
+
 ### Phase 7: Launch Prep
 
 - [ ] E2E tests (Playwright) against the Docker image
@@ -2512,4 +2588,4 @@ colour can be changed and is seen on the avatar at once.
 
 ---
 
-*Last updated: 2026-11-11*
+*Last updated: 2026-11-12*
