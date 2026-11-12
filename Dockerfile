@@ -41,6 +41,8 @@ COPY --from=build /app/frontend/dist ./public
 USER appuser
 ENV STATIC_DIR=/app/public PORT=8080
 EXPOSE 8080
+# 127.0.0.1, not localhost: BusyBox wget resolves localhost to ::1 first and the server listens
+# on IPv4 only, so the probe would fail even though the app is up.
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
-  CMD wget --spider -q http://localhost:8080/api/health || exit 1
+  CMD wget --spider -q http://127.0.0.1:8080/api/health || exit 1
 CMD ["node", "backend/dist/server.js"]
