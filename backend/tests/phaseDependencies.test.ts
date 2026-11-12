@@ -93,6 +93,32 @@ describe("adding and removing phase dependencies", () => {
     expect((await post(`/api/phases/${B}/dependencies`, { predecessorId: A, lagDays: 2 })).statusCode).toBe(400);
   });
 
+  it("refuses a direct loop back to the predecessor, and refused links change nothing", async () => {
+    // The chain drag (Phase 3.6) relies on the same refusals the picker does.
+    const B = await mkPhase("B", "2030-01-21");
+    await link(B, A);
+    const before = await dates();
+
+    const loop = await post(`/api/phases/${A}/dependencies`, { predecessorId: B });
+    expect(loop.statusCode).toBe(400);
+    expect(loop.json().error).toMatch(/circular/);
+    expect((await post(`/api/phases/${A}/dependencies`, { predecessorId: A })).statusCode).toBe(400);
+    expect((await post(`/api/phases/${B}/dependencies`, { predecessorId: A })).statusCode).toBe(409);
+
+    expect(pairs(await list())).toEqual([[A, B]]);
+    expect(await dates()).toEqual(before);
+  });
+
+  it("undoing a new link removes it again", async () => {
+    const B = await mkPhase("B", "2030-01-21");
+    const added = await link(B, A);
+    expect((await undo(added.batchId)).statusCode).toBe(200);
+    expect(pairs(await list())).toEqual([]);
+    // And the pair can be linked again afterwards.
+    await link(B, A);
+    expect(pairs(await list())).toEqual([[A, B]]);
+  });
+
   it("treats other projects' phases and dependencies as not found", async () => {
     const other = await createProject(ctx, ctx.admin, "Other", "2030-01-07", "2030-03-29");
     const X = (await list(other)).phases[0]!.id;

@@ -1439,15 +1439,16 @@ shows the dependency while keeping the canvas compact.
 - [x] Reduced motion: with `prefers-reduced-motion`, the chain is drawn as a straight line with no
       sag, sway, tightening or retract animation, and connecting replaces it with the compact link
       straight away
-- [ ] Tests: drag-and-drop from a handle onto a phase opens the confirmation with the right
+- [x] Tests: drag-and-drop from a handle onto a phase opens the confirmation with the right
       predecessor and dependent and adds the dependency on confirm; cancel, Esc and drops on
       empty canvas or invalid phases leave dependencies unchanged; self, duplicate and cyclic
       targets are refused with the picker's reasons; viewers get no handles; compact links render
       for every dependency, show the waiting lock, and remove via their menu with undo; links are
-      reachable by keyboard; reduced motion skips the animations *(only the helpers in
-      `frontend/src/lib/chainDependencies.test.ts` — targets, rope, routing and lanes — are covered;
-      there are no component tests (`*.test.tsx`) or an `e2e/` suite, so the drag, cancel/Esc,
-      viewer, compact-link, keyboard and reduced-motion cases are still to be written)*
+      reachable by keyboard; reduced motion skips the animations *(component tests in
+      `frontend/src/components/projects/chain/PhaseChains.test.tsx` on the real `PhaseCanvas` with
+      spied endpoints, plus two-phase-loop and undo cases in `backend/tests/phaseDependencies.test.ts`.
+      jsdom can't turn Enter into a click, so the keyboard case checks a focusable native button;
+      reduced motion is set through Motion's cached flag, which a Motion upgrade could break)*
 
 **Deliverable**: In the project focus view, editors link phases by dragging an animated chain
 from one phase to another, and every phase dependency shows on the canvas as a small link that
@@ -2610,13 +2611,16 @@ Quarter.
        other zoom changes do (the `useEffect` on `scale`), a project stays at the same dates across
        the switch, and the choice is not persisted — `zoom` stays session-only in `uiStore` like the
        other three, unlike the move lock.
-- [ ] Tests: extend `frontend/src/lib/timelineScale.test.ts` with the half-year ticks (major on Jan 1
+- [x] Tests: extend `frontend/src/lib/timelineScale.test.ts` with the half-year ticks (major on Jan 1
        and Jul 1 labelled `H1`/`H2`, minor on quarter starts labelled `Q1`–`Q4`), the px-per-day
        ordering week > month > quarter > half, and `bands()` shading across a half-year boundary; a
        component test that the Zoom pill renders all four options in order, marks the selected one
        and switches scale on click. The scrollbars are visual and need a browser check on the
        roadmap and a project focus view and My board in both layouts and both themes: the bar is
        visible at rest, draggable, and covers nothing (still no `e2e/` suite, so this is manual).
+       *(Done in `timelineScale.test.ts` and `ZoomPill.test.tsx`, including a range across a year
+       boundary and bars keeping their dates across zoom switches. The scrollbar browser check
+       moves to Phase 7's E2E suite.)*
        *(The automated cases are written and pass: `timelineScale.test.ts` gained the three half-year
        cases, and `ZoomPill.test.tsx` — the app's first component test, run in a jsdom environment
        with `@testing-library/react` (with `@testing-library/dom` and `jsdom`, now frontend

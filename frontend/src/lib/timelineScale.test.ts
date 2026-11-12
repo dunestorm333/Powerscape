@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bands, computeRange, isoWeek, PX_PER_DAY, Scale, shortDate, ticks } from "./timelineScale";
+import { bands, computeRange, isoWeek, PX_PER_DAY, Scale, shortDate, ticks, ZOOM_LABELS, ZOOM_LEVELS } from "./timelineScale";
 
 describe("timeline scale", () => {
   it("pads the range to whole months around projects and today", () => {
@@ -54,6 +54,51 @@ describe("timeline scale", () => {
     expect(bs[0]!.x).toBeCloseTo(31 * PX_PER_DAY.half, 6);
     expect(bs[0]!.width).toBeCloseTo(181 * PX_PER_DAY.half, 6); // H1: 1 Jan → 1 Jul
     expect(bs[1]!.width).toBeCloseTo(153 * PX_PER_DAY.half, 6); // H2: 1 Jul → the range end
+  });
+
+  it("draws half-years at 1.8 px per day, listed last in the pill as Half-year", () => {
+    expect(PX_PER_DAY.half).toBe(1.8);
+    expect(new Scale({ start: "2026-01-01", end: "2026-07-01" }, "half").pxPerDay).toBe(1.8);
+    // 181 days of H1 2026 at 1.8 px/day.
+    expect(new Scale({ start: "2026-01-01", end: "2026-07-01" }, "half").width).toBeCloseTo(325.8, 6);
+    expect(ZOOM_LEVELS).toEqual(["week", "month", "quarter", "half"]);
+    expect(ZOOM_LEVELS.map((z) => ZOOM_LABELS[z])).toEqual(["Week", "Month", "Quarter", "Half-year"]);
+  });
+
+  it("labels half-years and quarters across a year boundary, from a range opening mid-half", () => {
+    // computeRange pads to whole months, so a range can open in any month: no tick at its start.
+    const scale = new Scale({ start: "2026-05-01", end: "2027-09-01" }, "half");
+    const { major, minor } = ticks(scale, "half");
+    expect(major.map((t) => [t.date, t.label])).toEqual([
+      ["2026-07-01", "H2 2026"],
+      ["2027-01-01", "H1 2027"],
+      ["2027-07-01", "H2 2027"],
+    ]);
+    expect(minor.map((t) => [t.date, t.label])).toEqual([
+      ["2026-07-01", "Q3"],
+      ["2026-10-01", "Q4"],
+      ["2027-01-01", "Q1"],
+      ["2027-04-01", "Q2"],
+      ["2027-07-01", "Q3"],
+    ]);
+    // Every tick sits at its date's left edge: 61 days (May + June) in at 1.8 px/day, and so on.
+    expect(major[0]!.x).toBeCloseTo(61 * 1.8, 6);
+    for (const t of [...major, ...minor]) expect(t.x).toBe(scale.x(t.date));
+    // Bands start at the first half-year boundary and alternate from there.
+    expect(bands(major, scale.width).map((b) => b.shaded)).toEqual([false, true, false]);
+  });
+
+  it("keeps a project at the same dates when switching to and from half-year", () => {
+    const range = { start: "2026-01-01", end: "2027-01-01" };
+    for (const zoom of ZOOM_LEVELS) {
+      const scale = new Scale(range, zoom);
+      const bar = scale.bar("2026-03-02", "2026-03-15");
+      // The same 60 days in and 14 days long at every zoom; only the pixels per day change.
+      expect(bar.x).toBeCloseTo(60 * PX_PER_DAY[zoom], 6);
+      expect(bar.width).toBeCloseTo(14 * PX_PER_DAY[zoom], 6);
+      expect(scale.days(bar.x)).toBe(60);
+      expect(scale.days(bar.width)).toBe(14);
+    }
   });
 
   it("puts minor ticks on Mondays at month zoom", () => {
