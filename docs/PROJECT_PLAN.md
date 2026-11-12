@@ -324,7 +324,7 @@ uses the Compose `postgres` service on `localhost:5432` (started by `npm run dev
 |---------|----------|
 | **State persistence** | All state is in Postgres: the Compose `postgres` service (pinned major version, named volume `postgres-data`), or a managed database. The app container is stateless. |
 | **Secrets** | Injected via environment variables at runtime (SESSION_SECRET, Entra credentials) |
-| **Environment** | `APP_ENV` (`development` / `staging` / `production`, defaulting from `NODE_ENV`) is served at the public `GET /api/config`; while an instance isn't production the UI shows the environment in red under the app name, so staging is never mistaken for production. One image serves both: only the variable differs |
+| **Environment** | `APP_ENV` (`development` / `staging` / `production`, defaulting from `NODE_ENV`) is served at the public `GET /api/config`; while an instance isn't production the UI shows the environment in red on a white rounded pill under the app name, so staging is never mistaken for production and the label stays readable on a coloured project header. One image serves both: only the variable differs |
 | **Database connection** | `DATABASE_URL` (required in production) and `DATABASE_POOL_SIZE` (default 10 per instance). The server refuses to start, with a message saying why, if the URL is missing or the database can't be reached |
 | **Health checks** | `/api/health` endpoint returning `{ status: "ok" }` after a trivial DB query; the app waits for the database's own health check in Compose |
 | **Scaling** | **Several replicas** behind a load balancer. The reminder job and the expired-session purge run on one instance at a time (Postgres advisory locks); the login and registration rate limit is per instance |

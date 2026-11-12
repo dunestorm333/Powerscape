@@ -81,6 +81,10 @@ const ENV_LABELS: Partial<Record<AppEnv, string>> = {
  * A red second line under the app's name while this instance runs as development or staging
  * (APP_ENV on the server, GET /api/config), so nobody mistakes it for production. In production
  * it renders nothing and the name sits alone.
+ *
+ * It sits on a white rounded pill rather than directly on the header, because the header takes the
+ * open project's colour (§5.5) and a red project colour makes red text unreadable. The white
+ * surface keeps the label legible on every colour, and the border keeps it distinct on a light one.
  */
 function EnvLabel() {
   const env = useAppEnv();
@@ -89,7 +93,7 @@ function EnvLabel() {
   return (
     <span
       title={`This Powerscape instance runs in ${env} mode`}
-      className="text-[10px] leading-none font-bold tracking-[0.18em] text-red-500 uppercase"
+      className="w-fit rounded-full border border-white/70 bg-white px-2 py-[2px] text-[10px] leading-none font-bold tracking-[0.18em] text-red-600 uppercase"
     >
       {label}
     </span>
