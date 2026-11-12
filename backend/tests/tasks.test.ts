@@ -214,15 +214,15 @@ describe("phase dates", () => {
     expect(project.startDate).toBe("2030-01-07");
   });
 
-  it("the behind marker uses the phase's own dates", async () => {
-    // A phase that ended long ago with an open task is behind, whatever its tasks say.
+  it("the escalation level uses the phase's own dates", async () => {
+    // A phase that ended long ago with an open task is overdue, whatever its tasks say.
     const past = await createProject(ctx, ctx.admin, "Past", "2026-01-05", "2026-01-30");
     const g = (await phases(past)).phases[0]!;
-    expect(g.isBehind).toBe(false); // empty
+    expect(g.escalation).toBe("on_track"); // empty
     await addTask(g.id, {}, ctx.admin, past);
-    expect((await phases(past)).phases[0]!.isBehind).toBe(true);
+    expect((await phases(past)).phases[0]!.escalation).toBe("overdue");
     await as(ctx, ctx.admin, { method: "PATCH", url: `/api/tasks/${(await phases(past)).tasks[0]!.id}`, payload: { status: "done" } });
-    expect((await phases(past)).phases[0]!.isBehind).toBe(false);
+    expect((await phases(past)).phases[0]!.escalation).toBe("on_track");
   });
 });
 

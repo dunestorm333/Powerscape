@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { ISODate, LocalDateTime } from "./calendar.js";
 import type { DueStatus } from "./eisenhower.js";
-import type { PhaseDateChange, Progress, ReminderChange, TaskStatus } from "./phases.js";
+import type { PhaseDateChange, PhaseEscalation, Progress, ReminderChange, TaskStatus } from "./phases.js";
 import type { Conflict, DateChange, DependencyType, ProjectId } from "./scheduler.js";
 import type {
   notificationSettingsPatchSchema,
@@ -46,7 +46,11 @@ export interface PhaseDTO {
   waitingOnIds: number[];
   /** Which of `waitingOnIds` are indirect (upstream of a predecessor, not linked directly). */
   waitingOnIndirectIds: number[];
-  isBehind: boolean;
+  /**
+   * Escalation level (§2.4): on track, behind (less done than the time elapsed) or overdue (past
+   * its end date with tasks open), in the workspace's time zone. Always on track without dates.
+   */
+  escalation: PhaseEscalation;
   createdAt: string;
   updatedAt: string;
 }

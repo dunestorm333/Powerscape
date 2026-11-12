@@ -1,4 +1,4 @@
-import { defaultCalendar, isPhaseComplete, type ISODate, type PhaseDTO } from "@powerscape/shared";
+import { defaultCalendar, isPhaseComplete, type ISODate, type PhaseDTO, type PhaseEscalation } from "@powerscape/shared";
 
 /** A phase of a roadmap project: always dated. */
 export type DatedPhaseDTO = PhaseDTO & { startDate: ISODate; endDate: ISODate };
@@ -8,7 +8,7 @@ import { tint } from "../../lib/color";
 import { fillWidth, progressText, scheduleStatus } from "../../lib/timelineProgress";
 import { PHASE_BAR_H, PHASE_BAR_Y, PHASE_ROW_H, phaseGeometry, phaseLineTop, type RowLayout } from "../../lib/timelineRows";
 import { shortDate, type Scale } from "../../lib/timelineScale";
-import { BehindBadge } from "./ProjectRow";
+import { ESCALATION_HINT, ESCALATION_LABEL } from "../projects/PhaseEscalationBadge";
 
 /** Hatch for blocked phases, defined once in the timeline's <defs>. */
 export const BLOCKED_HATCH_ID = "phase-blocked-hatch";
@@ -24,8 +24,8 @@ export function BlockedHatch() {
 /**
  * An expanded project's phases on the timeline (§2.4), drawn inside its block: one line per phase, a sub-bar from its
  * start to its end filled to its progress, in a lighter tone of the project colour. Blocked
- * phases are hatched with a lock, complete ones get a check, and phases behind schedule a
- * badge. Activating one opens the project's focus view at that phase. Phases can't be moved
+ * phases are hatched with a lock, complete ones get a check, and behind or overdue phases an
+ * escalation badge (icon and text, the same level as the focus view's column header). Activating one opens the project's focus view at that phase. Phases can't be moved
  * here: their dates are set together in the project's Schedule dialog.
  */
 export const PhaseSubBars = memo(function PhaseSubBars({
@@ -99,7 +99,7 @@ function PhaseSubBar({
     dates,
     complete ? "complete" : null,
     phase.isBlocked ? `waiting on ${phase.waitingOn.join(", ")}` : null,
-    status.reason ? `behind: ${status.reason}` : null,
+    phase.escalation !== "on_track" ? `${ESCALATION_LABEL[phase.escalation].toLowerCase()}${status.reason ? `: ${status.reason}` : ""}` : null,
   ]
     .filter(Boolean)
     .join(", ");
@@ -116,16 +116,18 @@ function PhaseSubBar({
   const end = geometry.x + geometry.width;
   // Status icons then "Name · 80%": inside the bar when it's wide enough, otherwise to its right on a backing.
   const percentText = ` · ${phase.progress.percent === null ? "No tasks" : `${phase.progress.percent}%`}`;
-  const keys = [phase.isBlocked && "lock", complete && "done", status.behind && "behind"].filter(Boolean) as string[];
+  const level = phase.escalation;
+  const keys = [phase.isBlocked && "lock", complete && "done", level !== "on_track" && "escalation"].filter(Boolean) as string[];
+  const keyWidth = (key: string) => (key === "escalation" ? escalationPillWidth(level) + 6 : 18);
   const textWidth = (phase.name.length + percentText.length) * 7.2;
-  const labelWidth = keys.length * 18 + textWidth;
+  const labelWidth = keys.reduce((w, k) => w + keyWidth(k), 0) + textWidth;
   const inside = geometry.width >= labelWidth + 16;
   const start = inside ? geometry.x + 8 : end + 16;
   let cursor = start;
   const icons: { key: string; x: number }[] = [];
   for (const key of keys) {
     icons.push({ key, x: cursor });
-    cursor += 18;
+    cursor += keyWidth(key);
   }
   const labelEnd = cursor + textWidth;
 
@@ -192,8 +194,8 @@ function PhaseSubBar({
         />
       )}
       {icons.map(({ key, x }) =>
-        key === "behind" ? (
-          <BehindBadge key={key} x={x + 7} y={PHASE_ROW_H / 2} reason={status.reason} />
+        key === "escalation" ? (
+          <EscalationPill key={key} x={x} y={PHASE_ROW_H / 2} level={level} reason={status.reason} />
         ) : (
           <g key={key} transform={`translate(${x} ${PHASE_ROW_H / 2 - 7})`} aria-hidden>
             {key === "lock" ? <LockGlyph /> : <CheckGlyph />}
@@ -229,6 +231,46 @@ function CheckGlyph() {
       <title>Complete</title>
       <circle cx={7} cy={7} r={6} />
       <path d="M4.3 7.2 L6.2 9 L9.8 5.2" />
+    </g>
+  );
+}
+
+/** Width of an escalation pill: glyph, gap and its word at the 11px badge size. */
+function escalationPillWidth(level: PhaseEscalation): number {
+  return 26 + ESCALATION_LABEL[level].length * 6.2;
+}
+
+/**
+ * Escalation badge on a phase line: an icon and the level's word on an amber (Behind) or red
+ * (Overdue) pill, never colour alone. The tooltip says why. Decorative for screen readers (the
+ * phase's own label says it).
+ */
+function EscalationPill({ x, y, level, reason }: { x: number; y: number; level: PhaseEscalation; reason: string | null }) {
+  if (level === "on_track") return null;
+  const overdue = level === "overdue";
+  const width = escalationPillWidth(level);
+  return (
+    <g transform={`translate(${x} ${y - 9})`} className="pointer-events-auto" aria-hidden>
+      <title>{`${ESCALATION_HINT[level]}${reason ? ` (${reason})` : ""}`}</title>
+      <rect width={width} height={18} rx={9} className={overdue ? "fill-red-500" : "fill-amber-400"} />
+      <g
+        transform="translate(6 3)"
+        fill="none"
+        strokeWidth={1.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={overdue ? "stroke-white" : "stroke-stone-900"}
+      >
+        {overdue ? (
+          <path d="M4.1 0.5 H7.9 L11.5 4.1 V7.9 L7.9 11.5 H4.1 L0.5 7.9 V4.1 Z" />
+        ) : (
+          <path d="M6 0.8 L11.4 11 H0.6 Z" />
+        )}
+        <path d={overdue ? "M6 3.4 V6.4 M6 8.6 V8.7" : "M6 4.4 V7.2 M6 9.2 V9.3"} />
+      </g>
+      <text x={21} y={13} className={`text-[11px] font-semibold ${overdue ? "fill-white" : "fill-stone-900"}`}>
+        {ESCALATION_LABEL[level]}
+      </text>
     </g>
   );
 }

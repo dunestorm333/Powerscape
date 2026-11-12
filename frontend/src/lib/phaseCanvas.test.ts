@@ -41,7 +41,7 @@ function phase(id: number, overrides: Partial<PhaseDTO> = {}): PhaseDTO {
     waitingOn: [],
     waitingOnIds: [],
     waitingOnIndirectIds: [],
-    isBehind: false,
+    escalation: "on_track",
     createdAt: "",
     updatedAt: "",
     ...overrides,

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { REMINDER_JOB_LOCK, withJobLock, type DB, type Sql } from "../db/postgres.js";
 import { notify } from "./notificationService.js";
-import { workspaceNow } from "./workspaceTime.js";
+import { workspaceNow, workspaceToday } from "./workspaceTime.js";
 
 /**
  * The reminder check: three notifications for a task with a reminder (in the workspace time
@@ -16,6 +16,14 @@ import { workspaceNow } from "./workspaceTime.js";
  * notification, and a `task_alerts_sent` row per task, user and kind for the other two. They
  * record the reminder value that already notified, so a pass is idempotent and safe to run as
  * often as it likes, and changing the reminder arms all three again.
+ *
+ * The same pass sends `phase_overdue` (§2.4 "Phase escalation"): a phase whose end date is before
+ * today (workspace calendar date) with at least one open task notifies its project's owner (the
+ * project manager) once, following the owner's overdue switch. Subscribers are not told. Blocked
+ * phases are included; empty and all-done phases, undated phases (personal board, backlog) and
+ * phases of archived and completed projects are not. "Once" is `overdue_notified_for` on
+ * the phase: set to the end date it notified for, and cleared again by a later pass once the end
+ * date is no longer past (the phase or its project was extended), so passing it again re-notifies.
  *
  * With several replicas, a pass runs on one instance at a time: it holds a Postgres advisory lock,
  * and an instance that finds it taken skips that pass.
@@ -32,11 +40,15 @@ export interface ReminderCheckResult {
   dueSoon: number[];
   /** Tasks for which an overdue notification was sent this pass. */
   overdue: number[];
+  /** Phases whose project owner was sent `phase_overdue` this pass. */
+  phaseOverdue: number[];
   /** Tasks whose notification failed this pass (reported to `onError`); the others were still processed. */
   failed: number[];
+  /** Phases whose overdue notification failed this pass (reported to `onError`). */
+  failedPhases: number[];
 }
 
-const EMPTY: ReminderCheckResult = { ran: false, notified: [], dueSoon: [], overdue: [], failed: [] };
+const EMPTY: ReminderCheckResult = { ran: false, notified: [], dueSoon: [], overdue: [], phaseOverdue: [], failed: [], failedPhases: [] };
 
 function safeReport(onError: ((err: unknown) => void) | undefined, err: unknown): void {
   try {
@@ -99,9 +111,68 @@ function dueRows(tx: DB, stage: Stage, now: string): Promise<DueRow[]> {
     ORDER BY t.reminder_at, t.id`;
 }
 
+interface OverduePhaseRow {
+  id: number;
+  name: string;
+  end_date: string;
+  project_id: number;
+  project_name: string;
+  owner_id: number;
+}
+
+/** `phase_overdue` for the project owner, once per overdue episode (see the comment at the top). */
+async function notifyOverduePhases(tx: DB, now: Date, result: ReminderCheckResult, onError?: (err: unknown) => void): Promise<void> {
+  const today = workspaceToday(now);
+  // An end date that is no longer past ends the episode: the next time it passes notifies again.
+  await tx`
+    UPDATE project_phases SET overdue_notified_for = NULL
+    WHERE overdue_notified_for IS NOT NULL AND (end_date IS NULL OR end_date >= ${today}::date)`;
+  const phases = await tx<OverduePhaseRow[]>`
+    SELECT ph.id, ph.name, ph.end_date, p.id AS project_id, p.name AS project_name, p.owner_id
+    FROM project_phases ph
+    JOIN projects p ON p.id = ph.project_id
+    WHERE ph.end_date IS NOT NULL AND ph.end_date < ${today}::date
+      AND ph.overdue_notified_for IS NULL
+      AND p.status NOT IN ('archived', 'completed')
+      AND NOT p.is_backlog AND p.personal_owner_id IS NULL
+      -- An open task (or sub-task), the same tasks the phase's progress counts.
+      AND EXISTS (SELECT 1 FROM tasks t WHERE t.phase_id = ph.id AND t.archived_at IS NULL AND t.status <> 'done')
+    ORDER BY ph.end_date, ph.id`;
+  for (const ph of phases) {
+    try {
+      // A savepoint per phase. The marker is set even when the owner's switch is off, so turning
+      // it on later doesn't replay episodes that are already under way.
+      const count = await transaction(tx, async (step) => {
+        await step`UPDATE project_phases SET overdue_notified_for = end_date WHERE id = ${ph.id}`;
+        return notify(
+          step,
+          [ph.owner_id],
+          {
+            type: "phase_overdue",
+            entityType: "phase",
+            entityId: ph.id,
+            payload: {
+              projectId: ph.project_id,
+              projectName: ph.project_name,
+              phaseId: ph.id,
+              phaseName: ph.name,
+              endDate: ph.end_date,
+            },
+          },
+          { createdAt: now.toISOString() },
+        );
+      });
+      if (count > 0) result.phaseOverdue.push(ph.id);
+    } catch (err) {
+      result.failedPhases.push(ph.id);
+      safeReport(onError, err);
+    }
+  }
+}
+
 export async function runReminderCheck(sql: Sql, now: Date = new Date(), onError?: (err: unknown) => void): Promise<ReminderCheckResult> {
   const pass = await withJobLock(sql, REMINDER_JOB_LOCK, async (tx) => {
-    const result: ReminderCheckResult = { ran: true, notified: [], dueSoon: [], overdue: [], failed: [] };
+    const result: ReminderCheckResult = { ran: true, notified: [], dueSoon: [], overdue: [], phaseOverdue: [], failed: [], failedPhases: [] };
     const local = workspaceNow(now);
     const sent: Record<Stage, number[]> = { due_soon: result.dueSoon, due: result.notified, overdue: result.overdue };
     for (const stage of ["due_soon", "due", "overdue"] as const) {
@@ -144,6 +215,7 @@ export async function runReminderCheck(sql: Sql, now: Date = new Date(), onError
         }
       }
     }
+    await notifyOverduePhases(tx, now, result, onError);
     return result;
   });
   return pass.ran ? pass.value : EMPTY;

@@ -41,7 +41,7 @@ const NO_PHASE: PhaseDTO = {
   waitingOn: [],
   waitingOnIds: [],
   waitingOnIndirectIds: [],
-  isBehind: false,
+  escalation: "on_track",
   createdAt: "",
   updatedAt: "",
 };

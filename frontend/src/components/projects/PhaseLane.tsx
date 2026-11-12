@@ -1,5 +1,5 @@
 import type { PhaseDTO, TaskDTO } from "@powerscape/shared";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Ban, CalendarRange, CircleCheck, Ellipsis, GripVertical, Link2, Pencil, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Ban, CalendarRange, CircleCheck, Ellipsis, GripVertical, Link2, Pencil, Trash2 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { progressLabel, subtasksByParent } from "../../lib/phaseCanvas";
@@ -8,6 +8,7 @@ import { shortDate } from "../../lib/timelineScale";
 import { ESC_LOCAL, Menu } from "../shared/Menu";
 import { PHASE_DRAG_TYPE, useCanvas } from "./canvasContext";
 import { PhaseDependencies } from "./PhaseDependencies";
+import { PhaseEscalationBadge } from "./PhaseEscalationBadge";
 import { AddTaskRow } from "./TaskForm";
 import { TaskRow } from "./TaskRow";
 import { ChainHandle } from "./chain/ChainHandle";
@@ -33,7 +34,7 @@ function DropLine({ kind, layout }: { kind: "task" | "phase"; layout: "horizonta
 }
 
 /**
- * One phase column (or, in the Vertical layout, a full-width row whose cards run left to right): header (name, dates, progress, blocked/behind/complete state, actions) and
+ * One phase column (or, in the Vertical layout, a full-width row whose cards run left to right): header (name, dates, progress, blocked/escalation/complete state, actions) and
  * its checklist of tasks, which is also the drop zone for dragged tasks.
  */
 export function PhaseLane({
@@ -330,11 +331,7 @@ export function PhaseLane({
                 <CircleCheck size={12} /> Complete
               </span>
             )}
-            {phase.isBehind && !complete && (
-              <span className="inline-flex items-center gap-1 font-medium text-amber-300">
-                <TriangleAlert size={12} /> Behind
-              </span>
-            )}
+            <PhaseEscalationBadge level={phase.escalation} />
           </span>
         </div>
       </div>

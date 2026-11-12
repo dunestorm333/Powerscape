@@ -3,9 +3,11 @@ import { createWorkingCalendar } from "./calendar.js";
 import {
   defaultPhaseDates,
   isPhaseBehind,
+  isPhaseOverdue,
   earliestPhaseStart,
   incompleteUpstream,
   isPhaseComplete,
+  phaseEscalation,
   phaseProgress,
   previewPhaseMove,
   previewPhaseSchedule,
@@ -88,6 +90,50 @@ describe("isPhaseBehind", () => {
     expect(isPhaseBehind(phase, progressOf(0, 0), "2026-01-20", cal)).toBe(false);
     expect(isPhaseBehind({ startDate: null, endDate: null }, progressOf(0, 3), "2026-01-20", cal)).toBe(false);
     expect(isPhaseBehind(phase, progressOf(0, 10), "2026-01-05", cal)).toBe(false);
+  });
+});
+
+describe("phaseEscalation", () => {
+  const phase = { startDate: "2026-01-05", endDate: "2026-01-16" }; // Mon to Fri, 9 working days
+
+  it("is on track while enough is done for the time elapsed", () => {
+    expect(phaseEscalation(phase, progressOf(8, 10), "2026-01-14", cal)).toBe("on_track");
+  });
+
+  it("is behind when less is done than the elapsed share, before the end date", () => {
+    expect(phaseEscalation(phase, progressOf(1, 10), "2026-01-14", cal)).toBe("behind");
+  });
+
+  it("is behind, not overdue, on the end date itself with tasks open", () => {
+    expect(phaseEscalation(phase, progressOf(9, 10), "2026-01-16", cal)).toBe("behind");
+    expect(phaseEscalation(phase, progressOf(10, 10), "2026-01-16", cal)).toBe("on_track");
+  });
+
+  it("is overdue the day after the end date with a task still open", () => {
+    expect(phaseEscalation(phase, progressOf(9, 10), "2026-01-17", cal)).toBe("overdue");
+    expect(phaseEscalation(phase, progressOf(0, 1), "2026-03-01", cal)).toBe("overdue");
+  });
+
+  it("is never overdue or behind when empty or all done", () => {
+    expect(phaseEscalation(phase, progressOf(0, 0), "2026-01-20", cal)).toBe("on_track");
+    expect(phaseEscalation(phase, progressOf(0, 0), "2026-01-14", cal)).toBe("on_track");
+    expect(phaseEscalation(phase, progressOf(10, 10), "2026-01-20", cal)).toBe("on_track");
+  });
+
+  it("is on track before the start, including a start in the future", () => {
+    expect(phaseEscalation(phase, progressOf(0, 10), "2026-01-05", cal)).toBe("on_track");
+    expect(phaseEscalation({ startDate: "2027-01-04", endDate: "2027-02-01" }, progressOf(0, 10), "2026-01-14", cal)).toBe("on_track");
+  });
+
+  it("is on track for undated phases (personal board, backlog)", () => {
+    expect(phaseEscalation({ startDate: null, endDate: null }, progressOf(0, 3), "2026-01-20", cal)).toBe("on_track");
+  });
+
+  it("agrees with isPhaseOverdue", () => {
+    expect(isPhaseOverdue(phase, progressOf(1, 2), "2026-01-17")).toBe(true);
+    expect(isPhaseOverdue(phase, progressOf(1, 2), "2026-01-16")).toBe(false);
+    expect(isPhaseOverdue(phase, progressOf(2, 2), "2026-01-17")).toBe(false);
+    expect(isPhaseOverdue({ endDate: null }, progressOf(0, 2), "2026-01-17")).toBe(false);
   });
 });
 

@@ -198,6 +198,7 @@ export const notificationType = z.enum([
   "task_due_soon",
   "task_overdue",
   "task_subscribed",
+  "phase_overdue",
 ]);
 
 

@@ -135,6 +135,9 @@ CREATE TABLE project_phases (
   start_date   date           NOT NULL,
   end_date     date, -- NULL only on the personal board and in the backlog, whose phases have no dates
   unblocked_at timestamptz(3),
+  -- The end date the phase_overdue notification was sent for (once per overdue episode). The
+  -- reminder job clears it once the end date is no longer past, so passing it again re-notifies.
+  overdue_notified_for date,
   created_at   timestamptz(3) NOT NULL DEFAULT now(),
   updated_at   timestamptz(3) NOT NULL DEFAULT now(),
   CHECK (end_date IS NULL OR end_date >= start_date)

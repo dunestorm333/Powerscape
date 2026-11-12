@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   defaultCalendar,
   defaultPhaseDates,
-  isPhaseBehind,
+  phaseEscalation,
   incompleteUpstream,
   isPhaseComplete,
   phaseCreateSchema,
@@ -11,7 +11,6 @@ import {
   phaseUpdateSchema,
   projectProgress,
   dueStatus,
-  todayISO,
   type PhaseDTO,
   type PhaseDependencyDTO,
   type PhaseListDTO,
@@ -20,7 +19,7 @@ import {
 } from "@powerscape/shared";
 import { nowISO, readTransaction, single, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, notFound } from "../errors.js";
-import { workspaceNow } from "./workspaceTime.js";
+import { workspaceNow, workspaceToday } from "./workspaceTime.js";
 import { isPersonalProject, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
@@ -240,7 +239,8 @@ export async function loadPhaseList(db: DB, projectId: number): Promise<PhaseLis
     const personal = await isPersonalProject(db, projectId);
     const progressByPhase = new Map(phaseRows.map((p) => [p.id, phaseProgress(taskRows.filter((t) => t.phase_id === p.id))]));
     const info = new Map(phaseRows.map((p) => [p.id, { name: p.name, complete: isPhaseComplete(progressByPhase.get(p.id)!) }]));
-    const today = todayISO();
+    // The workspace's calendar date, the same "today" the reminder job's phase_overdue check uses.
+    const today = workspaceToday();
 
     const phases: PhaseDTO[] = phaseRows.map((p) => {
       const progress = progressByPhase.get(p.id)!;
@@ -260,7 +260,7 @@ export async function loadPhaseList(db: DB, projectId: number): Promise<PhaseLis
         waitingOn: waiting.names,
         waitingOnIds: waiting.ids,
         waitingOnIndirectIds: waiting.indirectIds,
-        isBehind: personal ? false : isPhaseBehind({ startDate: p.start_date, endDate: p.end_date }, progress, today, cal),
+        escalation: personal ? "on_track" : phaseEscalation({ startDate: p.start_date, endDate: p.end_date }, progress, today, cal),
         createdAt: p.created_at,
         updatedAt: p.updated_at,
       };

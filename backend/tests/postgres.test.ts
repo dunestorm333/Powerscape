@@ -273,7 +273,7 @@ describe("several replicas", () => {
       await held;
     });
     await isLocked;
-    expect(await runReminderCheck(ctx.db, now)).toEqual({ ran: false, notified: [], dueSoon: [], overdue: [], failed: [] });
+    expect(await runReminderCheck(ctx.db, now)).toEqual({ ran: false, notified: [], dueSoon: [], overdue: [], phaseOverdue: [], failed: [], failedPhases: [] });
     release();
     await holder;
     expect((await runReminderCheck(ctx.db, now)).notified).toEqual([t.id]);

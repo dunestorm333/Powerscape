@@ -118,16 +118,39 @@ of tasks that are ticked off as they're done (e.g. "Research", "Design", "Build"
 - Each task still has its own Eisenhower quadrant. Phases also have an escalating
   priority of their own (below).
 
-#### Phase escalation (approach to be decided)
+#### Phase escalation
 
-A phase's priority should **escalate the closer it gets to its end date and the more of its
-tasks are still open**. A phase with plenty of time and most tasks done stays calm; a phase
-near or past its end date with many tasks open is the most urgent.
+A phase's priority **escalates the closer it gets to its end date and the more of its tasks are
+still open**. It uses only data the phase already has (its dates, open vs done tasks), so it needs
+no extra input from users. Computed by `phaseEscalation()` in `packages/shared/src/phases.ts` and
+returned on every phase as `PhaseDTO.escalation` (replacing the old `isBehind`).
 
-- This is a requirement, not yet a design. *How* escalation is calculated, what levels exist,
-  how it's shown, and what it triggers are open (§13).
-- Whatever the approach, it uses only data the phase already has (start/end dates, open vs
-  done tasks), so it needs no extra input from users.
+- **Three levels**, the worst that applies:
+  - **Overdue**: the phase's end date is before today (workspace time) and at least one of its
+    tasks or sub-tasks is still open. Empty phases and all-done phases are never overdue. On the
+    end date itself a phase with open tasks is Behind; it becomes Overdue the next day.
+  - **Behind**: less done than the share of the phase's date range already elapsed (the roadmap's
+    existing *behind* rule).
+  - **On track**: everything else. Personal-board phases are always On track.
+- **Shown** as an icon-and-text badge, never colour alone, on the phase header in the focus view
+  (`PhaseEscalationBadge`) and on the phase's row on the roadmap (`PhaseSubBars`): amber
+  **Behind**, red **Overdue**, nothing when on track. It replaces the old *behind* marker.
+- **Overdue phases notify the project manager.** The project manager is the project's single
+  owner (`projects.owner_id`, §4.1).
+  - The owner gets one in-app bell notification, type `phase_overdue` ("“Build” is overdue"), on
+    the first reminder-job pass after the phase becomes overdue (`notifyOverduePhases` in
+    `reminderJob.ts`). Clicking it opens the project at that phase.
+  - Once per overdue episode: `project_phases.overdue_notified_for` records the end date the
+    notice was sent for. Once the end date is no longer past (the phase was rescheduled later),
+    the marker clears, and the phase notifies again if that later end also passes.
+  - It follows the owner's **overdue** switch in Settings > Notifications (Phase 6.55); the marker
+    is still set while the switch is off, so turning it on doesn't replay a running episode.
+  - Skipped for archived and completed projects, the backlog and the personal board, as
+    task overdue notifications are. Blocked phases are notified: a phase held up by its
+    predecessors is still late against its dates.
+  - Only the owner is notified; subscribers keep their existing milestone notifications.
+- **Still open** (§13): whether escalation should affect anything beyond the badge and the
+  notification (sorting, task due status).
 
 #### Phase dependencies
 
@@ -527,7 +550,7 @@ task_subscribers (per-task overrides of project subscribers)
 notifications
 ├── id (PK)
 ├── user_id (FK → users, ON DELETE CASCADE)  — recipient
-├── type (enum: project_started, project_completed, project_delayed, phase_unblocked, project_schedule_conflict, task_overdue, ...)
+├── type (enum: project_started, project_completed, project_delayed, phase_unblocked, project_schedule_conflict, task_overdue, phase_overdue, ...)
 ├── entity_type
 ├── entity_id
 ├── payload (JSON)
@@ -1190,7 +1213,7 @@ powerscape/
 │   │   │   ├── moveService.ts   # Calls shared scheduler, writes in one transaction
 │   │   │   ├── authService.ts
 │   │   │   ├── notificationService.ts
-│   │   │   ├── overdueJob.ts    # Daily: notify owners of newly overdue tasks
+│   │   │   ├── reminderJob.ts   # Due, overdue and phase-overdue notifications
 │   │   │   └── projectService.ts
 │   │   ├── db/                  # Database layer
 │   │   │   ├── postgres.ts      # Pool, type parsing, migration runner, transactions, job locks
@@ -1270,7 +1293,16 @@ fixed schedule.
       *(all removed again in Phase 3.7)*
 - [x] Project phases as checklists: create/rename/reorder/delete, start date (end date derived from tasks), progress bar
       (done ÷ total), project roll-up, drag tasks within and between phases
-- [ ] Phase escalation (approach to be decided first — §13)
+- [x] Phase overdue notification: when a phase's end date passes with tasks still open, the project
+      owner (project manager) gets one in-app bell notification (`phase_overdue`), once per overdue
+      episode, from the reminder job, following the owner's overdue switch (§2.4)
+- [x] Phase escalation levels: On track / Behind / Overdue, shown as a badge on the phase header
+      and the roadmap phase row (§2.4)
+- [x] Tests: a phase is notified once on the day after its end date passes with open tasks; empty,
+      all-done, archived, completed-project and personal-board phases are skipped;
+      rescheduling the end re-arms the notice; the overdue switch off suppresses it; the
+      notification reaches only the project owner; blocked phases are included; the badge and the
+      notice agree (`backend/tests/phaseOverdue.test.ts`, `packages/shared/src/phases.test.ts`)
 - [x] Project focus view (§5.5) replaces the project page: overlay route over the roadmap, phase
       canvas with tasks grouped by phase, inspector, project-colour theming, task detail sheet;
       basic open/close transition (refined in Phase 6)
@@ -2754,12 +2786,9 @@ own controls alone.
 
 ## 13. Open Questions
 
-- **Phase escalation** (§2.4): how should a project phase's priority rise as its end date
-  approaches and tasks remain open? To decide before Phase 3:
-  - the inputs and how they combine (time left vs. progress, open task count vs. share open);
-  - the escalation levels and how they appear (badge, colour, sorting, timeline);
-  - what escalation triggers, if anything (notifications, effects on task quadrants or due status);
-  - how it behaves for blocked phases and phases already past their end date.
+- **Phase escalation** (§2.4): the three levels, their badges and the overdue notification to the
+  project manager are decided and built. Still open: whether escalation should also sort phases
+  or affect task due status.
 
 - **Working calendar**: is a single workspace-wide calendar enough, or do holidays
   and per-user availability matter for phase dates and due dates?

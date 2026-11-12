@@ -92,6 +92,36 @@ export function isPhaseBehind(
   return progress.done / progress.total < elapsed;
 }
 
+/**
+ * A phase is overdue when its end date is before today and at least one of its tasks is still
+ * open (§2.4). Empty phases, phases whose tasks are all done and undated phases (the personal
+ * board, the backlog) never are. Blocked phases can be: they are still late against their dates.
+ */
+export function isPhaseOverdue(phase: { endDate: ISODate | null }, progress: Pick<Progress, "done" | "total">, today: ISODate): boolean {
+  return phase.endDate !== null && today > phase.endDate && progress.done < progress.total;
+}
+
+/** A phase's escalation level, from calm to most urgent (§2.4 "Phase escalation"). */
+export const PHASE_ESCALATIONS = ["on_track", "behind", "overdue"] as const;
+export type PhaseEscalation = (typeof PHASE_ESCALATIONS)[number];
+
+/**
+ * Escalation of a phase from the data it already has: **overdue** past its end date with tasks
+ * still open, otherwise **behind** when less is done than the share of its date range already
+ * elapsed (`isPhaseBehind`, so on its end date anything incomplete is behind), otherwise
+ * **on track**. Empty, undated and not-yet-started phases are always on track.
+ */
+export function phaseEscalation(
+  phase: { startDate: ISODate | null; endDate: ISODate | null },
+  progress: Progress,
+  today: ISODate,
+  cal: WorkingCalendar,
+): PhaseEscalation {
+  if (isPhaseOverdue(phase, progress, today)) return "overdue";
+  if (isPhaseBehind(phase, progress, today, cal)) return "behind";
+  return "on_track";
+}
+
 export interface SchedulablePhase {
   id: PhaseId;
   startDate: ISODate;

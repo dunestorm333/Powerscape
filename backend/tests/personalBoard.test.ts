@@ -163,7 +163,7 @@ describe("core flows inside the personal project", () => {
     const later = (await json<PhaseDTO>(ann.cookie, "POST", `/api/projects/${pid}/phases`, { name: "Later" })).body;
     expect(later.name).toBe("Later");
     // Board phases have no dates, and none can be given or moved.
-    expect(later).toMatchObject({ startDate: null, endDate: null, isBehind: false });
+    expect(later).toMatchObject({ startDate: null, endDate: null, escalation: "on_track" });
     expect((await json(ann.cookie, "POST", `/api/projects/${pid}/phases`, { name: "X", startDate: "2030-01-07" })).status).toBe(400);
     expect((await json(ann.cookie, "POST", `/api/phases/${later.id}/move`, { endDate: "2030-01-07" })).status).toBe(400);
     expect((await json(ann.cookie, "POST", `/api/phases/${later.id}/move/preview`, { endDate: "2030-01-07" })).status).toBe(400);
@@ -241,7 +241,7 @@ describe("core flows inside the personal project", () => {
   it("keeps board phases undated in storage terms and behind-free even with old open tasks", async () => {
     await mine("old", { reminderAt: "2020-01-02T09:00" });
     const p = await phaseOf(annBoard.project.id, annPhase, ann);
-    expect(p).toMatchObject({ startDate: null, endDate: null, isBehind: false });
+    expect(p).toMatchObject({ startDate: null, endDate: null, escalation: "on_track" });
   });
 });
 
