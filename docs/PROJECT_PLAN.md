@@ -613,7 +613,8 @@ startup (`schema_migrations`, one transaction per file, under an advisory lock).
 | **Project Focus** | Opening a project zooms its bar out into a view that fills the window below the header, in the project's colour, covering the roadmap (§5.5). Shows the project's phases laid out across its dates, each with its tasks as a checklist (progress bar and percentage, "Waiting on" badges, phase dependencies, quadrant badges, due status), overall project progress, the project's Eisenhower grid, and an inspector for details, members, **subscribers (project + task level)** and project dependencies. Replaces a separate project page. |
 | **Task Board** | Kanban-style board filtered by project or across all projects. |
 | **Team Overview** | Per-user workload view (open tasks assigned, tasks per project). |
-| **Settings** | Account, appearance, SSO configuration, team management. |
+| **Settings** | Account, notifications, tags, SSO configuration, team management. |
+| **Profile** | The user's own preferences: profile colour, appearance (theme), the email master switch and password. |
 | **Profile** | Personal settings (Phase 6.9), opened by clicking the user's badge in the header — not a sidebar page — and closed by a ✕ that goes back. For now its one option is the profile accent colour, which tints the user's avatar. |
 
 ### 5.2 Interaction Design
@@ -2037,7 +2038,8 @@ view; the pin target is named Pin and pinned tasks carry no label.
 - [x] Micro-interactions (hover, click, completion)
 - [x] Focus transitions (§5.5): shared-element zoom from the bar, colour flood, roadmap
       desaturate / dim / recede, staggered content, task-level zoom, reduced-motion and low-power fallbacks
-- [x] Light, dark and device (follow OS) themes, saved per user
+- [x] Light, dark and device (follow OS) themes, saved per user (chosen in the Profile page's
+      Appearance section; it moved there from Settings on 2026-11-12)
 - [x] Responsive layout: full editing on desktop and tablet; read-only timeline and task views on mobile
 - [x] Keyboard shortcuts
 
