@@ -40,7 +40,7 @@ const INSTRUCTIONS = [
   "An approval the user gave before seeing the summary (\"no need to ask\") does not count. Tokens are single-use and expire after 10 minutes.",
   "Through MCP, only a project's owner, a project admin or a system admin can change project or phase start and end dates (moves, new phases, dependencies that shift dates); others can still call the preview tools.",
   "Moves that can auto-shift other projects or phases have a preview_* tool and an apply_* tool: preview first, tell the user what shifts (including other users' tasks), then apply.",
-  "Comments: list_task_comments reads a task's comments and add_task_comment posts one as the user (mentions by userId notify those people); a comment changes no task, so it needs no approval, and comments can't be edited or deleted here.",
+  "Comments: list_task_comments reads a task's comments — on a parent, the merged timeline of its own and its non-archived sub-tasks' comments, each entry naming the task it was written on — and add_task_comment posts one as the user (mentions by userId notify those people; !![task:<id>] tokens may reference tasks of the same project); a comment changes no task, so it needs no approval, and comments can't be edited or deleted here.",
 ].join(" ");
 
 export const SERVER_INFO: ServerInfo = { name: "powerscape", version: VERSION, instructions: INSTRUCTIONS };
