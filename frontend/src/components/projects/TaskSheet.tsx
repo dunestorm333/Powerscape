@@ -414,6 +414,10 @@ function TaskSheetBody({
               </div>
             )}
           </div>
+          {/* Who hears about the task, next to who owns it: below Owner and Phase, above Tags. */}
+          {!c.personal && !c.backlog && (
+            <TaskSubscribers task={task} canEdit={c.canEdit} people={c.owners} projectOwnerId={projectOwnerId} />
+          )}
           <div>
             <span className="label">Tags</span>
             {/* Saved straight away, separately from the form's Save. */}
@@ -463,7 +467,6 @@ function TaskSheetBody({
           </section>
         )}
 
-        {!c.personal && !c.backlog && <TaskSubscribers task={task} canEdit={c.canEdit} people={c.owners} projectOwnerId={projectOwnerId} />}
 
         {/* The task's history, below everything else (Phase 6.15). A sub-task named in it opens its sheet. */}
         <TaskActivity
