@@ -2808,6 +2808,181 @@ fallback and a warning before anything is lost.
 
 ---
 
+### Phase 6.15: Activity logs for tasks and projects (short, between Phases 6.14 and 7)
+
+Every change is already written to `audit_log` for undo, but nobody can see that history. This
+phase shows it as a read-only activity log at the bottom of a task's expanded view and of a
+project's Details tab, so people can see who changed what and when.
+
+- [ ] Task activity: an **Activity** section at the bottom of the task sheet (the task's expanded
+      view, `TaskSheet.tsx`), below everything else, collapsed by default. Its header shows the
+      entry count and the latest change ("Activity · 12 · Sam moved it to Review 2h ago"); opening
+      it lists entries newest first. Each entry is the person's avatar and name, a one-line
+      sentence and a relative time with the exact time on hover. Whether it is open is
+      remembered per user for the session, not per task. Sub-tasks get the same section in their
+      own sheet
+- [ ] What a task logs: every change, each as its own sentence — created (and where), status,
+      owner, start and due dates (old → new), phase and order moves (including between projects,
+      the backlog and My board), tags added or removed, pinned or unpinned, reminder set or
+      cleared, title and description edits (shown as "edited the title" / "edited the
+      description", no diff), sub-tasks added, completed, reopened, reordered, nested and
+      promoted (Phase 6.14), links made and removed, subscriber overrides, attachments, and
+      archive and restore. Changes made for the task by the system (an auto-shift moving its
+      dates, a reopened sub-task reopening it) name the action that caused them ("moved by
+      Sam's shift of *Build*"). A sub-task's changes show in its own log and, as one summary
+      line, in its parent's ("Sam completed sub-task *Write tests*")
+- [ ] Project activity: an **Activity** section at the bottom of the project's Details tab
+      (`ProjectDetail.tsx`), laid out like the task's, open by default there since the tab is
+      the project's details. It lists project-level changes — created, details (name,
+      description, colour), status, dates and auto-shifts (with how many projects moved), pin
+      state, members and roles, subscribers, project dependencies — and phase events: added,
+      renamed, described, reordered, moved, dated, dependencies added or removed, unblocked, and
+      removed. Task changes stay in each task's own log; an **Include tasks** switch adds them to
+      the project feed, each line naming its task as a link that opens its sheet
+- [ ] Undone actions: an entry whose action was later undone stays in place, struck through and
+      greyed, with "undone by Alex 5m ago". The undo itself is not a separate entry. Recorded by
+      a new `audit_log.undone_by_batch` column (set on the original rows when their batch is
+      undone); grouping and coalescing within a batch (`writeAudit`) are unchanged
+- [ ] One action, one entry: rows from one batch that touch the same task or project read as one
+      entry ("Sam moved *Build* to Review and changed its due date to 14 Dec"), so a drag or a
+      multi-field save doesn't spread over several lines
+- [ ] Gaps filled: any change listed above that doesn't yet write an `audit_log` row (for example
+      tags, pins, reminders, links, attachments or members, if missing) starts writing one, so the
+      log is complete from this phase on. Existing history shows too, as far back as the audit
+      log goes; entries for deleted users show "Former member"
+- [ ] Who sees it: anyone who can see the task or project (viewers, subscribers, the owner of a
+      My board task) sees its full log; there are no extra permissions. Archived tasks and
+      projects keep their log, and restoring them shows it again
+- [ ] Read only: no comments, edits or deletes of entries; comments may come later as their own
+      phase. Undo stays the toast's job; the log has no Undo button
+- [ ] Endpoints and paging: `GET /api/tasks/:id/activity` and `GET /api/projects/:id/activity`
+      (`?includeTasks=1`) return entries already turned into display records (actor, kind, the
+      changed fields' old and new values, undone state), newest first, 30 at a time with a
+      **Show older** button; access checks match reading the task or project. The current
+      `GET /api/audit` stays for undo's own use
+- [ ] Tests: each listed change writes an entry and reads back as the right sentence; a batch
+      reads as one entry; an undone action is marked and keeps its place; system changes name
+      their cause; a sub-task's change appears in its own log and as a summary in the parent's;
+      the project log excludes task events unless asked; paging; access (a non-member is refused,
+      a viewer and a subscriber can read); the section is collapsed by default on the task sheet,
+      open on the Details tab, and remembers its state for the session
+
+**Decisions (2026-11-12).** Agreed with the user: a task logs every change, with title and
+description edits named but not diffed; the project log covers the project and its phases, with
+tasks behind a switch; undone actions stay, marked as undone; the log is read-only, with no
+comments. Assumed on the user's behalf: the project log is open by default on the Details tab
+(the task log is collapsed, as asked); entries are 30 per page; older history from before this
+phase is shown where the audit log has it. This plan has no §14 Decisions section, so the entry
+is recorded here.
+
+**Deliverable**: Every task and project has a readable history of who changed what and when, at
+the bottom of the task sheet (collapsed) and of the project's Details tab, with undone actions
+marked.
+
+---
+
+### Phase 6.16: MCP server and personal API keys (between Phases 6.15 and 7)
+
+Powerscape can only be used through its own web app. This phase adds an MCP (Model Context
+Protocol) server so an AI assistant or other MCP client can read and work with Powerscape on a
+user's behalf, signed in with a personal API key the user creates on their Profile page. A key
+can do what its user can do in the app, minus admin-level actions and anything that deletes:
+tasks can be archived through MCP, never deleted.
+
+- [ ] Personal API keys: an **API keys** section on the Profile page lists the user's keys (name,
+      the first characters of the key, created, last used, expiry) with **Create key** and
+      **Revoke**. Creating asks for a name, an expiry (30, 90 or 365 days, or never; default
+      90) and an optional **Read only** switch, then shows the full key once with a Copy button
+      and the MCP endpoint URL; it can't be shown again. Keys are random 256-bit tokens with a
+      `psk_` prefix, stored hashed like sessions. Each user manages only their own keys (at most
+      20 active), and only from a signed-in browser session, never with a key. A system admin can
+      revoke a user's keys from Team, as with sessions. Stored in a new `api_keys` table (`id`,
+      `user_id`, `name`, `prefix`, `token_hash`, `read_only`, `created_at`, `last_used_at`,
+      `expires_at`, `revoked_at`); endpoints `GET`/`POST /api/auth/me/api-keys` and
+      `DELETE /api/auth/me/api-keys/:id` (revokes, keeping the row for the audit trail)
+- [ ] Key authentication: `Authorization: Bearer psk_...` is accepted only on the MCP endpoint,
+      not on the REST API, and never sets a session cookie. A revoked, expired or unknown key, or
+      one whose user is deactivated, gets 401. Permissions are read from the database on every
+      call (§7.4), so role and membership changes apply at once. Calls are rate-limited per key,
+      and `last_used_at` is updated at most once a minute
+- [ ] MCP endpoint: `POST /mcp` on the same server and port, using MCP's Streamable HTTP
+      transport (stateless, JSON responses; no SSE stream needed), so it works behind the same
+      Docker image and `PUBLIC_URL`. It exposes tools only, each with a JSON Schema built from
+      the shared Zod schemas and a one-line description, and each a thin wrapper over the same
+      service code the REST routes use, so validation, undo batches, auto-shift, notifications
+      and emails behave exactly as in the app
+- [ ] Same permissions as the user: every tool runs as the key's user and sees and changes only
+      what that user can in the app (§4.1 Access rules: viewer, editor, project admin,
+      subscriber, their own personal board, the shared backlog). A read-only key gets only the
+      read tools. Nothing a key reaches is wider than its user's access, and a refused action
+      returns the same message the app would show
+- [ ] No admin-level actions, even for admins: the MCP server has no tools for managing users,
+      invitations, password resets, workspace settings or SSO, for managing a project's members,
+      or for managing API keys, whatever the user's system or project role. It deletes nothing:
+      no permanent delete of tasks, sub-tasks, phases or projects, no Eliminate, and no undo
+      (which can delete what an action created). Tasks and projects are **archived** instead and
+      can be restored, with the app's rules (top-level tasks for editors; projects for project
+      admins). Removing a link between things (a tag from a task, a dependency, a subscriber
+      override, an owner) is an edit and is allowed
+- [ ] Read tools: the signed-in user (`whoami`), projects (list with filters, and detail),
+      phases with dates, progress, blocked state and dependencies, tasks (by project, phase,
+      owner, tag or due status, with sub-tasks, tags, owner, dates and status), a single task,
+      My board, the shared backlog, Pinned, the schedule calendar's items for a date range,
+      search (the same as the Search HUD, with its scopes and filters), tags, project members and
+      subscribers, notifications and the Archived page's lists. Lists are paged, and results use
+      ids and names so a client can follow up
+- [ ] Activity logs: read tools for a task's and a project's activity log (Phase 6.15), backed by
+      the same `GET /api/tasks/:id/activity` and `GET /api/projects/:id/activity` services. They
+      return the same entries the app shows (actor, kind, the changed fields' old and new
+      values, the batch, undone state and source), newest first and paged, with the project
+      log's **Include tasks** option and an optional since/until date range. Access matches
+      reading the task or project; a read-only key can use them. Entries for archived tasks and
+      projects stay readable, as their logs do in the app
+- [ ] Write tools: create and update projects; create, rename, reorder and move phases and add
+      or remove phase dependencies; create and update tasks and sub-tasks (title, description,
+      status, dates, owner, phase, order, reminder, pin), nest and promote them (Phase 6.14),
+      set tags, link and unlink tasks, add and remove project dependencies, subscribers and task
+      subscriber overrides; archive and restore tasks and projects; mark notifications read.
+      Moves that can auto-shift other projects or phases come as a preview tool and an apply
+      tool, and the apply is refused while the preview's conflicts remain, as in the app
+- [ ] Attributed and auditable: every change is recorded in the audit log as the key's user, with
+      the key stored on the rows (a new nullable `audit_log.api_key_id`), and shows in the
+      activity logs (Phase 6.15) as "via *key name*" (e.g. "Sam moved it to Review via
+      “Claude desktop”"), in the app and in the MCP activity tools alike. A revoked key's
+      entries keep its name. MCP changes can be undone from the app with the usual Undo where the
+      app offers it. Notifications and emails raised by MCP changes are the same as for the app
+- [ ] Setup help: under the API keys list, a short how-to with the endpoint URL and a copyable
+      MCP client config snippet (URL plus `Authorization` header); the README and Phase 7's
+      API docs describe the tools
+- [ ] Tests: creating, listing and revoking keys, the key shown only once and stored hashed,
+      the 20-key limit, keys managed only from a session; 401 for revoked, expired, unknown and
+      deactivated-user keys and for a key used on the REST API; read-only keys refused every
+      write tool; each tool limited to the user's access (viewer refused writes, a non-member
+      sees nothing of a project, another user's board is invisible); no user, invitation,
+      member, key, delete or undo tool exists, even for a system admin; archive and restore
+      through MCP; move apply refused while conflicts remain; audit entries record the key and
+      the activity logs show "via *key name*", also after the key is revoked; the activity tools
+      return the app's entries (undone state, paging, Include tasks, date range) and refuse a
+      task or project the user can't read; the Profile section creates, copies and revokes keys
+
+**Decisions (2026-11-12).** Taken on the user's behalf, to correct if wrong: keys belong to one
+user and carry their permissions, with an optional read-only switch rather than finer scopes;
+"admin-level" covers everything only a system admin or project admin can do to people
+(users, invitations, members, settings, keys) plus every permanent delete, Eliminate and undo,
+while other project-admin actions (project dependencies, subscribers, restoring a project) stay
+available because they are part of working with projects; the server is built into the backend
+over Streamable HTTP rather than shipped as a separate local stdio process; keys default to a
+90-day expiry. This plan has no §14 Decisions section, so the entry is recorded here.
+*(2026-11-13: moved after the activity logs, now Phase 6.15, so MCP can read them and its changes
+appear in them as "via *key name*".)*
+
+**Deliverable**: A user can create a personal API key on their Profile page and connect an MCP
+client to Powerscape, which can then read everything they can see, including task and project
+activity logs, and make the same changes they could in the app, archiving instead of deleting and
+with no admin actions.
+
+---
+
 ### Phase 7: Launch Prep
 
 - [ ] E2E tests (Playwright) against the Docker image
@@ -2907,4 +3082,4 @@ fallback and a warning before anything is lost.
 
 ---
 
-*Last updated: 2026-11-12*
+*Last updated: 2026-11-13*
