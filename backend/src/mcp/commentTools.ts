@@ -9,18 +9,30 @@ import { id } from "./writeShared.js";
  * Posting isn't guarded by the owner-approval rule, since a comment doesn't change the task, and
  * it is a write tool, so a read-only key can't. There are no edit or delete tools, matching the
  * no-deletes rule. A comment posted here carries its key, so the app shows "via *key name*".
+ * Phase 6.18 makes a parent's list the merged thread of its sub-tasks' comments too, each entry
+ * saying where it was written, and lets bodies carry `!![task:<id>]` references.
  */
 
 const taskId = id.describe("Task or sub-task id (from list_tasks, get_task or search)");
 
-/** A comment as MCP shows it: mentions as "@Name" in `text`, and by id in `mentions`. */
+/** A comment as MCP shows it: mentions as "@Name" and references as "!!Title" in `text`, and by id in `mentions` and `references`. */
 function shapeComment(c: TaskCommentDTO) {
   const names = new Map(c.mentions.map((m) => [m.userId, m.name]));
+  const refs = new Map(c.references.map((r) => [r.taskId, r]));
   return {
     id: c.id,
+    /** The task or sub-task this comment was written on; on a parent's merged list, entries may name its sub-tasks (Phase 6.18). */
+    taskId: c.taskId,
     author: { id: c.author.id, name: c.author.name },
-    text: c.deletedAt === null ? commentPlainText(c.body, (uid) => names.get(uid) ?? null) : null,
+    text:
+      c.deletedAt === null
+        ? commentPlainText(c.body, (uid) => names.get(uid) ?? null, (tid) => {
+            const r = refs.get(tid);
+            return r?.available ? r.title : null;
+          })
+        : null,
     mentions: c.mentions.map((m) => ({ id: m.userId, name: m.name })),
+    references: c.references.map((r) => ({ id: r.taskId, title: r.available ? r.title : null, archived: r.archived })),
     createdAt: c.createdAt,
     editedAt: c.editedAt,
     deleted: c.deletedAt !== null,
@@ -30,7 +42,10 @@ function shapeComment(c: TaskCommentDTO) {
 
 const listTaskComments = defineTool({
   name: "list_task_comments",
-  description: `A task's (or sub-task's) comments, the latest ${COMMENT_PAGE_SIZE} first page, oldest first within it; pass nextCursor as before for older ones. Deleted comments show as deleted with no text.`,
+  description:
+    `A task's (or sub-task's) comments, the latest ${COMMENT_PAGE_SIZE} first page, oldest first within it; pass nextCursor as before for older ones. ` +
+    "On a parent task this is the merged timeline: its own comments and those of its non-archived sub-tasks interleaved, each entry's taskId saying where it was written; a sub-task's list holds only its own. " +
+    "Deleted comments show as deleted with no text.",
   input: z
     .object({
       taskId,
@@ -56,12 +71,14 @@ const addTaskComment = defineTool({
   description:
     "Posts a comment on a task or sub-task as you: plain text (line breaks kept, up to 5,000 characters). " +
     "To mention people, pass their user ids in mentions (they must be able to see the task: its project's members and subscribers, anyone for a backlog task, nobody else on My board); " +
-    "each mentioned person is notified. A comment changes no task, so it needs no approval, even on another user's task. " +
+    "each mentioned person is notified. " +
+    "The body may carry !![task:<id>] tokens referencing tasks or sub-tasks of the same project (anything else is refused); a reference only links: it notifies nobody and copies nothing. " +
+    "A comment changes no task, so it needs no approval, even on another user's task. " +
     "Not allowed on archived tasks. Comments can't be edited or deleted through MCP.",
   input: z
     .object({
       taskId,
-      body: commentBody.describe("The comment's text"),
+      body: commentBody.describe("The comment's text; may contain @[user:<id>] and !![task:<id>] tokens"),
       mentions: z.array(id).max(50).optional().describe("User ids to mention (list_project_members, list_task_subscribers or whoami give ids)"),
     })
     .strict(),

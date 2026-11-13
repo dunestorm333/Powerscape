@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   COMMENT_MAX_LENGTH,
   mentionToken,
+  referenceToken,
   type BacklogDTO,
   type CommentReadResultDTO,
   type MentionCandidateListDTO,
@@ -9,6 +10,7 @@ import {
   type PhaseListDTO,
   type PinnedTaskDTO,
   type ProjectDetailDTO,
+  type ReferenceCandidateListDTO,
   type TaskCommentPageDTO,
   type TaskCommentResultDTO,
   type TaskDTO,
@@ -44,6 +46,8 @@ const getTask = (taskId: number, cookie: string) => ok<TaskDTO>(req("GET", `/api
 const markRead = (taskId: number, cookie: string) => ok<CommentReadResultDTO>(req("POST", `/api/tasks/${taskId}/comments/read`, cookie));
 const candidates = async (taskId: number, cookie = ctx.admin) =>
   (await ok<MentionCandidateListDTO>(req("GET", `/api/tasks/${taskId}/comments/mention-candidates`, cookie))).users.map((u) => u.id).sort((a, b) => a - b);
+const refCandidates = (taskId: number, cookie = ctx.admin) =>
+  ok<ReferenceCandidateListDTO>(req("GET", `/api/tasks/${taskId}/reference-candidates`, cookie));
 const inbox = async (user: U) => (await ok<NotificationListDTO>(req("GET", "/api/notifications", user.cookie))).notifications;
 const mentionsIn = async (user: U) => (await inbox(user)).filter((n) => n.type === "comment_mention");
 const patchMe = (cookie: string, payload: object) => req("PATCH", "/api/auth/me", cookie, payload);
@@ -104,12 +108,15 @@ describe("posting and listing", () => {
     expect((await list(task.id, sue.cookie)).commentCount).toBe(37);
   });
 
-  it("keeps a sub-task's comments on the sub-task", async () => {
+  it("shows a sub-task's comments on its parent too, and only its own on the sub-task", async () => {
     const parent = await mkTask();
     const sub = await mkTask("Sub", { parentId: parent.id });
     await postOk(sub.id, "On the sub-task");
     expect((await list(sub.id)).comments.map((c) => c.body)).toEqual(["On the sub-task"]);
-    expect((await list(parent.id)).comments).toEqual([]);
+    const page = await list(parent.id);
+    expect(page.comments.map((c) => [c.taskId, c.body])).toEqual([[sub.id, "On the sub-task"]]);
+    expect(page).toMatchObject({ commentCount: 1, total: 1, threadTasks: [{ id: sub.id, title: "Sub" }] });
+    expect((await list(sub.id)).threadTasks).toEqual([]);
   });
 
   it("allows up to 5,000 characters, counting a mention as one, and nothing empty", async () => {
@@ -333,17 +340,26 @@ describe("unread comments", () => {
     expect(c.comment.id).toBeLessThan(d.comment.id);
   });
 
-  it("show on every card list, and a sub-task's don't roll up to its parent", async () => {
+  it("show on every card list, and a sub-task's roll up to its parent (Phase 6.18)", async () => {
     const task = await mkTask();
     const sub = await mkTask("Sub", { parentId: task.id });
     await postOk(sub.id, "On the sub-task", sam.cookie);
     const tasks = (await ok<PhaseListDTO>(req("GET", `/api/projects/${pid}/phases`, ctx.admin))).tasks;
     expect(tasks.find((t) => t.id === sub.id)).toMatchObject({ commentCount: 1, hasUnreadComments: true });
-    expect(tasks.find((t) => t.id === task.id)).toMatchObject({ commentCount: 0, hasUnreadComments: false });
+    // The parent dots on its sub-task's unread while its own `commentCount` stays per-task.
+    expect(tasks.find((t) => t.id === task.id)).toMatchObject({ commentCount: 0, hasUnreadComments: true });
+    expect(await getTask(task.id, ctx.admin)).toMatchObject({ commentCount: 0, hasUnreadComments: true });
     const listed = await ok<TaskDTO[]>(req("GET", `/api/projects/${pid}/tasks`, ctx.admin));
     expect(listed.find((t) => t.id === sub.id)).toMatchObject({ hasUnreadComments: true });
+    expect(listed.find((t) => t.id === task.id)).toMatchObject({ hasUnreadComments: true });
     const all = await ok<TaskDTO[]>(req("GET", "/api/tasks", ctx.admin));
     expect(all.find((t) => t.id === sub.id)).toMatchObject({ hasUnreadComments: true });
+    expect(all.find((t) => t.id === task.id)).toMatchObject({ hasUnreadComments: true });
+
+    // An archived sub-task's doesn't count.
+    await ctx.db`UPDATE tasks SET archived_at = now() WHERE id = ${sub.id}`;
+    expect(await getTask(task.id, ctx.admin)).toMatchObject({ hasUnreadComments: false });
+    await ctx.db`UPDATE tasks SET archived_at = NULL WHERE id = ${sub.id}`;
 
     // The pinned dock.
     await ok(req("PATCH", `/api/tasks/${task.id}`, ctx.admin, { isPinned: true }));
@@ -379,6 +395,255 @@ describe("unread comments", () => {
     await postOk(task.id, "After", sam.cookie);
     expect(await getTask(task.id, tia.cookie)).toMatchObject({ commentCount: 2, hasUnreadComments: true });
     expect(await getTask(task.id, una.cookie)).toMatchObject({ commentCount: 2, hasUnreadComments: true });
+  });
+});
+
+describe("merged thread (Phase 6.18)", () => {
+  it("merges the parent's and its sub-tasks' comments oldest first, counts the thread and pages it together", async () => {
+    const parent = await mkTask();
+    const a = await mkTask("A one", { parentId: parent.id });
+    const b = await mkTask("B two", { parentId: parent.id });
+    await postOk(parent.id, "On the parent");
+    await postOk(a.id, "First on A");
+    await postOk(b.id, "First on B");
+    await postOk(a.id, "Second on A");
+    await postOk(parent.id, "Second on the parent");
+
+    const full = await list(parent.id);
+    expect(full.comments.map((c) => [c.taskId, c.body])).toEqual([
+      [parent.id, "On the parent"],
+      [a.id, "First on A"],
+      [b.id, "First on B"],
+      [a.id, "Second on A"],
+      [parent.id, "Second on the parent"],
+    ]);
+    expect(full).toMatchObject({ commentCount: 5, total: 5, hasOlder: false, nextBefore: null, canComment: true });
+    expect(full.threadTasks).toEqual([{ id: a.id, title: "A one" }, { id: b.id, title: "B two" }]);
+    // A sub-task's own page still holds only its own comments, with no thread names.
+    expect((await list(a.id)).comments.map((c) => c.body)).toEqual(["First on A", "Second on A"]);
+    expect((await list(a.id)).threadTasks).toEqual([]);
+
+    // Paging runs over the merged set, oldest first within a page.
+    const p1 = await list(parent.id, ctx.admin, "?limit=2");
+    expect(p1.comments.map((c) => c.body)).toEqual(["Second on A", "Second on the parent"]);
+    expect(p1).toMatchObject({ commentCount: 5, total: 5, hasOlder: true });
+    const p2 = await list(parent.id, ctx.admin, `?limit=2&before=${p1.nextBefore}`);
+    expect(p2.comments.map((c) => c.body)).toEqual(["First on A", "First on B"]);
+    expect(p2.hasOlder).toBe(true);
+    const p3 = await list(parent.id, ctx.admin, `?limit=2&before=${p2.nextBefore}`);
+    expect(p3.comments.map((c) => c.body)).toEqual(["On the parent"]);
+    expect(p3).toMatchObject({ hasOlder: false, nextBefore: null });
+  });
+
+  it("keeps deleted comments' placeholders in the merged timeline", async () => {
+    const parent = await mkTask();
+    const sub = await mkTask("Sub", { parentId: parent.id });
+    await postOk(parent.id, "One");
+    const b = await postOk(sub.id, "Two");
+    await postOk(parent.id, "Three");
+    await ok(req("DELETE", `/api/comments/${b.comment.id}`, ctx.admin));
+    const page = await list(parent.id);
+    expect(page.comments.map((c) => [c.taskId, c.deletedAt !== null])).toEqual([[parent.id, false], [sub.id, true], [parent.id, false]]);
+    expect(page).toMatchObject({ commentCount: 2, total: 3 });
+    // The write result counts the thread the sheet shows; `commentCount` stays per-task-own.
+    expect((await postOk(sub.id, "Four")).threadCommentCount).toBe(3);
+    expect((await postOk(parent.id, "Five")).threadCommentCount).toBe(4);
+    const six = await postOk(sub.id, "Six");
+    expect(six.threadCommentCount).toBe(5);
+    expect(six.commentCount).toBe(2);
+  });
+
+  it("names the sub-tasks with comments on the page by their current titles", async () => {
+    const parent = await mkTask();
+    const sub = await mkTask("Sub", { parentId: parent.id });
+    await postOk(sub.id, "Here");
+    expect((await list(parent.id)).threadTasks).toEqual([{ id: sub.id, title: "Sub" }]);
+    await ok(req("PATCH", `/api/tasks/${sub.id}`, ctx.admin, { title: "Sub 2" }));
+    expect((await list(parent.id)).threadTasks).toEqual([{ id: sub.id, title: "Sub 2" }]);
+  });
+
+  it("leaves an archived sub-task's comments out of the parent's timeline", async () => {
+    const parent = await mkTask();
+    const live = await mkTask("Live", { parentId: parent.id });
+    const gone = await mkTask("Gone", { parentId: parent.id });
+    await postOk(gone.id, "On the archived one");
+    await postOk(live.id, "On the live one");
+    await ctx.db`UPDATE tasks SET archived_at = now() WHERE id = ${gone.id}`;
+    const page = await list(parent.id);
+    expect(page.comments.map((c) => c.taskId)).toEqual([live.id]);
+    expect(page).toMatchObject({ commentCount: 1, total: 1, threadTasks: [{ id: live.id, title: "Live" }] });
+    // The archived sub-task's own page still holds its own comments, read only.
+    expect((await list(gone.id)).comments.map((c) => c.body)).toEqual(["On the archived one"]);
+  });
+
+  it("moves a task's comments into and out of a parent's timeline with the structure", async () => {
+    const a = await mkTask("Task A");
+    const b = await mkTask("Task B");
+    await postOk(b.id, "Written while free-standing");
+    expect((await list(a.id)).comments).toEqual([]);
+    expect((await req("POST", `/api/tasks/${b.id}/nest`, ctx.admin, { parentId: a.id })).statusCode).toBe(200);
+    const merged = await list(a.id);
+    expect(merged.comments.map((c) => [c.taskId, c.body])).toEqual([[b.id, "Written while free-standing"]]);
+    expect(merged.threadTasks).toEqual([{ id: b.id, title: "Task B" }]);
+    await ok(req("POST", `/api/tasks/${b.id}/promote`, ctx.admin));
+    expect((await list(a.id)).comments).toEqual([]);
+    expect((await list(b.id)).comments.map((c) => c.body)).toEqual(["Written while free-standing"]);
+  });
+});
+
+describe("reading the thread (Phase 6.18)", () => {
+  it("marks a parent's read with all its sub-tasks', and their mention notifications", async () => {
+    const parent = await mkTask();
+    const a = await mkTask("Sub A", { parentId: parent.id });
+    const b = await mkTask("Sub B", { parentId: parent.id });
+    await postOk(parent.id, `Hello ${mentionToken(vic.id)}`, sam.cookie);
+    await postOk(a.id, `Look ${mentionToken(vic.id)}`, sam.cookie);
+    await postOk(b.id, "On B", sam.cookie);
+    expect(await getTask(parent.id, vic.cookie)).toMatchObject({ hasUnreadComments: true });
+
+    const read = await markRead(parent.id, vic.cookie);
+    expect(read).toMatchObject({ taskId: parent.id, readAt: expect.any(String), notificationsRead: 2 });
+    expect(read.summaries.map((s) => s.taskId).sort((x, y) => x - y)).toEqual([parent.id, a.id, b.id].sort((x, y) => x - y));
+    for (const s of read.summaries) expect(s.hasUnreadComments).toBe(false);
+    expect(await getTask(parent.id, vic.cookie)).toMatchObject({ hasUnreadComments: false });
+    expect(await getTask(a.id, vic.cookie)).toMatchObject({ hasUnreadComments: false });
+    expect(await getTask(b.id, vic.cookie)).toMatchObject({ hasUnreadComments: false });
+    expect((await mentionsIn(vic)).every((n) => n.readAt !== null)).toBe(true);
+    // One marker per task in the thread, and the writer's state is untouched.
+    const markers = await ctx.db<{ task_id: number }[]>`SELECT task_id FROM task_comment_reads WHERE user_id = ${vic.id}`;
+    expect(markers.map((r) => r.task_id).sort((x, y) => x - y)).toEqual([parent.id, a.id, b.id].sort((x, y) => x - y));
+    expect(await getTask(parent.id, ctx.admin)).toMatchObject({ hasUnreadComments: true });
+  });
+
+  it("opening a sub-task clears only its own, and recomputes the parent's dot", async () => {
+    const parent = await mkTask();
+    const a = await mkTask("Sub A", { parentId: parent.id });
+    const b = await mkTask("Sub B", { parentId: parent.id });
+    await postOk(a.id, "On A", sam.cookie);
+    await postOk(b.id, "On B", sam.cookie);
+
+    const read = await markRead(a.id, vic.cookie);
+    expect(read).toMatchObject({ taskId: a.id, notificationsRead: 0 });
+    expect(read.summaries).toEqual([
+      { taskId: a.id, hasUnreadComments: false },
+      { taskId: parent.id, hasUnreadComments: true }, // B is still unread
+    ]);
+    expect(await getTask(a.id, vic.cookie)).toMatchObject({ hasUnreadComments: false });
+    expect(await getTask(parent.id, vic.cookie)).toMatchObject({ hasUnreadComments: true });
+    const second = await markRead(b.id, vic.cookie);
+    expect(second.summaries).toEqual([
+      { taskId: b.id, hasUnreadComments: false },
+      { taskId: parent.id, hasUnreadComments: false },
+    ]);
+    expect(await getTask(parent.id, vic.cookie)).toMatchObject({ hasUnreadComments: false });
+  });
+
+  it("dots the Pinned list from a sub-task the list never asks for", async () => {
+    const task = await mkTask();
+    const sub = await mkTask("Sub", { parentId: task.id });
+    await ok(req("PATCH", `/api/tasks/${task.id}`, ctx.admin, { isPinned: true }));
+    await postOk(sub.id, "On the sub-task", sam.cookie);
+    const pinned = await ok<PinnedTaskDTO[]>(req("GET", "/api/tasks/pinned", ctx.admin));
+    // The Pinned query only names the parent, yet the child's unread still rolls up to its dot.
+    expect(pinned.find((t) => t.id === task.id)).toMatchObject({ commentCount: 0, hasUnreadComments: true });
+    expect(await markRead(task.id, ctx.admin)).toMatchObject({ notificationsRead: 0 });
+    expect((await ok<PinnedTaskDTO[]>(req("GET", "/api/tasks/pinned", ctx.admin))).find((t) => t.id === task.id)).toMatchObject({
+      hasUnreadComments: false,
+    });
+  });
+});
+
+describe("task references (Phase 6.18)", () => {
+  it("refuses tokens for tasks outside the project on posts and edits, and accepts those inside", async () => {
+    const task = await mkTask();
+    const beta = await createProject(ctx, ctx.admin, "Beta", "2030-02-01", "2030-04-01");
+    const betaPhase = (await ok<PhaseListDTO>(req("GET", `/api/projects/${beta}/phases`, ctx.admin))).phases[0]!.id;
+    const foreign = await mkTask("Foreign", {}, beta, betaPhase);
+    const refused = await post(task.id, `see ${referenceToken(foreign.id)}`);
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json().error).toBe(`Only tasks in this task's project can be referenced (not task ${foreign.id})`);
+
+    const target = await mkTask("Design");
+    const c = await postOk(task.id, `see ${referenceToken(target.id)} and myself ${referenceToken(task.id)}`);
+    expect(c.comment.references).toEqual([
+      { taskId: target.id, title: "Design", archived: false, available: true },
+      { taskId: task.id, title: "Build", archived: false, available: true },
+    ]);
+    expect(c.commentCount).toBe(1);
+    // An edit with a foreign token is refused the same way; the comment keeps its text.
+    const badEdit = await req("PATCH", `/api/comments/${c.comment.id}`, ctx.admin, { body: `no ${referenceToken(foreign.id)}` });
+    expect(badEdit.statusCode).toBe(400);
+    expect(badEdit.json().error).toContain(`task ${foreign.id}`);
+    expect((await list(task.id)).comments[0]!.body).toBe(c.comment.body);
+    // A rename shows through, as with mention names.
+    await ok(req("PATCH", `/api/tasks/${target.id}`, ctx.admin, { title: "Design 2" }));
+    expect((await list(task.id)).comments[0]!.references[0]).toMatchObject({ title: "Design 2" });
+  });
+
+  it("resolves archived, deleted and hidden targets", async () => {
+    const task = await mkTask();
+    const gone = await mkTask("Gone");
+    const hidden = await mkTask("Hidden");
+    await postOk(task.id, `${referenceToken(gone.id)} ${referenceToken(hidden.id)}`);
+    await ok(req("POST", `/api/tasks/${gone.id}/archive`, ctx.admin));
+    // Move Hidden where only its new owner can see it, so Ada's read of it fails.
+    const board = await ok<ProjectDetailDTO>(req("GET", "/api/personal-project", sam.cookie));
+    await ctx.db`UPDATE tasks SET project_id = ${board.project.id} WHERE id = ${hidden.id}`;
+    const [page] = (await list(task.id)).comments;
+    expect(page!.references).toEqual([
+      { taskId: gone.id, title: "Gone", archived: true, available: true },
+      { taskId: hidden.id, title: "", archived: false, available: false },
+    ]);
+    expect((await req("DELETE", `/api/tasks/${gone.id}/permanent`, ctx.admin)).statusCode).toBe(204);
+    const [deleted] = (await list(task.id)).comments;
+    expect(deleted!.references[0]).toEqual({ taskId: gone.id, title: "", archived: false, available: false });
+  });
+
+  it("notifies nobody, and renders in mention excerpts and mails as !!Title", async () => {
+    const task = await mkTask();
+    const design = await mkTask("Design");
+    await postOk(task.id, `see ${referenceToken(design.id)}`);
+    for (const u of [ada, sam, vic, pat, sue]) expect(await mentionsIn(u)).toEqual([]);
+
+    ctx.mail.sent.length = 0;
+    await postOk(task.id, `${mentionToken(vic.id)} look at ${referenceToken(design.id)}`);
+    const [n] = await mentionsIn(vic);
+    expect(n!.payload).toMatchObject({ excerpt: "@vic look at !!Design" });
+    expect(await mailTo()).toContain("vic@example.com");
+    const mail = ctx.mail.sent.find((m) => m.to === "vic@example.com")!;
+    expect(mail.text).toContain("look at !!Design");
+  });
+
+  it("the picker offers the project's tasks and sub-tasks, each scoped to its own project", async () => {
+    const task = await mkTask();
+    const sub = await mkTask("Sub", { parentId: task.id });
+    const other = await mkTask("Other");
+    const listed = await refCandidates(task.id);
+    expect(listed.tasks).toEqual([
+      { id: other.id, title: "Other", parentId: null, parentTitle: null },
+      { id: sub.id, title: "Sub", parentId: task.id, parentTitle: "Build" },
+    ]);
+    // The requested task never offers itself; archived ones aren't offered; a sub-task asks over its own project.
+    expect((await refCandidates(sub.id)).tasks.map((t) => t.id)).toEqual([task.id, other.id].sort((x, y) => x - y));
+    await ok(req("POST", `/api/tasks/${other.id}/archive`, ctx.admin));
+    expect((await refCandidates(task.id)).tasks.map((t) => t.id)).toEqual([sub.id]);
+    // Access matches reading the task: 404 for an outsider, 200 for a viewer.
+    expect((await req("GET", `/api/tasks/${task.id}/reference-candidates`, out.cookie)).statusCode).toBe(404);
+    expect((await req("GET", `/api/tasks/${task.id}/reference-candidates`, vic.cookie)).statusCode).toBe(200);
+
+    // The shared backlog counts as one project; a My board task offers only that board.
+    const idea = await ok<TaskDTO>(req("POST", "/api/backlog/tasks", sam.cookie, { title: "Idea" }));
+    const idea2 = await ok<TaskDTO>(req("POST", "/api/backlog/tasks", sam.cookie, { title: "Idea 2" }));
+    expect((await refCandidates(idea.id, sam.cookie)).tasks.map((t) => t.id)).toEqual([idea2.id]);
+    const board = await ok<ProjectDetailDTO>(req("GET", "/api/personal-project", sam.cookie));
+    const column = (await ok<PhaseListDTO>(req("GET", `/api/projects/${board.project.id}/phases`, sam.cookie))).phases[0]!.id;
+    const mine = (await ok<{ task: TaskDTO }>(req("POST", `/api/projects/${board.project.id}/tasks`, sam.cookie, { phaseId: column, title: "Private" }))).task;
+    const mine2 = (await ok<{ task: TaskDTO }>(req("POST", `/api/projects/${board.project.id}/tasks`, sam.cookie, { phaseId: column, title: "Also mine" }))).task;
+    const subMine = (await ok<{ task: TaskDTO }>(req("POST", `/api/projects/${board.project.id}/tasks`, sam.cookie, { phaseId: column, title: "My sub", parentId: mine.id }))).task;
+    expect((await refCandidates(mine.id, sam.cookie)).tasks).toEqual([
+      { id: mine2.id, title: "Also mine", parentId: null, parentTitle: null },
+      { id: subMine.id, title: "My sub", parentId: mine.id, parentTitle: "Private" },
+    ]);
   });
 });
 
@@ -419,5 +684,30 @@ describe("MCP", () => {
     expect((await callTool(ctx, outsider, "add_task_comment", { taskId: task.id, body: "Hi" })).isError).toBe(true);
     expect((await callTool(ctx, key, "add_task_comment", { taskId: task.id, body: "x".repeat(COMMENT_MAX_LENGTH + 1) })).isError).toBe(true);
     expect(await ctx.db`SELECT id FROM task_comments`).toEqual([]);
+  });
+
+  it("lists the merged thread with taskIds and !!Title, and accepts same-project references only (Phase 6.18)", async () => {
+    const parent = await mkTask();
+    const sub = await mkTask("Sub", { parentId: parent.id });
+    const design = await mkTask("Design");
+    await postOk(sub.id, `Done ${referenceToken(design.id)}`, sam.cookie);
+    await postOk(parent.id, "On the parent");
+    const key = await createApiKey(ctx, sam.cookie);
+
+    const page = await toolOk(ctx, key, "list_task_comments", { taskId: parent.id });
+    expect(page.comments).toMatchObject([
+      { taskId: sub.id, text: "Done !!Design", references: [{ id: design.id, title: "Design", archived: false }] },
+      { taskId: parent.id, text: "On the parent", references: [] },
+    ]);
+    expect(page).toMatchObject({ commentCount: 2, total: 2 });
+
+    const added = await toolOk(ctx, key, "add_task_comment", { taskId: sub.id, body: `See ${referenceToken(design.id)}` });
+    expect(added.comment).toMatchObject({ taskId: sub.id, text: `See !!Design` });
+    const beta = await createProject(ctx, ctx.admin, "Beta", "2030-02-01", "2030-04-01");
+    const betaPhase = (await ok<PhaseListDTO>(req("GET", `/api/projects/${beta}/phases`, ctx.admin))).phases[0]!.id;
+    const foreign = await mkTask("Foreign", {}, beta, betaPhase);
+    const refused = await callTool(ctx, key, "add_task_comment", { taskId: sub.id, body: `No ${referenceToken(foreign.id)}` });
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]!.text).toContain("Only tasks in this task's project can be referenced");
   });
 });

@@ -4,7 +4,15 @@ import { COMMENT_PAGE_SIZE } from "@powerscape/shared";
 import type { DB } from "../db/postgres.js";
 import { badRequest } from "../errors.js";
 import { requireUser } from "../middleware/auth.js";
-import { addComment, deleteComment, editComment, listComments, markCommentsRead, mentionCandidates } from "../services/commentService.js";
+import {
+  addComment,
+  deleteComment,
+  editComment,
+  listComments,
+  markCommentsRead,
+  mentionCandidates,
+  referenceCandidates,
+} from "../services/commentService.js";
 
 function parseId(value: string): number {
   const id = Number(value);
@@ -18,7 +26,7 @@ const pageQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(COMMENT_PAGE_SIZE),
 });
 
-/** Task comments and mentions (Phase 6.17). Access matches reading the task. */
+/** Task comments, mentions and references (Phases 6.17 and 6.18). Access matches reading the task. */
 export function commentRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   app.get<{ Params: { id: string } }>("/api/tasks/:id/comments", async (req) => {
     const { before, limit } = pageQuerySchema.parse(req.query);
@@ -33,6 +41,10 @@ export function commentRoutes(app: FastifyInstance, { db }: { db: DB }): void {
 
   app.get<{ Params: { id: string } }>("/api/tasks/:id/comments/mention-candidates", async (req) =>
     mentionCandidates(db, requireUser(req), parseId(req.params.id)),
+  );
+
+  app.get<{ Params: { id: string } }>("/api/tasks/:id/reference-candidates", async (req) =>
+    referenceCandidates(db, requireUser(req), parseId(req.params.id)),
   );
 
   app.post<{ Params: { id: string } }>("/api/tasks/:id/comments/read", async (req) =>

@@ -9,6 +9,8 @@ import {
   mentionToken,
   normalizeCommentBody,
   parseMentionIds,
+  parseReferenceIds,
+  referenceToken,
 } from "./comments.js";
 import { notificationPath, notificationTarget, notificationText } from "./notifications.js";
 
@@ -39,11 +41,52 @@ describe("comment text", () => {
 
   it("counts characters, a mention as one, and allows at most 5,000", () => {
     expect(commentLength("ab@[user:12345]c")).toBe(4);
+    expect(commentLength("ab!![task:12345]c")).toBe(4);
     expect(commentLength("😀")).toBe(1);
     expect(commentBody.safeParse("x".repeat(COMMENT_MAX_LENGTH)).success).toBe(true);
     expect(commentBody.safeParse("x".repeat(COMMENT_MAX_LENGTH + 1)).success).toBe(false);
     expect(commentBody.safeParse(`${"x".repeat(COMMENT_MAX_LENGTH - 1)}@[user:123456]`).success).toBe(true);
     expect(commentBody.safeParse("   \n ").success).toBe(false);
+  });
+});
+
+describe("reference tokens", () => {
+  it("store a task id and parse back each id once, in order", () => {
+    expect(referenceToken(42)).toBe("!![task:42]");
+    expect(parseReferenceIds("See !![task:3] and !![task:12], cc !![task:3]")).toEqual([3, 12]);
+    expect(parseReferenceIds("!![task:x] !![task:] !!task:4 [task:5] !![task:0]")).toEqual([]);
+  });
+
+  it("read as titles in plain text when a resolver is given, or stay stored otherwise", () => {
+    const titles = new Map([[3, "Build"]]);
+    const titleOf = (id: number) => titles.get(id) ?? null;
+    expect(commentPlainText("See !![task:3] and !![task:9]", () => "Sam", titleOf)).toBe("See !!Build and !!Unavailable task");
+    expect(commentPlainText("See !![task:3]", () => "Sam")).toBe("See !![task:3]");
+    expect(commentFirstLine("  !![task:3] is ready  ", () => "Sam", 200, titleOf)).toBe("!!Build is ready");
+  });
+
+  it("are rejected outside the commented task's project by the shared schema's caller, not here", () => {
+    // The reference scope is a server rule (commentService); the token itself is just text.
+    expect(commentLength("!![task:1]")).toBe(1);
+  });
+});
+
+describe("comment segments with references", () => {
+  it("split text, links, mentions and references", () => {
+    expect(commentSegments("Fix !![task:7] with @[user:3] 🙌")).toEqual([
+      { type: "text", text: "Fix " },
+      { type: "reference", taskId: 7 },
+      { type: "text", text: " with " },
+      { type: "mention", userId: 3 },
+      { type: "text", text: " 🙌" },
+    ]);
+  });
+
+  it("never linkify a reference token, and keep adjacent text whole", () => {
+    expect(commentSegments("!![task:7]!![task:8]")).toEqual([
+      { type: "reference", taskId: 7 },
+      { type: "reference", taskId: 8 },
+    ]);
   });
 });
 

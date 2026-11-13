@@ -5,12 +5,18 @@ import {
   commentWriteSchema,
   mentionToken,
   parseMentionIds,
+  parseReferenceIds,
   replaceMentions,
   resolveSubscribers,
   type CommentAuthorDTO,
   type CommentReadResultDTO,
+  type CommentReferenceDTO,
+  type CommentThreadTaskDTO,
+  type CommentUnreadSummaryDTO,
   type MentionCandidateDTO,
   type MentionCandidateListDTO,
+  type ReferenceCandidateDTO,
+  type ReferenceCandidateListDTO,
   type TaskCommentDTO,
   type TaskCommentPageDTO,
   type TaskCommentResultDTO,
@@ -19,6 +25,7 @@ import { nowISO, single, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, forbidden, HttpError, notFound } from "../errors.js";
 import { projectRoleFor } from "./accessService.js";
 import type { UserRow } from "./authService.js";
+import { loadCommentSummaries } from "./commentSummary.js";
 import { notify } from "./notificationService.js";
 import { getTaskRow, type TaskRow } from "./phaseService.js";
 import { currentApiKeyId } from "./requestContext.js";
@@ -34,6 +41,13 @@ import { currentApiKeyId } from "./requestContext.js";
  * people who can see the task (`taskAudience`); any other token becomes plain "@Name" text. A
  * `comment_mention` notification goes to each person a post mentions, or an edit newly mentions,
  * never to the author.
+ *
+ * Phase 6.18 adds two things. A top-level task's thread is the merged timeline of its own comments
+ * and those of its non-archived sub-tasks: pages, counts and read markers work over the thread,
+ * while a sub-task's own sheet lists only its own comments. And task references are `!![task:<id>]`
+ * tokens: on every write the server refuses tokens that don't name a task in the commented task's
+ * project (archived ones are kept; the chip strikes them through), and reads resolve the rest for
+ * the reader. A reference only links: it notifies nobody and copies nothing.
  */
 
 interface CommentRow {
@@ -112,6 +126,17 @@ export async function taskAudience(db: DB, task: Pick<TaskRow, "id" | "project_i
     ORDER BY lower(display_name), id`;
 }
 
+/**
+ * The tasks whose comments one task's sheet shows (Phase 6.18): a top-level task's own thread is
+ * itself plus its non-archived sub-tasks; a sub-task's is itself alone. It reads the structure as
+ * it is now, so nesting or promoting a task (Phase 6.14) moves its comments between timelines.
+ */
+async function threadTaskIds(db: DB, task: TaskRow): Promise<number[]> {
+  if (task.parent_id !== null) return [task.id];
+  const children = await db<{ id: number }[]>`SELECT id FROM tasks WHERE parent_id = ${task.id} AND archived_at IS NULL ORDER BY id`;
+  return [task.id, ...children.map((c) => c.id)];
+}
+
 /** GET /api/tasks/:id/comments/mention-candidates: who the picker offers (never the asker). */
 export async function mentionCandidates(db: DB, user: UserRow, taskId: number): Promise<MentionCandidateListDTO> {
   const { task } = await taskAccess(db, user, taskId);
@@ -143,6 +168,28 @@ async function userNames(db: DB, ids: readonly number[]): Promise<Map<number, st
   return new Map(rows.map((r) => [r.id, r.display_name]));
 }
 
+/** Titles of tasks by id; a deleted task simply has no entry. */
+async function taskTitles(db: DB, ids: readonly number[]): Promise<Map<number, string>> {
+  if (ids.length === 0) return new Map();
+  const rows = await db<{ id: number; title: string }[]>`SELECT id, title FROM tasks WHERE id = ANY(${[...ids]}::int[])`;
+  return new Map(rows.map((r) => [r.id, r.title]));
+}
+
+/**
+ * The reference check on a write (Phase 6.18): every `!![task:<id>]` token must name a task in the
+ * same project as the commented task. Archived ones pass (the chip strikes them through), and so
+ * does the commented task itself — only the picker leaves it out. Unknown ids and other projects
+ * are refused, naming the offenders like the mention check does.
+ */
+async function checkReferences(db: DB, task: TaskRow, body: string): Promise<void> {
+  const ids = parseReferenceIds(body);
+  if (ids.length === 0) return;
+  const inProject = await db<{ id: number }[]>`
+    SELECT id FROM tasks WHERE id = ANY(${ids}::int[]) AND project_id = ${task.project_id}`;
+  const outside = ids.filter((id) => !inProject.some((r) => r.id === id));
+  if (outside.length > 0) throw badRequest(`Only tasks in this task's project can be referenced (not task ${outside.join(", ")})`);
+}
+
 function validBody(input: unknown): string {
   const parsed = commentWriteSchema.parse(input);
   return parsed.body;
@@ -157,20 +204,54 @@ function checkStored(body: string): string {
 
 // ---- DTOs ----
 
-async function loadRows(db: DB, where: { taskId: number; before: number | null; limit: number } | { ids: number[] }): Promise<CommentListRow[]> {
+async function loadRows(
+  db: DB,
+  where: { taskIds: readonly number[]; before: number | null; limit: number } | { ids: readonly number[] },
+): Promise<CommentListRow[]> {
   const select = db`
     SELECT c.*, u.display_name AS author_name, u.avatar_url AS author_avatar, u.accent_color AS author_accent, k.name AS via_key
     FROM task_comments c
     LEFT JOIN users u ON u.id = c.author_id
     LEFT JOIN api_keys k ON k.id = c.api_key_id`;
-  if ("ids" in where) return db<CommentListRow[]>`${select} WHERE c.id = ANY(${where.ids}::int[]) ORDER BY c.id`;
+  if ("ids" in where) return db<CommentListRow[]>`${select} WHERE c.id = ANY(${[...where.ids]}::int[]) ORDER BY c.id`;
   return db<CommentListRow[]>`
-    ${select} WHERE c.task_id = ${where.taskId} AND (${where.before}::int IS NULL OR c.id < ${where.before}::int)
+    ${select} WHERE c.task_id = ANY(${[...where.taskIds]}::int[]) AND (${where.before}::int IS NULL OR c.id < ${where.before}::int)
     ORDER BY c.id DESC LIMIT ${where.limit}`;
+}
+
+/**
+ * Reference entries for every id the page's comments mention, resolved for the reading user: the
+ * task exists and they can read its project (`projectRoleFor`, which covers system admins and
+ * subscribers just as `taskAccess` does, asked once per project), or it reads "Unavailable task".
+ */
+async function resolveReferences(db: DB, user: UserRow, ids: readonly number[]): Promise<Map<number, CommentReferenceDTO>> {
+  const found =
+    ids.length === 0
+      ? []
+      : await db<{ id: number; title: string; archived_at: string | null; project_id: number }[]>`
+          SELECT id, title, archived_at, project_id FROM tasks WHERE id = ANY(${[...ids]}::int[])`;
+  const readable = new Map<number, boolean>();
+  for (const t of found) {
+    if (!readable.has(t.project_id)) readable.set(t.project_id, (await projectRoleFor(db, user, t.project_id)) !== null);
+  }
+  const byId = new Map(found.map((t) => [t.id, t]));
+  return new Map(
+    ids.map((id) => {
+      const t = byId.get(id);
+      const available = t !== undefined && readable.get(t.project_id) === true;
+      return [
+        id,
+        available
+          ? { taskId: id, title: t!.title, archived: t!.archived_at !== null, available: true }
+          : { taskId: id, title: "", archived: false, available: false },
+      ];
+    }),
+  );
 }
 
 async function toDTOs(db: DB, user: UserRow, access: TaskAccess, rows: readonly CommentListRow[]): Promise<TaskCommentDTO[]> {
   const names = await userNames(db, [...new Set(rows.flatMap((r) => parseMentionIds(r.body)))]);
+  const references = await resolveReferences(db, user, [...new Set(rows.flatMap((r) => parseReferenceIds(r.body)))]);
   return rows.map((r) => {
     const author: CommentAuthorDTO =
       r.author_id === null || r.author_name === null
@@ -186,6 +267,7 @@ async function toDTOs(db: DB, user: UserRow, access: TaskAccess, rows: readonly 
       mentions: parseMentionIds(r.body)
         .filter((id) => names.has(id))
         .map((id) => ({ userId: id, name: names.get(id)! })),
+      references: parseReferenceIds(r.body).map((id) => references.get(id)!),
       createdAt: r.created_at,
       editedAt: r.edited_at,
       deletedAt: r.deleted_at,
@@ -201,9 +283,26 @@ async function commentCount(db: DB, taskId: number): Promise<number> {
   return count;
 }
 
+/**
+ * The live count of the thread as the sheet that shows the commenting task's comments sees it
+ * (Phase 6.18): written on a parent, the parent's merged thread; written on a sub-task, the
+ * parent's, because the parent's page header is what shows the merged count too.
+ */
+async function threadCommentCount(db: DB, task: TaskRow): Promise<number> {
+  const sheet = task.parent_id === null ? task : await getTaskRow(db, task.parent_id);
+  const ids = await threadTaskIds(db, sheet);
+  const { count } = await single(db<{ count: number }[]>`
+    SELECT COUNT(*) AS count FROM task_comments WHERE task_id = ANY(${ids}::int[]) AND deleted_at IS NULL`);
+  return count;
+}
+
 async function result(db: DB, user: UserRow, access: TaskAccess, commentId: number): Promise<TaskCommentResultDTO> {
   const [dto] = await toDTOs(db, user, access, await loadRows(db, { ids: [commentId] }));
-  return { comment: dto!, commentCount: await commentCount(db, access.task.id) };
+  return {
+    comment: dto!,
+    commentCount: await commentCount(db, access.task.id),
+    threadCommentCount: await threadCommentCount(db, access.task),
+  };
 }
 
 // ---- Reading ----
@@ -214,15 +313,22 @@ export interface CommentPageQuery {
   limit?: number | undefined;
 }
 
-/** GET /api/tasks/:id/comments: the latest page (or the one before `before`), oldest first. */
+/**
+ * GET /api/tasks/:id/comments: the latest page (or the one before `before`), oldest first. On a
+ * top-level task that is the merged thread: its own comments and its non-archived sub-tasks',
+ * paged together by comment id, each keeping the `taskId` it was written on (Phase 6.18). The
+ * counts cover the thread; `threadTasks` names the sub-tasks on the page for the source chips.
+ */
 export async function listComments(db: DB, user: UserRow, taskId: number, query: CommentPageQuery = {}): Promise<TaskCommentPageDTO> {
   const access = await taskAccess(db, user, taskId);
   const limit = query.limit ?? COMMENT_PAGE_SIZE;
-  const rows = await loadRows(db, { taskId, before: query.before ?? null, limit: limit + 1 });
+  const thread = await threadTaskIds(db, access.task);
+  const rows = await loadRows(db, { taskIds: thread, before: query.before ?? null, limit: limit + 1 });
   const hasOlder = rows.length > limit;
   const page = rows.slice(0, limit).reverse();
   const { total, live } = await single(db<{ total: number; live: number }[]>`
-    SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE deleted_at IS NULL) AS live FROM task_comments WHERE task_id = ${taskId}`);
+    SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE deleted_at IS NULL) AS live FROM task_comments
+    WHERE task_id = ANY(${thread}::int[])`);
   return {
     taskId,
     comments: await toDTOs(db, user, access, page),
@@ -231,7 +337,16 @@ export async function listComments(db: DB, user: UserRow, taskId: number, query:
     hasOlder,
     nextBefore: hasOlder ? page[0]!.id : null,
     canComment: !access.archived,
+    threadTasks: await threadTasksOnPage(db, access.task, page),
   };
+}
+
+/** The sub-tasks whose comments are on this page, by their current titles; empty on a sub-task's page. */
+async function threadTasksOnPage(db: DB, task: TaskRow, page: readonly CommentListRow[]): Promise<CommentThreadTaskDTO[]> {
+  if (task.parent_id !== null) return [];
+  const ids = [...new Set(page.map((r) => r.task_id).filter((id) => id !== task.id))];
+  if (ids.length === 0) return [];
+  return db<CommentThreadTaskDTO[]>`SELECT id, title FROM tasks WHERE id = ANY(${ids}::int[]) ORDER BY lower(title), id`;
 }
 
 // ---- Writing ----
@@ -255,6 +370,7 @@ async function notifyMentioned(db: DB, author: UserRow, task: TaskRow, commentId
   const project = await single(db<{ id: number; name: string; is_backlog: boolean; personal: boolean }[]>`
     SELECT id, name, is_backlog, personal_owner_id IS NOT NULL AS personal FROM projects WHERE id = ${task.project_id}`);
   const names = await userNames(db, parseMentionIds(body));
+  const titles = await taskTitles(db, parseReferenceIds(body));
   await notify(
     db,
     userIds,
@@ -272,7 +388,7 @@ async function notifyMentioned(db: DB, author: UserRow, task: TaskRow, commentId
         commentId,
         authorId: author.id,
         authorName: author.display_name,
-        excerpt: commentFirstLine(body, (id) => names.get(id) ?? null),
+        excerpt: commentFirstLine(body, (id) => names.get(id) ?? null, 200, (id) => titles.get(id) ?? null),
       },
     },
     { exceptUserId: author.id },
@@ -302,6 +418,7 @@ export async function addComment(db: DB, user: UserRow, taskId: number, input: u
     }
     const kept = await keepVisibleMentions(tx, access.task, body);
     const stored = checkStored(kept.body);
+    await checkReferences(tx, access.task, stored);
     const now = nowISO();
     const [row] = await tx<{ id: number }[]>`
       INSERT INTO task_comments (task_id, author_id, body, api_key_id, created_at)
@@ -339,6 +456,7 @@ export async function editComment(db: DB, user: UserRow, commentId: number, inpu
     if (access.archived) throw conflict(ARCHIVED);
     const kept = await keepVisibleMentions(tx, access.task, body);
     const stored = checkStored(kept.body);
+    await checkReferences(tx, access.task, stored);
     if (stored !== row.body) {
       await tx`UPDATE task_comments SET body = ${stored}, edited_at = ${nowISO()} WHERE id = ${commentId}`;
     }
@@ -368,19 +486,56 @@ export async function deleteComment(db: DB, user: UserRow, commentId: number): P
 }
 
 /**
- * POST /api/tasks/:id/comments/read: the user opened the task's sheet, so all its comments are
- * read for them now, and so are their unread mention notifications about the task.
+ * POST /api/tasks/:id/comments/read: the user opened the task's sheet. On a parent that means the
+ * whole thread: read markers go in for the task and its non-archived sub-tasks (Phase 6.18),
+ * clearing the parent's dot and every sub-task row's, and unread mention notifications about any
+ * of those tasks are marked read too. A sub-task's read covers only itself, as before.
  */
 export async function markCommentsRead(db: DB, user: UserRow, taskId: number): Promise<CommentReadResultDTO> {
   return transaction(db, async (tx) => {
-    await taskAccess(tx, user, taskId);
+    const access = await taskAccess(tx, user, taskId);
     const readAt = nowISO();
+    const thread = await threadTaskIds(tx, access.task);
     await tx`
-      INSERT INTO task_comment_reads (user_id, task_id, read_at) VALUES (${user.id}, ${taskId}, ${readAt})
+      INSERT INTO task_comment_reads (user_id, task_id, read_at)
+      SELECT ${user.id}::int, id, ${readAt}::timestamptz FROM unnest(${thread}::int[]) AS id
       ON CONFLICT (user_id, task_id) DO UPDATE SET read_at = GREATEST(task_comment_reads.read_at, EXCLUDED.read_at)`;
     const marked = await tx`
       UPDATE notifications SET read_at = ${readAt}
-      WHERE user_id = ${user.id} AND type = 'comment_mention' AND entity_id = ${taskId} AND read_at IS NULL`;
-    return { taskId, readAt, notificationsRead: marked.count };
+      WHERE user_id = ${user.id} AND type = 'comment_mention' AND entity_id = ANY(${thread}::int[]) AND read_at IS NULL`;
+    return { taskId, readAt, notificationsRead: marked.count, summaries: await readSummaries(tx, user, access.task, thread) };
   });
+}
+
+/**
+ * The cards whose dot this read changed (Phase 6.18): on a parent, the parent and every sub-task
+ * it marked, all cleared; on a sub-task, the sub-task, and its parent recomputed — the other
+ * sub-tasks may still be unread.
+ */
+async function readSummaries(db: DB, user: UserRow, task: TaskRow, marked: readonly number[]): Promise<CommentUnreadSummaryDTO[]> {
+  if (task.parent_id === null) return marked.map((id) => ({ taskId: id, hasUnreadComments: false }));
+  const parent = await single(db<{ id: number; project_id: number }[]>`SELECT id, project_id FROM tasks WHERE id = ${task.parent_id}`);
+  const rolled = await loadCommentSummaries(db, [parent], user.id);
+  return [
+    { taskId: task.id, hasUnreadComments: false },
+    { taskId: parent.id, hasUnreadComments: rolled.get(parent.id)?.hasUnreadComments ?? false },
+  ];
+}
+
+/**
+ * GET /api/tasks/:id/reference-candidates: what the `!!` picker offers (Phase 6.18) — the tasks
+ * and sub-tasks of the commented task's own project, not archived, other than that task itself,
+ * by title. Access matches reading the task; everything on offer lives in a project the asker can
+ * already see. The shared backlog and each personal board are single projects, so this one rule
+ * is the plan's scope rules for free.
+ */
+export async function referenceCandidates(db: DB, user: UserRow, taskId: number): Promise<ReferenceCandidateListDTO> {
+  const { task } = await taskAccess(db, user, taskId);
+  const rows = await db<{ id: number; title: string; parent_id: number | null; parent_title: string | null }[]>`
+    SELECT t.id, t.title, t.parent_id, p.title AS parent_title
+    FROM tasks t LEFT JOIN tasks p ON p.id = t.parent_id
+    WHERE t.project_id = ${task.project_id} AND t.id <> ${task.id} AND t.archived_at IS NULL
+    ORDER BY lower(t.title), t.id`;
+  const tasks: ReferenceCandidateDTO[] = rows.map((r) => ({ id: r.id, title: r.title, parentId: r.parent_id, parentTitle: r.parent_title }));
+  return { tasks };
 }
