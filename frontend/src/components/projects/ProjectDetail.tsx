@@ -39,19 +39,22 @@ export function ProjectSections({ detail }: { detail: ProjectDetailDTO }) {
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+      <div className="grid gap-6 lg:grid-cols-[1fr_340px] lg:grid-rows-[auto_1fr]">
         <div className="space-y-6">
           <DetailsCard project={project} canEdit={canEdit} isAdmin={isAdmin} />
           <DependenciesCard detail={detail} canEdit={canEdit} />
         </div>
-        <div className="space-y-6">
+        <div className="space-y-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
           <ScheduleCard project={project} canEdit={canEdit} />
           <MembersCard detail={detail} isAdmin={isAdmin && project.status !== "archived"} />
           <ProjectSubscribersCard detail={detail} />
         </div>
+        {/* The project's history (Phase 6.15), open by default here: under Dependencies in the main
+            column, beside Members and Subscribers on wide screens, and last when stacked. */}
+        <div className="min-w-0 lg:col-start-1">
+          <ProjectActivity projectId={project.id} />
+        </div>
       </div>
-      {/* The project's history, at the bottom of Details (Phase 6.15); open by default here. */}
-      <ProjectActivity projectId={project.id} />
     </div>
   );
 }
