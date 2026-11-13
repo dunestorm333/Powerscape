@@ -2944,6 +2944,87 @@ them. This plan has no §14 Decisions section, so the entry is recorded here.
 anyone who can see it so they are told in the bell and by email, and spot cards with comments
 they haven't read by a red dot before the title that stays visible even with a red accent.
 
+### Phase 6.18: Sub-task comments on the parent and task references (short, between Phases 6.17 and 7)
+
+Phase 6.17 kept a sub-task's comments and unread dot to the sub-task itself, so a conversation
+on a sub-task was easy to miss, especially with the card's sub-task list folded. This phase rolls
+sub-task comments up to the parent's sheet and dot, and lets a comment point at another task with
+a `!!` reference, the way `@` points at a person. It replaces 6.17's "comments stay on the
+sub-task and don't show in the parent" and "a sub-task's unread comments don't put a dot on its
+parent".
+
+- [ ] Parent dot: a task card's dot before its title also shows when any of its sub-tasks has
+      unread comments, not only when the task itself does, so it shows with the sub-task list
+      folded. Sub-task rows keep their own dots. It applies wherever the dot does (a project's
+      focus view, the backlog, My board and the pinned dock); the tooltip and screen-reader label
+      stay "Unread comments". Archived sub-tasks don't count
+- [ ] One timeline in the parent's sheet: the parent's **Comments** section lists its own
+      comments and those of all its sub-tasks (archived sub-tasks excluded) in one oldest-first
+      list, paged together with **Show older**. A sub-task's comment carries a small chip with
+      the sub-task's current title just after the author's name; clicking it opens that
+      sub-task's sheet. The header count ("Comments · 6") counts the whole timeline. Edit and
+      delete follow the same rules as on the sub-task. The composer always posts to the parent.
+      A sub-task's own sheet still lists only its own comments, never its parent's or siblings'
+- [ ] Moving between parents: the timeline follows the current structure, so a sub-task nested
+      under a task (including by dragging, Phase 6.14) brings its comments into that task's timeline, and a sub-task
+      promoted to a task takes its comments with it
+- [ ] Marking read: opening a parent's sheet marks the parent's comments and all its sub-tasks'
+      comments read for you, clearing the parent's dot and every sub-task row's dot on that card,
+      and marks read the mention notifications for those comments. Opening a sub-task's sheet
+      still marks only that sub-task's comments read
+- [ ] Mention notifications on sub-task comments still open the sub-task's own sheet scrolled to
+      the comment, as in Phase 6.17
+- [ ] Task references: typing `!!` in the composer (at the start of the text or after white space
+      or an opening bracket) opens a picker of the tasks and sub-tasks in the same project, not
+      archived, excluding the task being commented on; the shared backlog counts as one project
+      and a My board task offers only that board's tasks. It filters by title as you type, shows
+      a sub-task's parent title beside it, and is chosen with the arrow keys and Enter or a
+      click, like the mention picker. The composer shows "!!Title"; the stored text holds a
+      `!![task:<id>]` token, so a later rename shows the new title. The server rejects a token
+      for a task outside the commented task's project
+- [ ] Reference chips: a reference reads as a chip with the task's current title that opens its
+      sheet. An archived task's chip shows its title struck through and still opens it; a
+      deleted task, or one moved to a project the reader can't see, reads "Unavailable task" and
+      isn't a link. A reference only links: it sends no notification and adds nothing to the
+      referenced task's comments or activity. In mention emails and notification details a
+      reference reads as "!!Title"
+- [ ] Endpoints: `GET /api/tasks/:id/comments` on a task with sub-tasks returns the merged
+      timeline, each comment carrying its `taskId`, plus the titles of its sub-tasks and of the
+      tasks referenced on the page; `POST /api/tasks/:id/comments/read` on a parent marks its
+      sub-tasks read too. A task DTO's `hasUnreadComments` becomes "this task or any of its
+      sub-tasks"; `commentCount` stays the task's own. A `GET /api/tasks/:id/reference-candidates`
+      (or a field on the existing mention-candidates response) feeds the `!!` picker
+- [ ] MCP: `list_task_comments` on a parent returns the merged timeline with each comment's
+      `taskId`; `add_task_comment` accepts `!![task:<id>]` tokens in the body, limited to tasks in
+      the same project
+- [ ] Tests: a sub-task's unread comment lights the parent's dot in every card view, including
+      with the sub-task list folded, and an archived sub-task's doesn't; the parent's timeline
+      merges and orders its own and its sub-tasks' comments, pages them together, chips the
+      sub-task ones and opens the sub-task from the chip; a sub-task's sheet shows only its own;
+      nesting and promoting move comments between timelines; opening the parent clears its and
+      its sub-tasks' unread state and their mention notifications, while opening a sub-task
+      clears only its own; the `!!` picker offers exactly the project's non-archived tasks (one
+      backlog, one My board) without the current task; references store as tokens, render live
+      titles, strike through archived tasks and show "Unavailable task" for deleted or hidden
+      ones; references outside the project are rejected; references notify nobody; the MCP
+      tools return `taskId` and accept reference tokens
+
+**Decisions (2026-11-13).** Asked for by the user: a sub-task's unread comments put a dot on its
+parent; the parent's sheet shows its sub-tasks' comments in one interleaved timeline with a chip
+naming the sub-task, and the composer still posts to the parent; opening the parent marks its
+sub-tasks' comments read too; `!!` references any task or sub-task in the same project and is
+only a link, with no notification and no copy on the referenced task. Assumed on the user's
+behalf, to correct if wrong: archived sub-tasks are left out of the parent's dot and timeline;
+the sub-task's own sheet doesn't show its parent's comments; the header count covers the whole
+timeline while the DTO's `commentCount` stays per task; mention notifications on sub-task
+comments still open the sub-task; the `!!` picker leaves out archived tasks and the current task;
+references to deleted or no-longer-visible tasks read "Unavailable task". This plan has no §14
+Decisions section, so the entry is recorded here.
+
+**Deliverable**: A parent task's card and sheet surface the whole conversation on it and its
+sub-tasks, so a sub-task comment is never missed behind a folded list, and comments can link to
+other tasks in the project with `!!` the way they mention people with `@`.
+
 ---
 
 ### Phase 7: Launch Prep
