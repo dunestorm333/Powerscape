@@ -11,7 +11,28 @@ export interface Toast {
   action?: { label: string; onClick: () => void };
 }
 
+/**
+ * Whether the activity sections are open (Phase 6.15), remembered per user for this session (in
+ * memory, not across reloads), not per task: one flag for every task sheet, one for every
+ * project's Details tab, and the Details section's Include tasks switch.
+ */
+export interface ActivityPrefs {
+  taskOpen: boolean;
+  projectOpen: boolean;
+  includeTasks: boolean;
+}
+
+/** The task sheet's log starts collapsed; the Details tab's starts open. */
+export const ACTIVITY_DEFAULTS: ActivityPrefs = { taskOpen: false, projectOpen: true, includeTasks: false };
+
+/** `userId`'s activity preferences: the defaults until they change one this session. */
+export function activityPrefsFor(state: Pick<UiState, "activityPrefs">, userId: number): ActivityPrefs {
+  return state.activityPrefs.userId === userId ? state.activityPrefs : ACTIVITY_DEFAULTS;
+}
+
 interface UiState {
+  activityPrefs: ActivityPrefs & { userId: number | null };
+  setActivityPrefs: (userId: number, patch: Partial<ActivityPrefs>) => void;
   zoom: Zoom;
   setZoom: (zoom: Zoom) => void;
   createProjectOpen: boolean;
@@ -76,6 +97,8 @@ let nextToastId = 1;
 const timers = new Map<number, DismissTimer>();
 
 export const useUiStore = create<UiState>((set, get) => ({
+  activityPrefs: { ...ACTIVITY_DEFAULTS, userId: null },
+  setActivityPrefs: (userId, patch) => set({ activityPrefs: { ...activityPrefsFor(get(), userId), ...patch, userId } }),
   zoom: "month",
   setZoom: (zoom) => set({ zoom }),
   createProjectOpen: false,

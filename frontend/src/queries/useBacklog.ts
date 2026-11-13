@@ -6,6 +6,7 @@ import { phaseKeys, pinnedKey } from "./usePhases";
 import { projectKeys } from "./useProjects";
 import { overviewKeys } from "./useOverview";
 import { errorMessage } from "../api/client";
+import { invalidateActivity } from "./useActivity";
 
 /** The workspace's shared backlog: one phase and every task in it, in the shared order. */
 export const backlogKey = ["backlog"] as const;
@@ -41,7 +42,7 @@ export function useBacklogToast() {
               endpoints
                 .undo(batchId)
                 .catch((err) => toast({ message: errorMessage(err), tone: "error" }))
-                .finally(() => void invalidateBacklog(qc));
+                .finally(() => void Promise.all([invalidateBacklog(qc), invalidateActivity(qc)]));
             },
           }
         : undefined,

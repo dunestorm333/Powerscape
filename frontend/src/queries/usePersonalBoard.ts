@@ -8,6 +8,7 @@ import { phaseKeys, pinnedKey } from "./usePhases";
 import { projectKeys } from "./useProjects";
 import { overviewKeys } from "./useOverview";
 import { backlogKey } from "./useBacklog";
+import { invalidateActivity } from "./useActivity";
 
 /** The signed-in user's hidden personal project: the data behind the /board phase canvas. */
 export const personalProjectKey = ["personal-project"] as const;
@@ -43,7 +44,7 @@ function useMoveToast() {
               endpoints
                 .undo(batchId)
                 .catch((err) => toast({ message: errorMessage(err), tone: "error" }))
-                .finally(() => void invalidateMoves(qc));
+                .finally(() => void Promise.all([invalidateMoves(qc), invalidateActivity(qc)]));
             },
           }
         : { label: "Open", onClick: openTo },

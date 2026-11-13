@@ -105,6 +105,7 @@ describe("the 1.0 schema", () => {
       "005_link_tasks.sql",
       "006_archived_tasks.sql",
       "007_user_accent_color.sql",
+      "008_activity_log.sql",
     ]);
   });
 

@@ -1,4 +1,4 @@
-import type { PhaseDTO, TaskDTO, TaskStatus } from "@powerscape/shared";
+import type { PhaseDTO, TaskDTO } from "@powerscape/shared";
 import { Plus } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
@@ -11,12 +11,8 @@ import { ESC_LOCAL } from "../shared/Menu";
 import { useCanvas } from "./canvasContext";
 import { SubtaskArrow } from "./SubtaskArrow";
 
-export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
-  todo: "To do",
-  in_progress: "In progress",
-  review: "Review",
-  done: "Done",
-};
+// The labels live in shared, so the activity log's sentences use the same words.
+export { TASK_STATUS_LABEL } from "@powerscape/shared";
 
 /**
  * An "Add…" button and its form in one place: the button folds away as the form unfolds, and

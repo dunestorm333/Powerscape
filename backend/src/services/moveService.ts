@@ -14,7 +14,7 @@ import {
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, forbidden, notFound } from "../errors.js";
 import { rejectPersonalProject, requireProjectRole } from "./accessService.js";
-import { writeAudit, type AuditRow } from "./auditService.js";
+import { markUndo, writeAudit, type AuditRow } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { carryProjectContents, countCarried } from "./projectCarry.js";
 import { applyDateChanges, conflictError, loadSchedule, toChangeList } from "./projectMove.js";
@@ -237,6 +237,8 @@ export async function undoBatch(db: DB, user: UserRow, batchId: string): Promise
     }
     await applyDateChanges(tx, user.id, undoBatchId, changes);
     for (const [projectId, w] of phaseWrites) await completePhaseWrite(w, { shiftFrom: restoredLinks.get(projectId) ?? [] });
+    // The activity logs show the undo on the original action, not as an entry of its own.
+    await markUndo(tx, batchId, undoBatchId);
     return { batchId: undoBatchId, changes };
   });
 }

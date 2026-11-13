@@ -8,6 +8,7 @@ import { useWindowShape } from "../../lib/phaseLayout";
 import { clampSheetWidth, SHEET_FULLSCREEN_BELOW } from "../../lib/sheetWidth";
 import { useWriteToast } from "../../queries/usePhases";
 import { useSetTaskTags } from "../../queries/useTags";
+import { TaskActivity } from "../shared/ActivitySection";
 import { ESC_LOCAL } from "../shared/Menu";
 import { Button, ErrorText, Field } from "../shared/ui";
 import { MoveToBoardButton } from "../board/MoveToBoardButton";
@@ -460,6 +461,15 @@ function TaskSheetBody({
         )}
 
         {!c.personal && !c.backlog && <TaskSubscribers task={task} canEdit={c.canEdit} people={c.owners} projectOwnerId={projectOwnerId} />}
+
+        {/* The task's history, below everything else (Phase 6.15). A sub-task named in it opens its sheet. */}
+        <TaskActivity
+          taskId={task.id}
+          opener={(id) => {
+            const named = c.findTask(id);
+            return named ? () => c.openTask(named) : null;
+          }}
+        />
       </div>
 
       <footer className="space-y-3 border-t border-zinc-800 px-6 py-3">

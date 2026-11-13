@@ -11,6 +11,7 @@ import type { Sql } from "./db/postgres.js";
 import { HttpError } from "./errors.js";
 import { registerAuth } from "./middleware/auth.js";
 import { authRoutes } from "./routes/auth.js";
+import { activityRoutes } from "./routes/activity.js";
 import { archiveRoutes } from "./routes/archive.js";
 import { backlogRoutes } from "./routes/backlog.js";
 import { imageRoutes } from "./routes/images.js";
@@ -128,6 +129,7 @@ export async function buildApp(
   archiveRoutes(app, { db });
   backlogRoutes(app, { db });
   overviewRoutes(app, { db });
+  activityRoutes(app, { db });
 
   const staticDir = config.staticDir ? resolve(config.staticDir) : null;
   if (staticDir && existsSync(join(staticDir, "index.html"))) {

@@ -22,7 +22,13 @@ export type AuditAction =
   | "task_subscriber_added"
   | "task_subscriber_updated"
   | "task_subscriber_removed"
-  | "task_tags_updated";
+  | "task_tags_updated"
+  // Recorded for the activity log only (Phase 6.15); never undoable, so written in batches of their own
+  // or alongside other non-undoable rows.
+  | "member_added"
+  | "member_updated"
+  | "member_removed"
+  | "attachment_added";
 
 export interface AuditRow {
   id: number;
@@ -35,6 +41,10 @@ export interface AuditRow {
   old_values: any;
   new_values: any;
   created_at: string;
+  /** The undo batch that reverted this row's batch, while it stays undone (Phase 6.15). */
+  undone_by_batch?: string | null;
+  /** Set on rows written by an undo or redo: the batch it reverted. Never shown in activity logs. */
+  undoes_batch?: string | null;
 }
 
 type Kind = "create" | "update" | "delete";
@@ -87,6 +97,27 @@ export async function writeAudit(
   await db`
     INSERT INTO audit_log (user_id, batch_id, action, entity_type, entity_id, old_values, new_values)
     VALUES (${userId}, ${batchId}, ${action}, ${entityType}, ${entityId}, ${json(db, oldValues)}, ${json(db, newValues)})`;
+}
+
+/**
+ * Records that `undoBatchId` reverted `batchId`, for the activity logs: the undo's own rows are
+ * marked (so they are never shown as entries), and the original action of the undo/redo chain is
+ * marked undone, or live again when this is a redo (an undo of an undo).
+ */
+export async function markUndo(db: DB, batchId: string, undoBatchId: string): Promise<void> {
+  await db`UPDATE audit_log SET undoes_batch = ${batchId} WHERE batch_id = ${undoBatchId}`;
+  // Walk back to the action that started the chain; each step back is one more undo.
+  let origin = batchId;
+  let depth = 1;
+  for (;;) {
+    const [row] = await db<{ undoes_batch: string | null }[]>`
+      SELECT undoes_batch FROM audit_log WHERE batch_id = ${origin} AND undoes_batch IS NOT NULL LIMIT 1`;
+    if (!row?.undoes_batch) break;
+    origin = row.undoes_batch;
+    depth++;
+  }
+  const undoneBy = depth % 2 === 1 ? undoBatchId : null;
+  await db`UPDATE audit_log SET undone_by_batch = ${undoneBy} WHERE batch_id = ${origin}`;
 }
 
 export function toAuditDTO(row: AuditRow): AuditEntryDTO {

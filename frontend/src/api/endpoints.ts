@@ -1,4 +1,5 @@
 import type {
+  ActivityPageDTO,
   ApiErrorDTO,
   AppConfigDTO,
   ArchiveDTO,
@@ -293,6 +294,21 @@ export const endpoints = {
     api<TaskSubscriberWriteDTO>(`/api/tasks/${taskId}/subscribers`, { method: "POST", body }),
   removeTaskSubscriber: (taskId: number, userId: number) =>
     api<TaskSubscriberWriteDTO>(`/api/tasks/${taskId}/subscribers/${userId}`, { method: "DELETE" }),
+
+  // Activity logs (Phase 6.15): newest first, a page at a time; `before` is the last page's nextCursor.
+  taskActivity: (taskId: number, params: { before?: string } = {}) => {
+    const q = new URLSearchParams();
+    if (params.before) q.set("before", params.before);
+    const qs = q.toString();
+    return api<ActivityPageDTO>(`/api/tasks/${taskId}/activity${qs ? `?${qs}` : ""}`);
+  },
+  projectActivity: (projectId: number, params: { before?: string; includeTasks?: boolean } = {}) => {
+    const q = new URLSearchParams();
+    if (params.includeTasks) q.set("includeTasks", "1");
+    if (params.before) q.set("before", params.before);
+    const qs = q.toString();
+    return api<ActivityPageDTO>(`/api/projects/${projectId}/activity${qs ? `?${qs}` : ""}`);
+  },
 
   // Notifications (§6.1 NOTIFICATIONS)
   notifications: (params: { unread?: boolean; before?: number; limit?: number } = {}) => {

@@ -13,12 +13,8 @@ import type {
 
 export const SUBSCRIBER_ROLES: readonly SubscriberRole[] = ["reviewer", "approver", "notify", "cc"];
 
-export const SUBSCRIBER_ROLE_LABEL: Record<SubscriberRole, string> = {
-  reviewer: "Reviewer",
-  approver: "Approver",
-  notify: "Notify",
-  cc: "CC",
-};
+// The labels live in shared, so the activity log's sentences use the same words.
+export { SUBSCRIBER_ROLE_LABEL } from "@powerscape/shared";
 
 export interface PersonOption {
   id: number;

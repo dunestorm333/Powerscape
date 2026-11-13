@@ -5,6 +5,7 @@ import { MAX_IMAGE_BYTES, type ImageUploadDTO } from "@powerscape/shared";
 import type { DB } from "../db/postgres.js";
 import { badRequest, notFound } from "../errors.js";
 import { requireProjectRole } from "./accessService.js";
+import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { getTaskRow } from "./phaseService.js";
 
@@ -64,6 +65,12 @@ export async function uploadTaskImage(
     INSERT INTO attachments (project_id, task_id, file_name, mime_type, byte_size, storage_key, created_by)
     VALUES (${task.project_id}, ${task.id}, ${name}, ${mime}, ${bytes.length}, ${storageKey}, ${user.id})
     RETURNING id, project_id, task_id, file_name, mime_type, byte_size, storage_key`;
+  // For the task's activity log; an upload is not undoable, so it is a batch of its own.
+  await writeAudit(db, user.id, randomUUID(), "attachment_added", "attachment", row!.id, null, {
+    project_id: row!.project_id,
+    task_id: row!.task_id,
+    file_name: row!.file_name,
+  });
   return { id: row!.id, url: `/api/images/${row!.storage_key}`, fileName: row!.file_name, mimeType: row!.mime_type, byteSize: row!.byte_size };
 }
 

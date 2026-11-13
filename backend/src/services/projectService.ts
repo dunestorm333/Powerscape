@@ -150,6 +150,31 @@ async function upsertMember(db: DB, projectId: number, userId: number, role: Pro
     ON CONFLICT (project_id, user_id) DO UPDATE SET role = excluded.role`;
 }
 
+/** Audit snapshot of a membership, for the project's activity log. */
+interface MemberSnapshot {
+  project_id: number;
+  user_id: number;
+  role: ProjectRole;
+}
+
+async function memberSnapshot(db: DB, projectId: number, userId: number): Promise<MemberSnapshot | null> {
+  const [row] = await db<MemberSnapshot[]>`
+    SELECT project_id, user_id, role FROM project_members WHERE project_id = ${projectId} AND user_id = ${userId}`;
+  return row ?? null;
+}
+
+/**
+ * Adds a member or changes their role, audited in `batchId` for the activity log (members aren't
+ * undoable, so the batch must hold no undoable rows). Nothing is written when the role is unchanged.
+ */
+async function upsertMemberAudited(db: DB, actorId: number, batchId: string, projectId: number, userId: number, role: ProjectRole): Promise<void> {
+  const before = await memberSnapshot(db, projectId, userId);
+  if (before?.role === role) return;
+  await upsertMember(db, projectId, userId, role);
+  const after: MemberSnapshot = { project_id: projectId, user_id: userId, role };
+  await writeAudit(db, actorId, batchId, before ? "member_updated" : "member_added", "project_member", userId, before, after);
+}
+
 export async function createProject(db: DB, user: UserRow, input: ProjectCreateInput): Promise<ProjectDTO> {
   const data = projectCreateSchema.parse(input);
   const ownerId = data.ownerId ?? user.id;
@@ -197,9 +222,10 @@ export async function updateProject(db: DB, user: UserRow, projectId: number, in
       const value = data[key as keyof typeof data];
       if (value !== undefined) changes[column] = value as string | number | boolean | null;
     }
+    const batchId = randomUUID();
     if (data.ownerId !== undefined) {
       await requireActiveUser(tx, data.ownerId);
-      await upsertMember(tx, projectId, data.ownerId, "admin");
+      await upsertMemberAudited(tx, user.id, batchId, projectId, data.ownerId, "admin");
     }
     if (data.status === "completed" && data.actualEndDate === undefined && !before.actual_end_date) {
       changes.actual_end_date = nowISO().slice(0, 10);
@@ -209,7 +235,7 @@ export async function updateProject(db: DB, user: UserRow, projectId: number, in
       await tx`UPDATE projects SET ${tx(changes, Object.keys(changes))} WHERE id = ${projectId}`;
     }
     const after = await getProjectRow(tx, projectId);
-    await writeAudit(tx, user.id, randomUUID(), "project_updated", "project", projectId, toProjectDTO(before, role), toProjectDTO(after, role));
+    await writeAudit(tx, user.id, batchId, "project_updated", "project", projectId, toProjectDTO(before, role), toProjectDTO(after, role));
     await notifyProjectStatusChange(tx, user.id, before, after);
     return toProjectDTO(after, await requireProjectRole(tx, user, projectId, "viewer"));
   });
@@ -228,7 +254,7 @@ export async function addMember(
     if (!exists) throw badRequest("User not found or inactive");
     const project = await getProjectRow(tx, projectId);
     if (project.owner_id === userId && role !== "admin") throw conflict("The owner is always a project admin");
-    await upsertMember(tx, projectId, userId, role);
+    await upsertMemberAudited(tx, user.id, randomUUID(), projectId, userId, role);
     return listMembers(tx, projectId);
   });
 }
@@ -238,7 +264,11 @@ export async function removeMember(db: DB, user: UserRow, projectId: number, use
     await requireProjectRole(tx, user, projectId, "admin");
     const project = await getProjectRow(tx, projectId);
     if (project.owner_id === userId) throw conflict("Transfer ownership before removing the owner");
-    await tx`DELETE FROM project_members WHERE project_id = ${projectId} AND user_id = ${userId}`;
+    const before = await memberSnapshot(tx, projectId, userId);
+    if (before) {
+      await tx`DELETE FROM project_members WHERE project_id = ${projectId} AND user_id = ${userId}`;
+      await writeAudit(tx, user.id, randomUUID(), "member_removed", "project_member", userId, before, null);
+    }
     return listMembers(tx, projectId);
   });
 }

@@ -1,3 +1,4 @@
+import { PROJECT_STATUS_LABEL } from "@powerscape/shared";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -317,12 +318,8 @@ export function Toaster() {
   return host ? createPortal(region, host) : region;
 }
 
-export const STATUS_LABEL = {
-  planning: "Planning",
-  active: "Active",
-  completed: "Completed",
-  archived: "Archived",
-} as const;
+// The labels live in shared, so the activity log's sentences use the same words.
+export const STATUS_LABEL = PROJECT_STATUS_LABEL;
 
 export const STATUS_TONE = {
   planning: "zinc",

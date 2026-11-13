@@ -80,6 +80,14 @@ interface TaskTagsSnapshot {
   project_id: number;
   task_id: number;
   tag_ids: number[];
+  /** The tags' names and colours at the time (Phase 6.15), so the activity log can name a tag deleted since. */
+  tags?: { id: number; name: string; color: string }[];
+}
+
+async function tagRefs(db: DB, tagIds: readonly number[]): Promise<{ id: number; name: string; color: string }[]> {
+  if (tagIds.length === 0) return [];
+  return db<{ id: number; name: string; color: string }[]>`
+    SELECT id, name, color FROM tags WHERE id = ANY(${tagIds as number[]}::int[]) ORDER BY id`;
 }
 
 const currentTagIds = async (db: DB, taskId: number): Promise<number[]> => (await loadTaskTagIds(db, [taskId])).get(taskId) ?? [];
@@ -103,9 +111,15 @@ export async function setTaskTags(db: DB, user: UserRow, taskId: number, input: 
     const before = await currentTagIds(tx, task.id);
     if (!sameSet(before, next)) {
       batchId = randomUUID();
+      const snap = async (ids: number[]): Promise<TaskTagsSnapshot> => ({
+        project_id: task.project_id,
+        task_id: task.id,
+        tag_ids: ids,
+        tags: await tagRefs(tx, ids),
+      });
+      const old = await snap(before);
       await replaceTaskTags(tx, task.id, next);
-      const snap = (ids: number[]): TaskTagsSnapshot => ({ project_id: task.project_id, task_id: task.id, tag_ids: ids });
-      await writeAudit(tx, user.id, batchId, "task_tags_updated", "task_tags", task.id, snap(before), snap(next));
+      await writeAudit(tx, user.id, batchId, "task_tags_updated", "task_tags", task.id, old, await snap(next));
     }
     return { ...(await taskDTO(tx, taskId)), batchId };
   });
@@ -116,8 +130,13 @@ export async function copyTaskTags(db: DB, userId: number, batchId: string, from
   const ids = await currentTagIds(db, fromTaskId);
   if (ids.length === 0) return;
   await replaceTaskTags(db, toTaskId, ids);
-  const snap = (tagIds: number[]): TaskTagsSnapshot => ({ project_id: projectId, task_id: toTaskId, tag_ids: tagIds });
-  await writeAudit(db, userId, batchId, "task_tags_updated", "task_tags", toTaskId, snap([]), snap(ids));
+  const snap = async (tagIds: number[]): Promise<TaskTagsSnapshot> => ({
+    project_id: projectId,
+    task_id: toTaskId,
+    tag_ids: tagIds,
+    tags: await tagRefs(db, tagIds),
+  });
+  await writeAudit(db, userId, batchId, "task_tags_updated", "task_tags", toTaskId, await snap([]), await snap(ids));
 }
 
 /** Reverts one tag-set audit row (recorded under `undoBatchId`, so undoing the undo is redo). */
@@ -140,7 +159,7 @@ export async function undoTaskTagsRow(db: DB, user: UserRow, undoBatchId: string
     "task_tags_updated",
     "task_tags",
     row.entity_id,
-    { ...from, tag_ids: current },
-    { ...to, tag_ids: restored },
+    { ...from, tag_ids: current, tags: await tagRefs(db, current) },
+    { ...to, tag_ids: restored, tags: await tagRefs(db, restored) },
   );
 }

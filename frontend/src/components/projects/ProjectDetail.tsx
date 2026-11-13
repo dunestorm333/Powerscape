@@ -19,6 +19,7 @@ import {
 } from "../../queries/useProjects";
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
+import { ProjectActivity } from "../shared/ActivitySection";
 import { Badge, Button, ConfirmDialog, ErrorText, Field, STATUS_LABEL } from "../shared/ui";
 import { ColorPicker } from "./CreateProjectDialog";
 import { ProjectDatesField } from "./ScheduleCalendar";
@@ -37,16 +38,20 @@ export function ProjectSections({ detail }: { detail: ProjectDetailDTO }) {
   const isAdmin = project.myRole === "admin";
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-      <div className="space-y-6">
-        <DetailsCard project={project} canEdit={canEdit} isAdmin={isAdmin} />
-        <DependenciesCard detail={detail} canEdit={canEdit} />
+    <div className="space-y-6">
+      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+        <div className="space-y-6">
+          <DetailsCard project={project} canEdit={canEdit} isAdmin={isAdmin} />
+          <DependenciesCard detail={detail} canEdit={canEdit} />
+        </div>
+        <div className="space-y-6">
+          <ScheduleCard project={project} canEdit={canEdit} />
+          <MembersCard detail={detail} isAdmin={isAdmin && project.status !== "archived"} />
+          <ProjectSubscribersCard detail={detail} />
+        </div>
       </div>
-      <div className="space-y-6">
-        <ScheduleCard project={project} canEdit={canEdit} />
-        <MembersCard detail={detail} isAdmin={isAdmin && project.status !== "archived"} />
-        <ProjectSubscribersCard detail={detail} />
-      </div>
+      {/* The project's history, at the bottom of Details (Phase 6.15); open by default here. */}
+      <ProjectActivity projectId={project.id} />
     </div>
   );
 }

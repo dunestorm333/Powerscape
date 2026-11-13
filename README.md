@@ -64,6 +64,8 @@ The design and the decisions behind it are in [docs/PROJECT_PLAN.md](docs/PROJEC
   My board, Roadmap and Eliminate
 - A task sheet beside the canvas with every action from the card's menu
 - Undo for moves, dependency changes, and phase and task edits
+- Activity logs: who changed what and when, at the bottom of each task sheet and of a project's
+  Details tab, with undone actions marked
 
 ### Boards beyond the roadmap
 

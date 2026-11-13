@@ -1,13 +1,16 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ApiError } from "./api/client";
+import { invalidateActivity } from "./queries/useActivity";
 import { meQuery } from "./queries/useAuth";
 import { createAppRouter } from "./router";
 import "./styles/index.css";
 
 const queryClient: QueryClient = new QueryClient({
+  // Any write (or undo) can add an activity entry: refresh the open activity logs after each one.
+  mutationCache: new MutationCache({ onSettled: () => void invalidateActivity(queryClient) }),
   defaultOptions: {
     queries: {
       staleTime: 15_000,

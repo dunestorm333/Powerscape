@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useUiStore } from "./uiStore";
+import { ACTIVITY_DEFAULTS, activityPrefsFor, useUiStore } from "./uiStore";
 
 describe("toast holds", () => {
   beforeEach(() => {
@@ -105,5 +105,27 @@ describe("roadmap move lock", () => {
     useUiStore.getState().loadMoveLock(1);
     expect(() => useUiStore.getState().toggleMoveLock()).not.toThrow();
     expect(useUiStore.getState().moveLocked).toBe(true);
+  });
+});
+
+describe("activity sections", () => {
+  it("are collapsed on the task sheet and open on Details by default", () => {
+    useUiStore.setState({ activityPrefs: { ...ACTIVITY_DEFAULTS, userId: null } });
+    const prefs = activityPrefsFor(useUiStore.getState(), 1);
+    expect(prefs.taskOpen).toBe(false);
+    expect(prefs.projectOpen).toBe(true);
+    expect(prefs.includeTasks).toBe(false);
+  });
+
+  it("remember a toggle for the session, for every task, per user", () => {
+    useUiStore.setState({ activityPrefs: { ...ACTIVITY_DEFAULTS, userId: null } });
+    const s = () => useUiStore.getState();
+    s().setActivityPrefs(1, { taskOpen: true });
+    s().setActivityPrefs(1, { projectOpen: false, includeTasks: true });
+    expect(activityPrefsFor(s(), 1)).toMatchObject({ taskOpen: true, projectOpen: false, includeTasks: true });
+    // Another user signing in on this tab starts from the defaults.
+    expect(activityPrefsFor(s(), 2)).toEqual(ACTIVITY_DEFAULTS);
+    s().setActivityPrefs(2, { taskOpen: true });
+    expect(activityPrefsFor(s(), 2)).toMatchObject({ ...ACTIVITY_DEFAULTS, taskOpen: true });
   });
 });

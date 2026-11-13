@@ -227,8 +227,9 @@ export async function extendProjectStart(
     "project_start_extended",
     "project",
     projectId,
-    { startDate: project.start_date },
-    { startDate: earliest },
+    // The end date is unchanged; it is recorded so the activity log can show the project's dates.
+    { startDate: project.start_date, predictedEndDate: project.predicted_end_date },
+    { startDate: earliest, predictedEndDate: project.predicted_end_date },
   );
   return { oldStart: project.start_date, newStart: earliest };
 }

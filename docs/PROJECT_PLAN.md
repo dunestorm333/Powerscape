@@ -2535,14 +2535,14 @@ Every change is already written to `audit_log` for undo, but nobody can see that
 phase shows it as a read-only activity log at the bottom of a task's expanded view and of a
 project's Details tab, so people can see who changed what and when.
 
-- [ ] Task activity: an **Activity** section at the bottom of the task sheet (the task's expanded
+- [x] Task activity: an **Activity** section at the bottom of the task sheet (the task's expanded
       view, `TaskSheet.tsx`), below everything else, collapsed by default. Its header shows the
       entry count and the latest change ("Activity · 12 · Sam moved it to Review 2h ago"); opening
       it lists entries newest first. Each entry is the person's avatar and name, a one-line
       sentence and a relative time with the exact time on hover. Whether it is open is
       remembered per user for the session, not per task. Sub-tasks get the same section in their
       own sheet
-- [ ] What a task logs: every change, each as its own sentence — created (and where), status,
+- [x] What a task logs: every change, each as its own sentence — created (and where), status,
       owner, start and due dates (old → new), phase and order moves (including between projects,
       the backlog and My board), tags added or removed, pinned or unpinned, reminder set or
       cleared, title and description edits (shown as "edited the title" / "edited the
@@ -2552,7 +2552,7 @@ project's Details tab, so people can see who changed what and when.
       dates, a reopened sub-task reopening it) name the action that caused them ("moved by
       Sam's shift of *Build*"). A sub-task's changes show in its own log and, as one summary
       line, in its parent's ("Sam completed sub-task *Write tests*")
-- [ ] Project activity: an **Activity** section at the bottom of the project's Details tab
+- [x] Project activity: an **Activity** section at the bottom of the project's Details tab
       (`ProjectDetail.tsx`), laid out like the task's, open by default there since the tab is
       the project's details. It lists project-level changes — created, details (name,
       description, colour), status, dates and auto-shifts (with how many projects moved), pin
@@ -2560,28 +2560,28 @@ project's Details tab, so people can see who changed what and when.
       renamed, described, reordered, moved, dated, dependencies added or removed, unblocked, and
       removed. Task changes stay in each task's own log; an **Include tasks** switch adds them to
       the project feed, each line naming its task as a link that opens its sheet
-- [ ] Undone actions: an entry whose action was later undone stays in place, struck through and
+- [x] Undone actions: an entry whose action was later undone stays in place, struck through and
       greyed, with "undone by Alex 5m ago". The undo itself is not a separate entry. Recorded by
       a new `audit_log.undone_by_batch` column (set on the original rows when their batch is
       undone); grouping and coalescing within a batch (`writeAudit`) are unchanged
-- [ ] One action, one entry: rows from one batch that touch the same task or project read as one
+- [x] One action, one entry: rows from one batch that touch the same task or project read as one
       entry ("Sam moved *Build* to Review and changed its due date to 14 Dec"), so a drag or a
       multi-field save doesn't spread over several lines
-- [ ] Gaps filled: any change listed above that doesn't yet write an `audit_log` row (for example
+- [x] Gaps filled: any change listed above that doesn't yet write an `audit_log` row (for example
       tags, pins, reminders, links, attachments or members, if missing) starts writing one, so the
       log is complete from this phase on. Existing history shows too, as far back as the audit
       log goes; entries for deleted users show "Former member"
-- [ ] Who sees it: anyone who can see the task or project (viewers, subscribers, the owner of a
+- [x] Who sees it: anyone who can see the task or project (viewers, subscribers, the owner of a
       My board task) sees its full log; there are no extra permissions. Archived tasks and
       projects keep their log, and restoring them shows it again
-- [ ] Read only: no comments, edits or deletes of entries; comments may come later as their own
+- [x] Read only: no comments, edits or deletes of entries; comments may come later as their own
       phase. Undo stays the toast's job; the log has no Undo button
-- [ ] Endpoints and paging: `GET /api/tasks/:id/activity` and `GET /api/projects/:id/activity`
+- [x] Endpoints and paging: `GET /api/tasks/:id/activity` and `GET /api/projects/:id/activity`
       (`?includeTasks=1`) return entries already turned into display records (actor, kind, the
       changed fields' old and new values, undone state), newest first, 30 at a time with a
       **Show older** button; access checks match reading the task or project. The current
       `GET /api/audit` stays for undo's own use
-- [ ] Tests: each listed change writes an entry and reads back as the right sentence; a batch
+- [x] Tests: each listed change writes an entry and reads back as the right sentence; a batch
       reads as one entry; an undone action is marked and keeps its place; system changes name
       their cause; a sub-task's change appears in its own log and as a summary in the parent's;
       the project log excludes task events unless asked; paging; access (a non-member is refused,
@@ -2595,6 +2595,32 @@ comments. Assumed on the user's behalf: the project log is open by default on th
 (the task log is collapsed, as asked); entries are 30 per page; older history from before this
 phase is shown where the audit log has it. This plan has no §14 Decisions section, so the entry
 is recorded here.
+
+**Decisions (2026-11-13, built).** Made while building, on the user's behalf:
+- *Schema*: migration 008 adds `audit_log.undone_by_batch` and `audit_log.undoes_batch`. An undo
+  tags its own rows with `undoes_batch` (so they never show) and marks the original action's rows
+  `undone_by_batch`; a redo clears it again. Undo batches from before this phase can't be told
+  apart and show as ordinary entries. Compatible with a later nullable `audit_log.api_key_id`.
+- *New audit rows*: `member_added` / `member_updated` / `member_removed` (entity
+  `project_member`) and `attachment_added`, none undoable, written in their own batch. Every task
+  write already went through `saveTask`. Tag snapshots now carry names and colours, and
+  `project_start_extended` carries the end date. Nothing in the app removes attachments yet.
+- *Display records*: built from the audit rows with no extra columns. A batch's primary action
+  (the one any `cause` names) is chosen by rank — a phase deletion, a link, then the earliest
+  ordinary row before clean-up, order-only and bookkeeping rows. Reorders show only when they are
+  the action itself, so siblings renumbered by a drag get no entry. Tasks have no start date: the
+  reminder is the due date. A sub-task moved to another parent reads as removed in the old
+  parent's log. With Include tasks on, the project feed lists each task's own entries without the
+  parents' sub-task summary lines.
+- *Wording* (`activityText.ts` in shared, used by the UI and the backend tests): the action that
+  caused a system change is the sentence's doer ("Sam's shift of *Build* changed its due date
+  …"), keeping the actor first; done reads "completed it", leaving done "reopened it as …";
+  dates read "14 Dec"; relative times use the bell's format. Status and role labels moved into
+  shared so the app and the log use the same words.
+- *UI*: the open states (task log collapsed, Details open) and the Include tasks switch live in
+  the UI store per signed-in user, in memory only (one browser session). The header always
+  fetches the first page, since it shows the count and the latest change. Paging uses an opaque
+  cursor (`?before=`).
 
 **Deliverable**: Every task and project has a readable history of who changed what and when, at
 the bottom of the task sheet (collapsed) and of the project's Details tab, with undone actions
