@@ -91,6 +91,7 @@ export function ActivitySection({
   onOpenChange,
   controls,
   taskLink,
+  boxed = false,
 }: {
   query: Query;
   perspective: ActivityTextOptions["perspective"];
@@ -98,6 +99,8 @@ export function ActivitySection({
   onOpenChange: (open: boolean) => void;
   /** Controls beside the header (the Details tab's Include tasks switch). */
   controls?: ReactNode;
+  /** Drawn as a bordered card, like the Details tab's other cards; otherwise a ruled-off section. */
+  boxed?: boolean;
   taskLink?: TaskLink;
 }) {
   const id = useId();
@@ -110,7 +113,7 @@ export function ActivitySection({
   const olderError = query.isFetchNextPageError ? query.error : null;
 
   return (
-    <section aria-labelledby={`${id}-heading`} className="space-y-2 border-t border-zinc-800 pt-4">
+    <section aria-labelledby={`${id}-heading`} className={boxed ? "card space-y-2" : "space-y-2 border-t border-zinc-800 pt-4"}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h3 id={`${id}-heading`} className="min-w-0 flex-1">
           <button
@@ -193,6 +196,7 @@ export function ProjectActivity({ projectId }: { projectId: number }) {
     <ActivitySection
       query={query}
       perspective="project"
+      boxed
       open={prefs.projectOpen}
       onOpenChange={(projectOpen) => setPrefs(me.id, { projectOpen })}
       controls={

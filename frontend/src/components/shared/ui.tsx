@@ -53,7 +53,9 @@ export function Switch({
   return (
     <label
       title={title}
-      className={`inline-flex items-center gap-2 ${disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
+      // `relative` keeps the sr-only checkbox inside the label: positioned against a far ancestor,
+      // focusing it scrolled overflow-hidden containers (the project panel) out of place.
+      className={`relative inline-flex items-center gap-2 ${disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
     >
       <input
         type="checkbox"
