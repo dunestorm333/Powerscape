@@ -93,6 +93,13 @@ export interface TaskDTO {
    * stay separate cards on the same board); null when not linked. Always null for sub-tasks.
    */
   linkedWithId: number | null;
+  /** Comments on this task (Phase 6.17), not counting deleted ones; a sub-task's stay on the sub-task. */
+  commentCount: number;
+  /**
+   * The signed-in user hasn't read some of its comments: someone else wrote one after they last
+   * opened the task's sheet, and after they could see the task. A sub-task's don't count for its parent.
+   */
+  hasUnreadComments: boolean;
   createdAt: string;
   updatedAt: string;
 }

@@ -62,7 +62,7 @@ export const passwordChangeSchema = z.object({
 /**
  * The rows of Settings > Notifications (Phase 6.13). Each row has an in-app switch (the row's own
  * key) and an email switch (`<row>Email`, see `notificationEmailKey`), independent of each other.
- * The first five are about tasks, the rest about projects.
+ * The first six are about tasks, the rest about projects.
  */
 export const NOTIFICATION_ROW_KEYS = [
   "dueSoon",
@@ -70,6 +70,7 @@ export const NOTIFICATION_ROW_KEYS = [
   "overdue",
   "assigned",
   "subscribed",
+  "commentMention",
   "projectStarted",
   "projectCompleted",
   "projectDelayed",
@@ -103,6 +104,7 @@ export const NOTIFICATION_TYPE_ROW: Record<z.infer<typeof notificationType>, Not
   task_overdue: "overdue",
   task_subscribed: "subscribed",
   phase_overdue: "overdue",
+  comment_mention: "commentMention",
 };
 
 /**
@@ -130,6 +132,9 @@ export const NOTIFICATION_SETTING_DEFAULTS = {
   /** Tell me when I'm added as a subscriber of a task. */
   subscribed: true,
   subscribedEmail: true,
+  /** Someone mentioned me in a task's comment (Phase 6.17). */
+  commentMention: true,
+  commentMentionEmail: true,
   /** A project I follow has started. */
   projectStarted: true,
   projectStartedEmail: true,
@@ -166,6 +171,8 @@ export const notificationSettingsPatchSchema = z
     assignedEmail: z.boolean(),
     subscribed: z.boolean(),
     subscribedEmail: z.boolean(),
+    commentMention: z.boolean(),
+    commentMentionEmail: z.boolean(),
     projectStarted: z.boolean(),
     projectStartedEmail: z.boolean(),
     projectCompleted: z.boolean(),
@@ -288,6 +295,7 @@ export const notificationType = z.enum([
   "task_overdue",
   "task_subscribed",
   "phase_overdue",
+  "comment_mention",
 ]);
 
 

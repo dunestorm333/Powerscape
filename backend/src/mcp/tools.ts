@@ -1,3 +1,4 @@
+import { commentReadTools, commentWriteTools } from "./commentTools.js";
 import { readTools } from "./readTools.js";
 import { ToolRegistry, type Tool } from "./registry.js";
 import { taskWriteTools } from "./taskWriteTools.js";
@@ -10,6 +11,6 @@ import { writeTools } from "./writeTools.js";
  * Never add tools for users, invitations, password resets, workspace settings, SSO, a project's
  * members, API keys, permanent deletes, Eliminate or undo (tests/mcpTools.test.ts checks).
  */
-export const ALL_TOOLS: readonly Tool[] = [...readTools, ...writeTools, ...taskWriteTools];
+export const ALL_TOOLS: readonly Tool[] = [...readTools, ...commentReadTools, ...writeTools, ...taskWriteTools, ...commentWriteTools];
 
 export const defaultRegistry = new ToolRegistry(ALL_TOOLS);

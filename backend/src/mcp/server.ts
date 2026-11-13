@@ -4,6 +4,7 @@ import type { Config } from "../config.js";
 import type { DB } from "../db/postgres.js";
 import { HttpError } from "../errors.js";
 import { API_KEY_RATE_LIMIT, authenticateApiKey, bearerToken } from "../middleware/apiKeyAuth.js";
+import { setViewer } from "../services/requestContext.js";
 import {
   handleMessage,
   INVALID_REQUEST,
@@ -39,6 +40,7 @@ const INSTRUCTIONS = [
   "An approval the user gave before seeing the summary (\"no need to ask\") does not count. Tokens are single-use and expire after 10 minutes.",
   "Through MCP, only a project's owner, a project admin or a system admin can change project or phase start and end dates (moves, new phases, dependencies that shift dates); others can still call the preview tools.",
   "Moves that can auto-shift other projects or phases have a preview_* tool and an apply_* tool: preview first, tell the user what shifts (including other users' tasks), then apply.",
+  "Comments: list_task_comments reads a task's comments and add_task_comment posts one as the user (mentions by userId notify those people); a comment changes no task, so it needs no approval, and comments can't be edited or deleted here.",
 ].join(" ");
 
 export const SERVER_INFO: ServerInfo = { name: "powerscape", version: VERSION, instructions: INSTRUCTIONS };
@@ -75,6 +77,8 @@ export async function mcpRoutes(
         if (err instanceof HttpError && err.statusCode === 401) return sendUnauthorized(reply, err.message, bearerToken(req) !== null);
         throw err;
       }
+      // Per-user fields (unread comments) are built for the key's user.
+      setViewer(auth.user.id);
 
       const version = req.headers["mcp-protocol-version"];
       if (typeof version === "string" && !(SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(version)) {

@@ -24,6 +24,8 @@ export interface NotificationTarget {
   personal?: boolean;
   /** The task is in the shared backlog, which opens at /backlog. */
   backlog?: boolean;
+  /** A comment on the task (Phase 6.17): the task sheet opens scrolled to it, briefly highlighted. */
+  commentId?: number;
 }
 
 type Payload = Record<string, unknown>;
@@ -155,6 +157,11 @@ export function notificationText(n: Pick<NotificationDTO, "type" | "payload">): 
       const task = str(p, "taskTitle");
       return { title: `${quoted(task, "A task")} was delegated to you`, detail: project, tone: "info" };
     }
+    case "comment_mention": {
+      const task = str(p, "taskTitle");
+      const author = str(p, "authorName") ?? "Someone";
+      return { title: `${author} mentioned you on ${quoted(task, "a task")}`, detail: str(p, "excerpt") ?? project, tone: "info" };
+    }
     default:
       // Types added later (e.g. schedule conflicts): a readable label and the project, if any.
       return { title: humanise(String(n.type)), detail: project, tone: "info" };
@@ -168,8 +175,10 @@ export function notificationTarget(n: Pick<NotificationDTO, "entityType" | "enti
   if (projectId === null) return null;
   const taskId = id(p, "taskId") ?? (n.entityType === "task" ? n.entityId : null);
   if (taskId !== null) {
-    if (p.isBacklog === true) return { projectId, taskId, backlog: true };
-    return p.isPersonal === true ? { projectId, taskId, personal: true } : { projectId, taskId };
+    const commentId = id(p, "commentId");
+    const comment = commentId === null ? {} : { commentId };
+    if (p.isBacklog === true) return { projectId, taskId, backlog: true, ...comment };
+    return p.isPersonal === true ? { projectId, taskId, personal: true, ...comment } : { projectId, taskId, ...comment };
   }
   const phaseId = id(p, "phaseId") ?? (n.entityType === "phase" ? n.entityId : null);
   if (phaseId !== null) return { projectId, phaseId };
@@ -178,13 +187,16 @@ export function notificationTarget(n: Pick<NotificationDTO, "entityType" | "enti
 
 /**
  * The app path a target opens, as the bell navigates to it: the backlog or personal board with the
- * task's sheet open, a project task's page, or the project (a phase opens its project; the bell
+ * task's sheet open (`?task=`, plus `&comment=` to scroll to a comment), a project task's page
+ * (`?comment=` likewise), or the project (a phase opens its project; the bell
  * then focuses the phase, which a link can't carry).
  */
 export function notificationPath(target: NotificationTarget): string {
-  if (target.taskId !== undefined && target.backlog) return `/backlog?task=${target.taskId}`;
-  if (target.taskId !== undefined && target.personal) return `/board?task=${target.taskId}`;
-  if (target.taskId !== undefined) return `/projects/${target.projectId}/tasks/${target.taskId}`;
+  // A comment (Phase 6.17) adds `comment=<id>`: the sheet opens scrolled to it.
+  const comment = target.commentId !== undefined ? `comment=${target.commentId}` : null;
+  if (target.taskId !== undefined && target.backlog) return `/backlog?task=${target.taskId}${comment ? `&${comment}` : ""}`;
+  if (target.taskId !== undefined && target.personal) return `/board?task=${target.taskId}${comment ? `&${comment}` : ""}`;
+  if (target.taskId !== undefined) return `/projects/${target.projectId}/tasks/${target.taskId}${comment ? `?${comment}` : ""}`;
   return `/projects/${target.projectId}`;
 }
 

@@ -5,6 +5,7 @@ import { forbidden, unauthorized } from "../errors.js";
 import { requireSystemAdmin } from "../services/accessService.js";
 import { resolveSession, SESSION_ABSOLUTE_MS, type UserRow } from "../services/authService.js";
 import { isApiKeyToken } from "../services/apiKeyService.js";
+import { runInRequestScope, setViewer } from "../services/requestContext.js";
 import { bearerToken } from "./apiKeyAuth.js";
 
 declare module "fastify" {
@@ -37,6 +38,10 @@ export function registerAuth(app: FastifyInstance, { config, db }: { config: Con
   app.decorateRequest("sessionToken", null);
   const allowedOrigin = new URL(config.publicUrl).origin;
 
+  // Each request runs in its own scope, so services can read who it is for (`currentViewerId`).
+  // Registered first, and calling `done` inside the scope, so every later hook and the handler see it.
+  app.addHook("onRequest", (_req, _reply, done) => runInRequestScope(done));
+
   app.addHook("onRequest", async (req) => {
     // Defence-in-depth against CSRF on top of SameSite=Lax: browsers always send Origin on
     // cross-origin POST/PATCH/DELETE, so reject any that isn't us.
@@ -62,6 +67,7 @@ export function registerAuth(app: FastifyInstance, { config, db }: { config: Con
       if (user) {
         req.user = user;
         req.sessionToken = token;
+        setViewer(user.id);
       }
     }
   });

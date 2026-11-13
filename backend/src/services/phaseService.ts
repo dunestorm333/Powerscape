@@ -20,6 +20,8 @@ import {
 import { nowISO, readTransaction, single, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, notFound } from "../errors.js";
 import { workspaceNow, workspaceToday } from "./workspaceTime.js";
+import { loadCommentSummaries, NO_COMMENTS, type CommentSummary } from "./commentSummary.js";
+import { currentViewerId } from "./requestContext.js";
 import { isPersonalProject, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
@@ -179,12 +181,16 @@ export async function loadTaskTagIds(db: DB, taskIds: readonly number[]): Promis
   return byTask;
 }
 
-/** DTOs for many tasks with their tags and backlog placement batch-loaded. */
-export async function toTaskDTOs(db: DB, rows: readonly TaskRow[]): Promise<TaskDTO[]> {
+/**
+ * DTOs for many tasks with their tags, backlog placement and comment state batch-loaded. Comment
+ * unread state is for the request's signed-in user (`currentViewerId`), or `viewerId` when given.
+ */
+export async function toTaskDTOs(db: DB, rows: readonly TaskRow[], viewerId: number | null = currentViewerId()): Promise<TaskDTO[]> {
   const tags = await loadTaskTagIds(db, rows.map((r) => r.id));
   const backlog = await backlogProjects(db, rows.map((r) => r.project_id));
+  const comments = await loadCommentSummaries(db, rows, viewerId);
   const now = workspaceNow();
-  return rows.map((r) => toTaskDTO(r, tags.get(r.id) ?? [], now, backlog.has(r.project_id)));
+  return rows.map((r) => toTaskDTO(r, tags.get(r.id) ?? [], now, backlog.has(r.project_id), comments.get(r.id)));
 }
 
 /** The DTO of one task, as it is now. */
@@ -205,6 +211,7 @@ export function toTaskDTO(
   tagIds: number[],
   now: string = workspaceNow(),
   isBacklog = false,
+  comments: CommentSummary = NO_COMMENTS,
 ): TaskDTO {
   return {
     id: row.id,
@@ -224,13 +231,15 @@ export function toTaskDTO(
     completedAt: row.completed_at,
     tagIds,
     linkedWithId: row.parent_id === null ? row.linked_with_id : null,
+    commentCount: comments.commentCount,
+    hasUnreadComments: comments.hasUnreadComments,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
 
 /** Phases of one project in order, with progress, blocked state and tasks. */
-export async function loadPhaseList(db: DB, projectId: number): Promise<PhaseListDTO> {
+export async function loadPhaseList(db: DB, projectId: number, viewerId: number | null = currentViewerId()): Promise<PhaseListDTO> {
   return readTransaction(db, async (db) => {
     const phaseRows = await db<PhaseRow[]>`SELECT * FROM project_phases WHERE project_id = ${projectId} ORDER BY order_index, id`;
     const taskRows = await db<TaskRow[]>`SELECT * FROM tasks WHERE project_id = ${projectId} AND archived_at IS NULL ORDER BY phase_id, order_index, id`;
@@ -268,7 +277,7 @@ export async function loadPhaseList(db: DB, projectId: number): Promise<PhaseLis
     return {
       phases,
       dependencies,
-      tasks: await toTaskDTOs(db, taskRows),
+      tasks: await toTaskDTOs(db, taskRows, viewerId),
       progress: projectProgress(phases.map((p) => p.progress)),
     };
   });
@@ -289,7 +298,7 @@ export function completionPatch(before: Pick<TaskRow, "status">, after: Pick<Tas
 
 export async function listPhases(db: DB, user: UserRow, projectId: number): Promise<PhaseListDTO> {
   await requireProjectRole(db, user, projectId, "viewer");
-  return loadPhaseList(db, projectId);
+  return loadPhaseList(db, projectId, user.id);
 }
 
 async function phaseDTO(db: DB, phase: PhaseRow): Promise<PhaseDTO> {

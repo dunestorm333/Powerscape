@@ -84,10 +84,12 @@ describe("which write tools exist", () => {
   });
 
   it("states the approval rule in every write tool's description, and the date rule in the date tools'", () => {
-    for (const tool of writeTools) {
+    // A comment changes no task (Phase 6.17), so posting one needs no approval.
+    for (const tool of writeTools.filter((t) => t.name !== "add_task_comment")) {
       expect(tool.description, tool.name).toContain("never applied on the first call");
       expect(tool.description, tool.name).toContain("does not count");
     }
+    expect(writeTools.find((t) => t.name === "add_task_comment")!.description).toContain("needs no approval");
     for (const name of ["apply_project_move", "apply_phase_move", "create_phase", "add_phase_dependency", "add_project_dependency", "preview_project_move"]) {
       expect(writeTools.find((t) => t.name === name)!.description).toContain("only the project's owner, a project admin or a system admin");
     }

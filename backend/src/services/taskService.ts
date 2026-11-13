@@ -39,6 +39,7 @@ import {
   type TaskRow,
 } from "./phaseService.js";
 import { workspaceNow } from "./workspaceTime.js";
+import { loadCommentSummaries } from "./commentSummary.js";
 
 /**
  * `phases`: every phase whose tasks, progress, schedule or blocked state this change touched.
@@ -503,13 +504,13 @@ export async function deleteTask(db: DB, user: UserRow, taskId: number): Promise
 export async function getTask(db: DB, user: UserRow, taskId: number): Promise<TaskDTO> {
   const row = await getTaskRow(db, taskId);
   await requireProjectRole(db, user, row.project_id, "viewer");
-  return (await toTaskDTOs(db, [row]))[0]!;
+  return (await toTaskDTOs(db, [row], user.id))[0]!;
 }
 
 export async function listProjectTasks(db: DB, user: UserRow, projectId: number): Promise<TaskDTO[]> {
   await requireProjectRole(db, user, projectId, "viewer");
   return readTransaction(db, async (db) =>
-    toTaskDTOs(db, await db<TaskRow[]>`SELECT * FROM tasks WHERE project_id = ${projectId} AND archived_at IS NULL ORDER BY phase_id, order_index, id`),
+    toTaskDTOs(db, await db<TaskRow[]>`SELECT * FROM tasks WHERE project_id = ${projectId} AND archived_at IS NULL ORDER BY phase_id, order_index, id`, user.id),
   );
 }
 
@@ -537,7 +538,7 @@ export async function listTasks(db: DB, user: UserRow, filter: TaskFilter): Prom
         AND (${owner}::int IS NULL OR t.owner_id = ${owner}::int)
         AND (${project}::int IS NOT NULL OR p.personal_owner_id IS NULL)
       ORDER BY t.project_id, t.phase_id, t.order_index, t.id`;
-    return toTaskDTOs(db, rows);
+    return toTaskDTOs(db, rows, user.id);
   });
   return filter.due ? dtos.filter((t) => t.dueStatus === filter.due) : dtos;
 }
@@ -560,9 +561,10 @@ export async function listPinnedTasks(db: DB, user: UserRow): Promise<PinnedTask
                                          OR t.project_id IN (SELECT project_id FROM subscribers WHERE user_id = ${user.id}))))
       ORDER BY t.reminder_at NULLS LAST, t.id`;
     const tags = await loadTaskTagIds(db, rows.map((r) => r.id));
+    const comments = await loadCommentSummaries(db, rows, user.id);
     const now = workspaceNow();
     return rows.map(({ project_name, is_personal, project_is_backlog, ...row }) => ({
-      ...toTaskDTO(row, tags.get(row.id) ?? [], now, project_is_backlog),
+      ...toTaskDTO(row, tags.get(row.id) ?? [], now, project_is_backlog, comments.get(row.id)),
       projectName: project_name,
       isPersonal: is_personal,
     }));

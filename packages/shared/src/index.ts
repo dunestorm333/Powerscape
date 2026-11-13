@@ -4,6 +4,7 @@ export * from "./apiKeys.js";
 export * from "./archive.js";
 export * from "./backlog.js";
 export * from "./calendar.js";
+export * from "./comments.js";
 export * from "./duplicate.js";
 export * from "./eisenhower.js";
 export * from "./images.js";

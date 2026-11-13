@@ -57,7 +57,7 @@ export async function getBacklog(db: DB, user: UserRow): Promise<BacklogDTO> {
   return readTransaction(db, async (db) => {
     const phase = (await loadPhaseList(db, projectId)).phases[0]!;
     const rows = await db<TaskRow[]>`SELECT * FROM tasks WHERE project_id = ${projectId} AND archived_at IS NULL ORDER BY order_index, id`;
-    return { projectId, phase, tasks: await toTaskDTOs(db, rows) };
+    return { projectId, phase, tasks: await toTaskDTOs(db, rows, user.id) };
   });
 }
 
