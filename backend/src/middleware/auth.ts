@@ -4,6 +4,8 @@ import type { DB } from "../db/postgres.js";
 import { forbidden, unauthorized } from "../errors.js";
 import { requireSystemAdmin } from "../services/accessService.js";
 import { resolveSession, SESSION_ABSOLUTE_MS, type UserRow } from "../services/authService.js";
+import { isApiKeyToken } from "../services/apiKeyService.js";
+import { bearerToken } from "./apiKeyAuth.js";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -24,6 +26,12 @@ function originHost(origin: string): string | null {
   }
 }
 
+/** A request to the MCP endpoint (`POST /mcp`, and the 405s for its other methods). */
+function isMcpRequest(req: FastifyRequest): boolean {
+  const path = req.url.split("?")[0];
+  return path === "/mcp" || path === "/mcp/";
+}
+
 export function registerAuth(app: FastifyInstance, { config, db }: { config: Config; db: DB }): void {
   app.decorateRequest("user", null);
   app.decorateRequest("sessionToken", null);
@@ -38,6 +46,16 @@ export function registerAuth(app: FastifyInstance, { config, db }: { config: Con
         throw forbidden("Cross-origin request blocked");
       }
     }
+    // Personal API keys work on the MCP endpoint only (Phase 6.16). The REST API authenticates by
+    // the session cookie alone, and a request presenting a key is refused outright, so a key can
+    // never reach it, nor manage keys.
+    if (req.url.startsWith("/api/")) {
+      const bearer = bearerToken(req);
+      if (bearer && isApiKeyToken(bearer)) throw unauthorized("API keys can only be used on the MCP endpoint");
+    }
+    // The MCP endpoint signs in with a personal API key alone (Phase 6.16): a browser's session
+    // cookie is never read there, so it can't stand in for a key.
+    if (isMcpRequest(req)) return;
     const token = req.cookies[SESSION_COOKIE];
     if (token) {
       const user = await resolveSession(db, token);

@@ -1,5 +1,6 @@
 import type { AuditEntryDTO } from "@powerscape/shared";
 import { json, type DB } from "../db/postgres.js";
+import { currentApiKeyId } from "./requestContext.js";
 
 export type AuditAction =
   | "project_created"
@@ -45,6 +46,8 @@ export interface AuditRow {
   undone_by_batch?: string | null;
   /** Set on rows written by an undo or redo: the batch it reverted. Never shown in activity logs. */
   undoes_batch?: string | null;
+  /** The personal API key the change was made through (an MCP call, Phase 6.16); null in the app. */
+  api_key_id?: number | null;
 }
 
 type Kind = "create" | "update" | "delete";
@@ -95,8 +98,9 @@ export async function writeAudit(
     }
   }
   await db`
-    INSERT INTO audit_log (user_id, batch_id, action, entity_type, entity_id, old_values, new_values)
-    VALUES (${userId}, ${batchId}, ${action}, ${entityType}, ${entityId}, ${json(db, oldValues)}, ${json(db, newValues)})`;
+    INSERT INTO audit_log (user_id, batch_id, action, entity_type, entity_id, old_values, new_values, api_key_id)
+    VALUES (${userId}, ${batchId}, ${action}, ${entityType}, ${entityId}, ${json(db, oldValues)}, ${json(db, newValues)},
+            ${currentApiKeyId()})`;
 }
 
 /**

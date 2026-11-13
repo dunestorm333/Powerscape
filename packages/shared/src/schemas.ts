@@ -6,6 +6,13 @@ import { TASK_STATUSES } from "./phases.js";
 export const isoDate = z.string().refine(isValidDate, "Must be a date in YYYY-MM-DD format");
 /** A date and time in the workspace's time zone, "YYYY-MM-DDTHH:mm". */
 export const localDateTime = z.string().refine(isValidDateTime, "Must be a date and time like 2026-01-12T09:00");
+/**
+ * One end of an activity log's date range (`since`/`until`): a "YYYY-MM-DD" date, read as a
+ * whole UTC day, or an ISO timestamp with a zone ("2026-11-12T09:30:00Z").
+ */
+export const activityRangeBound = z.union([isoDate, z.iso.datetime({ offset: true })], {
+  error: "Must be a date (YYYY-MM-DD) or an ISO date and time",
+});
 
 export const email = z
   .string()

@@ -12,6 +12,7 @@ import {
   type SubtaskAction,
 } from "@powerscape/shared";
 import { readTransaction, type DB } from "../db/postgres.js";
+import { badRequest } from "../errors.js";
 import { requireProjectRole } from "./accessService.js";
 import type { UserRow } from "./authService.js";
 import { getProjectRow } from "./projectService.js";
@@ -40,6 +41,8 @@ interface LogRow {
   description_changed: boolean;
   created_at: string;
   undone_by_batch: string | null;
+  /** The name of the API key the row was written through (an MCP call), kept after revocation. */
+  via_key: string | null;
 }
 
 interface Batch {
@@ -60,6 +63,7 @@ interface Draft {
   createdAt: string;
   userId: number;
   undoneBy: string | null;
+  viaKey: string | null;
 }
 
 // ---- Loading ----
@@ -67,11 +71,12 @@ interface Draft {
 async function loadBatches(db: DB, batchIds: string[]): Promise<Batch[]> {
   if (batchIds.length === 0) return [];
   const rows = await db<LogRow[]>`
-    SELECT id, user_id, batch_id, action, entity_type, entity_id,
-           old_values - 'description' AS old_values, new_values - 'description' AS new_values,
-           (old_values -> 'description') IS DISTINCT FROM (new_values -> 'description') AS description_changed,
-           created_at, undone_by_batch
-    FROM audit_log WHERE batch_id = ANY(${batchIds}::text[]) ORDER BY id`;
+    SELECT a.id, a.user_id, a.batch_id, a.action, a.entity_type, a.entity_id,
+           a.old_values - 'description' AS old_values, a.new_values - 'description' AS new_values,
+           (a.old_values -> 'description') IS DISTINCT FROM (a.new_values -> 'description') AS description_changed,
+           a.created_at, a.undone_by_batch, k.name AS via_key
+    FROM audit_log a LEFT JOIN api_keys k ON k.id = a.api_key_id
+    WHERE a.batch_id = ANY(${batchIds}::text[]) ORDER BY a.id`;
   const byBatch = new Map<string, LogRow[]>();
   for (const r of rows) {
     const list = byBatch.get(r.batch_id);
@@ -535,6 +540,7 @@ class Assembler {
         createdAt: row.created_at,
         userId: row.user_id,
         undoneBy: row.undone_by_batch,
+        viaKey: row.via_key,
       };
       this.drafts.set(key, draft);
     }
@@ -569,14 +575,20 @@ async function build(
   db: DB,
   batchIds: string[],
   collect: (out: Assembler, batch: Batch, read: Reader) => void,
-  before: number | undefined,
+  options: ActivityPageOptions,
   own: OwnCheck,
 ): Promise<ActivityPageDTO> {
+  const { before } = options;
   const batches = await loadBatches(db, batchIds);
   const all = new Assembler();
   const unnamed = new Reader(NO_NAMES);
   for (const b of batches) collect(all, b, unnamed);
-  const drafts = all.sorted();
+  const { since, until } = rangeBounds(options);
+  const drafts = all.sorted().filter((d) => {
+    if (since === null && until === null) return true;
+    const at = Date.parse(d.createdAt);
+    return (since === null || at >= since) && (until === null || at < until);
+  });
   const older = before === undefined ? drafts : drafts.filter((d) => d.firstRowId < before);
   const page = older.slice(0, ACTIVITY_PAGE_SIZE);
   const nextCursor = older.length > page.length ? String(page[page.length - 1]!.firstRowId) : null;
@@ -607,15 +619,43 @@ async function build(
       changes: changes.get(d.key) ?? d.changes,
       cause: own(d, primary) ? null : { kind: causeKind(primary), subject: read.subjectOf(primary) },
       undone: d.undoneBy === null ? null : { by: read.actor(undo?.user_id ?? null), at: undo?.created_at ?? d.createdAt },
+      viaKey: d.viaKey,
     };
   });
   return { entries, total: drafts.length, nextCursor };
 }
 
+// ---- Paging and date range ----
+
+/**
+ * Which page of a log to read. `before` is the previous page's `nextCursor`. `since` and `until`
+ * (Phase 6.16, for the MCP activity tools) limit the log to entries made in that range: each is
+ * an ISO timestamp, or a "YYYY-MM-DD" date read as a whole UTC day (so `until` includes its day).
+ * `total` then counts the entries in the range.
+ */
+export interface ActivityPageOptions {
+  before?: number | undefined;
+  since?: string | undefined;
+  until?: string | undefined;
+}
+
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+function rangeBounds({ since, until }: ActivityPageOptions): { since: number | null; until: number | null } {
+  const at = (value: string | undefined, endOfDay: boolean): number | null => {
+    if (value === undefined) return null;
+    if (DATE_ONLY.test(value)) return Date.parse(`${value}T00:00:00Z`) + (endOfDay ? 86_400_000 : 0);
+    const ms = Date.parse(value);
+    if (Number.isNaN(ms)) throw badRequest("Dates must be YYYY-MM-DD or an ISO date and time");
+    return endOfDay ? ms + 1 : ms;
+  };
+  return { since: at(since, false), until: at(until, true) };
+}
+
 // ---- The two logs ----
 
 /** A task's log: its own changes, and one summary line per change to one of its sub-tasks. */
-export async function taskActivity(db: DB, user: UserRow, taskId: number, before?: number): Promise<ActivityPageDTO> {
+export async function taskActivity(db: DB, user: UserRow, taskId: number, options: ActivityPageOptions = {}): Promise<ActivityPageDTO> {
   return readTransaction(db, async (db) => {
     const task = await getTaskRow(db, taskId);
     await requireProjectRole(db, user, task.project_id, "viewer");
@@ -643,7 +683,7 @@ export async function taskActivity(db: DB, user: UserRow, taskId: number, before
           }
         }
       },
-      before,
+      options,
       (draft, primary) =>
         taskOf(primary) === taskId ||
         // A summary line already names the sub-task that started it.
@@ -660,7 +700,7 @@ export async function projectActivity(
   db: DB,
   user: UserRow,
   projectId: number,
-  options: { includeTasks: boolean; before?: number },
+  options: ActivityPageOptions & { includeTasks: boolean },
 ): Promise<ActivityPageDTO> {
   return readTransaction(db, async (db) => {
     await getProjectRow(db, projectId);
@@ -693,7 +733,7 @@ export async function projectActivity(
           }
         }
       },
-      options.before,
+      options,
       (draft, primary) =>
         draft.subject.type === "project" ? projectRowBelongsTo(primary, projectId) : taskOf(primary) === draft.subject.id,
     );

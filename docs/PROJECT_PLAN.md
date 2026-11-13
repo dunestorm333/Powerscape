@@ -2636,7 +2636,7 @@ user's behalf, signed in with a personal API key the user creates on their Profi
 can do what its user can do in the app, minus admin-level actions and anything that deletes:
 tasks can be archived through MCP, never deleted.
 
-- [ ] Personal API keys: an **API keys** section on the Profile page lists the user's keys (name,
+- [x] Personal API keys: an **API keys** section on the Profile page lists the user's keys (name,
       the first characters of the key, created, last used, expiry) with **Create key** and
       **Revoke**. Creating asks for a name, an expiry (30, 90 or 365 days, or never; default
       90) and an optional **Read only** switch, then shows the full key once with a Copy button
@@ -2646,24 +2646,38 @@ tasks can be archived through MCP, never deleted.
       revoke a user's keys from Team, as with sessions. Stored in a new `api_keys` table (`id`,
       `user_id`, `name`, `prefix`, `token_hash`, `read_only`, `created_at`, `last_used_at`,
       `expires_at`, `revoked_at`); endpoints `GET`/`POST /api/auth/me/api-keys` and
-      `DELETE /api/auth/me/api-keys/:id` (revokes, keeping the row for the audit trail)
-- [ ] Key authentication: `Authorization: Bearer psk_...` is accepted only on the MCP endpoint,
+      `DELETE /api/auth/me/api-keys/:id` (revokes, keeping the row for the audit trail).
+      *Migration `009_api_keys.sql`, `apiKeyService.ts`, the three endpoints and the admin's
+      `DELETE /api/users/:id/api-keys`; the Profile's `ApiKeysSection.tsx` and Team's revoke.*
+- [x] Key authentication: `Authorization: Bearer psk_...` is accepted only on the MCP endpoint,
       not on the REST API, and never sets a session cookie. A revoked, expired or unknown key, or
       one whose user is deactivated, gets 401. Permissions are read from the database on every
       call (§7.4), so role and membership changes apply at once. Calls are rate-limited per key,
-      and `last_used_at` is updated at most once a minute
-- [ ] MCP endpoint: `POST /mcp` on the same server and port, using MCP's Streamable HTTP
+      and `last_used_at` is updated at most once a minute.
+      *`authenticateApiKey` and `API_KEY_RATE_LIMIT` (`middleware/apiKeyAuth.ts`) guard
+      `POST /mcp`, which ignores the session cookie (a browser session alone gets 401, with
+      `WWW-Authenticate: Bearer`); every tool call runs inside `runWithApiKey`
+      (`services/requestContext.ts`), so audit rows record the key as `audit_log.api_key_id`.*
+- [x] MCP endpoint: `POST /mcp` on the same server and port, using MCP's Streamable HTTP
       transport (stateless, JSON responses; no SSE stream needed), so it works behind the same
       Docker image and `PUBLIC_URL`. It exposes tools only, each with a JSON Schema built from
       the shared Zod schemas and a one-line description, and each a thin wrapper over the same
       service code the REST routes use, so validation, undo batches, auto-shift, notifications
       and emails behave exactly as in the app
-- [ ] Same permissions as the user: every tool runs as the key's user and sees and changes only
+      *Hand-rolled JSON-RPC 2.0 in `backend/src/mcp/` (`server.ts` the route, `protocol.ts`
+      `initialize`/`ping`/`tools/list`/`tools/call` and batches, `registry.ts` the tool registry,
+      `tools.ts` the list of tools). Protocol versions 2025-11-25, 2025-06-18, 2025-03-26 and
+      2024-11-05; notifications get 202, `GET` and `DELETE /mcp` 405. A refusal (the app's
+      `HttpError`) is an `isError` result with the app's message; anything unexpected is logged
+      and reported as "Something went wrong".*
+- [x] Same permissions as the user: every tool runs as the key's user and sees and changes only
       what that user can in the app (§4.1 Access rules: viewer, editor, project admin,
       subscriber, their own personal board, the shared backlog). A read-only key gets only the
       read tools. Nothing a key reaches is wider than its user's access, and a refused action
       returns the same message the app would show
-- [ ] No admin-level actions, even for admins: the MCP server has no tools for managing users,
+      *Every tool calls the app's own service as the key's user (`tests/mcpTools.test.ts`,
+      `tests/mcpWrite.test.ts`); a read-only key neither lists nor runs any write tool.*
+- [x] No admin-level actions, even for admins: the MCP server has no tools for managing users,
       invitations, password resets, workspace settings or SSO, for managing a project's members,
       or for managing API keys, whatever the user's system or project role. It deletes nothing:
       no permanent delete of tasks, sub-tasks, phases or projects, no Eliminate, and no undo
@@ -2671,28 +2685,53 @@ tasks can be archived through MCP, never deleted.
       can be restored, with the app's rules (top-level tasks for editors; projects for project
       admins). Removing a link between things (a tag from a task, a dependency, a subscriber
       override, an owner) is an edit and is allowed
-- [ ] Read tools: the signed-in user (`whoami`), projects (list with filters, and detail),
+      *`tests/mcpTools.test.ts` checks a system admin's `tools/list` against a denylist of names
+      and patterns; `archive_task`, `restore_task`, `archive_project` and `restore_project` use the
+      Archived page's services.*
+- [x] Read tools: the signed-in user (`whoami`), projects (list with filters, and detail),
       phases with dates, progress, blocked state and dependencies, tasks (by project, phase,
       owner, tag or due status, with sub-tasks, tags, owner, dates and status), a single task,
       My board, the shared backlog, Pinned, the schedule calendar's items for a date range,
       search (the same as the Search HUD, with its scopes and filters), tags, project members and
       subscribers, notifications and the Archived page's lists. Lists are paged, and results use
       ids and names so a client can follow up
-- [ ] Activity logs: read tools for a task's and a project's activity log (Phase 6.15), backed by
+      *`backend/src/mcp/readTools.ts`: `whoami`, `list_projects`, `get_project`, `list_phases`,
+      `list_tasks`, `get_task`, `get_my_board`, `get_backlog`, `list_pinned_tasks`,
+      `list_schedule` (projects and phases overlapping the range, and task reminders in it),
+      `search` (the Search HUD's own `GET /api/search` service), `list_tags`,
+      `list_project_members`, `list_project_subscribers`, `list_task_subscribers`,
+      `list_notifications` and `list_archived`. Project detail and member listing moved from the
+      routes into `getProjectDetail` and `listProjectMembers` (`projectService.ts`), which both
+      use.*
+- [x] Activity logs: read tools for a task's and a project's activity log (Phase 6.15), backed by
       the same `GET /api/tasks/:id/activity` and `GET /api/projects/:id/activity` services. They
       return the same entries the app shows (actor, kind, the changed fields' old and new
       values, the batch, undone state and source), newest first and paged, with the project
       log's **Include tasks** option and an optional since/until date range. Access matches
       reading the task or project; a read-only key can use them. Entries for archived tasks and
       projects stay readable, as their logs do in the app
-- [ ] Write tools: create and update projects; create, rename, reorder and move phases and add
+      *`get_task_activity` and `get_project_activity`, each entry with its sentence as `text`.
+      The since/until range is in the services, so the REST logs take `?since=&until=` too (a
+      `YYYY-MM-DD` date is a whole UTC day, or an ISO timestamp).*
+- [x] Write tools: create and update projects; create, rename, reorder and move phases and add
       or remove phase dependencies; create and update tasks and sub-tasks (title, description,
       status, dates, owner, phase, order, reminder, pin), nest and promote them (Phase 6.14),
       set tags, link and unlink tasks, add and remove project dependencies, subscribers and task
       subscriber overrides; archive and restore tasks and projects; mark notifications read.
       Moves that can auto-shift other projects or phases come as a preview tool and an apply
       tool, and the apply is refused while the preview's conflicts remain, as in the app
-- [ ] Project and phase dates only for owners and admins: through MCP, only the project's owner,
+      *`backend/src/mcp/writeTools.ts` (projects, phases, notifications) and `taskWriteTools.ts`:
+      `create_project`, `update_project`, `archive_project`, `restore_project`,
+      `preview_project_move`/`apply_project_move`, `add_project_dependency`,
+      `remove_project_dependency`, `set_project_subscriber`, `remove_project_subscriber`,
+      `create_phase`, `update_phase`, `reorder_phases`, `preview_phase_move`/`apply_phase_move`,
+      `add_phase_dependency`, `remove_phase_dependency`, `create_task`, `update_task`,
+      `update_tasks` (one change to several tasks), `nest_task`, `promote_task`, `set_task_tags`,
+      `link_tasks`, `unlink_tasks`, `set_task_subscriber`, `remove_task_subscriber`,
+      `archive_task`, `restore_task` and `mark_notifications_read`, each over the REST route's
+      service. Project move previews find the shifted reminders by running the apply and rolling
+      it back (`dryRun`); phase move previews use the app's own dry run.*
+- [x] Project and phase dates only for owners and admins: through MCP, only the project's owner,
       a project admin or a system admin can change a project's or a phase's start or end date.
       This covers every tool that would change one, directly or through auto-shift: updating
       dates, moving a project or phase, creating a phase (which sets its dates) and adding a
@@ -2703,7 +2742,11 @@ tasks can be archived through MCP, never deleted.
       project or phase dates: a user can set, change and clear the reminder on tasks they own
       (including on My board) without this rule or the approval below, and reminders moved by a
       permitted date change shift as in the app
-- [ ] Other users' tasks need a separate approval: a write tool call that would change any task
+      *`mcp/dateRules.ts`, enforced in `mcp/guard.ts`: every write runs in one transaction and the
+      audit rows it wrote show any project or phase date it changed; unless the user is the
+      project's owner, a project admin or a system admin, it rolls back with a 403 naming the
+      owner. Previews report `canApply` and who can apply. The explicit `actualEndDate` counts too.*
+- [x] Other users' tasks need a separate approval: a write tool call that would change any task
       or sub-task owned by another user (any field, its tags, links, nesting, subscriber
       overrides, archiving or restoring it, or reassigning its owner) is never applied on the
       first call. It changes nothing and returns a summary instead: the affected tasks grouped by
@@ -2720,16 +2763,28 @@ tasks can be archived through MCP, never deleted.
       project) are not covered; the preview tool lists those tasks and their owners so the agent
       can mention them. This guards against accidents, not abuse: the server can't see the user's
       replies, so the user's access (above) stays the real limit
-- [ ] Attributed and auditable: every change is recorded in the audit log as the key's user, with
+      *`mcp/approval.ts` and `mcp/guard.ts`: the call runs for real inside a transaction; the tasks
+      it names plus every task row its audit rows changed (not new tasks, not neighbours only
+      renumbered) that another user owns need a token, else it rolls back and returns the summary.
+      Tokens live hashed in `mcp_confirmations` (migration `010_mcp_confirmations.sql`), bound to
+      the key and a hash of the tool, its arguments and the affected tasks with their owners, and
+      are used up in the same transaction as the change. The server's `initialize` instructions
+      and every write tool's description state the rule.*
+- [x] Attributed and auditable: every change is recorded in the audit log as the key's user, with
       the key stored on the rows (a new nullable `audit_log.api_key_id`), and shows in the
       activity logs (Phase 6.15) as "via *key name*" (e.g. "Sam moved it to Review via
       “Claude desktop”"), in the app and in the MCP activity tools alike. A revoked key's
       entries keep its name. MCP changes can be undone from the app with the usual Undo where the
       app offers it. Notifications and emails raised by MCP changes are the same as for the app
-- [ ] Setup help: under the API keys list, a short how-to with the endpoint URL and a copyable
+      *Every tool call runs inside `runWithApiKey`, so `audit_log.api_key_id` names the key and the
+      activity entries carry `viaKey`; the write tools use the app's services, so their batches
+      undo from the app and they notify as the app does (`tests/mcpWrite.test.ts`).*
+- [x] Setup help: under the API keys list, a short how-to with the endpoint URL and a copyable
       MCP client config snippet (URL plus `Authorization` header); the README and Phase 7's
       API docs describe the tools
-- [ ] Tests: creating, listing and revoking keys, the key shown only once and stored hashed,
+      *`ApiKeysSection.tsx`'s how-to; the README's "MCP server" section lists every tool and the
+      rules, for Phase 7's API docs to build on.*
+- [x] Tests: creating, listing and revoking keys, the key shown only once and stored hashed,
       the 20-key limit, keys managed only from a session; 401 for revoked, expired, unknown and
       deactivated-user keys and for a key used on the REST API; read-only keys refused every
       write tool; each tool limited to the user's access (viewer refused writes, a non-member
@@ -2746,6 +2801,8 @@ tasks can be archived through MCP, never deleted.
       project admin's and system admin's accepted, while the same editor sets and clears
       reminders on their own tasks; move previews list other users' shifted tasks; the Profile
       section creates, copies and revokes keys
+      *`tests/apiKeys.test.ts`, `mcp.test.ts`, `mcpTools.test.ts`, `mcpWrite.test.ts`,
+      `mcpWriteApproval.test.ts` and `ApiKeysSection.test.tsx`.*
 
 **Decisions (2026-11-12).** Taken on the user's behalf, to correct if wrong: keys belong to one
 user and carry their permissions, with an optional read-only switch rather than finer scopes;

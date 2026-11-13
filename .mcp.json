@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "powerscape": {
+      "type": "http",
+      "url": "http://localhost:8080/mcp",
+      "headers": {
+        "Authorization": "Bearer ${POWERSCAPE_API_KEY}"
+      }
+    }
+  }
+}

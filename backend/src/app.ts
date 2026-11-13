@@ -10,6 +10,7 @@ import type { Config } from "./config.js";
 import type { Sql } from "./db/postgres.js";
 import { HttpError } from "./errors.js";
 import { registerAuth } from "./middleware/auth.js";
+import { mcpRoutes } from "./mcp/server.js";
 import { authRoutes } from "./routes/auth.js";
 import { activityRoutes } from "./routes/activity.js";
 import { archiveRoutes } from "./routes/archive.js";
@@ -130,6 +131,8 @@ export async function buildApp(
   backlogRoutes(app, { db });
   overviewRoutes(app, { db });
   activityRoutes(app, { db });
+  // The MCP server (Phase 6.16): POST /mcp, signed in with a personal API key.
+  await mcpRoutes(app, { config, db });
 
   const staticDir = config.staticDir ? resolve(config.staticDir) : null;
   if (staticDir && existsSync(join(staticDir, "index.html"))) {

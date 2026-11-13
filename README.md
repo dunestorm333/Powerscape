@@ -101,6 +101,83 @@ The design and the decisions behind it are in [docs/PROJECT_PLAN.md](docs/PROJEC
   and the master email switch
 - Full editing on desktop and tablet; read-only views on mobile
 
+## MCP server
+
+An AI assistant or other [MCP](https://modelcontextprotocol.io) client can work with Powerscape
+through its MCP server, as the user whose personal API key it holds:
+
+- **Endpoint**: `POST <PUBLIC_URL>/mcp` on the app's own server and port (Streamable HTTP,
+  stateless, JSON responses; no SSE stream).
+- **Auth**: `Authorization: Bearer psk_...`, a personal API key from the Profile page. Keys work
+  only on this endpoint (the REST API refuses them), never set a cookie, and a signed-in browser
+  session doesn't count here. A revoked or expired key, or one whose user is deactivated, gets
+  401. Calls are rate-limited per key, and every change is recorded as the key's user, shown
+  "via *key name*" in the activity logs.
+- **Access**: every tool sees and changes only what the key's user can in the app. A read-only key
+  gets only the read tools. There are no tools for users, invitations, password resets, settings,
+  SSO, project members or API keys, and nothing deletes or undoes.
+
+Read tools (lists are paged with `limit`/`offset`, or a cursor where the app pages by one):
+
+| Tool | Returns |
+| --- | --- |
+| `whoami` | The key's user and the key |
+| `list_projects`, `get_project` | Roadmap projects (filter by name, status, tags, owner, pinned, archived) and one project with its links and members |
+| `list_phases` | A project's phases with dates, progress, blocked state and phase dependencies |
+| `list_tasks`, `get_task` | Tasks by project, phase, owner, tags, status or due status, with sub-tasks, tags and owner; one task in full |
+| `get_my_board`, `get_backlog`, `list_pinned_tasks` | Your My board, the shared backlog and your Pinned list |
+| `list_schedule` | Projects, phases and task reminders in a date range |
+| `search` | The Search HUD, with its scopes and filters |
+| `list_tags` | The workspace's tags |
+| `list_project_members`, `list_project_subscribers`, `list_task_subscribers` | Who is on a project, and who is subscribed to a project or task |
+| `list_notifications` | Your notifications |
+| `list_archived` | The Archived page's projects and tasks |
+| `get_task_activity`, `get_project_activity` | Activity logs with undone state and source, Include tasks and a since/until range |
+
+Write tools (not offered to a read-only key). Each runs the same service as the app, so validation,
+undo, auto-shift, notifications and emails behave as they do there, and every change can be undone
+from the app with the usual Undo:
+
+| Tool | Does |
+| --- | --- |
+| `create_project`, `update_project` | Create a project; change its name, description, colour, status, owner, pin or actual end date |
+| `archive_project`, `restore_project` | Archive a project and bring it back (project admins) |
+| `preview_project_move`, `apply_project_move` | Move or resize a project, auto-shifting the projects that depend on it |
+| `add_project_dependency`, `remove_project_dependency` | Link projects (FS, SS or FF, with lag) and unlink them |
+| `set_project_subscriber`, `remove_project_subscriber` | Add, change or remove a project's subscribers (project admins) |
+| `create_phase`, `update_phase`, `reorder_phases` | Add a phase (or a My board column), rename it, reorder them |
+| `preview_phase_move`, `apply_phase_move` | Move or resize a phase, pushing dependent phases later |
+| `add_phase_dependency`, `remove_phase_dependency` | Make a phase wait on another, or stop |
+| `create_task`, `update_task`, `update_tasks` | Create tasks and sub-tasks; change title, description, status, owner, pin, reminder, phase or position, of one task or several |
+| `nest_task`, `promote_task` | Make a task a sub-task, or a sub-task a task |
+| `set_task_tags`, `link_tasks`, `unlink_tasks` | Tags, and linked sub-task lists |
+| `set_task_subscriber`, `remove_task_subscriber` | Task subscriber overrides |
+| `archive_task`, `restore_task` | Archive a top-level task with its sub-tasks, and restore it |
+| `mark_notifications_read` | Mark your notifications read or unread |
+
+Nothing deletes: there is no tool to delete a task, sub-task, phase or project, no Eliminate and no
+undo. On top of the app's own permissions, MCP adds these rules:
+
+- **Moves come as preview and apply.** A `preview_*` tool shows what auto-shift would move,
+  conflicts, and the tasks whose reminders shift (other users' grouped by owner) without changing
+  anything; the `apply_*` tool is refused while the preview's conflicts remain, as in the app.
+- **Project and phase dates only for owners and admins.** Through MCP only a project's owner, a
+  project admin or a system admin can change a project's or phase's start or end date, directly or
+  through auto-shift: moves, creating a phase, a dependency that shifts dates, the actual end date.
+  Editors can still call the previews (which say who can apply), and keep date edits in the app.
+  Task reminders are not covered: anyone can set or clear the reminder on their own tasks.
+- **Other users' tasks need a separate approval.** A call that would change a task or sub-task
+  owned by another user (any field, its tags, links at either end, nesting, subscriber overrides,
+  archiving or restoring, reassigning it) is never applied on the first call. It changes nothing
+  and returns `approvalRequired` with a summary (the tasks grouped by owner: a count and the first
+  few titles, so a bulk change is one summary) and a `confirmation` token. The agent shows the
+  summary to the user and, only once they approve it, repeats the call with the token. An approval
+  given up front ("no need to ask") doesn't count. Tokens are single-use, belong to the key, expire
+  after 10 minutes and fit only the exact call and tasks: reused, expired, another key's, another
+  call's or one whose tasks changed owner since is refused, and a fresh summary returned. Your own
+  and unowned tasks need no approval, nor do reminders shifted as a side effect of a permitted move
+  (the previews list them).
+
 ## Repository layout
 
 ```

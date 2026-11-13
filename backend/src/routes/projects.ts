@@ -9,12 +9,10 @@ import { addDependency, moveProject, previewProjectMove, removeDependency, undoB
 import {
   addMember,
   createProject,
-  getProjectRow,
-  listMembers,
-  listProjectDependencies,
+  getProjectDetail,
+  listProjectMembers,
   listProjects,
   removeMember,
-  toProjectDTO,
   updateProject,
 } from "../services/projectService.js";
 
@@ -37,16 +35,9 @@ export function projectRoutes(app: FastifyInstance, { db }: { db: DB }): void {
     return project;
   });
 
-  app.get<IdParams>("/api/projects/:id", async (req): Promise<ProjectDetailDTO> => {
-    const user = requireUser(req);
-    const id = parseId(req.params.id);
-    const role = await requireProjectRole(db, user, id, "viewer");
-    return {
-      project: toProjectDTO(await getProjectRow(db, id), role),
-      dependencies: await listProjectDependencies(db, id),
-      members: await listMembers(db, id),
-    };
-  });
+  app.get<IdParams>("/api/projects/:id", async (req): Promise<ProjectDetailDTO> =>
+    getProjectDetail(db, requireUser(req), parseId(req.params.id)),
+  );
 
   app.patch<IdParams>("/api/projects/:id", async (req) =>
     updateProject(db, requireUser(req), parseId(req.params.id), req.body),
@@ -79,11 +70,9 @@ export function projectRoutes(app: FastifyInstance, { db }: { db: DB }): void {
 
   // ---- Members ----
 
-  app.get<IdParams>("/api/projects/:id/members", async (req) => {
-    const id = parseId(req.params.id);
-    await requireProjectRole(db, requireUser(req), id, "viewer");
-    return listMembers(db, id);
-  });
+  app.get<IdParams>("/api/projects/:id/members", async (req) =>
+    listProjectMembers(db, requireUser(req), parseId(req.params.id)),
+  );
 
   app.post<IdParams>("/api/projects/:id/members", async (req) => {
     const { userId, role } = memberAddSchema.parse(req.body);

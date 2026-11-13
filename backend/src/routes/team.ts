@@ -21,6 +21,7 @@ import {
   type InvitationRow,
   type UserRow,
 } from "../services/authService.js";
+import { revokeAllApiKeys } from "../services/apiKeyService.js";
 import type { MailService } from "../services/mailService.js";
 import type { ResetMailThrottle } from "../services/resetThrottle.js";
 
@@ -83,6 +84,16 @@ export function teamRoutes(
       return row!;
     });
     return toUserDTO(updated);
+  });
+
+  /** Revokes all of a user's personal API keys (system admin, Phase 6.16), as when signing them out. */
+  app.delete<{ Params: { id: string } }>("/api/users/:id/api-keys", async (req): Promise<{ revoked: number }> => {
+    requireAdmin(req);
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) throw notFound("User not found");
+    const [target] = await db<{ id: number }[]>`SELECT id FROM users WHERE id = ${id}`;
+    if (!target) throw notFound("User not found");
+    return { revoked: await revokeAllApiKeys(db, id) };
   });
 
   // ---- Invitations ----

@@ -68,6 +68,10 @@ import type {
 } from "@powerscape/shared";
 import { api, ApiError } from "./client";
 
+// ---- Phase 6.16: personal API keys for the MCP server ----
+import type { ApiKeyCreatedDTO, ApiKeyDTO, CreateApiKeyInput } from "@powerscape/shared";
+export type { ApiKeyCreatedDTO, ApiKeyDTO, CreateApiKeyInput };
+
 /**
  * What every phase/task write returns (backend PhaseScheduleResult): the phases it touched as
  * they are now, any dependent phases shifted, whether a phase now ends after the project, and the
@@ -150,12 +154,19 @@ export const endpoints = {
     api<void>(`/api/auth/password-reset/${encodeURIComponent(token)}`, { method: "POST", body }),
   /** Change one's own password from the Profile page; stays signed in on this device. */
   changePassword: (body: PasswordChangeInput) => api<void>("/api/auth/me/password", { method: "POST", body }),
+  /** The signed-in user's active API keys (Phase 6.16). */
+  apiKeys: () => api<ApiKeyDTO[]>("/api/auth/me/api-keys"),
+  /** Creates a key; the full token is in the response and can't be fetched again. */
+  createApiKey: (body: CreateApiKeyInput) => api<ApiKeyCreatedDTO>("/api/auth/me/api-keys", { method: "POST", body }),
+  revokeApiKey: (id: number) => api<void>(`/api/auth/me/api-keys/${id}`, { method: "DELETE" }),
 
   // Team
   users: () => api<UserDTO[]>("/api/users"),
   updateUser: (id: number, body: UserUpdateInput) => api<UserDTO>(`/api/users/${id}`, { method: "PATCH", body }),
   /** Admin: email the user a reset link, or hand back one to pass on when mail is off. */
   sendPasswordReset: (id: number) => api<PasswordResetSendDTO>(`/api/users/${id}/password-reset`, { method: "POST" }),
+  /** Admin: revoke every active API key of a user. */
+  revokeUserApiKeys: (id: number) => api<{ revoked: number }>(`/api/users/${id}/api-keys`, { method: "DELETE" }),
   invitations: () => api<InvitationDTO[]>("/api/invitations"),
   createInvitation: (body: InvitationCreateInput) =>
     api<InvitationCreatedDTO>("/api/invitations", { method: "POST", body }),

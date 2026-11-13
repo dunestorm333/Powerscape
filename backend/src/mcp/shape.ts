@@ -1,0 +1,189 @@
+import { z } from "zod";
+import type { TaskDTO } from "@powerscape/shared";
+import type { DB } from "../db/postgres.js";
+
+/**
+ * Helpers that turn the app's DTOs (which carry ids) into MCP results that carry ids and names, so
+ * a client can both read them and follow up. Names are looked up only for things the result
+ * already came from a service that checked access, so they add nothing the user can't see.
+ */
+
+export interface Ref {
+  id: number;
+  name: string;
+}
+
+// ---- Paging ----
+
+export const DEFAULT_LIMIT = 50;
+export const MAX_LIMIT = 200;
+
+/** `limit` and `offset` for an offset-paged list. */
+export const pageInput = {
+  limit: z.number().int().min(1).max(MAX_LIMIT).default(DEFAULT_LIMIT).describe(`Items per page (default ${DEFAULT_LIMIT}, at most ${MAX_LIMIT})`),
+  offset: z.number().int().min(0).default(0).describe("Items to skip: a previous page's nextOffset"),
+};
+
+export interface Paged<T> {
+  items: T[];
+  /** Items in the whole (filtered) list. */
+  total: number;
+  /** Pass as `offset` for the next page; null on the last page. */
+  nextOffset: number | null;
+}
+
+export function paginate<T>(all: readonly T[], { limit, offset }: { limit: number; offset: number }): Paged<T> {
+  const items = all.slice(offset, offset + limit);
+  return { items, total: all.length, nextOffset: offset + items.length < all.length ? offset + items.length : null };
+}
+
+// ---- Names ----
+
+export interface NameIds {
+  users?: Iterable<number | null>;
+  projects?: Iterable<number>;
+  phases?: Iterable<number>;
+  tags?: Iterable<number>;
+}
+
+export interface Names {
+  user(id: number | null): Ref | null;
+  project(id: number): Ref;
+  phase(id: number): Ref;
+  tag(id: number): Ref;
+}
+
+const ids = (values: Iterable<number | null> | undefined) => [...new Set([...(values ?? [])].filter((v): v is number => v !== null))];
+
+/** Personal boards and the shared backlog are hidden projects; they are named as the app shows them. */
+const hiddenProjectName = (row: { name: string; personal_owner_id: number | null; is_backlog: boolean }) =>
+  row.personal_owner_id !== null ? "My board" : row.is_backlog ? "Backlog" : row.name;
+
+export async function loadNames(db: DB, wanted: NameIds): Promise<Names> {
+  const userIds = ids(wanted.users);
+  const projectIds = ids(wanted.projects);
+  const phaseIds = ids(wanted.phases);
+  const tagIds = ids(wanted.tags);
+  const users = new Map(
+    userIds.length === 0
+      ? []
+      : (await db<{ id: number; display_name: string }[]>`SELECT id, display_name FROM users WHERE id = ANY(${userIds}::int[])`).map((r) => [r.id, r.display_name]),
+  );
+  const projects = new Map(
+    projectIds.length === 0
+      ? []
+      : (
+          await db<{ id: number; name: string; personal_owner_id: number | null; is_backlog: boolean }[]>`
+            SELECT id, name, personal_owner_id, is_backlog FROM projects WHERE id = ANY(${projectIds}::int[])`
+        ).map((r) => [r.id, hiddenProjectName(r)]),
+  );
+  const phases = new Map(
+    phaseIds.length === 0
+      ? []
+      : (await db<{ id: number; name: string }[]>`SELECT id, name FROM project_phases WHERE id = ANY(${phaseIds}::int[])`).map((r) => [r.id, r.name]),
+  );
+  const tags = new Map(
+    tagIds.length === 0 ? [] : (await db<{ id: number; name: string }[]>`SELECT id, name::text AS name FROM tags WHERE id = ANY(${tagIds}::int[])`).map((r) => [r.id, r.name]),
+  );
+  const ref = (map: Map<number, string>, id: number, fallback: string): Ref => ({ id, name: map.get(id) ?? fallback });
+  return {
+    user: (id) => (id === null ? null : ref(users, id, "Former member")),
+    project: (id) => ref(projects, id, ""),
+    phase: (id) => ref(phases, id, ""),
+    tag: (id) => ref(tags, id, ""),
+  };
+}
+
+// ---- Tasks ----
+
+export interface SubtaskSummary {
+  id: number;
+  title: string;
+  status: TaskDTO["status"];
+  owner: Ref | null;
+  orderIndex: number;
+}
+
+/** A task as MCP results show it: the DTO's fields with names beside the ids. */
+export interface TaskResult {
+  id: number;
+  title: string;
+  description?: string;
+  status: TaskDTO["status"];
+  project: Ref;
+  phase: Ref;
+  /** The task this is a sub-task of, or null for a top-level task. */
+  parentId: number | null;
+  owner: Ref | null;
+  tags: Ref[];
+  /** "YYYY-MM-DDTHH:mm" in the workspace's time zone, or null. */
+  reminderAt: string | null;
+  dueStatus: TaskDTO["dueStatus"];
+  isPinned: boolean;
+  isBacklog: boolean;
+  linkedWithId: number | null;
+  orderIndex: number;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Top-level tasks only: their sub-tasks, in order. */
+  subtasks?: SubtaskSummary[];
+}
+
+export function namesForTasks(db: DB, tasks: readonly TaskDTO[]): Promise<Names> {
+  return loadNames(db, {
+    users: tasks.map((t) => t.ownerId),
+    projects: tasks.map((t) => t.projectId),
+    phases: tasks.map((t) => t.phaseId),
+    tags: tasks.flatMap((t) => t.tagIds),
+  });
+}
+
+/**
+ * Shapes `tasks` for a result. `all` is where sub-tasks are found (usually the same list, before
+ * any filter), so a top-level task lists every sub-task it has.
+ */
+export function shapeTasks(
+  tasks: readonly TaskDTO[],
+  names: Names,
+  { all = tasks, withDescription = false }: { all?: readonly TaskDTO[]; withDescription?: boolean } = {},
+): TaskResult[] {
+  const children = new Map<number, TaskDTO[]>();
+  for (const t of all) if (t.parentId !== null) children.set(t.parentId, [...(children.get(t.parentId) ?? []), t]);
+  return tasks.map((t) => ({
+    id: t.id,
+    title: t.title,
+    ...(withDescription ? { description: t.description } : {}),
+    status: t.status,
+    project: names.project(t.projectId),
+    phase: names.phase(t.phaseId),
+    parentId: t.parentId,
+    owner: names.user(t.ownerId),
+    tags: t.tagIds.map((id) => names.tag(id)),
+    reminderAt: t.reminderAt,
+    dueStatus: t.dueStatus,
+    isPinned: t.isPinned,
+    isBacklog: t.isBacklog,
+    linkedWithId: t.linkedWithId,
+    orderIndex: t.orderIndex,
+    completedAt: t.completedAt,
+    createdAt: t.createdAt,
+    updatedAt: t.updatedAt,
+    ...(t.parentId === null
+      ? {
+          subtasks: (children.get(t.id) ?? [])
+            .sort((a, b) => a.orderIndex - b.orderIndex || a.id - b.id)
+            .map((s) => ({ id: s.id, title: s.title, status: s.status, owner: names.user(s.ownerId), orderIndex: s.orderIndex })),
+        }
+      : {}),
+  }));
+}
+
+/**
+ * The tasks a list shows: every top-level task that matches, and every matching sub-task whose
+ * parent isn't listed itself (it is already under its parent's `subtasks`).
+ */
+export function listedTasks(matching: readonly TaskDTO[]): TaskDTO[] {
+  const listed = new Set(matching.filter((t) => t.parentId === null).map((t) => t.id));
+  return matching.filter((t) => t.parentId === null || !listed.has(t.parentId));
+}

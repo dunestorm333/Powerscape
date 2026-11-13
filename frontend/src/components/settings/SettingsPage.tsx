@@ -6,7 +6,7 @@ import {
   type SystemRole,
 } from "@powerscape/shared";
 import { Link } from "@tanstack/react-router";
-import { Check, Copy, MailPlus, RotateCw, Send, Trash2 } from "lucide-react";
+import { Check, Copy, KeyRound, MailPlus, RotateCw, Send, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { invitationSendView, passwordResetSendView, type MailSendView } from "../../lib/mailForms";
@@ -17,6 +17,7 @@ import {
   useInvitations,
   useResendInvitation,
   useRevokeInvitation,
+  useRevokeUserApiKeys,
   useSendPasswordReset,
   useUpdateUser,
   useUsers,
@@ -26,7 +27,7 @@ import { filterTags } from "../../lib/tags";
 import { useCreateTag, useDeleteTag, useTags, useUpdateTag } from "../../queries/useTags";
 import { SwatchPicker } from "../tags/TagPicker";
 import { TagChip } from "../tags/TagChip";
-import { Badge, Button, ErrorText, Field, formatDate, Switch } from "../shared/ui";
+import { Badge, Button, ConfirmDialog, ErrorText, Field, formatDate, Switch } from "../shared/ui";
 
 export function SettingsPage() {
   const me = useMe();
@@ -355,6 +356,29 @@ function UsersSection() {
   const onError = (err: unknown) => toast({ message: errorMessage(err), tone: "error" });
   const [resetLink, setResetLink] = useState<{ email: string; url: string; notice: string } | null>(null);
   const [resettingId, setResettingId] = useState<number | null>(null);
+  const revokeKeys = useRevokeUserApiKeys();
+  const [revokingKeysOf, setRevokingKeysOf] = useState<{ id: number; displayName: string } | null>(null);
+
+  /** Phase 6.16: revoke every API key of the user, so no MCP client can act as them any more. */
+  function confirmRevokeKeys() {
+    if (!revokingKeysOf) return;
+    const who = revokingKeysOf;
+    revokeKeys.mutate(who.id, {
+      onSuccess: ({ revoked }) => {
+        setRevokingKeysOf(null);
+        toast({
+          message:
+            revoked === 0
+              ? `${who.displayName} had no active API keys.`
+              : `Revoked ${revoked} API key${revoked === 1 ? "" : "s"} of ${who.displayName}.`,
+        });
+      },
+      onError: (err) => {
+        setRevokingKeysOf(null);
+        onError(err);
+      },
+    });
+  }
 
   function sendPasswordReset(id: number, emailOf: string) {
     setResettingId(id);
@@ -399,6 +423,14 @@ function UsersSection() {
                 >
                   <Send size={14} /> Reset password
                 </Button>
+                <Button
+                  variant="ghost"
+                  aria-label={`Revoke API keys of ${u.displayName}`}
+                  title="Revoke every API key this person has, signing their MCP clients out"
+                  onClick={() => setRevokingKeysOf({ id: u.id, displayName: u.displayName })}
+                >
+                  <KeyRound size={14} /> Revoke API keys
+                </Button>
                 <select
                   aria-label={`Role for ${u.displayName}`}
                   className="input w-auto py-1 text-xs"
@@ -424,6 +456,16 @@ function UsersSection() {
           <LinkCopyBox label="Password reset link (shown once, works for one hour):" url={resetLink.url} />
         </div>
       )}
+      <ConfirmDialog
+        open={revokingKeysOf !== null}
+        title="Revoke API keys?"
+        message={`Every active API key of ${revokingKeysOf?.displayName ?? ""} stops working at once. They can create new ones from their profile.`}
+        confirmLabel="Revoke API keys"
+        danger
+        busy={revokeKeys.isPending}
+        onConfirm={confirmRevokeKeys}
+        onCancel={() => setRevokingKeysOf(null)}
+      />
     </section>
   );
 }

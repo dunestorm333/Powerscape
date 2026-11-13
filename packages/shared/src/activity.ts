@@ -137,6 +137,11 @@ export interface ActivityEntryDTO {
   cause: ActivityCause | null;
   /** Set when the action was later undone (and not redone). */
   undone: { by: ActivityActorDTO; at: string } | null;
+  /**
+   * The name of the personal API key the change was made through (an MCP call, Phase 6.16), kept
+   * after the key is revoked; null for changes made in the app.
+   */
+  viaKey: string | null;
 }
 
 export interface ActivityPageDTO {

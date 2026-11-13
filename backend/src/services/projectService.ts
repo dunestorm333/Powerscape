@@ -5,6 +5,7 @@ import {
   type MemberDTO,
   type ProjectCreateInput,
   type ProjectDTO,
+  type ProjectDetailDTO,
   type ProjectListDTO,
   type ProjectListItemDTO,
   type ProjectRole,
@@ -130,6 +131,22 @@ export async function listMembers(db: DB, projectId: number): Promise<MemberDTO[
     FROM project_members m JOIN users u ON u.id = m.user_id JOIN projects p ON p.id = m.project_id
     WHERE m.project_id = ${projectId} ORDER BY u.display_name, u.id`;
   return rows.map((r) => ({ userId: r.user_id, role: r.role, isOwner: r.is_owner, displayName: r.display_name, email: r.email }));
+}
+
+/** GET /api/projects/:id: a project the user can read, with its links and members. */
+export async function getProjectDetail(db: DB, user: UserRow, projectId: number): Promise<ProjectDetailDTO> {
+  const role = await requireProjectRole(db, user, projectId, "viewer");
+  return {
+    project: toProjectDTO(await getProjectRow(db, projectId), role),
+    dependencies: await listProjectDependencies(db, projectId),
+    members: await listMembers(db, projectId),
+  };
+}
+
+/** GET /api/projects/:id/members: the members of a project the user can read. */
+export async function listProjectMembers(db: DB, user: UserRow, projectId: number): Promise<MemberDTO[]> {
+  await requireProjectRole(db, user, projectId, "viewer");
+  return listMembers(db, projectId);
 }
 
 export async function listProjectDependencies(db: DB, projectId: number): Promise<DependencyDTO[]> {

@@ -15,6 +15,7 @@ function entry(id: string, over: Partial<ActivityEntryDTO> = {}): ActivityEntryD
     changes: [{ type: "status", from: "todo", to: "review" }],
     cause: null,
     undone: null,
+    viaKey: null,
     ...over,
   };
 }

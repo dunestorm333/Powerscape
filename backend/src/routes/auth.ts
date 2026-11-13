@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import {
+  createApiKeySchema,
   loginSchema,
   passwordChangeSchema,
   passwordResetConfirmSchema,
@@ -7,6 +8,8 @@ import {
   profileUpdateSchema,
   registerSchema,
   resolveNotificationSettings,
+  type ApiKeyCreatedDTO,
+  type ApiKeyDTO,
   type InvitationLookupDTO,
 } from "@powerscape/shared";
 import type { Config } from "../config.js";
@@ -26,6 +29,7 @@ import {
   verifyPassword,
   type UserRow,
 } from "../services/authService.js";
+import { createApiKey, listApiKeys, revokeApiKey } from "../services/apiKeyService.js";
 import type { MailService } from "../services/mailService.js";
 import type { ResetMailThrottle } from "../services/resetThrottle.js";
 
@@ -222,6 +226,27 @@ export function authRoutes(
       await tx`DELETE FROM sessions WHERE user_id = ${user.id} AND id <> ${currentSession}`;
     });
     throttle.succeed(user.email);
+    reply.code(204);
+  });
+
+  // ---- Personal API keys (Phase 6.16) ----
+  // Managed only from a signed-in browser session: `requireUser` reads the session cookie, and a
+  // request presenting a key is refused before it gets here (`registerAuth`).
+
+  app.get("/api/auth/me/api-keys", async (req): Promise<ApiKeyDTO[]> => listApiKeys(db, requireUser(req).id));
+
+  app.post("/api/auth/me/api-keys", async (req, reply): Promise<ApiKeyCreatedDTO> => {
+    const user = requireUser(req);
+    const created = await createApiKey(db, user, createApiKeySchema.parse(req.body ?? {}));
+    reply.code(201);
+    return { ...created, mcpUrl: `${config.publicUrl}/mcp` };
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/auth/me/api-keys/:id", async (req, reply) => {
+    const user = requireUser(req);
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) throw notFound("API key not found");
+    await revokeApiKey(db, user.id, id);
     reply.code(204);
   });
 }

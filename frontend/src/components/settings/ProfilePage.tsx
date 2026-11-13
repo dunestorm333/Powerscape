@@ -8,13 +8,14 @@ import { barSpring } from "../../lib/animations";
 import { useChangePassword, useMe, useUpdateProfile } from "../../queries/useAuth";
 import { useUiStore } from "../../stores/uiStore";
 import { SwatchPicker } from "../tags/TagPicker";
+import { ApiKeysSection } from "./ApiKeysSection";
 import { Button, ErrorText, Field, Switch } from "../shared/ui";
 
 /**
  * The personal settings page (§ Profile, PROJECT_PLAN.md Phase 6.9), opened by clicking the user's
  * badge in the header: the profile accent colour, which tints the user's avatar here and in the
  * header, the theme (Appearance), and the master switch for notification emails (Phase 6.13). Changes save straight to
- * the account, like the theme.
+ * the account, like the theme. Below them, the user's API keys for the MCP server (Phase 6.16).
  */
 export function ProfilePage() {
   const me = useMe();
@@ -89,6 +90,7 @@ export function ProfilePage() {
       <AppearanceSection />
       <EmailNotificationsSection />
       {me.hasPassword && <ChangePasswordSection />}
+      <ApiKeysSection />
     </div>
   );
 }

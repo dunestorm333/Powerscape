@@ -14,6 +14,7 @@ function entry(changes: ActivityChange[], over: Partial<ActivityEntryDTO> = {}):
     changes,
     cause: null,
     undone: null,
+    viaKey: null,
     ...over,
   };
 }
@@ -280,5 +281,25 @@ describe("project changes", () => {
 
   it("an unknown change type still reads", () => {
     expect(project([{ type: "something_new" } as unknown as ActivityChange])).toBe("Sam made a change");
+  });
+});
+
+describe("changes made through an API key", () => {
+  it("end with the key's name", () => {
+    expect(task([{ type: "status", from: "todo", to: "review" }], { viaKey: "Claude desktop" })).toBe(
+      "Sam moved it to Review via “Claude desktop”",
+    );
+    expect(project([{ type: "project_created" }], { viaKey: "CI" })).toBe("Sam created the project via “CI”");
+  });
+
+  it("name the key after a cause and after linked names", () => {
+    const cause = { kind: "shift" as const, subject: { type: "phase" as const, id: 2, name: "Build" } };
+    expect(task([{ type: "reordered" }], { cause, viaKey: "Bot" })).toBe("Sam's shift of Build reordered it via “Bot”");
+    const segs = describeActivity(entry([{ type: "nested", into: other }], { viaKey: "Bot" }), { perspective: "task" });
+    expect(segs.at(-1)).toEqual({ text: " via “Bot”" });
+  });
+
+  it("say nothing extra for changes made in the app", () => {
+    expect(task([{ type: "reordered" }])).toBe("Sam reordered it");
   });
 });

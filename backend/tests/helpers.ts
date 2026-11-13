@@ -151,3 +151,43 @@ export async function value<T = unknown>(query: PromiseLike<readonly Record<stri
 export async function column<T = unknown>(query: PromiseLike<readonly Record<string, unknown>[]>): Promise<T[]> {
   return (await query).map((row) => Object.values(row)[0] as T);
 }
+
+// ---- MCP (Phase 6.16) ----
+
+/** Creates a personal API key for the user signed in with `cookie`; returns the token. */
+export async function createApiKey(ctx: TestContext, cookie: string, body: Record<string, unknown> = {}): Promise<string> {
+  const res = await as(ctx, cookie, { method: "POST", url: "/api/auth/me/api-keys", payload: { name: "Claude desktop", ...body } });
+  if (res.statusCode !== 201) throw new Error(`createApiKey failed: ${res.body}`);
+  return (res.json() as { token: string }).token;
+}
+
+/** POSTs a JSON-RPC message (or batch) to the MCP endpoint with `token` as the bearer key. */
+export function mcp(ctx: TestContext, token: string | null, body: unknown, headers: Record<string, string> = {}) {
+  return ctx.app.inject({
+    method: "POST",
+    url: "/mcp",
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
+    payload: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+export interface McpToolResult<T = any> {
+  content: { type: string; text: string }[];
+  structuredContent: T;
+  isError?: boolean;
+}
+
+/** Calls an MCP tool and returns its result (an `isError` result included). */
+export async function callTool<T = any>(ctx: TestContext, token: string, name: string, args: Record<string, unknown> = {}): Promise<McpToolResult<T>> {
+  const res = await mcp(ctx, token, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+  const body = res.json() as { result?: McpToolResult<T>; error?: unknown };
+  if (res.statusCode !== 200 || !body.result) throw new Error(`tools/call ${name} failed: ${res.statusCode} ${res.body}`);
+  return body.result;
+}
+
+/** Calls an MCP tool that must succeed; returns its structured result. */
+export async function toolOk<T = any>(ctx: TestContext, token: string, name: string, args: Record<string, unknown> = {}): Promise<T> {
+  const result = await callTool<T>(ctx, token, name, args);
+  if (result.isError) throw new Error(`${name} refused: ${result.content[0]?.text}`);
+  return result.structuredContent;
+}

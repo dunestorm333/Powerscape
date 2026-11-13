@@ -47,3 +47,8 @@ export function useResendInvitation() {
 export function useSendPasswordReset() {
   return useMutation({ mutationFn: (id: number) => endpoints.sendPasswordReset(id) });
 }
+
+/** Admin: revoke all of a user's API keys (Phase 6.16); resolves to how many were revoked. */
+export function useRevokeUserApiKeys() {
+  return useMutation({ mutationFn: (id: number) => endpoints.revokeUserApiKeys(id) });
+}
