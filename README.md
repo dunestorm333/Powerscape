@@ -111,8 +111,9 @@ through its MCP server, as the user whose personal API key it holds:
 - **Auth**: `Authorization: Bearer psk_...`, a personal API key from the Profile page. Keys work
   only on this endpoint (the REST API refuses them), never set a cookie, and a signed-in browser
   session doesn't count here. A revoked or expired key, or one whose user is deactivated, gets
-  401. Calls are rate-limited per key, and every change is recorded as the key's user, shown
-  "via *key name*" in the activity logs.
+  401. Calls are rate-limited per key, and every change is recorded as the key's user, marked
+  with an MCP badge in the activity logs (its tooltip names the key; plain-text sentences say
+  "via *key name*").
 - **Access**: every tool sees and changes only what the key's user can in the app. A read-only key
   gets only the read tools. There are no tools for users, invitations, password resets, settings,
   SSO, project members or API keys, and nothing deletes or undoes.

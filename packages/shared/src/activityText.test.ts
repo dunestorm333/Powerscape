@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityChange, ActivityEntryDTO, ActivityPlace } from "./activity.js";
-import { activityDates, activityDay, activityText, describeActivity } from "./activityText.js";
+import { activityDates, activityDay, activitySegmentsText, activityText, describeActivity } from "./activityText.js";
 
 const sam = { id: 1, name: "Sam", avatarUrl: null, accentColor: null };
 
@@ -301,5 +301,10 @@ describe("changes made through an API key", () => {
 
   it("say nothing extra for changes made in the app", () => {
     expect(task([{ type: "reordered" }])).toBe("Sam reordered it");
+  });
+
+  it("leave out the key with omitVia (the log shows an MCP badge instead)", () => {
+    const e = entry([{ type: "status", from: "todo", to: "review" }], { viaKey: "Claude desktop" });
+    expect(activitySegmentsText(describeActivity(e, { perspective: "task", omitVia: true }))).toBe("Sam moved it to Review");
   });
 });

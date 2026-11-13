@@ -47,7 +47,7 @@ function Segment({ seg, taskLink }: { seg: ActivitySegment; taskLink?: TaskLink 
 
 /** The sentence, with the actor's name (its opening words, when there's no cause) in bold. */
 function Sentence({ entry, opts, taskLink }: { entry: ActivityEntryDTO; opts: ActivityTextOptions; taskLink?: TaskLink }) {
-  const segs = describeActivity(entry, opts);
+  const segs = describeActivity(entry, { ...opts, omitVia: true });
   const [first, ...rest] = segs;
   const name = entry.actor.name;
   const lead = !entry.cause && first && !first.ref && !first.emphasis && first.text.startsWith(name) ? first : null;
@@ -62,6 +62,33 @@ function Sentence({ entry, opts, taskLink }: { entry: ActivityEntryDTO; opts: Ac
   );
 }
 
+/**
+ * Marks a change made through MCP (a personal API key, Phase 6.16). The key's name, which plain-text
+ * sentences give as "via “key”", is in the tooltip shown on hover or keyboard focus.
+ */
+export function McpBadge({ keyName }: { keyName: string }) {
+  const tip = `Made through MCP with the key \u201c${keyName}\u201d`;
+  const tipId = useId();
+  return (
+    <span className="group relative inline-flex align-middle">
+      <span
+        tabIndex={0}
+        aria-describedby={tipId}
+        className="rounded-full bg-indigo-500/15 px-1.5 py-px text-[10px] leading-4 font-semibold tracking-wide text-indigo-300 ring-1 ring-indigo-500/30 ring-inset focus-visible:outline-2 focus-visible:outline-indigo-400"
+      >
+        MCP
+      </span>
+      <span
+        id={tipId}
+        role="tooltip"
+        className="pointer-events-none invisible absolute bottom-full left-1/2 z-20 mb-1 -translate-x-1/2 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs whitespace-nowrap text-zinc-200 opacity-0 shadow-lg transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
+      >
+        {tip}
+      </span>
+    </span>
+  );
+}
+
 function Entry({ entry, opts, taskLink, now }: { entry: ActivityEntryDTO; opts: ActivityTextOptions; taskLink?: TaskLink; now: number }) {
   const undone = undoneText(entry, now);
   return (
@@ -71,6 +98,11 @@ function Entry({ entry, opts, taskLink, now }: { entry: ActivityEntryDTO; opts: 
         <span className={undone ? "line-through decoration-zinc-500" : undefined}>
           <Sentence entry={entry} opts={opts} taskLink={taskLink} />
         </span>{" "}
+        {entry.viaKey && (
+          <>
+            <McpBadge keyName={entry.viaKey} />{" "}
+          </>
+        )}
         <time dateTime={entry.createdAt} title={exactTime(entry.createdAt)} className="text-xs whitespace-nowrap text-zinc-500">
           {relativeTime(entry.createdAt, now)}
         </time>

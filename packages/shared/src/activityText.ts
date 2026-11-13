@@ -4,7 +4,8 @@
  * task's own log the task is "it"; in a project's log a task is named (as a link) on first
  * mention and is "it" after that. A change the system made for another action is phrased with
  * that action as the doer: "Sam's shift of *Build* moved it to 3 Dec – 7 Dec". A change made through
- * a personal API key (MCP) ends with the key's name: "Sam moved it to Review via “Claude desktop”".
+ * a personal API key (MCP) ends with the key's name: "Sam moved it to Review via “Claude desktop”" (the log
+ * drops it with `omitVia` and shows an MCP badge instead).
  *
  * `describeActivity` returns segments so the UI can render names as links or emphasis;
  * `activityText` joins them into plain text (tests, the section header, titles and aria labels).
@@ -61,6 +62,11 @@ export type ActivitySegment =
 export interface ActivityTextOptions {
   /** "task": the entry is in the subject task's own log ("it"); "project": in a project's log. */
   perspective: "task" | "project";
+  /**
+   * Leave out the closing ` via “key”` of a change made through an API key: the activity log
+   * shows an MCP badge (with the key in its tooltip) instead. Plain-text uses keep it.
+   */
+  omitVia?: boolean;
 }
 
 type Seg = ActivitySegment;
@@ -367,7 +373,7 @@ export function describeActivity(entry: ActivityEntryDTO, opts: ActivityTextOpti
   const doer = entry.cause ? causeDoer(entry, entry.cause) : [t(entry.actor.name)];
   const clauses = entry.changes.map((c) => clause(c, s));
   const body = clauses.length > 0 ? list(clauses) : [t("made a change")];
-  const via = entry.viaKey ? [t(` via \u201c${entry.viaKey}\u201d`)] : [];
+  const via = entry.viaKey && !opts.omitVia ? [t(` via \u201c${entry.viaKey}\u201d`)] : [];
   return compact([...doer, t(" "), ...body, ...via]);
 }
 

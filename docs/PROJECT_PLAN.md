@@ -2772,12 +2772,16 @@ tasks can be archived through MCP, never deleted.
       and every write tool's description state the rule.*
 - [x] Attributed and auditable: every change is recorded in the audit log as the key's user, with
       the key stored on the rows (a new nullable `audit_log.api_key_id`), and shows in the
-      activity logs (Phase 6.15) as "via *key name*" (e.g. "Sam moved it to Review via
-      “Claude desktop”"), in the app and in the MCP activity tools alike. A revoked key's
+      activity logs (Phase 6.15): in the app's task and project logs every such entry carries
+      an MCP badge whose tooltip (on hover or keyboard focus) names the key ("Made through MCP
+      with the key “Claude desktop”"), and plain-text sentences (the log's collapsed header,
+      the MCP activity tools) end "via *key name*" (e.g. "Sam moved it to Review via
+      “Claude desktop”"). A revoked key's
       entries keep its name. MCP changes can be undone from the app with the usual Undo where the
       app offers it. Notifications and emails raised by MCP changes are the same as for the app
       *Every tool call runs inside `runWithApiKey`, so `audit_log.api_key_id` names the key and the
-      activity entries carry `viaKey`; the write tools use the app's services, so their batches
+      activity entries carry `viaKey` (`McpBadge` in `ActivitySection.tsx`; the sentence drops its
+      via text with `omitVia`); the write tools use the app's services, so their batches
       undo from the app and they notify as the app does (`tests/mcpWrite.test.ts`).*
 - [x] Setup help: under the API keys list, a short how-to with the endpoint URL and a copyable
       MCP client config snippet (URL plus `Authorization` header); the README and Phase 7's

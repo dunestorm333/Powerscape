@@ -125,6 +125,27 @@ describe("task activity", () => {
   });
 });
 
+describe("changes made through MCP", () => {
+  it("carry an MCP badge with the key in its tooltip instead of via text", async () => {
+    vi.spyOn(endpoints, "taskActivity").mockResolvedValue({
+      entries: [entry("m", { viaKey: "Claude desktop" }), entry("a")],
+      total: 2,
+      nextCursor: null,
+    });
+    await show(<TaskActivity taskId={10} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Activity/ }));
+    const [mcp, app] = within(await screen.findByRole("list")).getAllByRole("listitem");
+    expect(mcp!.textContent).toContain("Sam moved it to Review");
+    expect(mcp!.textContent).not.toContain("via");
+    const badge = within(mcp!).getByText("MCP");
+    expect(badge.getAttribute("tabindex")).toBe("0");
+    const tip = document.getElementById(badge.getAttribute("aria-describedby")!);
+    expect(tip?.getAttribute("role")).toBe("tooltip");
+    expect(tip?.textContent).toBe("Made through MCP with the key \u201cClaude desktop\u201d");
+    expect(within(app!).queryByText("MCP")).toBeNull();
+  });
+});
+
 describe("project activity", () => {
   it("is open by default and Include tasks adds task entries", async () => {
     const spy = vi.spyOn(endpoints, "projectActivity").mockImplementation(async (_id, { includeTasks } = {}) => ({
