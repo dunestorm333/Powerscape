@@ -1,41 +1,103 @@
 # Powerscape
 
-A roadmap-first project management app: projects on a timeline, linked by dependencies,
-where moving one project automatically shifts everything downstream.
+A roadmap-first project management app for teams who think in timelines and dependencies.
+Projects sit on a timeline and are linked to each other, so moving one shows you everything
+downstream that has to move with it, and moves it once you confirm. Inside each project, work is
+organised into dated phases of tasks on a Kanban-style canvas.
 
-See [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) for the full plan and roadmap.
+Powerscape is self-hosted: one stateless app container and one Postgres database.
 
-## What works today
+The design and the decisions behind it are in [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md).
 
-Phases 1–3 of the plan (except phase escalation):
+## What it's great for
 
-- Invite-only accounts with server-side sessions (local email + password)
-- Projects with owners, members (viewer / editor / admin), colours, status and pinning
-- Timeline (week / month / quarter) with drag-to-reschedule and a live preview of dependent shifts
-- Dependencies (finish→start, start→start, finish→finish, with lag/lead) and cycle detection
-- Auto-shift that respects every predecessor, never moves pinned or completed projects, and
-  asks for confirmation before moving others
-- Project focus view: opening a project shows its phases as checklists of dated tasks, with an
-  inspector and a task detail sheet
-- Phases with a start date, an end that follows their last task, progress bars and a project
-  roll-up; drag tasks within and between phases
-- Phase dependencies (finish→start) with blocked state, a To-do gate, and confirmed shifting
-  of dependent phases and the project end
-- A floating action dock on the roadmap and board: Pin takes a task over and pins it in its
-  owner's sidebar, Backlog moves it to a workspace-wide shared backlog, Delegate reassigns it, and
-  Eliminate deletes it; a Due today / Overdue status from each task's reminder
-- Project subscribers with task-level add/exclude overrides
-- In-app notifications (bell with unread count) for milestones, unblocked phases and overdue tasks
-- Timeline bars filled to progress, expandable phase sub-bars and "behind" markers
-- Undo for moves, dependency changes and phase/task edits
-- Light, dark and device themes saved per user
-- Admin settings: invitations, roles, deactivation
-- A personal board (a private project shown like the roadmap detail, minus phase links) with
-  undoable moves to and from the roadmap; a shared backlog grid with its own workspace order and
-  move actions; coloured task tags; filters by tags, completion and member; a Team Overview of
-  per-user workload; and a header Search HUD
+- **Planning work that depends on other work.** Link projects and phases, and a slipped date
+  shows its knock-on effect before you commit to it.
+- **Seeing a whole portfolio at once.** One roadmap shows every project's dates, progress, phases
+  and which ones are behind or overdue.
+- **Keeping plans honest.** Progress comes from the tasks that are done, and phases that fall
+  behind or run overdue are flagged, so the roadmap reflects the work without anyone updating
+  it by hand.
+- **Small and medium teams that want their data in-house.** It runs from one
+  `docker compose up`, with invite-only accounts and no external services required.
+- **Mixing team and personal work.** Each person has a private board, and tasks move between it,
+  the shared backlog and the roadmap.
 
-Microsoft Entra SSO is still to come.
+## Features
+
+### Roadmap
+
+- A timeline of projects at week, month, quarter or half-year zoom, with bars filled to each
+  project's progress and expandable rows for its phases
+- Drag to reschedule, with a live preview of the projects that will shift
+- Dependencies between projects (finish→start, start→start, finish→finish, with lag or lead in
+  working days), drawn as chains you can drag to connect, with cycle detection
+- Auto-shift that respects every predecessor, only pushes a project later when a link requires
+  it, never moves pinned or completed projects, and asks for confirmation before moving others
+- All durations and shifts counted in working days
+- A move lock to prevent accidental drags
+
+### Projects and phases
+
+- Projects with an owner, members (viewer, editor or admin), a colour, a status (planning,
+  active, completed or archived) and date pinning
+- A project focus view that opens over the roadmap and shows the project's phases as columns
+  (Horizontal), rows (Vertical) or whichever fits the window (Auto)
+- Phases with their own dates and progress bars that roll up to the project
+- Phase dependencies: a phase stays locked, and its tasks can't leave To do, until the whole
+  chain before it is done; a later end date shifts dependent phases after confirmation
+- A Schedule calendar for setting a project's dates and all its phase dates in one place
+- Phase escalation: Behind and Overdue badges, and a notification to the project owner when a
+  phase becomes overdue
+
+### Tasks
+
+- Tasks with an owner, a status (To do, In progress, Review, Done), coloured tags, and an
+  optional reminder that drives Due today and Overdue markers
+- Rich-text descriptions with image attachments (PNG, JPEG, GIF or WebP, up to 10 MB each)
+- Sub-tasks that can be reordered, promoted to tasks, dragged into and out of other tasks, and
+  created by pasting a checklist; a task can't be completed while a sub-task is open
+- Links between two tasks that share one sub-task list
+- Drag tasks within and between phases, and drag tag or member chips onto a task to tag or
+  assign it
+- A floating action dock: Pin (take the task and pin it in your sidebar), Backlog, Delegate,
+  My board, Roadmap and Eliminate
+- A task sheet beside the canvas with every action from the card's menu
+- Undo for moves, dependency changes, and phase and task edits
+
+### Boards beyond the roadmap
+
+- **My board**: a private board per person, laid out like a project, with undoable moves to and
+  from the roadmap
+- **Shared Backlog**: a workspace-wide grid of unscheduled tasks with its own order
+- **Team**: an overview of each person's workload
+- **Archived**: archived projects and tasks, which can be restored or deleted for good
+- The same Completion, Tags and Members filters on every board
+
+### Search and navigation
+
+- A header search bar with scopes (the current view, All, Backlog), result filters by member,
+  tag, project and phase, opened with `Ctrl+F` or `/`
+- Keyboard shortcuts: `g` then a key to go to any sidebar page, `n` for a new project, `?` for
+  the list
+- A breadcrumb and a collapsible sidebar with your pinned tasks
+
+### Notifications
+
+- Project subscribers (reviewer, approver, notify or cc) with per-task additions and exclusions
+- Notifications for project milestones, unblocked phases, overdue phases, assignments,
+  subscriptions, and tasks that are almost due, due and overdue
+- In-app delivery through the header bell and, when mail is configured, by email, with a
+  separate In-app and Email switch for each notification type
+
+### Accounts and administration
+
+- Invite-only local accounts (email and password) with server-side sessions
+- Invitations and password resets by email, or as links to copy when no mail server is set up
+- Admin settings for invitations, roles and deactivating users
+- A Profile page for the accent colour, the light, dark or device theme, changing your password
+  and the master email switch
+- Full editing on desktop and tablet; read-only views on mobile
 
 ## Repository layout
 
@@ -103,6 +165,10 @@ server's URL to run them there instead; CI does both.
 
 ```bash
 npm run typecheck
+```
+
+```bash
+npm run lint
 ```
 
 ```bash
