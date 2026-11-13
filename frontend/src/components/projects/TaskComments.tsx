@@ -4,7 +4,10 @@ import {
   commentSegments,
   FORMER_MEMBER,
   normalizeCommentBody,
+  UNAVAILABLE_TASK,
+  type CommentReferenceDTO,
   type MentionCandidateDTO,
+  type ReferenceCandidateDTO,
   type TaskCommentDTO,
 } from "@powerscape/shared";
 import { useSearch } from "@tanstack/react-router";
@@ -12,6 +15,7 @@ import { ChevronRight, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { exactTime, relativeTime } from "../../lib/activity";
 import { filterCandidates, insertMention, mentionQuery, toEditableText, toStoredBody, type ChosenMention } from "../../lib/mentions";
+import { filterReferences, insertReference, referenceQuery, toEditableTextRefs, toStoredRefs, type ChosenReference } from "../../lib/references";
 import {
   commentsOf,
   useDeleteComment,
@@ -19,6 +23,7 @@ import {
   useMarkCommentsRead,
   useMentionCandidates,
   usePostComment,
+  useReferenceCandidates,
   useTaskComments,
 } from "../../queries/useComments";
 import { useUiStore } from "../../stores/uiStore";
@@ -26,28 +31,37 @@ import { ActorAvatar, McpBadge } from "../shared/ActivitySection";
 import { Button, ConfirmDialog, ErrorText } from "../shared/ui";
 
 /*
- * The task sheet's Comments section (Phase 6.17), just above Activity and open by default. Lists
- * the comments oldest first (the latest 30, with Show older above them), each with its author,
- * text (links and mention chips), time, "(edited)" and the MCP badge; the author can edit theirs
- * inline and an author or admin can delete one after a confirm, leaving "Comment deleted". The
- * composer sits at the bottom, absent while the task is archived.
+ * The task sheet's Comments section (Phases 6.17 and 6.18), just above Activity and open by
+ * default. On a parent task the server returns the MERGED thread: its own comments and those of
+ * its non-archived sub-tasks, oldest first, in one page list (a sub-task's own sheet still lists
+ * only its own comments). A rolled-up comment carries a chip with its sub-task's current title
+ * just after the author's name, which opens that sub-task's sheet through the `opener` the sheet
+ * passes down. The list shows the comments with their author, text (links, mention chips and
+ * `!!` reference chips that open the referenced task's sheet), time, "(edited)" and the MCP badge;
+ * the author can edit theirs inline and an author or admin can delete one after a confirm, leaving
+ * "Comment deleted". The composer sits at the bottom, absent while the task is archived, and always
+ * posts to this task — the parent, on a merged thread. The header count is the page's thread count.
  *
- * Opening the section (once per sheet open) marks the task's comments read. `?comment=<id>` in the
+ * Opening the section (once per sheet open) marks the thread read: the server also marks the
+ * sub-tasks' comments, and the result's summaries patch every card's dot. `?comment=<id>` in the
  * URL (a mention notification) loads older pages until that comment is present, then scrolls to it
- * and highlights it briefly. The card menu's Comment… asks for the composer to be focused through
+ * and highlights it. The card menu's Comment… asks for the composer to be focused through
  * uiStore's `composeTaskId`.
  *
  * Keys in a composer: Cmd/Ctrl+Enter posts (or saves an edit) without saving the sheet's form;
- * while the mention picker is open the arrows move through it, Enter or Tab picks and Escape
- * closes it. Otherwise Escape clears the composer's text; an empty composer lets Escape through,
- * so it closes the sheet as anywhere else in it. Escape while editing cancels the edit.
+ * while a picker (mention or reference) is open the arrows move through it, Enter or Tab picks and
+ * Escape closes it. Otherwise Escape clears the composer's text; an empty composer lets Escape
+ * through, so it closes the sheet as anywhere else in it. Escape while editing cancels the edit.
  */
 
 const HIGHLIGHT_MS = 2500;
 /** From here on the composer shows how many characters are left. */
 const COUNTER_FROM = COMMENT_MAX_LENGTH - 500;
 
-export function TaskComments({ taskId }: { taskId: number }) {
+/** Opens the sheet of another task from a chip; null when it isn't in the lists the app has loaded. */
+export type CommentTaskOpener = (taskId: number) => (() => void) | null;
+
+export function TaskComments({ taskId, opener }: { taskId: number; opener: CommentTaskOpener }) {
   const id = useId();
   const [open, setOpen] = useState(true);
   const query = useTaskComments(taskId);
@@ -57,7 +71,8 @@ export function TaskComments({ taskId }: { taskId: number }) {
   const canComment = first?.canComment ?? false;
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
-  // Opening the sheet marks its comments read (once per open, StrictMode's second run included).
+  // Opening the sheet marks its thread read (once per open, StrictMode's second run included). On
+  // a parent the server cascades the read to its sub-tasks and answers with every card's new dot.
   const markRead = useMarkCommentsRead();
   const marked = useRef<number | null>(null);
   useEffect(() => {
@@ -109,11 +124,23 @@ export function TaskComments({ taskId }: { taskId: number }) {
   }, [highlight]);
 
   const [deleting, setDeleting] = useState<TaskCommentDTO | null>(null);
-  const remove = useDeleteComment();
+  const remove = useDeleteComment(taskId);
   const [editingId, setEditingId] = useState<number | null>(null);
   const candidates = useMentionCandidates(taskId, canComment).data?.users ?? [];
+  const refCandidates = useReferenceCandidates(taskId, canComment).data?.tasks ?? [];
   const now = Date.now();
   const listId = `${id}-list`;
+
+  // Titles for the rolled-up comments' sub-task chips, from every loaded page; later (older) pages
+  // fill in tasks the first didn't list and the newest page wins, so a rename shows as soon as any
+  // page carrying it reloads. A foreign comment whose task isn't in the map gets NO chip: the title
+  // would be stale or guesswork, and omitting it only hides a convenience, not information.
+  const threadTitles = new Map<number, string>();
+  if (query.data) {
+    for (let i = query.data.pages.length - 1; i >= 0; i -= 1) {
+      for (const t of query.data.pages[i]!.threadTasks) threadTitles.set(t.id, t.title);
+    }
+  }
 
   return (
     <section aria-labelledby={`${id}-heading`} data-task-comments className="space-y-2 border-t border-zinc-800 pt-4">
@@ -155,6 +182,10 @@ export function TaskComments({ taskId }: { taskId: number }) {
                     highlighted={highlight === c.id}
                     editing={editingId === c.id}
                     candidates={candidates}
+                    refCandidates={refCandidates}
+                    pageTaskId={taskId}
+                    sourceTitle={c.taskId === taskId ? null : threadTitles.get(c.taskId) ?? null}
+                    opener={opener}
                     onEdit={() => setEditingId(c.id)}
                     onEditDone={() => setEditingId(null)}
                     onDelete={() => setDeleting(c)}
@@ -162,7 +193,7 @@ export function TaskComments({ taskId }: { taskId: number }) {
                 ))}
               </ol>
             )}
-            {canComment && <NewComment taskId={taskId} candidates={candidates} textareaRef={composerRef} />}
+            {canComment && <NewComment taskId={taskId} candidates={candidates} refCandidates={refCandidates} textareaRef={composerRef} />}
           </>
         )}
       </div>
@@ -199,6 +230,10 @@ function CommentItem({
   highlighted,
   editing,
   candidates,
+  refCandidates,
+  pageTaskId,
+  sourceTitle,
+  opener,
   onEdit,
   onEditDone,
   onDelete,
@@ -208,11 +243,18 @@ function CommentItem({
   highlighted: boolean;
   editing: boolean;
   candidates: MentionCandidateDTO[];
+  refCandidates: ReferenceCandidateDTO[];
+  /** The sheet's task: the merged page these comments came from, so edits land in its cache. */
+  pageTaskId: number;
+  /** The rolled-up comment's sub-task title, or null when it needs no chip or the title isn't loaded. */
+  sourceTitle: string | null;
+  opener: CommentTaskOpener;
   onEdit: () => void;
   onEditDone: () => void;
   onDelete: () => void;
 }) {
   const deleted = comment.deletedAt !== null;
+  const openSource = sourceTitle === null ? null : opener(comment.taskId);
   return (
     <li
       id={commentDomId(comment.id)}
@@ -226,6 +268,28 @@ function CommentItem({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
           <span className="font-semibold text-zinc-100">{comment.author.name}</span>
+          {/* The chip of a comment rolled up from a sub-task (Phase 6.18): its current title, which
+              opens the sub-task's sheet; plain text when that task isn't in the loaded lists. */}
+          {sourceTitle !== null &&
+            (openSource ? (
+              <button
+                type="button"
+                onClick={openSource}
+                data-comment-source={comment.taskId}
+                title={`Open sub-task “${sourceTitle}”`}
+                className="max-w-40 truncate rounded-full border border-zinc-700 bg-zinc-800/80 px-1.5 py-px text-[11px] font-medium text-zinc-300 hover:border-zinc-600 hover:text-zinc-100"
+              >
+                {sourceTitle}
+              </button>
+            ) : (
+              <span
+                data-comment-source={comment.taskId}
+                title={`Sub-task “${sourceTitle}”`}
+                className="max-w-40 truncate rounded-full border border-zinc-700 bg-zinc-800/80 px-1.5 py-px text-[11px] font-medium text-zinc-400"
+              >
+                {sourceTitle}
+              </span>
+            ))}
           {comment.viaKey && <McpBadge keyName={comment.viaKey} />}
           <time dateTime={comment.createdAt} title={exactTime(comment.createdAt)} className="whitespace-nowrap text-zinc-500">
             {relativeTime(comment.createdAt, now)}
@@ -265,18 +329,24 @@ function CommentItem({
         {deleted ? (
           <p className="mt-0.5 text-sm text-zinc-500 italic">Comment deleted</p>
         ) : editing ? (
-          <EditComment comment={comment} candidates={candidates} onDone={onEditDone} />
+          <EditComment comment={comment} pageTaskId={pageTaskId} candidates={candidates} refCandidates={refCandidates} onDone={onEditDone} />
         ) : (
-          <CommentText comment={comment} />
+          <CommentText comment={comment} opener={opener} />
         )}
       </div>
     </li>
   );
 }
 
-/** A comment's text: line breaks kept, URLs as links opening in a new tab, mentions as chips with the person's current name. */
-export function CommentText({ comment }: { comment: Pick<TaskCommentDTO, "body" | "mentions"> }) {
+/**
+ * A comment's text: line breaks kept, URLs as links opening in a new tab, mentions as chips with
+ * the person's current name, and `!!` references as chips with the referenced task's current title
+ * (Phase 6.18) that open its sheet — struck through when archived, and plain "!!Unavailable task"
+ * text for a task that is deleted or hidden from the reader.
+ */
+export function CommentText({ comment, opener }: { comment: Pick<TaskCommentDTO, "body" | "mentions" | "references">; opener: CommentTaskOpener }) {
   const names = new Map(comment.mentions.map((m) => [m.userId, m.name]));
+  const references = new Map(comment.references.map((r) => [r.taskId, r]));
   return (
     <p data-comment-text className="mt-0.5 text-sm break-words whitespace-pre-wrap text-zinc-300">
       {commentSegments(comment.body).map((seg, i): ReactNode => {
@@ -293,6 +363,7 @@ export function CommentText({ comment }: { comment: Pick<TaskCommentDTO, "body" 
               {seg.text}
             </a>
           );
+        if (seg.type === "reference") return <ReferenceChip key={i} seg={seg} entry={references.get(seg.taskId)} opener={opener} />;
         const name = names.get(seg.userId);
         return name === undefined ? (
           <span key={i} data-mention="former" className="rounded bg-zinc-800 px-1 text-zinc-400 italic">
@@ -308,24 +379,59 @@ export function CommentText({ comment }: { comment: Pick<TaskCommentDTO, "body" 
   );
 }
 
+/**
+ * One `!!` reference chip. A token missing from the comment's `references` reads like an
+ * unavailable one: the server resolved what it could, so anything absent is out of the reader's
+ * sight. An available reference is a link whatever its state — archived tasks still have sheets —
+ * unless `opener` can't find the task in the loaded lists, which leaves the chip as plain text.
+ */
+function ReferenceChip({ seg, entry, opener }: { seg: { type: "reference"; taskId: number }; entry: CommentReferenceDTO | undefined; opener: CommentTaskOpener }) {
+  if (!entry?.available) {
+    return (
+      <span data-reference="unavailable" className="rounded bg-zinc-800 px-1 text-zinc-400 italic">
+        !!{UNAVAILABLE_TASK}
+      </span>
+    );
+  }
+  const open = opener(seg.taskId);
+  // Sky rather than the mention's indigo: a task link, not a person. Archived keeps the chip
+  // clickable, with the title struck through to say the task is out of the roadmap.
+  const chip = `rounded bg-sky-500/15 px-1 font-medium text-sky-300 ${entry.archived ? "line-through" : ""}`;
+  return open ? (
+    <button type="button" onClick={open} data-reference={seg.taskId} title={`Open task “${entry.title}”`} className={`${chip} hover:bg-sky-500/25 hover:text-sky-200`}>
+      {`!!${entry.title}`}
+    </button>
+  ) : (
+    <span data-reference={seg.taskId} className={chip}>
+      {`!!${entry.title}`}
+    </span>
+  );
+}
+
 function NewComment({
   taskId,
   candidates,
+  refCandidates,
   textareaRef,
 }: {
   taskId: number;
   candidates: MentionCandidateDTO[];
+  refCandidates: ReferenceCandidateDTO[];
   textareaRef: RefObject<HTMLTextAreaElement | null>;
 }) {
   const post = usePostComment(taskId);
+  const hints: string[] = [];
+  if (candidates.length > 0) hints.push("Type @ to mention someone");
+  if (refCandidates.length > 0) hints.push("!! to link a task");
   return (
     <CommentComposer
       key={taskId}
       label="Add a comment"
-      placeholder={candidates.length > 0 ? "Write a comment… Type @ to mention someone" : "Write a comment…"}
+      placeholder={hints.length > 0 ? `Write a comment… ${hints.join(" · ")}` : "Write a comment…"}
       submitLabel="Post"
       busyLabel="Posting…"
       candidates={candidates}
+      refCandidates={refCandidates}
       textareaRef={textareaRef}
       busy={post.isPending}
       error={post.error}
@@ -334,10 +440,26 @@ function NewComment({
   );
 }
 
-function EditComment({ comment, candidates, onDone }: { comment: TaskCommentDTO; candidates: MentionCandidateDTO[]; onDone: () => void }) {
-  const edit = useEditComment();
+function EditComment({
+  comment,
+  pageTaskId,
+  candidates,
+  refCandidates,
+  onDone,
+}: {
+  comment: TaskCommentDTO;
+  pageTaskId: number;
+  candidates: MentionCandidateDTO[];
+  refCandidates: ReferenceCandidateDTO[];
+  onDone: () => void;
+}) {
+  const edit = useEditComment(pageTaskId);
   const names = new Map(comment.mentions.map((m) => [m.userId, m.name]));
-  const initial = toEditableText(comment.body, (id) => names.get(id) ?? null);
+  // The titles come from the comment's resolved references; an unavailable one maps to null, so it
+  // keeps its raw token through the edit (see lib/references).
+  const titles = new Map(comment.references.map((r) => [r.taskId, r.available ? r.title : null]));
+  const withMentions = toEditableText(comment.body, (id) => names.get(id) ?? null);
+  const { text, refs } = toEditableTextRefs(withMentions.text, (id) => titles.get(id) ?? null);
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -351,8 +473,9 @@ function EditComment({ comment, candidates, onDone }: { comment: TaskCommentDTO;
         label="Edit comment"
         submitLabel="Save"
         busyLabel="Saving…"
-        initial={initial}
+        initial={{ text, mentions: withMentions.mentions, refs }}
         candidates={candidates}
+        refCandidates={refCandidates}
         textareaRef={ref}
         busy={edit.isPending}
         error={edit.error}
@@ -367,8 +490,25 @@ function EditComment({ comment, candidates, onDone }: { comment: TaskCommentDTO;
 }
 
 /**
- * A comment's text box with the mention picker: the new-comment composer and the inline editor.
- * `onSubmit` gets the stored text (mentions as tokens) and a function that clears the box.
+ * A row in one of the composer's pickers. Both use it so the keyboard handling has one shape:
+ * `label` is what the row shows and what picking inserts after the trigger, `detail` the quieter
+ * second line (a person's email, a sub-task's parent title), and `person` the mention's candidate
+ * for its avatar.
+ */
+interface PickerRow {
+  id: number;
+  label: string;
+  detail: string | null;
+  person: MentionCandidateDTO | null;
+}
+
+const mentionRow = (p: MentionCandidateDTO): PickerRow => ({ id: p.id, label: p.displayName, detail: p.email, person: p });
+const referenceRow = (t: ReferenceCandidateDTO): PickerRow => ({ id: t.id, label: t.title, detail: t.parentTitle, person: null });
+
+/**
+ * A comment's text box with the `@` mention and `!!` reference pickers: the new-comment composer
+ * and the inline editor. `onSubmit` gets the stored text (mentions and references as tokens) and a
+ * function that clears the box.
  */
 export function CommentComposer({
   label,
@@ -377,6 +517,7 @@ export function CommentComposer({
   busyLabel,
   initial,
   candidates,
+  refCandidates,
   textareaRef,
   busy,
   error,
@@ -387,8 +528,9 @@ export function CommentComposer({
   placeholder?: string;
   submitLabel: string;
   busyLabel: string;
-  initial?: { text: string; mentions: ChosenMention[] };
+  initial?: { text: string; mentions: ChosenMention[]; refs?: ChosenReference[] };
   candidates: MentionCandidateDTO[];
+  refCandidates: ReferenceCandidateDTO[];
   textareaRef?: RefObject<HTMLTextAreaElement | null>;
   busy: boolean;
   error: unknown;
@@ -401,20 +543,30 @@ export function CommentComposer({
   const ref = textareaRef ?? ownRef;
   const [text, setText] = useState(initial?.text ?? "");
   const [mentions, setMentions] = useState<ChosenMention[]>(initial?.mentions ?? []);
+  const [refs, setRefs] = useState<ChosenReference[]>(initial?.refs ?? []);
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
   // Escape closes the picker until the query changes.
   const [dismissed, setDismissed] = useState<string | null>(null);
 
-  const typing = mentionQuery(text, caret);
-  const matches = typing && candidates.length > 0 ? filterCandidates(candidates, typing.query) : [];
-  const pickerKey = typing ? `${typing.start}:${typing.query}` : null;
-  const pickerOpen = matches.length > 0 && pickerKey !== dismissed;
-  const activeIndex = Math.min(active, Math.max(0, matches.length - 1));
-  const listId = `${id}-mentions`;
-  const optionId = (i: number) => `${id}-mention-${i}`;
+  // The `!!` trigger wins when its query is live: the two triggers exclude each other's re-trigger
+  // characters ("@…!" and "!!…@" end the query), so only one can be typing here — but checking the
+  // reference first keeps that rule in one place and a "@name !!query" text on the reference side.
+  const refTyping = referenceQuery(text, caret);
+  const typing = refTyping ?? mentionQuery(text, caret);
+  const rows: PickerRow[] =
+    typing === null
+      ? []
+      : refTyping !== null
+        ? filterReferences(refCandidates, typing.query).map(referenceRow)
+        : filterCandidates(candidates, typing.query).map(mentionRow);
+  const pickerKey = typing ? `${refTyping ? "task" : "user"}:${typing.start}:${typing.query}` : null;
+  const pickerOpen = rows.length > 0 && pickerKey !== dismissed;
+  const activeIndex = Math.min(active, Math.max(0, rows.length - 1));
+  const listId = `${id}-picker`;
+  const optionId = (i: number) => `${id}-option-${i}`;
 
-  const stored = toStoredBody(normalizeCommentBody(text), mentions);
+  const stored = toStoredRefs(toStoredBody(normalizeCommentBody(text), mentions), refs);
   const length = commentLength(stored);
   const remaining = COMMENT_MAX_LENGTH - length;
   const empty = stored === "";
@@ -424,6 +576,7 @@ export function CommentComposer({
   const clear = () => {
     setText("");
     setMentions([]);
+    setRefs([]);
     setCaret(0);
   };
 
@@ -431,13 +584,19 @@ export function CommentComposer({
     if (canSubmit) onSubmit(stored, clear);
   };
 
-  const choose = (person: MentionCandidateDTO) => {
+  const choose = (row: PickerRow) => {
     if (!typing) return;
-    const next = insertMention(text, typing.start, caret, person.displayName);
+    const next = refTyping
+      ? insertReference(text, typing.start, caret, row.label)
+      : insertMention(text, typing.start, caret, row.label);
     setText(next.text);
     setCaret(next.caret);
     setActive(0);
-    setMentions((m) => (m.some((x) => x.id === person.id && x.name === person.displayName) ? m : [...m, { id: person.id, name: person.displayName }]));
+    if (refTyping) {
+      setRefs((cur) => (cur.some((x) => x.id === row.id && x.title === row.label) ? cur : [...cur, { id: row.id, title: row.label }]));
+    } else {
+      setMentions((cur) => (cur.some((x) => x.id === row.id && x.name === row.label) ? cur : [...cur, { id: row.id, name: row.label }]));
+    }
     requestAnimationFrame(() => {
       const el = ref.current;
       if (!el) return;
@@ -451,12 +610,12 @@ export function CommentComposer({
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         const step = e.key === "ArrowDown" ? 1 : -1;
-        setActive((activeIndex + step + matches.length) % matches.length);
+        setActive((activeIndex + step + rows.length) % rows.length);
         return;
       }
       if ((e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.shiftKey) || e.key === "Tab") {
         e.preventDefault();
-        choose(matches[activeIndex]!);
+        choose(rows[activeIndex]!);
         return;
       }
       if (e.key === "Escape") {
@@ -515,27 +674,30 @@ export function CommentComposer({
           <ul
             id={listId}
             role="listbox"
-            aria-label="Mention someone"
+            aria-label={refTyping ? "Link a task" : "Mention someone"}
             className="absolute bottom-full left-0 z-30 mb-1 max-h-60 w-64 max-w-full overflow-y-auto rounded-lg border border-zinc-700 bg-zinc-900 p-1 shadow-xl shadow-black/40"
           >
-            {matches.map((person, i) => (
+            {rows.map((row, i) => (
               <li
-                key={person.id}
+                key={row.id}
                 id={optionId(i)}
                 role="option"
                 aria-selected={i === activeIndex}
                 // Keeps focus (and the caret) in the textarea.
                 onMouseDown={(e) => e.preventDefault()}
                 onMouseEnter={() => setActive(i)}
-                onClick={() => choose(person)}
+                onClick={() => choose(row)}
                 className={`flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm ${
                   i === activeIndex ? "bg-indigo-500/20 text-zinc-100" : "text-zinc-300"
                 }`}
               >
-                <ActorAvatar actor={{ id: person.id, name: person.displayName, avatarUrl: person.avatarUrl, accentColor: person.accentColor }} />
+                {row.person && (
+                  <ActorAvatar actor={{ id: row.person.id, name: row.person.displayName, avatarUrl: row.person.avatarUrl, accentColor: row.person.accentColor }} />
+                )}
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate">{person.displayName}</span>
-                  <span className="block truncate text-xs text-zinc-500">{person.email}</span>
+                  <span className="block truncate">{row.label}</span>
+                  {/* The second line: who the person is, or which sub-task list a task sits in. */}
+                  {row.detail && <span className="block truncate text-xs text-zinc-500">{row.detail}</span>}
                 </span>
               </li>
             ))}

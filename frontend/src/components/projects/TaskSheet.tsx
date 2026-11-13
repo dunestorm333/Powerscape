@@ -468,9 +468,17 @@ function TaskSheetBody({
           </section>
         )}
 
-        {/* Comments (Phase 6.17), just above the history: open by default, with the composer at the
-            bottom (none while the task is archived). A sub-task's comments are its own. */}
-        <TaskComments taskId={task.id} />
+        {/* Comments (Phases 6.17 and 6.18), just above the history: open by default, with the composer
+            at the bottom (none while the task is archived). On a parent this is the merged timeline of
+            its own and its non-archived sub-tasks' comments; a chip on a rolled-up comment opens that
+            sub-task's sheet, the same path the history uses for named tasks. */}
+        <TaskComments
+          taskId={task.id}
+          opener={(id) => {
+            const named = c.findTask(id);
+            return named ? () => c.openTask(named) : null;
+          }}
+        />
 
         {/* The task's history, below everything else (Phase 6.15). A sub-task named in it opens its sheet. */}
         <TaskActivity

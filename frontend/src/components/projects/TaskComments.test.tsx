@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 /*
- * Phase 6.17: the task sheet's Comments section. Rendering (links, mention chips, Former member,
- * the deleted placeholder, "(edited)", the MCP badge), Show older, the composer's keys
- * (Cmd/Ctrl+Enter posts, Escape clears), the mention picker, read on open, the archived
- * read-only state, the card menu's Comment… focus request and the ?comment= deep link. The API is
- * the real `endpoints` object with its calls spied.
+ * Phases 6.17 and 6.18: the task sheet's Comments section. Rendering (links, mention chips, Former
+ * member, reference chips, deleted placeholders, "(edited)", the MCP badge), Show older, the
+ * composer's keys (Cmd/Ctrl+Enter posts, Escape clears), the mention and `!!` reference pickers,
+ * read on open (and the merged read's summaries), the archived read-only state, the card menu's
+ * Comment… focus request and the ?comment= deep link. The merged thread: sub-task chips after the
+ * author and the opener they call. The API is the real `endpoints` object with its calls spied.
  */
 import { NOTIFICATION_SETTING_DEFAULTS, type MeDTO, type TaskCommentDTO, type TaskCommentPageDTO } from "@powerscape/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -15,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { endpoints } from "../../api/endpoints";
 import { meQuery } from "../../queries/useAuth";
 import { useUiStore } from "../../stores/uiStore";
-import { TaskComments } from "./TaskComments";
+import { TaskComments, type CommentTaskOpener } from "./TaskComments";
 
 const me: MeDTO = {
   id: 1,
@@ -42,6 +43,7 @@ function comment(id: number, over: Partial<TaskCommentDTO> = {}): TaskCommentDTO
     author: sam,
     body: `Comment ${id}`,
     mentions: [],
+    references: [],
     createdAt: new Date(Date.now() - 3 * 3600_000).toISOString(),
     editedAt: null,
     deletedAt: null,
@@ -53,14 +55,20 @@ function comment(id: number, over: Partial<TaskCommentDTO> = {}): TaskCommentDTO
 }
 
 function page(comments: TaskCommentDTO[], over: Partial<TaskCommentPageDTO> = {}): TaskCommentPageDTO {
-  return { taskId: TASK, comments, commentCount: comments.length, total: comments.length, hasOlder: false, nextBefore: null, canComment: true, ...over };
+  return { taskId: TASK, comments, commentCount: comments.length, total: comments.length, hasOlder: false, nextBefore: null, canComment: true, threadTasks: [], ...over };
 }
 
-async function show({ url = "/", wrap = (n: ReactNode) => n }: { url?: string; wrap?: (n: ReactNode) => ReactNode } = {}) {
+async function show({
+  url = "/",
+  wrap = (n: ReactNode) => n,
+  opener = () => null,
+  setup,
+}: { url?: string; wrap?: (n: ReactNode) => ReactNode; opener?: CommentTaskOpener; setup?: (qc: QueryClient) => void } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   qc.setQueryData(meQuery.queryKey, me);
+  setup?.(qc);
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => wrap(<TaskComments taskId={TASK} />) }),
+    routeTree: createRootRoute({ component: () => wrap(<TaskComments taskId={TASK} opener={opener} />) }),
     history: createMemoryHistory({ initialEntries: [url] }),
   });
   const view = render(
@@ -76,11 +84,18 @@ async function show({ url = "/", wrap = (n: ReactNode) => n }: { url?: string; w
 let markRead: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   useUiStore.setState({ composeTaskId: null });
-  markRead = vi.spyOn(endpoints, "markCommentsRead").mockResolvedValue({ taskId: TASK, readAt: new Date().toISOString(), notificationsRead: 0 });
+  markRead = vi.spyOn(endpoints, "markCommentsRead").mockResolvedValue({ taskId: TASK, readAt: new Date().toISOString(), notificationsRead: 0, summaries: [] });
   vi.spyOn(endpoints, "mentionCandidates").mockResolvedValue({
     users: [
       { id: 2, displayName: "Sam Lee", email: "sam@example.com", avatarUrl: null, accentColor: "#22c55e" },
       { id: 3, displayName: "Ana Silva", email: "ana@example.com", avatarUrl: null, accentColor: "#f97316" },
+    ],
+  });
+  // The `!!` picker's defaults: a top-level task and a sub-task whose parent title the row shows.
+  vi.spyOn(endpoints, "referenceCandidates").mockResolvedValue({
+    tasks: [
+      { id: 20, title: "Ship it", parentId: null, parentTitle: null },
+      { id: 21, title: "Fix login", parentId: TASK, parentTitle: "Launch week" },
     ],
   });
 });
@@ -156,10 +171,12 @@ describe("comment list", () => {
     const edit = vi.spyOn(endpoints, "editComment").mockImplementation(async (id, body) => ({
       comment: comment(id, { body, mentions: [{ userId: 3, name: "Ana Silva" }], editedAt: new Date().toISOString(), canEdit: true, canDelete: true }),
       commentCount: 1,
+      threadCommentCount: 1,
     }));
     const del = vi.spyOn(endpoints, "deleteComment").mockImplementation(async (id) => ({
       comment: comment(id, { body: "", deletedAt: new Date().toISOString() }),
       commentCount: 0,
+      threadCommentCount: 0,
     }));
     await show();
 
@@ -180,6 +197,156 @@ describe("comment list", () => {
   });
 });
 
+describe("merged thread (Phase 6.18)", () => {
+  it("chips a rolled-up sub-task comment with its title after the author, and not the parent's own", async () => {
+    vi.spyOn(endpoints, "taskComments").mockResolvedValue(
+      page([comment(1), comment(2, { taskId: 21 }), comment(3, { taskId: 23 })], {
+        commentCount: 3,
+        threadTasks: [{ id: 21, title: "Fix login" }, { id: 22, title: "Old survey" }],
+      }),
+    );
+    await show({ opener: () => () => {} });
+    expect(screen.getByRole("button", { name: /^Comments/ }).textContent).toBe("Comments· 3");
+    const items = within(screen.getByRole("list", { name: "Comments" })).getAllByRole("listitem");
+
+    // The parent's own comment carries no chip.
+    expect(items[0]!.querySelector("[data-comment-source]")).toBeNull();
+
+    const chip = items[1]!.querySelector("[data-comment-source]")!;
+    expect(chip.textContent).toBe("Fix login");
+    // Just after the author's name.
+    expect(chip.previousElementSibling?.textContent).toBe("Sam Lee");
+    expect(chip.getAttribute("title")).toBe("Open sub-task “Fix login”");
+
+    // A task the page didn't list gets no chip at all: no stale title, only the convenience is lost.
+    expect(items[2]!.querySelector("[data-comment-source]")).toBeNull();
+  });
+
+  it("opens the sub-task's sheet from its chip, and shows plain text when the task isn't in the loaded lists", async () => {    vi.spyOn(endpoints, "taskComments").mockResolvedValue(
+      page([comment(2, { taskId: 21 }), comment(3, { taskId: 22 })], {
+        threadTasks: [
+          { id: 21, title: "Fix login" },
+          { id: 22, title: "Old survey" },
+        ],
+      }),
+    );
+    const open21 = vi.fn();
+    await show({ opener: (id) => (id === 21 ? () => open21() : null) });
+    const items = within(screen.getByRole("list", { name: "Comments" })).getAllByRole("listitem");
+
+    fireEvent.click(items[0]!.querySelector("[data-comment-source]")!);
+    expect(open21).toHaveBeenCalledTimes(1);
+
+    const plain = items[1]!.querySelector("[data-comment-source]")!;
+    expect(plain.tagName).toBe("SPAN");
+    expect(plain.textContent).toBe("Old survey");
+    expect(plain.getAttribute("title")).toBe("Sub-task “Old survey”");
+  });
+
+  it("renders reference chips: available ones open the task, archived ones are struck through, unavailable ones are plain", async () => {
+    vi.spyOn(endpoints, "taskComments").mockResolvedValue(
+      page([
+        comment(1, {
+          body: "See !![task:20], dropped !![task:21], gone !![task:99]",
+          references: [
+            { taskId: 20, title: "Ship it", archived: false, available: true },
+            { taskId: 21, title: "Old survey", archived: true, available: true },
+            { taskId: 99, title: "", archived: false, available: false },
+          ],
+        }),
+      ]),
+    );
+    const opened: number[] = [];
+    await show({ opener: (id) => () => opened.push(id) });
+    const item = within(screen.getByRole("list", { name: "Comments" })).getAllByRole("listitem")[0]!;
+
+    const live = item.querySelector("[data-reference='20']")!;
+    expect(live.textContent).toBe("!!Ship it");
+    fireEvent.click(live);
+    expect(opened).toEqual([20]);
+
+    const archived = item.querySelector("[data-reference='21']")!;
+    expect(archived.textContent).toBe("!!Old survey");
+    expect(archived.getAttribute("class")).toContain("line-through");
+    fireEvent.click(archived);
+    expect(opened).toEqual([20, 21]);
+
+    const gone = item.querySelector("[data-reference='unavailable']")!;
+    expect(gone.textContent).toBe("!!Unavailable task");
+    expect(gone.tagName).toBe("SPAN");
+    expect(within(item).queryAllByRole("button")).toHaveLength(2); // only the two available chips link
+  });
+
+  it("round-trips references when editing: chosen titles re-store as tokens, unavailable ones keep theirs", async () => {
+    const references = [
+      { taskId: 20, title: "Ship it", archived: false, available: true },
+      { taskId: 99, title: "", archived: false, available: false },
+    ];
+    vi.spyOn(endpoints, "taskComments").mockResolvedValue(
+      page([comment(5, { body: "Blocked by !![task:20], gone !![task:99]", references, canEdit: true })]),
+    );
+    const edit = vi.spyOn(endpoints, "editComment").mockImplementation(async (id, body) => ({
+      comment: comment(id, { body, references, editedAt: new Date().toISOString(), canEdit: true }),
+      commentCount: 1,
+      threadCommentCount: 1,
+    }));
+    await show();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit comment" }));
+    const box = screen.getByRole("textbox", { name: "Edit comment" }) as HTMLTextAreaElement;
+    // The available title becomes editable text; the unavailable one keeps its raw token, because
+    // its title can't be re-chosen from the picker and the token must survive the edit.
+    expect(box.value).toBe("Blocked by !!Ship it, gone !![task:99]");
+
+    // Saving untouched text re-stores the identical body, so it counts as "no edit" and never PATCHes.
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Edit comment" })).toBeNull());
+    expect(edit).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit comment" }));
+    const box2 = screen.getByRole("textbox", { name: "Edit comment" }) as HTMLTextAreaElement;
+    fireEvent.change(box2, { target: { value: "Blocked by !!Ship it, gone !![task:99] now", selectionStart: 42 } });
+    fireEvent.keyDown(box2, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(edit).toHaveBeenCalledWith(5, "Blocked by !![task:20], gone !![task:99] now"));
+    await screen.findByText("(edited)");
+  });
+
+  it("patches every card in the read result's summaries, keeping the parent's dot when others stay unread", async () => {
+    vi.spyOn(endpoints, "taskComments").mockResolvedValue(page([comment(1)]));
+    const read = vi.spyOn(endpoints, "markCommentsRead");
+    read.mockResolvedValue({
+      taskId: TASK,
+      readAt: new Date().toISOString(),
+      notificationsRead: 2,
+      summaries: [
+        { taskId: TASK, hasUnreadComments: true }, // another sub-task is still unread: the parent dots on
+        { taskId: 21, hasUnreadComments: false },
+        { taskId: 22, hasUnreadComments: false },
+      ],
+    });
+    const { qc } = await show({
+      setup: (client) =>
+        client.setQueryData(["phases", 7], {
+          tasks: [
+            { id: TASK, hasUnreadComments: true },
+            { id: 21, hasUnreadComments: true },
+            { id: 22, hasUnreadComments: true },
+          ],
+        }),
+    });
+    await waitFor(() =>
+      expect(qc.getQueryData(["phases", 7])).toEqual({
+        tasks: [
+          { id: TASK, hasUnreadComments: true },
+          { id: 21, hasUnreadComments: false },
+          { id: 22, hasUnreadComments: false },
+        ],
+      }),
+    );
+    expect(read).toHaveBeenCalledWith(TASK); // the sheet's task; the server cascades to the thread
+  });
+});
+
 describe("composer", () => {
   beforeEach(() => {
     vi.spyOn(endpoints, "taskComments").mockResolvedValue(page([]));
@@ -187,7 +354,9 @@ describe("composer", () => {
 
   it("posts with Cmd+Enter and Ctrl+Enter, adding the comment and clearing the box, without reaching the sheet's form", async () => {
     let next = 100;
-    const post = vi.spyOn(endpoints, "postComment").mockImplementation(async (_task, body) => ({ comment: comment(next++, { body, author: { ...sam, id: 1, name: "Me" } }), commentCount: next - 100 }));
+    const post = vi
+      .spyOn(endpoints, "postComment")
+      .mockImplementation(async (_task, body) => ({ comment: comment(next++, { body, author: { ...sam, id: 1, name: "Me" } }), commentCount: next - 100, threadCommentCount: next - 100 }));
     const outer = vi.fn();
     await show({ wrap: (n) => <div onKeyDown={outer}>{n}</div> });
     const box = screen.getByRole("textbox", { name: "Add a comment" }) as HTMLTextAreaElement;
@@ -206,7 +375,7 @@ describe("composer", () => {
   });
 
   it("posts with the Post button, which is off while the box is empty", async () => {
-    const post = vi.spyOn(endpoints, "postComment").mockResolvedValue({ comment: comment(7, { body: "Hey" }), commentCount: 1 });
+    const post = vi.spyOn(endpoints, "postComment").mockResolvedValue({ comment: comment(7, { body: "Hey" }), commentCount: 1, threadCommentCount: 1 });
     await show();
     const button = screen.getByRole("button", { name: "Post" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
@@ -239,7 +408,7 @@ describe("composer", () => {
   });
 
   it("offers people after @, filtered as you type, picked with the arrows and Enter, and posts the mention as a token", async () => {
-    const post = vi.spyOn(endpoints, "postComment").mockResolvedValue({ comment: comment(8), commentCount: 1 });
+    const post = vi.spyOn(endpoints, "postComment").mockResolvedValue({ comment: comment(8), commentCount: 1, threadCommentCount: 1 });
     await show();
     const box = screen.getByRole("textbox", { name: "Add a comment" }) as HTMLTextAreaElement;
     await waitFor(() => expect(box.getAttribute("placeholder")).toMatch(/Type @/));
@@ -268,6 +437,56 @@ describe("composer", () => {
 
     fireEvent.keyDown(box, { key: "Enter", metaKey: true });
     await waitFor(() => expect(post).toHaveBeenCalledWith(TASK, "Hi @[user:2] and @[user:3]"));
+  });
+
+  it("opens the reference picker at !!, never at a single !, filters and picks, and posts the token", async () => {
+    const post = vi.spyOn(endpoints, "postComment").mockResolvedValue({ comment: comment(8), commentCount: 1, threadCommentCount: 1 });
+    await show();
+    const box = screen.getByRole("textbox", { name: "Add a comment" }) as HTMLTextAreaElement;
+    await waitFor(() => expect(box.getAttribute("placeholder")).toMatch(/!!/));
+
+    fireEvent.change(box, { target: { value: "Blocked by !", selectionStart: 12 } });
+    expect(screen.queryByRole("listbox")).toBeNull(); // a lone "!" is not a trigger
+    fireEvent.change(box, { target: { value: "Blocked by !!", selectionStart: 13 } });
+    const list = screen.getByRole("listbox", { name: "Link a task" });
+    const labels = (options: HTMLElement[]) => options.map((o) => o.querySelector(".truncate")!.textContent);
+    expect(labels(within(list).getAllByRole("option"))).toEqual(["Fix login", "Ship it"]);
+    // The sub-task row shows its parent's title beneath it, the way the mention row shows the email.
+    expect(within(list).getAllByRole("option")[0]!.textContent).toContain("Launch week");
+
+    // Filtered as you type, picked with Enter.
+    fireEvent.change(box, { target: { value: "Blocked by !!ship", selectionStart: 17 } });
+    expect(labels(within(screen.getByRole("listbox")).getAllByRole("option"))).toEqual(["Ship it"]);
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(box.value).toBe("Blocked by !!Ship it ");
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    await waitFor(() => expect(post).toHaveBeenCalledWith(TASK, "Blocked by !![task:20]"));
+  });
+
+  it("keeps the mention picker working alongside the reference picker in one comment", async () => {
+    const post = vi.spyOn(endpoints, "postComment").mockResolvedValue({ comment: comment(9), commentCount: 1, threadCommentCount: 1 });
+    await show();
+    const box = screen.getByRole("textbox", { name: "Add a comment" }) as HTMLTextAreaElement;
+
+    fireEvent.change(box, { target: { value: "@", selectionStart: 1 } });
+    expect(screen.getByRole("listbox", { name: "Mention someone" }).textContent).toContain("Sam Lee");
+    fireEvent.keyDown(box, { key: "ArrowDown" }); // past Ana, the first row
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(box.value).toBe("@Sam Lee ");
+
+    // A "!!" typed on after a picked mention opens the reference picker, not the mention one.
+    fireEvent.change(box, { target: { value: "@Sam Lee, see !!", selectionStart: 16 } });
+    const list = screen.getByRole("listbox", { name: "Link a task" });
+    // The arrows move through it too: down to "Ship it", Enter picks.
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    expect(within(list).getAllByRole("option")[1]!.getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(box.value).toBe("@Sam Lee, see !!Ship it ");
+
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    await waitFor(() => expect(post).toHaveBeenCalledWith(TASK, "@[user:2], see !![task:20]"));
   });
 
   it("closes the picker with Escape without clearing the text", async () => {
