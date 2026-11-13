@@ -2834,6 +2834,98 @@ users' tasks changed only after the user approves a summary of the change.
 
 ---
 
+### Phase 6.17: Task comments and mentions (between Phases 6.16 and 7)
+
+Tasks have a description and an activity log, but no way to talk about the work. This phase adds
+comments to tasks and sub-tasks, lets a comment @mention people so they are told through the bell
+and by email, and marks cards whose comments you haven't read with a small red dot.
+
+- [ ] Comments section: a **Comments** section in the task sheet (`TaskSheet.tsx`), directly above
+      the **Activity** section (Phase 6.15), open by default. Its header shows the count
+      ("Comments · 4"); comments are listed oldest first, each with the author's avatar and name,
+      the text, and a relative time with the exact time on hover. A composer at the bottom of the
+      list posts with the Post button or Cmd/Ctrl+Enter; Escape clears it. Sub-tasks get the same
+      section in their own sheet; their comments stay on the sub-task and don't show in the parent
+- [ ] Comment text: plain text up to 5,000 characters, keeping line breaks, with URLs turned into
+      links; no Markdown or attachments. Long threads show the latest 30 with **Show older**
+- [ ] Mentions: typing `@` in the composer opens a picker of the people who can see the task
+      (project members and the task's effective subscribers; for a backlog task, every active
+      user), filtered as you type and chosen with the arrow keys and Enter or a click. A mention
+      reads as a chip with the person's name, stored as their user id so a later rename shows the
+      new name; a deleted user's mention reads "Former member". People who can't see the task
+      aren't offered, and a My board task, which only its owner sees, offers nobody
+- [ ] Edit and delete: authors can edit their own comments (shown "(edited)" with the edit time on
+      hover) and delete them after a confirm; a project admin or system admin can delete anyone's.
+      A deleted comment leaves "Comment deleted" in its place and keeps no text. Comments aren't
+      undoable and aren't entries in the activity log; the Comments section is their record
+- [ ] Who can comment: anyone who can see the task, viewers and subscribers included, since a
+      comment doesn't change the task. Archived tasks keep their comments, read only, with no
+      composer; restoring the task brings the composer back
+- [ ] Mention notifications: a new `comment_mention` notification ("Sam mentioned you on
+      “Build”", the comment's first line as its detail) to each person mentioned, never to the
+      author, raised when the comment is posted. Editing a comment notifies only people newly
+      mentioned by the edit; deleting it removes nothing already sent. Clicking it in the bell (or
+      the email's link) opens the task sheet scrolled to the comment, briefly highlighted. Settings
+      > Notifications gets a **Mentioned in a comment** row under "Tasks" with In-app and Email
+      switches (Phase 6.13), both on by default and following the Profile master email switch
+- [ ] Unread comments: a comment is unread for you when someone else wrote it after you last
+      opened that task's sheet. Opening the sheet marks all its comments read for you (a per-user,
+      per-task read marker), and a mention notification is marked read with it. Comments written
+      before you could see the task (before you joined the project or were subscribed) count as
+      read, so joining a project doesn't light up every card
+- [ ] Red dot on cards: a card with unread comments shows a small red dot (about 6 px) just before
+      its title, and a sub-task row with unread comments shows one before its own title; a
+      sub-task's unread comments don't put a dot on its parent. It appears wherever task cards and
+      sub-task rows are shown: a project's focus view, the backlog, My board and the pinned dock.
+      The dot has an "Unread comments" label for screen readers and as a tooltip, so it never
+      relies on colour alone
+- [ ] Red accent colours: the dot carries a thin ring in the card's surface colour so it stands
+      off any background. When the colour around it is red — the user's accent colour on My
+      board (Phase 6.9) or the project's colour elsewhere, when its hue is within about 25° of red
+      (the palette's red `#ef4444`, rose `#f43f5e` and pink `#ec4899`) — the dot swaps to the
+      theme's ink (white in the dark theme, near-black in the light one) with a red ring instead,
+      so it is never lost against a red header band, glow or focus ring
+- [ ] Comment from the card: a **Comment…** entry in the task card's "..." menu (`TaskRow.tsx`)
+      opens the task sheet with the composer focused; the sheet always has the composer, so the
+      context-menu rule holds
+- [ ] Endpoints: `GET /api/tasks/:id/comments` (paged, `?before=`), `POST /api/tasks/:id/comments`
+      (`body`, mentions parsed server-side from the stored tokens), `PATCH` and `DELETE
+      /api/comments/:id`, and `POST /api/tasks/:id/comments/read`; access checks match reading the
+      task. Task DTOs gain `commentCount` and `hasUnreadComments` for the current user. Stored in
+      new `task_comments` (author, body, edited and deleted times), `comment_mentions` and
+      `task_comment_reads` tables in one new migration
+- [ ] MCP: `list_task_comments` and `add_task_comment` tools (mentions by `userId`, limited to
+      people who can see the task), so a key can read and post comments as its user; comments
+      posted through MCP carry the "via *key name*" badge. No edit or delete tools, matching the
+      no-deletes rule of Phase 6.16
+- [ ] Tests: posting, listing, paging and the oldest-first order; length limit and URL linking;
+      the mention picker offers exactly the people who can see the task (members, subscribers,
+      everyone for the backlog, nobody on My board); a mention notifies only the mentioned, never
+      the author, honours the In-app and Email switches and the master switch, and an edit
+      notifies only new mentions; edit and delete permissions for the author and admins, and the
+      deleted placeholder; archived tasks are read only; read markers, unread state per user,
+      older comments counting as read for new members, and opening the sheet clearing it; the dot
+      renders in every card view and on sub-task rows, not on parents, with its label; the
+      red-accent swap for red, rose and pink accents and project colours in both themes; the
+      **Comment…** menu entry focuses the composer; the MCP tools and their access checks
+
+**Decisions (2026-11-13).** Asked for by the user: comments with @mentions on tasks, notified in
+the bell and by email, listed just above the activity log, and a red unread dot before a card's
+title that stays visible with a red accent colour. Assumed on the user's behalf, to correct if
+wrong: only mentions notify (the owner and subscribers aren't told of every comment); viewers and
+subscribers can comment; comments are plain text with mention chips and links, no Markdown;
+sub-tasks have their own comments and dots, not rolled up to the parent; opening the sheet marks
+its comments read; comments from before you could see a task count as read; a red accent turns
+the dot to the theme's ink with a red ring; deleted comments leave a placeholder; comments aren't
+in the activity log and can't be undone; MCP can list and add comments but not edit or delete
+them. This plan has no §14 Decisions section, so the entry is recorded here.
+
+**Deliverable**: People can discuss a task in comments just above its activity log, @mention
+anyone who can see it so they are told in the bell and by email, and spot cards with comments
+they haven't read by a red dot before the title that stays visible even with a red accent.
+
+---
+
 ### Phase 7: Launch Prep
 
 - [ ] E2E tests (Playwright) against the Docker image
