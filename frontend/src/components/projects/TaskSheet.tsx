@@ -18,6 +18,7 @@ import { TagPicker } from "../tags/TagPicker";
 import { formatReminder, fromInputValue, toInputValue } from "../../lib/reminder";
 import { RichTextEditor } from "../shared/RichTextEditor";
 import { useCanvas } from "./canvasContext";
+import { SheetSubtasks } from "./SheetSubtasks";
 import { TaskSubscribers } from "./Subscribers";
 import { DueBadge } from "./TaskBadges";
 import { ReminderChip, LinkedBadge } from "./TaskRow";
@@ -423,6 +424,8 @@ function TaskSheetBody({
             <ErrorText error={setTags.error} />
           </div>
         </fieldset>
+
+        {task.parentId === null && <SheetSubtasks task={task} blocked={!!phase?.isBlocked} />}
 
         {c.canEdit && (
           <section aria-label="Task actions" className="flex flex-wrap items-center gap-2 border-t border-zinc-800 pt-4">
