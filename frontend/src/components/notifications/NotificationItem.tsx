@@ -1,5 +1,5 @@
 import type { NotificationDTO } from "@powerscape/shared";
-import { Bell, CircleCheck, Clock, OctagonAlert, type LucideIcon } from "lucide-react";
+import { AtSign, Bell, CircleCheck, Clock, OctagonAlert, type LucideIcon } from "lucide-react";
 import { notificationTarget, notificationText, relativeTime, type NotificationText } from "../../lib/notifications";
 
 const TONE: Record<NotificationText["tone"], { icon: LucideIcon; className: string }> = {
@@ -20,7 +20,10 @@ export function NotificationItem({
   onActivate: (n: NotificationDTO) => void;
 }) {
   const text = notificationText(notification);
-  const { icon: Icon, className } = TONE[text.tone];
+  const tone = TONE[text.tone];
+  // A comment mention (Phase 6.17) reads as an @ rather than the generic bell.
+  const Icon = notification.type === "comment_mention" ? AtSign : tone.icon;
+  const className = tone.className;
   const unread = notification.readAt === null;
   const linked = notificationTarget(notification) !== null;
   const when = relativeTime(notification.createdAt, now);

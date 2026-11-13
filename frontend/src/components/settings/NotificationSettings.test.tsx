@@ -71,6 +71,7 @@ const ROWS = [
   "Overdue",
   "Assigned to me",
   "Subscribed to a task",
+  "Mentioned in a comment",
   "Project started",
   "Project completed",
   "Project delayed",

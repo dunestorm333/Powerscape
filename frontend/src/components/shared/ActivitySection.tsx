@@ -22,7 +22,7 @@ type Query = ReturnType<typeof useTaskActivity>;
 type TaskLink = (taskId: number, text: string) => ReactNode | null;
 
 /** The person's avatar: their photo, else their initial in their profile colour. */
-function ActorAvatar({ actor }: { actor: ActivityActorDTO }) {
+export function ActorAvatar({ actor }: { actor: ActivityActorDTO }) {
   if (actor.avatarUrl) return <img src={actor.avatarUrl} alt="" className="size-6 shrink-0 rounded-full object-cover" />;
   return (
     <span

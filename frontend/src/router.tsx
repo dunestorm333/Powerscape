@@ -113,10 +113,32 @@ const projectRoute = createRoute({
   component: () => null,
 });
 
+/** A positive integer id from a search param, or undefined. */
+function idParam(value: unknown): number | undefined {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+/**
+ * Optional `comment` (a comment id, Phase 6.17): the open task sheet scrolls to that comment and
+ * briefly highlights it (a mention notification's link).
+ */
+function commentSearch(search: Record<string, unknown>): { comment?: number } {
+  const comment = idParam(search.comment);
+  return comment === undefined ? {} : { comment };
+}
+
+/** Optional `task` (task id) opens that task's sheet, and `comment` scrolls it to a comment. */
+function taskSearch(search: Record<string, unknown>): { task?: number; comment?: number } {
+  const task = idParam(search.task);
+  return { ...(task === undefined ? {} : { task }), ...(task === undefined ? {} : commentSearch(search)) };
+}
+
 /** A task's detail sheet inside the project's panel (§5.5: the URL reflects the focus state). */
 const projectTaskRoute = createRoute({
   getParentRoute: () => roadmapRoute,
   path: "/projects/$projectId/tasks/$taskId",
+  validateSearch: commentSearch,
   component: () => null,
 });
 
@@ -135,20 +157,14 @@ const profileRoute = createRoute({
 const boardRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/board",
-  validateSearch: (search: Record<string, unknown>): { task?: number } => {
-    const task = Number(search.task);
-    return { ...(Number.isInteger(task) && task > 0 ? { task } : {}) };
-  },
+  validateSearch: taskSearch,
 });
 
 /** The shared backlog: the same optional `task` search param as the board. */
 const backlogRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/backlog",
-  validateSearch: (search: Record<string, unknown>): { task?: number } => {
-    const task = Number(search.task);
-    return { ...(Number.isInteger(task) && task > 0 ? { task } : {}) };
-  },
+  validateSearch: taskSearch,
 });
 
 const teamRoute = createRoute({

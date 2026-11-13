@@ -23,6 +23,7 @@ import { DueBadge } from "../projects/TaskBadges";
 import { SearchHud } from "../search/SearchHud";
 import { RoadmapPage } from "../timeline/RoadmapPage";
 import { Toaster } from "../shared/ui";
+import { UnreadDot } from "../projects/UnreadDot";
 import { useUiStore } from "../../stores/uiStore";
 import { KeyboardShortcuts } from "./KeyboardShortcuts";
 
@@ -299,7 +300,11 @@ function PinnedList({ collapsed }: { collapsed: boolean }) {
           {pinned.map((t) => (
             <li key={t.id}>
               <PinnedLink task={t}>
-                <span className="block truncate text-sm text-zinc-100">{t.title}</span>
+                <span className="flex items-center gap-1.5">
+                  {/* Unread comments (Phase 6.17). The group glows red, so the dot wears the theme's ink with a red ring. */}
+                  {t.hasUnreadComments && <UnreadDot tone="ink" />}
+                  <span className="block min-w-0 truncate text-sm text-zinc-100">{t.title}</span>
+                </span>
                 <span className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-500">
                   <span className="min-w-0 truncate">{t.isBacklog ? "Shared Backlog" : t.isPersonal ? "My board" : t.projectName}</span>
                   <DueBadge task={t} />
@@ -360,7 +365,10 @@ function PinnedPin({ pinned }: { pinned: PinnedTaskDTO[] }) {
             {pinned.map((t) => (
               <li key={t.id}>
                 <PinnedLink task={t}>
-                  <span className="block truncate text-sm text-zinc-100">{t.title}</span>
+                  <span className="flex items-center gap-1.5">
+                    {t.hasUnreadComments && <UnreadDot tone="ink" />}
+                    <span className="block min-w-0 truncate text-sm text-zinc-100">{t.title}</span>
+                  </span>
                   <span className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-500">
                     <span className="min-w-0 truncate">{t.isBacklog ? "Shared Backlog" : t.isPersonal ? "My board" : t.projectName}</span>
                     <DueBadge task={t} />

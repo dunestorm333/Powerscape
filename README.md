@@ -134,10 +134,11 @@ Read tools (lists are paged with `limit`/`offset`, or a cursor where the app pag
 | `list_notifications` | Your notifications |
 | `list_archived` | The Archived page's projects and tasks |
 | `get_task_activity`, `get_project_activity` | Activity logs with undone state and source, Include tasks and a since/until range |
+| `list_task_comments` | A task's or sub-task's comments, latest page first (oldest first within it), with mentions and the "via" key |
 
 Write tools (not offered to a read-only key). Each runs the same service as the app, so validation,
 undo, auto-shift, notifications and emails behave as they do there, and every change can be undone
-from the app with the usual Undo:
+from the app with the usual Undo (comments aside, which, as in the app, aren't undoable):
 
 | Tool | Does |
 | --- | --- |
@@ -155,6 +156,7 @@ from the app with the usual Undo:
 | `set_task_subscriber`, `remove_task_subscriber` | Task subscriber overrides |
 | `archive_task`, `restore_task` | Archive a top-level task with its sub-tasks, and restore it |
 | `mark_notifications_read` | Mark your notifications read or unread |
+| `add_task_comment` | Comment on a task or sub-task, mentioning people by user id (they must be able to see the task); needs no approval, since a comment changes no task, and can't be edited or deleted here |
 
 Nothing deletes: there is no tool to delete a task, sub-task, phase or project, no Eliminate and no
 undo. On top of the app's own permissions, MCP adds these rules:

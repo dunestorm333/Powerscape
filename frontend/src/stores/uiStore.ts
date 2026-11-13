@@ -62,6 +62,12 @@ interface UiState {
    */
   toastHost: HTMLElement | null;
   setToastHost: (host: HTMLElement | null) => void;
+  /**
+   * A task whose sheet should open with its comment composer focused (the card menu's Comment…,
+   * Phase 6.17); the sheet's Comments section takes it and clears it.
+   */
+  composeTaskId: number | null;
+  setComposeTaskId: (taskId: number | null) => void;
   /** A phase to bring into view once its project's panel shows its phases (e.g. from a notification). */
   phaseToFocus: number | null;
   setPhaseToFocus: (phaseId: number | null) => void;
@@ -131,6 +137,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
   toastHost: null,
   setToastHost: (toastHost) => set({ toastHost }),
+  composeTaskId: null,
+  setComposeTaskId: (composeTaskId) => set({ composeTaskId }),
   phaseToFocus: null,
   setPhaseToFocus: (phaseToFocus) => set({ phaseToFocus }),
   expandedProjects: new Set(),

@@ -240,7 +240,7 @@ export function BacklogPage() {
     },
     openTask: (target) => {
       // Keep the grid visible: the sheet follows ?task= on this page.
-      void navigate({ to: "/backlog", search: (prev) => ({ ...prev, task: target.id }) });
+      void navigate({ to: "/backlog", search: (prev) => ({ ...prev, task: target.id, comment: undefined }) });
     },
     deleteTask: (target, opts) => {
       if (!opts?.confirmed && !window.confirm(`Delete “${target.title}”? You can undo this afterwards.`)) return;
@@ -376,7 +376,7 @@ export function BacklogPage() {
                 }}
                 task={selected}
                 projectOwnerId={me.id}
-                onClose={() => void navigate({ to: "/backlog", search: (prev) => ({ ...prev, task: undefined }) })}
+                onClose={() => void navigate({ to: "/backlog", search: (prev) => ({ ...prev, task: undefined, comment: undefined }) })}
                 onSave={(target, changes) => patch(target, changes as Record<string, unknown>, `Saved “${target.title}”`)}
               />
             )}

@@ -1,6 +1,6 @@
 import { useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import type { TaskDTO } from "@powerscape/shared";
-import { Archive, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerDownRight, CornerUpRight, Copy, Ellipsis, Forward, GripVertical, Inbox, KanbanSquare, Link2, Link2Off, Milestone, Pencil, Pin, Trash2, X } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerDownRight, CornerUpRight, Copy, Ellipsis, Forward, GripVertical, Inbox, KanbanSquare, Link2, Link2Off, MessageSquare, Milestone, Pencil, Pin, Trash2, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { isSubtaskDimmed } from "../../lib/kanbanFilters";
 import { contrastText } from "../../lib/color";
@@ -10,6 +10,7 @@ import { insertionIndex, subtaskDropIndex } from "../../lib/phaseCanvas";
 import { resolveTags } from "../../lib/tags";
 import { useMe } from "../../queries/useAuth";
 import { useTags } from "../../queries/useTags";
+import { useUiStore } from "../../stores/uiStore";
 import { Menu, type MenuEntry } from "../shared/Menu";
 import { RichText } from "../shared/RichText";
 import { TagChip } from "../tags/TagChip";
@@ -18,6 +19,7 @@ import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
 import { SubtaskArrow } from "./SubtaskArrow";
 import { AddSubtaskRow } from "./TaskForm";
 import { DueBadge } from "./TaskBadges";
+import { UnreadDot } from "./UnreadDot";
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/);
@@ -41,6 +43,21 @@ function moveEntries(task: TaskDTO, c: CanvasApi): MenuEntry[] {
   const board: MenuEntry = { label: "Move to my board…", icon: <KanbanSquare size={14} />, onSelect: () => c.moveToBoard(task) };
   if (c.backlog) return [board, roadmap];
   return c.personal ? [roadmap] : [board];
+}
+
+/**
+ * The menu's Comment… entry (Phase 6.17): opens the task's sheet with the comment composer focused.
+ * The sheet always has the composer (unless the task is archived), so the sheet keeps parity.
+ */
+function commentEntry(task: TaskDTO, c: CanvasApi): MenuEntry {
+  return {
+    label: "Comment…",
+    icon: <MessageSquare size={14} />,
+    onSelect: () => {
+      useUiStore.getState().setComposeTaskId(task.id);
+      c.openTask(task);
+    },
+  };
 }
 
 /** The link badge of a task whose sub-task list is shared with another task; it names that task and opens it. */
@@ -203,6 +220,7 @@ function TaskSection({
 
   const items: MenuEntry[] = [
     { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
+    commentEntry(task, c),
     ...(c.canEdit
       ? [
           // A completed task can't be pinned.
@@ -314,13 +332,15 @@ function TaskSection({
       >
         <div className="flex items-start gap-2 px-2 pb-1 pt-2">
           {c.canEdit && <GripVertical size={14} className="mt-0.5 -ml-1 shrink-0 text-zinc-600 group-hover:text-zinc-400" aria-hidden />}
-          <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-1 items-start gap-1.5">
+            {/* Unread comments (Phase 6.17): a dot just before the title, on the title's first line. */}
+            {task.hasUnreadComments && <UnreadDot surround={c.projectColor} className="mt-[9px]" />}
             <button
               type="button"
               data-task-open
               aria-haspopup="dialog"
               onClick={() => c.openTask(task)}
-              className={`block w-full text-left font-bold leading-snug break-words hover:text-indigo-300 ${done ? "text-zinc-500 line-through" : "text-zinc-100"}`}
+              className={`block min-w-0 flex-1 text-left font-bold leading-snug break-words hover:text-indigo-300 ${done ? "text-zinc-500 line-through" : "text-zinc-100"}`}
             >
               {task.title}
             </button>
@@ -592,6 +612,7 @@ function SubtaskRow({
   const selected = c.selectedTaskId === task.id;
   const items: MenuEntry[] = [
     { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
+    commentEntry(task, c),
     ...(c.canEdit
       ? [
           { heading: "Move" },
@@ -658,6 +679,8 @@ function SubtaskRow({
         showLabel={false}
         onChange={(s) => c.setStatus(task, s)}
       />
+      {/* The sub-task's own unread comments; they don't put a dot on its parent. */}
+      {task.hasUnreadComments && <UnreadDot surround={c.projectColor} />}
       <button
         type="button"
         data-task-open

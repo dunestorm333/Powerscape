@@ -92,6 +92,7 @@ const NOTIFICATION_GROUPS: { heading: string; rows: NotificationRow[] }[] = [
       },
       { key: "assigned", label: "Assigned to me", hint: "When a task is given to you." },
       { key: "subscribed", label: "Subscribed to a task", hint: "When you're added as a subscriber of a task." },
+      { key: "commentMention", label: "Mentioned in a comment", hint: "When someone @mentions you in a task's comment." },
     ],
   },
   {

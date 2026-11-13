@@ -20,6 +20,7 @@ import { RichTextEditor } from "../shared/RichTextEditor";
 import { useCanvas } from "./canvasContext";
 import { SheetSubtasks } from "./SheetSubtasks";
 import { TaskSubscribers } from "./Subscribers";
+import { TaskComments } from "./TaskComments";
 import { DueBadge } from "./TaskBadges";
 import { ReminderChip, LinkedBadge } from "./TaskRow";
 import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
@@ -467,6 +468,9 @@ function TaskSheetBody({
           </section>
         )}
 
+        {/* Comments (Phase 6.17), just above the history: open by default, with the composer at the
+            bottom (none while the task is archived). A sub-task's comments are its own. */}
+        <TaskComments taskId={task.id} />
 
         {/* The task's history, below everything else (Phase 6.15). A sub-task named in it opens its sheet. */}
         <TaskActivity

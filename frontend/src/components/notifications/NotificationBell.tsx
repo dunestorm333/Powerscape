@@ -66,12 +66,14 @@ export function NotificationBell() {
     if (!target) return;
     close(false);
     const projectId = String(target.projectId);
+    // A comment mention (Phase 6.17) also carries `comment`: the sheet scrolls to it (notificationPath's links).
+    const comment = target.commentId !== undefined ? { comment: target.commentId } : {};
     if (target.taskId !== undefined && target.backlog) {
-      void navigate({ to: "/backlog", search: { task: target.taskId } });
+      void navigate({ to: "/backlog", search: { task: target.taskId, ...comment } });
     } else if (target.taskId !== undefined && target.personal) {
-      void navigate({ to: "/board", search: { task: target.taskId } });
+      void navigate({ to: "/board", search: { task: target.taskId, ...comment } });
     } else if (target.taskId !== undefined) {
-      void navigate({ to: "/projects/$projectId/tasks/$taskId", params: { projectId, taskId: String(target.taskId) } });
+      void navigate({ to: "/projects/$projectId/tasks/$taskId", params: { projectId, taskId: String(target.taskId) }, search: comment });
     } else {
       if (target.phaseId !== undefined) setPhaseToFocus(target.phaseId);
       void navigate({ to: "/projects/$projectId", params: { projectId } });

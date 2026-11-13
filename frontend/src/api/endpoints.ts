@@ -1,5 +1,9 @@
 import type {
   ActivityPageDTO,
+  CommentReadResultDTO,
+  MentionCandidateListDTO,
+  TaskCommentPageDTO,
+  TaskCommentResultDTO,
   ApiErrorDTO,
   AppConfigDTO,
   ArchiveDTO,
@@ -320,6 +324,21 @@ export const endpoints = {
     const qs = q.toString();
     return api<ActivityPageDTO>(`/api/projects/${projectId}/activity${qs ? `?${qs}` : ""}`);
   },
+
+  // Task comments (Phase 6.17): a page is the latest comments, oldest first; `before` is the last page's nextBefore.
+  taskComments: (taskId: number, params: { before?: number; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (params.before !== undefined) q.set("before", String(params.before));
+    if (params.limit !== undefined) q.set("limit", String(params.limit));
+    const qs = q.toString();
+    return api<TaskCommentPageDTO>(`/api/tasks/${taskId}/comments${qs ? `?${qs}` : ""}`);
+  },
+  postComment: (taskId: number, body: string) =>
+    api<TaskCommentResultDTO>(`/api/tasks/${taskId}/comments`, { method: "POST", body: { body } }),
+  editComment: (id: number, body: string) => api<TaskCommentResultDTO>(`/api/comments/${id}`, { method: "PATCH", body: { body } }),
+  deleteComment: (id: number) => api<TaskCommentResultDTO>(`/api/comments/${id}`, { method: "DELETE" }),
+  mentionCandidates: (taskId: number) => api<MentionCandidateListDTO>(`/api/tasks/${taskId}/comments/mention-candidates`),
+  markCommentsRead: (taskId: number) => api<CommentReadResultDTO>(`/api/tasks/${taskId}/comments/read`, { method: "POST" }),
 
   // Notifications (§6.1 NOTIFICATIONS)
   notifications: (params: { unread?: boolean; before?: number; limit?: number } = {}) => {
