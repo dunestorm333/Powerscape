@@ -279,6 +279,15 @@ function TaskSection({
     if (window.getSelection()?.isCollapsed === false) return;
     setFlipped((f) => !f);
   };
+  // The card's own expand button opens or closes just this card: its description and its sub-tasks.
+  // The header's button stays the board-wide control.
+  const hasDescription = task.description.trim() !== "";
+  const cardOpen = (!hasDescription || descriptionOpen) && (subtasks.length === 0 || !folded);
+  const toggleCard = () => {
+    const open = !cardOpen;
+    setFlipped(open !== descriptionsOpen);
+    if (subtasks.length > 0 && folded === open) c.toggleSubtasks(task.id);
+  };
 
   return (
     <div
@@ -320,13 +329,13 @@ function TaskSection({
           {(task.description.trim() || subtasks.length > 0) && (
           <button
             type="button"
-            aria-expanded={descriptionsOpen}
-            aria-label={`${descriptionsOpen ? "Collapse" : "Expand"} tasks on the board`}
-            title={descriptionsOpen ? "Collapse all tasks" : "Expand all tasks"}
-            onClick={() => c.toggleDescriptions()}
+            aria-expanded={cardOpen}
+            aria-label={`${cardOpen ? "Collapse" : "Expand"} ${task.title}`}
+            title={cardOpen ? "Collapse task" : "Expand task"}
+            onClick={toggleCard}
             className="shrink-0 rounded p-0.5 text-zinc-400 hover:bg-zinc-700 hover:text-zinc-100"
           >
-            {descriptionsOpen ? <ChevronsDownUp size={16} aria-hidden /> : <ChevronsUpDown size={16} aria-hidden />}
+            {cardOpen ? <ChevronsDownUp size={16} aria-hidden /> : <ChevronsUpDown size={16} aria-hidden />}
           </button>
         )}
         {c.canEdit && task.status !== "done" && (
