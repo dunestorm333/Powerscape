@@ -2666,6 +2666,34 @@ tasks can be archived through MCP, never deleted.
       subscriber overrides; archive and restore tasks and projects; mark notifications read.
       Moves that can auto-shift other projects or phases come as a preview tool and an apply
       tool, and the apply is refused while the preview's conflicts remain, as in the app
+- [ ] Project and phase dates only for owners and admins: through MCP, only the project's owner,
+      a project admin or a system admin can change a project's or a phase's start or end date.
+      This covers every tool that would change one, directly or through auto-shift: updating
+      dates, moving a project or phase, creating a phase (which sets its dates) and adding a
+      phase or project dependency that would shift dates. An editor can still call the preview
+      tools and sees the same summary, but the apply is refused with a message naming who can
+      make the change. Everything else an editor can do stays available, and in the app editors
+      keep date edits as before (§4.1); this is a limit on MCP only. Task reminders are not
+      project or phase dates: a user can set, change and clear the reminder on tasks they own
+      (including on My board) without this rule or the approval below, and reminders moved by a
+      permitted date change shift as in the app
+- [ ] Other users' tasks need a separate approval: a write tool call that would change any task
+      or sub-task owned by another user (any field, its tags, links, nesting, subscriber
+      overrides, archiving or restoring it, or reassigning its owner) is never applied on the
+      first call. It changes nothing and returns a summary instead: the affected tasks grouped by
+      owner (a count plus the first few titles per owner, so a bulk change reads as one summary,
+      not one approval per task), what would change, and a `confirmation` token. The agent must
+      show the summary to the user and wait for their reply; only a second call carrying the token
+      applies the change. Every write tool's description says this, and that an approval given up
+      front ("change Sam's tasks, no need to ask") does not count: the user approves the summary
+      as a second step, never in the same prompt that asked for the change. The token is
+      single-use, belongs to the key, expires after 10 minutes, and is tied to the exact change
+      and set of tasks; if the call or the tasks' owners differ when it's used, it's refused and
+      a fresh summary returned. Tasks the key's user owns and unowned tasks need no approval.
+      Moves that only shift another user's task as a side effect (auto-shifting a phase or
+      project) are not covered; the preview tool lists those tasks and their owners so the agent
+      can mention them. This guards against accidents, not abuse: the server can't see the user's
+      replies, so the user's access (above) stays the real limit
 - [ ] Attributed and auditable: every change is recorded in the audit log as the key's user, with
       the key stored on the rows (a new nullable `audit_log.api_key_id`), and shows in the
       activity logs (Phase 6.15) as "via *key name*" (e.g. "Sam moved it to Review via
@@ -2684,7 +2712,14 @@ tasks can be archived through MCP, never deleted.
       through MCP; move apply refused while conflicts remain; audit entries record the key and
       the activity logs show "via *key name*", also after the key is revoked; the activity tools
       return the app's entries (undone state, paging, Include tasks, date range) and refuse a
-      task or project the user can't read; the Profile section creates, copies and revokes keys
+      task or project the user can't read; a write to another user's task or sub-task returns
+      a summary grouped by owner and changes nothing; the token applies it once, and is refused
+      when reused, expired, from another key, or used for a different change or after an owner
+      changed; own and unowned tasks need no approval; an editor's project or phase date change,
+      move, phase creation or date-shifting dependency refused (previews allowed) and the owner's,
+      project admin's and system admin's accepted, while the same editor sets and clears
+      reminders on their own tasks; move previews list other users' shifted tasks; the Profile
+      section creates, copies and revokes keys
 
 **Decisions (2026-11-12).** Taken on the user's behalf, to correct if wrong: keys belong to one
 user and carry their permissions, with an optional read-only switch rather than finer scopes;
@@ -2694,13 +2729,21 @@ while other project-admin actions (project dependencies, subscribers, restoring 
 available because they are part of working with projects; the server is built into the backend
 over Streamable HTTP rather than shipped as a separate local stdio process; keys default to a
 90-day expiry. This plan has no §14 Decisions section, so the entry is recorded here.
+*(2026-11-13: changes to another user's tasks need the user's approval as a separate second step:
+the first call returns a summary grouped by owner and a confirmation token, and only a second call
+with the token applies it. Enforced by the token and the tool descriptions rather than MCP
+elicitation, which the stateless transport doesn't support.)*
+*(2026-11-13: through MCP, project and phase start and end dates can only be changed by the
+project owner, a project admin or a system admin; editors keep date edits in the app. Users can
+change reminders on their own tasks.)*
 *(2026-11-13: moved after the activity logs, now Phase 6.15, so MCP can read them and its changes
 appear in them as "via *key name*".)*
 
 **Deliverable**: A user can create a personal API key on their Profile page and connect an MCP
 client to Powerscape, which can then read everything they can see, including task and project
-activity logs, and make the same changes they could in the app, archiving instead of deleting and
-with no admin actions.
+activity logs, and make the same changes they could in the app, archiving instead of deleting,
+with no admin actions, project and phase dates changed only by owners and admins, and other
+users' tasks changed only after the user approves a summary of the change.
 
 ---
 
