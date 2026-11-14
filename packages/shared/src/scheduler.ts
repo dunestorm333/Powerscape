@@ -101,6 +101,10 @@ export function autoShift(
     for (const d of incoming.get(id) ?? []) {
       const pred = dates.get(d.sourceProjectId);
       if (!pred) throw new Error(`Unknown project ${d.sourceProjectId} in dependencies`);
+      // FS is met by any start after the predecessor's end (plus lag), weekends included: a
+      // Saturday event after a Friday finish is not a violation. Only a violated link pushes,
+      // and then to the next working day.
+      if (d.type === "FS" && p.startDate > cal.addWorkingDays(pred.end, d.lagDays)) continue;
       const required =
         d.type === "FS"
           ? cal.addWorkingDays(pred.end, 1 + d.lagDays)

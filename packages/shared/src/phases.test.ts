@@ -224,7 +224,7 @@ describe("earliestPhaseStart", () => {
     { id: 4, startDate: "2026-01-21", endDate: "2026-01-22" },
   ];
 
-  it("is the next working day after the latest predecessor end", () => {
+  it("is the day after the latest predecessor end", () => {
     const deps = [
       { sourcePhaseId: 1, targetPhaseId: 3 },
       { sourcePhaseId: 2, targetPhaseId: 3 },
@@ -234,6 +234,11 @@ describe("earliestPhaseStart", () => {
 
   it("is null without predecessors", () => {
     expect(earliestPhaseStart(1, phases, [{ sourcePhaseId: 3, targetPhaseId: 4 }], cal)).toBeNull();
+  });
+
+  it("allows a weekend start right after a Friday finish", () => {
+    const fri = [{ id: 5, startDate: "2026-01-05", endDate: "2026-01-09" }, { id: 6, startDate: "2026-01-10", endDate: "2026-01-10" }];
+    expect(earliestPhaseStart(6, fri, [{ sourcePhaseId: 5, targetPhaseId: 6 }], cal)).toBe("2026-01-10");
   });
 });
 
@@ -264,6 +269,17 @@ describe("shiftDependentPhases", () => {
       [30, "2026-01-21T09:00"],
       [40, "2026-01-22T10:15"],
     ]);
+  });
+
+  it("leaves a Saturday phase after a Friday one alone when they are linked", () => {
+    const event: SchedulablePhase[] = [
+      { id: 1, startDate: "2026-01-05", endDate: "2026-01-09" },
+      { id: 2, startDate: "2026-01-10", endDate: "2026-01-10" },
+    ];
+    expect(shiftDependentPhases([1], event, [], [{ sourcePhaseId: 1, targetPhaseId: 2 }], cal)).toEqual({
+      phaseChanges: [],
+      reminderChanges: [],
+    });
   });
 
   it("changes nothing when the schedule already holds", () => {

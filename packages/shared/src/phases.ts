@@ -1,4 +1,4 @@
-import { shiftDateTime, type ISODate, type LocalDateTime, type WorkingCalendar } from "./calendar.js";
+import { addDays, shiftDateTime, type ISODate, type LocalDateTime, type WorkingCalendar } from "./calendar.js";
 import { autoShift, type ScheduleDependency } from "./scheduler.js";
 
 export type PhaseId = number;
@@ -218,15 +218,16 @@ export function previewPhaseMove(
 }
 
 /**
- * The earliest start a phase's finish -> start predecessors allow: the next working day after
- * the latest predecessor end. Null without predecessors. Like projects, dependents are only ever
- * pushed later; a phase moved by the user may not start before this date.
+ * The earliest start a phase's finish -> start predecessors allow: the day after the latest
+ * predecessor end (a weekend day counts, so a Saturday phase may follow a Friday one). Null
+ * without predecessors. Like projects, dependents are only ever pushed later; a phase moved by
+ * the user may not start before this date.
  */
 export function earliestPhaseStart(
   phaseId: PhaseId,
   phases: readonly SchedulablePhase[],
   dependencies: readonly PhaseDependency[],
-  cal: WorkingCalendar,
+  _cal: WorkingCalendar,
 ): ISODate | null {
   const byId = new Map(phases.map((p) => [p.id, p]));
   let earliest: ISODate | null = null;
@@ -234,7 +235,8 @@ export function earliestPhaseStart(
     if (d.targetPhaseId !== phaseId) continue;
     const pred = byId.get(d.sourcePhaseId);
     if (!pred) continue;
-    const required = cal.addWorkingDays(pred.endDate, 1);
+    // Any day after the predecessor ends, weekends included (as in autoShift).
+    const required = addDays(pred.endDate, 1);
     if (earliest === null || required > earliest) earliest = required;
   }
   return earliest;

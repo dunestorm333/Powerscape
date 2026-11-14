@@ -384,7 +384,8 @@ describe("moving phases through phase dependencies", () => {
     const before = await dates();
     const refused = await post(`/api/phases/${B}/move`, { startDate: "2030-01-11" });
     expect(refused.statusCode).toBe(409);
-    expect(refused.json().details).toMatchObject({ earliestStart: "2030-01-14" });
+    // A ends on Friday 2030-01-11; the Saturday after counts as after it.
+    expect(refused.json().details).toMatchObject({ earliestStart: "2030-01-12" });
     expect((await post(`/api/phases/${B}/move/preview`, { startDate: "2030-01-11" })).statusCode).toBe(409);
     expect(await dates()).toEqual(before);
     // The earliest start itself is fine.

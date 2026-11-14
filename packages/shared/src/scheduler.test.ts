@@ -34,6 +34,16 @@ describe("autoShift", () => {
     });
   });
 
+  it("treats a weekend start after a Friday finish as met", () => {
+    const projects = schedule([1, "2026-01-05", "2026-01-09"], [2, "2026-01-10", "2026-01-10"]);
+    expect(autoShift(1, projects, [dep(1, 2)], cal).changes.size).toBe(0);
+  });
+
+  it("pushes a successor that starts on the predecessor's last day to the next working day", () => {
+    const projects = schedule([1, "2026-01-05", "2026-01-09"], [2, "2026-01-09", "2026-01-09"]);
+    expect(autoShift(1, projects, [dep(1, 2)], cal).changes.get(2)?.newStart).toBe("2026-01-12");
+  });
+
   it("respects every predecessor in a diamond (A→B→C and A→C)", () => {
     const projects = schedule(
       [1, "2026-01-05", "2026-01-09"],

@@ -59,7 +59,7 @@ When a project's dates change:
 
 1. Collect every project downstream of the moved one.
 2. Visit them in **topological order**, so each project is computed only after *all* of its predecessors.
-3. For each, compute the earliest dates that satisfy *every* incoming constraint (FS/SS constrain the start, FF constrains the end). A project is pushed **later only when a constraint is violated** — moving a project earlier never pulls its dependents back.
+3. For each, compute the earliest dates that satisfy *every* incoming constraint (FS/SS constrain the start, FF constrains the end). A project is pushed **later only when a constraint is violated** — moving a project earlier never pulls its dependents back. A finish → start link is met by any start after the predecessor's last day (plus lag), weekends included: a successor on the Saturday after a Friday finish is not pushed, so linking already-ordered projects or phases never moves their dates. A violated link pushes the successor to the next working day.
 4. Report conflicts (a pinned project that would need to move) instead of moving it.
 5. Before committing, show "this will move N projects" for confirmation; then animate the transition (smooth slide, not jump).
 
@@ -1000,6 +1000,8 @@ export function autoShift(
     let earliestStart = p.startDate;
     for (const d of incoming.get(id) ?? []) {
       const pred = dates.get(d.sourceProjectId)!;
+      // FS is already met by any start after pred.end + lag, weekend days included.
+      if (d.type === "FS" && p.startDate > cal.addWorkingDays(pred.end, d.lagDays)) continue;
       const required =
         d.type === "FS" ? cal.addWorkingDays(pred.end, 1 + d.lagDays)
       : d.type === "SS" ? cal.addWorkingDays(pred.start, d.lagDays)
