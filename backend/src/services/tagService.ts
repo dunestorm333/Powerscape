@@ -4,6 +4,7 @@ import { transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, forbidden, notFound } from "../errors.js";
 import { requireProjectRole } from "./accessService.js";
 import { writeAudit, type AuditRow } from "./auditService.js";
+import { announceChange } from "./changeStream.js";
 import type { UserRow } from "./authService.js";
 import { getTaskRow, loadTaskTagIds, taskDTO } from "./phaseService.js";
 
@@ -45,6 +46,7 @@ export async function createTag(db: DB, user: UserRow, input: unknown): Promise<
     await requireFreeName(tx, data.name, null);
     const [row] = await tx<TagRow[]>`
       INSERT INTO tags (name, color, created_by) VALUES (${data.name}, ${data.color}, ${user.id}) RETURNING *`;
+    await announceChange(tx, "tag", user.id);
     return toDTO(row!);
   });
 }
@@ -57,6 +59,7 @@ export async function updateTag(db: DB, user: UserRow, id: number, input: unknow
     if (data.name !== undefined) await requireFreeName(tx, data.name, id);
     const [row] = await tx<TagRow[]>`
       UPDATE tags SET name = ${data.name ?? tag.name}, color = ${data.color ?? tag.color} WHERE id = ${id} RETURNING *`;
+    await announceChange(tx, "tag", user.id);
     return toDTO(row!);
   });
 }
@@ -66,6 +69,7 @@ export async function deleteTag(db: DB, user: UserRow, id: number): Promise<void
   await transaction(db, async (tx) => {
     requireTagOwner(user, await getTagRow(tx, id));
     await tx`DELETE FROM tags WHERE id = ${id}`;
+    await announceChange(tx, "tag", user.id);
   });
 }
 

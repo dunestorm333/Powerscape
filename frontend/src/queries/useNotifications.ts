@@ -2,12 +2,15 @@ import { useEffect } from "react";
 import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import type { NotificationListDTO } from "@powerscape/shared";
 import { endpoints } from "../api/endpoints";
+import { applyChangeKinds, catchUpLive } from "./useLiveSync";
 
 /*
  * The header bell (§2.5): the current user's notifications, newest first, a page at a time.
  * Refetched at once when the server announces a new one (a server-sent-events stream), and, as a
  * fallback if the stream is down, when the window regains focus and every minute; the unread
- * count comes with every page.
+ * count comes with every page. The same stream also carries `changed` events (Phase 6.20): when
+ * anyone — another user, or an MCP client writing through their key — changes data, every other
+ * viewer refetches what that kind of change can have moved, without a page refresh.
  */
 
 export const notificationKeys = {
@@ -30,7 +33,7 @@ export function useNotifications(unreadOnly = false) {
   });
 }
 
-/** Keeps the bell live: refetches the lists whenever the server says a notification arrived. */
+/** Keeps the app live: refetches what the server says has changed — notifications, or any data. */
 export function useNotificationStream() {
   const qc = useQueryClient();
   useEffect(() => {
@@ -38,10 +41,26 @@ export function useNotificationStream() {
     const source = new EventSource("/api/notifications/stream");
     const refresh = () => void qc.invalidateQueries({ queryKey: notificationKeys.all });
     source.addEventListener("notification", refresh);
-    // After a dropped connection comes back, catch up on anything sent meanwhile.
+    source.addEventListener("changed", (event) => {
+      // Payload: { kinds: ["task", ...] } merged server-side. A malformed event is ignored: the
+      // views stay stale only until the next one, the reconnect catch-up or a window focus.
+      try {
+        const data: unknown = JSON.parse((event as MessageEvent<string>).data);
+        const kinds = data !== null && typeof data === "object" && Array.isArray((data as { kinds?: unknown }).kinds)
+          ? ((data as { kinds: unknown[] }).kinds.filter((k): k is string => typeof k === "string"))
+          : [];
+        applyChangeKinds(qc, kinds);
+      } catch {
+        // Ignored, as above.
+      }
+    });
+    // After a dropped connection comes back, catch up on anything sent or missed meanwhile.
     let opened = false;
     source.onopen = () => {
-      if (opened) refresh();
+      if (opened) {
+        refresh();
+        catchUpLive(qc);
+      }
       opened = true;
     };
     return () => source.close();

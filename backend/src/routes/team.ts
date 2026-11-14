@@ -22,6 +22,7 @@ import {
   type UserRow,
 } from "../services/authService.js";
 import { revokeAllApiKeys } from "../services/apiKeyService.js";
+import { announceChange } from "../services/changeStream.js";
 import type { MailService } from "../services/mailService.js";
 import type { ResetMailThrottle } from "../services/resetThrottle.js";
 
@@ -83,6 +84,8 @@ export function teamRoutes(
       const [row] = await tx<UserRow[]>`SELECT * FROM users WHERE id = ${id}`;
       return row!;
     });
+    // Member pickers and the People lists are denormalised everywhere: tell the other admins.
+    await announceChange(db, "team", admin.id);
     return toUserDTO(updated);
   });
 
@@ -115,6 +118,7 @@ export function teamRoutes(
       await tx`DELETE FROM invitations WHERE email = ${data.email} AND accepted_at IS NULL`;
       return createInvitation(tx, data.email, data.systemRole, admin.id);
     });
+    await announceChange(db, "team", admin.id);
     // The mail goes after the commit, never inside the transaction: a mail server that is down
     // must not roll back an invitation, and a slow one must not hold the database open.
     const outcome = await mail.sendInvitation({
@@ -145,6 +149,7 @@ export function teamRoutes(
       await tx`UPDATE invitations SET token_hash = ${hashToken(token)} WHERE id = ${id}`;
       return row;
     });
+    await announceChange(db, "team", admin.id);
     const outcome = await mail.sendInvitation({
       to: row.email,
       inviteUrl: `${config.publicUrl}/invite/${token}`,
@@ -156,11 +161,12 @@ export function teamRoutes(
   });
 
   app.delete<{ Params: { id: string } }>("/api/invitations/:id", async (req, reply) => {
-    requireAdmin(req);
+    const admin = requireAdmin(req);
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) throw notFound("Invitation not found");
     const result = await db`DELETE FROM invitations WHERE id = ${id} AND accepted_at IS NULL`;
     if (result.count === 0) throw notFound("Invitation not found");
+    await announceChange(db, "team", admin.id);
     reply.code(204);
   });
 

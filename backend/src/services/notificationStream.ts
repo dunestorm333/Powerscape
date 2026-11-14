@@ -1,19 +1,25 @@
 import type { FastifyInstance } from "fastify";
 import type { Sql } from "../db/postgres.js";
 import { requireUser } from "../middleware/auth.js";
+import { CHANGE_CHANNEL, type ChangeKind } from "./changeStream.js";
 import { NOTIFICATION_CHANNEL } from "./notificationService.js";
 
 /**
- * Live notifications: the header bell holds a server-sent-events connection open, and is told
- * when a notification was written for its user. `notify` announces on a Postgres channel (at
- * commit), every instance listens to it and forwards to the connections it holds, so it works
- * with several replicas and never announces a change that rolled back. The stream carries no
- * data beyond "something new"; the client refetches its list.
+ * Live updates: the header bell holds a server-sent-events connection open, and is told two
+ * things. `event: notification` when a notification was written for its user (`notify` announces
+ * on a Postgres channel, payload: the recipient ids). `event: changed` when any data change
+ * commits (`announceChange` announces on a second channel, payload: `[kind, actorUserId]`): every
+ * connection hears it except the actor's, whose tab already refetched what it wrote. Every
+ * instance listens to both channels and forwards to the connections it holds, so it works with
+ * several replicas and never announces a change that rolled back. The stream carries no data
+ * beyond what to refetch; the clients do that.
  */
 
 const HEARTBEAT_MS = 25_000;
+/** How long change announcements keep arriving before they are merged into one event. */
+const CHANGE_MERGE_MS = 100;
 
-type Send = (event: string) => void;
+type Send = (event: string, data: string) => void;
 
 export class NotificationHub {
   private readonly clients = new Map<number, Set<Send>>();
@@ -32,17 +38,28 @@ export class NotificationHub {
   }
 
   publish(userIds: readonly number[]): void {
-    for (const id of userIds) for (const send of this.clients.get(id) ?? []) send("notification");
+    for (const id of userIds) for (const send of this.clients.get(id) ?? []) send("notification", "{}");
+  }
+
+  /** Tells every connection except `except`'s users (the actors, who already refetched). */
+  broadcast(event: string, data: string, except: ReadonlySet<number> = new Set()): void {
+    for (const [id, set] of this.clients) {
+      if (except.has(id)) continue;
+      for (const send of set) send(event, data);
+    }
   }
 
   closeAll(): void {
+    this.clients.clear();
     for (const close of [...this.closers]) close();
+    this.closers.clear();
   }
 }
 
 export function notificationStreamRoutes(app: FastifyInstance, { db }: { db: Sql }): void {
   const hub = new NotificationHub();
-  // Listening is best effort: without it the bell still polls.
+  // Listening is best effort: without it the bell still polls, and live updates fall back to the
+  // refetch on the next reconnect or window focus.
   const listening = db
     .listen(NOTIFICATION_CHANNEL, (payload) => {
       try {
@@ -56,9 +73,49 @@ export function notificationStreamRoutes(app: FastifyInstance, { db }: { db: Sql
       app.log.error({ err }, "Can't listen for notifications; the bell falls back to polling");
       return null;
     });
+
+  // Changes are merged: one batch can audit dozens of rows, and a burst of announcements becomes
+  // one `changed` event carrying every kind seen in the window.
+  const kinds = new Set<ChangeKind | string>();
+  const actors = new Set<number>();
+  let merge: ReturnType<typeof setTimeout> | undefined;
+  const changeListening = db
+    .listen(CHANGE_CHANNEL, (payload) => {
+      let kind: string;
+      let actor: number;
+      try {
+        const announcement: unknown = JSON.parse(payload);
+        if (!Array.isArray(announcement)) return;
+        const [k, a] = announcement as [unknown, unknown];
+        if (typeof k !== "string" || typeof a !== "number") return;
+        kind = k;
+        actor = a;
+      } catch {
+        return; // A malformed announcement is ignored.
+      }
+      kinds.add(kind);
+      actors.add(actor);
+      if (merge) return;
+      merge = setTimeout(() => {
+        merge = undefined;
+        const data = JSON.stringify({ kinds: [...kinds] });
+        const except = new Set(actors);
+        kinds.clear();
+        actors.clear();
+        hub.broadcast("changed", data, except);
+      }, CHANGE_MERGE_MS);
+      merge.unref();
+    })
+    .catch((err: unknown) => {
+      app.log.error({ err }, "Can't listen for changes; other viewers won't see them live");
+      return null;
+    });
+
   app.stopOnClose.push(async () => {
+    if (merge) clearTimeout(merge);
     hub.closeAll();
     await (await listening)?.unlisten();
+    await (await changeListening)?.unlisten();
   });
 
   app.get("/api/notifications/stream", (req, reply) => {
@@ -76,7 +133,7 @@ export function notificationStreamRoutes(app: FastifyInstance, { db }: { db: Sql
     heartbeat.unref();
     const remove = hub.add(
       user.id,
-      (event) => res.write(`event: ${event}\ndata: {}\n\n`),
+      (event, data) => res.write(`event: ${event}\ndata: ${data}\n\n`),
       () => res.end(),
     );
     res.on("close", () => {

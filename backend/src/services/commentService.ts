@@ -25,6 +25,7 @@ import { nowISO, single, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, forbidden, HttpError, notFound } from "../errors.js";
 import { projectRoleFor } from "./accessService.js";
 import type { UserRow } from "./authService.js";
+import { announceChange } from "./changeStream.js";
 import { loadCommentSummaries } from "./commentSummary.js";
 import { notify } from "./notificationService.js";
 import { getTaskRow, type TaskRow } from "./phaseService.js";
@@ -425,6 +426,7 @@ export async function addComment(db: DB, user: UserRow, taskId: number, input: u
       VALUES (${taskId}, ${user.id}, ${stored}, ${currentApiKeyId()}, ${now}) RETURNING id`;
     const mentioned = await setMentions(tx, row!.id, kept.mentioned);
     await notifyMentioned(tx, user, access.task, row!.id, stored, mentioned);
+    await announceChange(tx, "comment", user.id);
     return result(tx, user, access, row!.id);
   });
 }
@@ -462,6 +464,7 @@ export async function editComment(db: DB, user: UserRow, commentId: number, inpu
     }
     const added = await setMentions(tx, commentId, kept.mentioned);
     await notifyMentioned(tx, user, access.task, commentId, stored, added);
+    await announceChange(tx, "comment", user.id);
     return result(tx, user, access, commentId);
   });
 }
@@ -480,6 +483,7 @@ export async function deleteComment(db: DB, user: UserRow, commentId: number): P
     if (row.deleted_at === null) {
       await tx`UPDATE task_comments SET body = '', deleted_at = ${nowISO()} WHERE id = ${commentId}`;
       await tx`DELETE FROM comment_mentions WHERE comment_id = ${commentId}`;
+      await announceChange(tx, "comment", user.id);
     }
     return result(tx, user, access, commentId);
   });

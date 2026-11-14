@@ -3092,6 +3092,46 @@ project on weekdays, with one switch.
 
 ---
 
+### Phase 6.20: Live updates for every viewer (short, between Phases 6.19 and 7)
+
+A change visible to several people — in the app, or made through MCP by a personal API key — only
+reached other viewers on refresh or window focus. Views now update themselves: every committed
+change announces *what kind* of data it touched on a Postgres channel, the SSE stream carries
+that to every open connection, and each viewer refetches just the queries that kind can move.
+The announcement never carries data, and the actor's own connections are skipped: their tab has
+already refetched what it wrote (other tabs of the same account share that skip; the next focus
+or reconnect catches them up).
+
+- [x] Announce: `announceChange(db, kind, actorUserId)` (`services/changeStream.ts`) notifies on a
+       second channel (`powerscape_changes`, payload `[kind, actor]`) from inside the writing
+       transaction, so Postgres delivers it only if that transaction commits — a rollback or a
+       schedule dry-run announces nothing
+- [x] Coverage: `writeAudit` announces every audited change, which is every REST and MCP entity
+       write (tasks, phases, projects, dependencies, subscribers, members, task tags, attachments,
+       undos and approved MCP writes alike); comments, tag CRUD, team changes (a user's role or
+       status, invitations) and the workspace settings — un-audited paths — announce at their own
+       service or route
+- [x] Stream: the existing `/api/notifications/stream` connection now also carries `event: changed`
+       with `{kinds: [...]}`; the hub merges announcements for 100ms, so one undo batch of dozens
+       of audit rows is one event, and every replica listening to the channel serves the
+       connections it holds (Phase 6.5's multi-instance rule unchanged)
+- [x] Client: `applyChangeKinds` (`queries/useLiveSync.ts`) maps each kind to the query families
+       the local mutations' `onSettled` handlers invalidate — boards, backlog, My board, Pinned,
+       the roadmap, search and the team overview for any entity change, plus comments, tags,
+       member/subscriber pickers, the user lists, and the activity feeds with every event. An
+       unrecognised kind (a newer server) and a reconnect both refetch everything live (`catchUpLive`)
+- [x] Long member names and emails no longer break Settings > People: each row's name and email
+       truncate with a hover title and the action cluster stays on one line (invitations and the
+       account card's email too)
+- [x] Tests: hub delivery rules with fake connections (`notificationHub.test.ts`); a real-Postgres
+       stream test that a committed change reaches every viewer but the actor
+       (`notifications.test.ts`); the kind → queries mapping, merging and fallback (`useLiveSync.test.ts`)
+
+**Deliverable**: Two people (or an MCP client and a person) working in the same workspace see each
+other's changes without refreshing, on one stream that costs nothing when nothing changed.
+
+---
+
 ### Phase 7: Launch Prep
 
 - [ ] E2E tests (Playwright) against the Docker image

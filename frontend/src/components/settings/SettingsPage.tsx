@@ -40,9 +40,11 @@ export function SettingsPage() {
         <h2 className="mb-3 font-semibold">Your account</h2>
         <dl className="grid grid-cols-[120px_1fr] gap-y-2">
           <dt className="text-zinc-500">Name</dt>
-          <dd>{me.displayName}</dd>
+          {/* min-w-0 + break-anywhere: a long name or email wraps inside its cell instead of
+              stretching the grid and overflowing the card. */}
+          <dd className="min-w-0 break-anywhere">{me.displayName}</dd>
           <dt className="text-zinc-500">Email</dt>
-          <dd>{me.email}</dd>
+          <dd className="min-w-0 break-anywhere">{me.email}</dd>
           <dt className="text-zinc-500">Role</dt>
           <dd>
             <Badge tone={isAdmin ? "indigo" : "zinc"}>{me.systemRole}</Badge>
@@ -356,12 +358,13 @@ function InvitationsSection() {
           <h3 className="label">Pending</h3>
           <ul className="divide-y divide-zinc-800">
             {invitations.map((inv) => (
-              <li key={inv.id} className="flex items-center justify-between py-2">
-                <span>
-                  {inv.email} <Badge>{inv.systemRole}</Badge>
-                  <span className="ml-2 text-xs text-zinc-500">expires {formatDate(inv.expiresAt.slice(0, 10))}</span>
+              <li key={inv.id} className="flex items-center justify-between gap-2 py-2">
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  <span className="truncate" title={inv.email}>{inv.email}</span>
+                  <span className="shrink-0"><Badge>{inv.systemRole}</Badge></span>
+                  <span className="shrink-0 text-xs text-zinc-500">expires {formatDate(inv.expiresAt.slice(0, 10))}</span>
                 </span>
-                <div className="flex items-center gap-1">
+                <div className="flex shrink-0 items-center gap-1">
                   {mailEnabled && (
                     <Button
                       variant="ghost"
@@ -445,16 +448,19 @@ function UsersSection() {
       <ul className="divide-y divide-zinc-800">
         {users.map((u) => (
           <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-            <div className={u.isActive ? "" : "opacity-50"}>
-              <div className="font-medium">
-                {u.displayName} {!u.isActive && <Badge tone="rose">Deactivated</Badge>}
+            {/* A long name or email truncates (hover for the full value) instead of pushing the
+                actions onto their own left-aligned line, and the action cluster never wraps itself. */}
+            <div className={`min-w-0 flex-1 ${u.isActive ? "" : "opacity-50"}`}>
+              <div className="flex items-center gap-1.5 font-medium">
+                <span className="min-w-0 truncate" title={u.displayName}>{u.displayName}</span>
+                {!u.isActive && <span className="shrink-0"><Badge tone="rose">Deactivated</Badge></span>}
               </div>
-              <div className="text-xs text-zinc-500">{u.email}</div>
+              <div className="truncate text-xs text-zinc-500" title={u.email}>{u.email}</div>
             </div>
             {u.id === me.id ? (
-              <Badge tone="indigo">You</Badge>
+              <span className="shrink-0"><Badge tone="indigo">You</Badge></span>
             ) : (
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2">
                 <Button
                   variant="ghost"
                   disabled={resettingId === u.id}

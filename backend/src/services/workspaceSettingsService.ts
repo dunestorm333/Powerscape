@@ -8,6 +8,7 @@ import {
 import { nowISO, transaction, type DB } from "../db/postgres.js";
 import { badRequest } from "../errors.js";
 import { requireSystemAdmin } from "./accessService.js";
+import { announceChange } from "./changeStream.js";
 import type { UserRow } from "./authService.js";
 
 /** The workspace's settings (Settings > General); the defaults when the row is missing. */
@@ -26,6 +27,8 @@ export async function updateWorkspaceSettings(db: DB, user: UserRow, input: unkn
       await tx`
         INSERT INTO workspace_settings (id, working_weekends, updated_at) VALUES (true, ${data.workingWeekends}, ${nowISO()})
         ON CONFLICT (id) DO UPDATE SET working_weekends = EXCLUDED.working_weekends, updated_at = EXCLUDED.updated_at`;
+      // The calendar shows up in every view's dates, so this change asks everyone to refetch all.
+      await announceChange(tx, "workspace", user.id);
     }
     return getWorkspaceSettings(tx);
   });

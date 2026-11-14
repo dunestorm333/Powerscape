@@ -297,6 +297,25 @@ describe("live stream", () => {
     await other.close();
   });
 
+  // Same: only on a real Postgres. An audited write tells every viewer but the actor what changed.
+  it.skipIf(!realPostgres)("pushes a changed event naming the kinds, to everyone but the actor", async () => {
+    const viewer = await openStream(editor.cookie);
+    expect(await viewer.next()).toContain("retry:");
+    const actor = await openStream(ctx.admin);
+    expect(await actor.next()).toContain("retry:");
+    const phaseId = ((await req("GET", `/api/projects/${pid}/phases`)).json() as PhaseListDTO).phases[0]!.id;
+    const created = await req("POST", `/api/projects/${pid}/tasks`, ctx.admin, { phaseId, title: "Live" });
+    expect(created.statusCode).toBe(201);
+    const event = await viewer.next();
+    expect(event).toContain("event: changed");
+    expect(event).toContain('"task"');
+    // The actor's own tab refetched what it wrote; it hears nothing.
+    const quiet = await Promise.race([actor.next(), new Promise((r) => setTimeout(() => r("quiet"), 400))]);
+    expect(quiet).toBe("quiet");
+    await viewer.close();
+    await actor.close();
+  });
+
   it("needs a signed-in user", async () => {
     expect((await ctx.app.inject({ method: "GET", url: "/api/notifications/stream" })).statusCode).toBe(401);
   });

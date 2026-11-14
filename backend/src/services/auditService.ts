@@ -1,5 +1,6 @@
 import type { AuditEntryDTO } from "@powerscape/shared";
 import { json, type DB } from "../db/postgres.js";
+import { announceChange, type ChangeKind } from "./changeStream.js";
 import { currentApiKeyId } from "./requestContext.js";
 
 export type AuditAction =
@@ -81,6 +82,9 @@ export async function writeAudit(
   oldValues: unknown,
   newValues: unknown,
 ): Promise<void> {
+  // Every audited change announces itself (Phase 6.20): the delivered event tells every viewer
+  // but the actor to refetch. A rolled-back transaction's announcement never goes out.
+  await announceChange(db, entityType as ChangeKind, userId);
   const actions = COALESCED[entityType];
   if (actions) {
     const [prev] = await db<Pick<AuditRow, "id" | "action">[]>`

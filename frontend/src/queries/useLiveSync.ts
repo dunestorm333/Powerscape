@@ -1,0 +1,110 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { invalidateActivity } from "./useActivity";
+import { backlogKey } from "./useBacklog";
+import { overviewKeys } from "./useOverview";
+import { personalProjectKey } from "./usePersonalBoard";
+import { phaseKeys } from "./usePhases";
+import { projectKeys } from "./useProjects";
+import { taskSubscriberKeys } from "./useSubscribers";
+import { tagKeys } from "./useTags";
+import { workspaceSettingsKey } from "./useWorkspaceSettings";
+
+/*
+ * Live updates (Phase 6.20): the notifications stream also carries `changed` events naming the
+ * kinds of data a change touched (`useNotificationStream` reads them). This module turns a kind
+ * into the query families to refetch — the same ones the local mutations' `onSettled` handlers
+ * invalidate, so a remote write updates a viewer exactly as a local one updates its actor. A
+ * change never announces data, only what to look at again.
+ */
+
+/** Mirrors `ChangeKind` in `backend/src/services/changeStream.ts`. */
+export type ChangeKind =
+  | "task"
+  | "phase"
+  | "project"
+  | "dependency"
+  | "phase_dependency"
+  | "subscriber"
+  | "task_subscriber"
+  | "project_member"
+  | "task_tags"
+  | "attachment"
+  | "comment"
+  | "tag"
+  | "team"
+  | "workspace"
+  | "unknown";
+
+// Families whose queries live in modules that would cycle back here through useComments; each
+// matches the exported key of its module.
+const tasksKey = ["tasks"] as const; // the Pinned list and link candidates live under it too
+const personalTasksKey = ["personal-tasks"] as const;
+const subscribersKey = ["subscribers"] as const; // phaseKeys.subscribers lives here
+const commentsKey = ["comments"] as const; // commentKeys.all
+const searchKey = ["search"] as const;
+const usersKey = ["users"] as const;
+const invitationsKey = ["invitations"] as const;
+
+/** The views any data change can move: boards, backlogs, the roadmap, My board, search, overview. */
+const EVERYWHERE: readonly (readonly unknown[])[] = [
+  tasksKey,
+  personalTasksKey,
+  personalProjectKey,
+  backlogKey,
+  phaseKeys.all,
+  projectKeys.all,
+  searchKey,
+  overviewKeys.team,
+];
+
+const PICKERS: readonly (readonly unknown[])[] = [usersKey, subscribersKey, taskSubscriberKeys.all];
+
+/** Everything a viewer might be showing: the catch-up set and the fallback for unrecognised kinds. */
+const ALL_LIVE: readonly (readonly unknown[])[] = [
+  ...EVERYWHERE,
+  ...PICKERS,
+  invitationsKey,
+  tagKeys.all,
+  commentsKey,
+  workspaceSettingsKey,
+];
+
+const BY_KIND: Record<ChangeKind, readonly (readonly unknown[])[]> = {
+  task: EVERYWHERE,
+  phase: EVERYWHERE,
+  project: EVERYWHERE,
+  dependency: EVERYWHERE,
+  phase_dependency: EVERYWHERE,
+  task_tags: [...EVERYWHERE, tagKeys.all],
+  attachment: [...EVERYWHERE, commentsKey],
+  comment: [...EVERYWHERE, commentsKey],
+  tag: [...EVERYWHERE, tagKeys.all, commentsKey],
+  subscriber: [...EVERYWHERE, ...PICKERS],
+  task_subscriber: [...EVERYWHERE, ...PICKERS],
+  project_member: [...EVERYWHERE, ...PICKERS],
+  team: [...EVERYWHERE, ...PICKERS, invitationsKey],
+  workspace: ALL_LIVE, // working weekends shifts the dates every view derives from them
+  unknown: ALL_LIVE,
+};
+
+/**
+ * Refetches what the announced kinds can have changed. Every audited change writes the activity
+ * log, and an undo can rewrite it, so the open activity feeds refresh with every event.
+ */
+export function applyChangeKinds(qc: QueryClient, kinds: readonly string[]): void {
+  if (kinds.length === 0) return;
+  void invalidateActivity(qc);
+  const keys = new Set<readonly unknown[]>();
+  for (const kind of kinds) {
+    // A kind from a newer instance than this client: refetch everything rather than show a half-updated view.
+    const mapped: readonly (readonly unknown[])[] = BY_KIND[kind as ChangeKind] ?? ALL_LIVE;
+    for (const key of mapped) keys.add(key);
+  }
+  for (const queryKey of keys) void qc.invalidateQueries({ queryKey });
+}
+
+/** The stream was down: catch up on whatever changed while it was. */
+export function catchUpLive(qc: QueryClient): void {
+  void invalidateActivity(qc);
+  for (const queryKey of ALL_LIVE) void qc.invalidateQueries({ queryKey });
+}
