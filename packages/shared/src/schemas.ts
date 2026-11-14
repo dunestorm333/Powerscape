@@ -187,6 +187,9 @@ export const notificationSettingsPatchSchema = z
   .strict()
   .partial();
 
+/** Settings > General (system admins only). */
+export const workspaceSettingsUpdateSchema = z.object({ workingWeekends: z.boolean() }).partial().strict();
+
 /** Changes the signed-in user makes to their own account. */
 export const profileUpdateSchema = z
   .object({

@@ -1,9 +1,8 @@
-import { defaultCalendar, shiftDateTime, type ProjectChangeDTO } from "@powerscape/shared";
+import { shiftDateTime, type ProjectChangeDTO, type WorkingCalendar } from "@powerscape/shared";
 import { nowISO, type DB } from "../db/postgres.js";
 import { writeAudit } from "./auditService.js";
 import { writePhaseRow, writeTaskRow, type PhaseRow, type TaskRow } from "./phaseService.js";
-
-const cal = defaultCalendar;
+import { loadCalendar } from "./workspaceSettingsService.js";
 
 export interface CarryCount {
   shiftedPhases: number;
@@ -11,21 +10,22 @@ export interface CarryCount {
 }
 
 /** Working days a project move shifts its contents by: the move of its start date. Resizes shift nothing. */
-function shiftDays(c: ProjectChangeDTO): number {
+function shiftDays(c: ProjectChangeDTO, cal: WorkingCalendar): number {
   return cal.workingDaysBetween(c.oldStart, c.newStart);
 }
 
 /** The date part of `value` moved by `days` working days; a timestamp keeps its time of day. */
-function shifted(value: string, days: number): string {
+function shifted(value: string, days: number, cal: WorkingCalendar): string {
   return cal.addWorkingDays(value.slice(0, 10), days) + value.slice(10);
 }
 
 /** What a set of project moves would carry along, without writing anything. */
 export async function countCarried(db: DB, changes: readonly ProjectChangeDTO[]): Promise<CarryCount> {
+  const cal = await loadCalendar(db);
   let shiftedPhases = 0;
   let shiftedTasks = 0;
   for (const c of changes) {
-    if (shiftDays(c) === 0) continue;
+    if (shiftDays(c, cal) === 0) continue;
     const [counts] = await db<{ phases: number; tasks: number }[]>`
       SELECT (SELECT COUNT(*) FROM project_phases WHERE project_id = ${c.projectId}) AS phases,
              (SELECT COUNT(*) FROM tasks WHERE project_id = ${c.projectId} AND status <> 'done' AND reminder_at IS NOT NULL) AS tasks`;
@@ -41,9 +41,10 @@ export async function countCarried(db: DB, changes: readonly ProjectChangeDTO[])
  * everything. Done tasks keep their reminders.
  */
 export async function carryProjectContents(db: DB, userId: number, batchId: string, changes: readonly ProjectChangeDTO[]): Promise<CarryCount> {
+  const cal = await loadCalendar(db);
   const count: CarryCount = { shiftedPhases: 0, shiftedTasks: 0 };
   for (const c of changes) {
-    const days = shiftDays(c);
+    const days = shiftDays(c, cal);
     if (days === 0) continue;
     const now = nowISO();
     const phases = await db<PhaseRow[]>`SELECT * FROM project_phases WHERE project_id = ${c.projectId} ORDER BY id`;
@@ -57,8 +58,8 @@ export async function carryProjectContents(db: DB, userId: number, batchId: stri
     for (const p of phases) {
       const after: PhaseRow = {
         ...p,
-        start_date: shifted(p.start_date, days),
-        end_date: p.end_date === null ? null : shifted(p.end_date, days),
+        start_date: shifted(p.start_date, days, cal),
+        end_date: p.end_date === null ? null : shifted(p.end_date, days, cal),
         updated_at: now,
       };
       await writePhaseRow(db, after);

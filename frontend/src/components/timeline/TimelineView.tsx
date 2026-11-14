@@ -1,7 +1,6 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
 import {
-  addDays,
-  defaultCalendar,
+  moveRange,
   previewMove,
   todayISO,
   type DependencyDTO,
@@ -26,6 +25,7 @@ import { useUsers } from "../../queries/useTeam";
 import { taskMembers } from "../../lib/taskMembers";
 import { useLinkProjects, useProjectOwnerIds, useProjects, useUndo, useUnlinkProjects } from "../../queries/useProjects";
 import { errorMessage } from "../../api/client";
+import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
 import { useUiStore } from "../../stores/uiStore";
 import { useIsMobile } from "../../lib/responsive";
 import { Button, ErrorText, PILL_GROUP, PILL_ITEM } from "../shared/ui";
@@ -208,6 +208,7 @@ function TimelineCanvas({
   const navigate = useNavigate();
   const reduced = useReducedMotion() ?? false;
   const isMobile = useIsMobile();
+  const cal = useWorkingCalendar();
   const { projectId } = useParams({ strict: false }) as { projectId?: string };
   // A focused project overlays the roadmap (§5.5); while it does, the timeline stops animating.
   const defocused = projectId !== undefined;
@@ -281,10 +282,10 @@ function TimelineCanvas({
           p.id,
           p.status === "completed" || p.status === "archived"
             ? NOT_BEHIND
-            : scheduleStatus({ startDate: p.startDate, endDate: p.predictedEndDate }, p.progress, today, defaultCalendar),
+            : scheduleStatus({ startDate: p.startDate, endDate: p.predictedEndDate }, p.progress, today, cal),
         ]),
       ),
-    [projects, today],
+    [projects, today, cal],
   );
 
   const schedule = useMemo(
@@ -319,17 +320,17 @@ function TimelineCanvas({
     let target: { id: number; start: ISODate; end: ISODate } | null = null;
     if (drag && drag.deltaDays !== 0) {
       const p = byId.get(drag.projectId)!;
-      target = { id: p.id, start: addDays(p.startDate, drag.deltaDays), end: addDays(p.predictedEndDate, drag.deltaDays) };
+      target = { id: p.id, ...moveRange(p.startDate, p.predictedEndDate, drag.deltaDays, cal) };
     } else if (move.held) {
       target = { id: move.held.projectId, start: move.held.startDate, end: move.held.predictedEndDate };
     }
     if (!target) return null;
     try {
-      return previewMove(target.id, target.start, target.end, schedule, scheduleDeps, defaultCalendar);
+      return previewMove(target.id, target.start, target.end, schedule, scheduleDeps, cal);
     } catch {
       return null;
     }
-  }, [drag, move.held, byId, schedule, scheduleDeps]);
+  }, [drag, move.held, byId, schedule, scheduleDeps, cal]);
 
   const display = (p: ProjectListItemDTO): DisplayDates => {
     const c = preview?.changes.get(p.id);
@@ -431,8 +432,8 @@ function TimelineCanvas({
 
   // Handlers are created once per project and read the latest state through a ref, so memoised
   // rows don't re-render on every hover or pointer move.
-  const latest = useRef({ drag, scale, move, byId, navigate, locked, isMobile });
-  latest.current = { drag, scale, move, byId, navigate, locked, isMobile };
+  const latest = useRef({ drag, scale, move, byId, navigate, locked, isMobile, cal });
+  latest.current = { drag, scale, move, byId, navigate, locked, isMobile, cal };
 
   const openProject = useCallback((projectId: number) => {
     void latest.current.navigate({ to: "/projects/$projectId", params: { projectId: String(projectId) } });
@@ -473,7 +474,8 @@ function TimelineCanvas({
         justDragged.current = true;
         if (drag.deltaDays !== 0) {
           const p = project();
-          void move.requestMove(p, addDays(p.startDate, drag.deltaDays), addDays(p.predictedEndDate, drag.deltaDays));
+          const { start, end } = moveRange(p.startDate, p.predictedEndDate, drag.deltaDays, latest.current.cal);
+          if (start !== p.startDate) void move.requestMove(p, start, end);
         }
       },
       onPointerCancel: () => setDrag(null),
@@ -491,7 +493,8 @@ function TimelineCanvas({
         if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !latest.current.isMobile && canMoveBar(canEdit(p), locked) && !move.busy) {
           e.preventDefault();
           const step = (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 7 : 1);
-          void move.requestMove(p, addDays(p.startDate, step), addDays(p.predictedEndDate, step));
+          const { start, end } = moveRange(p.startDate, p.predictedEndDate, step, latest.current.cal);
+          void move.requestMove(p, start, end);
         }
       },
       onPointerEnter: () => setHoverId(id),

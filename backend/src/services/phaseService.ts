@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import {
-  defaultCalendar,
   defaultPhaseDates,
   phaseEscalation,
   incompleteUpstream,
@@ -34,8 +33,7 @@ import {
   type PhaseScheduleResult,
 } from "./phaseSchedule.js";
 import { getProjectRow } from "./projectService.js";
-
-const cal = defaultCalendar;
+import { loadCalendar, requireWorkingDates } from "./workspaceSettingsService.js";
 
 export interface PhaseRow {
   id: number;
@@ -250,6 +248,7 @@ export async function loadPhaseList(db: DB, projectId: number, viewerId: number 
     const info = new Map(phaseRows.map((p) => [p.id, { name: p.name, complete: isPhaseComplete(progressByPhase.get(p.id)!) }]));
     // The workspace's calendar date, the same "today" the reminder job's phase_overdue check uses.
     const today = workspaceToday();
+    const cal = await loadCalendar(db);
 
     const phases: PhaseDTO[] = phaseRows.map((p) => {
       const progress = progressByPhase.get(p.id)!;
@@ -329,6 +328,8 @@ export async function createPhase(db: DB, user: UserRow, projectId: number, inpu
       const [lastPhase] = await tx<{ end_date: string | null }[]>`
         SELECT end_date FROM project_phases WHERE project_id = ${projectId} ORDER BY order_index DESC, id DESC LIMIT 1`;
       const last = lastPhase?.end_date ?? null;
+      const cal = await loadCalendar(tx);
+      requireWorkingDates(cal, "Phases", data.startDate, data.endDate);
       const defaults = defaultPhaseDates(last ?? project.start_date, cal);
       startDate = data.startDate ?? (last ? defaults.startDate : project.start_date);
       endDate = data.endDate ?? startDate;

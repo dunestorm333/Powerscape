@@ -43,7 +43,7 @@ Q1 2026           Q2 2026           Q3 2026           Q4 2026
 - **Drag-to-move**: grab a project bar and slide it — dependent projects follow.
 - **Pinned projects**: a project can be pinned (`is_pinned`) so auto-shift never moves it. A pinned project can't be chained to another project at either end, since the link couldn't move its dates; unpin it to add a link. A link that predates the pin stays, and a shift that would violate a pinned project's constraints is reported as a conflict instead.
 - **Zoom levels**: half-year, quarter, month, week.
-- **Dates**: all dates are calendar dates (no time component) stored as ISO `YYYY-MM-DD`. Durations and shifts are counted in working days using a working calendar (Mon–Fri by default, configurable per workspace). Projects and project phases have dates; tasks carry an optional reminder instead (§2.4).
+- **Dates**: all dates are calendar dates (no time component) stored as ISO `YYYY-MM-DD`. Durations and shifts are counted in working days using the workspace's working calendar: Mon–Fri by default, or every day with **Working weekends** on (Settings > General, Phase 6.19). Without working weekends, phases and projects start and end on weekdays. Projects and project phases have dates; tasks carry an optional reminder instead (§2.4).
 
 ### 2.2 Dependencies
 
@@ -1596,7 +1596,8 @@ the project and lets you pin each one's start and end on it.
 - [x] Reminders: a saved change of a phase's dates moves its tasks' reminders by the same number
       of working days as the phase's start moved, keeping their time, as for any phase move. A
       moved reminder never lands on a weekend: a Saturday goes to the Friday before and a Sunday to
-      the Monday after (this applies to every reminder move: phase shifts and project moves)
+      the Monday after (this applies to every reminder move: phase shifts and project moves).
+      With working weekends (Phase 6.19) a weekend is a working day, so a reminder may land on one
 - [x] Tests: the schedule endpoint applies several phases as one step (and its undo), dependents
       pushed with their reminders, pinned phases never pushed, refusal naming the earliest start,
       project end and start effects, no-op edits, body validation, other projects' phases,
@@ -3061,6 +3062,36 @@ other tasks in the project with `!!` the way they mention people with `@`.
 
 ---
 
+### Phase 6.19: Working weekends (short, between Phases 6.18 and 7)
+
+Events such as a party fall on a Saturday, but the calendar treated weekends as days off: a phase
+on a Saturday after a Friday phase counted as breaking their link, and moves skipped weekends. A
+workspace setting now decides whether weekends are working days. With it on, nothing about
+scheduling skips weekends; with it off, phases and projects keep to weekdays.
+
+- [x] Setting: Settings > **General** has a **Working weekends** switch for the whole workspace,
+      off by default. Everyone sees it; only system admins change it (`GET`/`PATCH
+      /api/workspace/settings`, one `workspace_settings` row)
+- [x] On: every day is a working day (`workspaceCalendar(true)`): durations, phase and project
+      moves, auto-shift, the Schedule dialog's Compact and Expand, reminders carried along and
+      default phase dates count every day, and any day can be a start or an end
+- [x] Off: Monday to Friday, as before. A phase or project can't start or end on a weekend: the
+      Schedule calendar greys weekend days out and can't pin them (arrow keys step over them),
+      dragging a project on the roadmap snaps it to weekdays in the direction of the drag
+      keeping its length in working days, a new project's default dates are on weekdays, and the
+      API refuses a new or changed weekend start or end ("can't start or end on a weekend").
+      Dates already on a weekend stay until they are changed
+- [x] Finish → start links are met by any start after the predecessor's last day, weekends
+      included (§2.3), so linking phases that are already in order never moves them
+- [x] Tests: the calendar helpers (`toWorkingRange`, `moveRange`, reminders), the setting's
+      access and default, weekend dates refused without it and allowed with it, and shifts that
+      count every day with it (`workspaceSettings.test.ts`)
+
+**Deliverable**: A workspace can schedule weekend work and events, or keep every phase and
+project on weekdays, with one switch.
+
+---
+
 ### Phase 7: Launch Prep
 
 - [ ] E2E tests (Playwright) against the Docker image
@@ -3145,8 +3176,9 @@ other tasks in the project with `!!` the way they mention people with `@`.
   project manager are decided and built. Still open: whether escalation should also sort phases
   or affect task due status.
 
-- **Working calendar**: is a single workspace-wide calendar enough, or do holidays
-  and per-user availability matter for phase dates and due dates?
+- **Working calendar**: is a single workspace-wide calendar (weekdays, or every day with
+  working weekends) enough, or do holidays and per-user availability matter for phase dates and
+  due dates?
 
 - **Multiple teams / roadmaps**: should one workspace hold several roadmaps (e.g. one per
   team), and how do they relate? The sidebar's lower area is reserved for a switcher. To decide:

@@ -1,4 +1,4 @@
-import { defaultCalendar, type ISODate, type PhaseDTO, type ProjectDTO } from "@powerscape/shared";
+import { type ISODate, type PhaseDTO, type ProjectDTO } from "@powerscape/shared";
 import { CalendarRange, Info, Rows3, StretchHorizontal, TriangleAlert } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
@@ -18,9 +18,8 @@ import {
   type ScheduleSaveInput,
 } from "../../lib/phaseSchedule";
 import { Button, ErrorText, formatDate, Modal } from "../shared/ui";
+import { useWorkingCalendar, useWorkingWeekends } from "../../queries/useWorkspaceSettings";
 import { colorOf, PinModeToggle, ScheduleCalendar } from "./ScheduleCalendar";
-
-const cal = defaultCalendar;
 
 /** What the dialog pins: a phase, or the project's own dates. */
 type Target = number | "project";
@@ -78,6 +77,8 @@ function ScheduleForm({
   onClose: () => void;
   onSave: (change: ScheduleSaveInput) => Promise<ShiftOutcome>;
 }) {
+  const cal = useWorkingCalendar();
+  const workingWeekends = useWorkingWeekends();
   const [draft, setDraft] = useState<ScheduleRow[]>(saved);
   const [projectDraft, setProjectDraft] = useState({ startDate: project.startDate, endDate: project.predictedEndDate });
   const [selectedId, setSelectedId] = useState<Target>(saved.find((r) => r.id === initialPhaseId)?.id ?? saved[0]?.id ?? "project");
@@ -255,7 +256,8 @@ function ScheduleForm({
           )}
           <p className="shrink-0 text-xs text-zinc-500">
             Phases can't be pinned before the project starts ({formatDate(projectDraft.startDate)}). Pinning the project's own
-            start moves its phases by the same working days. Weekends are shaded.
+            start moves its phases by the same working days.
+            {workingWeekends ? " Weekends are working days." : " Weekends are shaded and can't be a start or an end."}
           </p>
         </div>
       </div>

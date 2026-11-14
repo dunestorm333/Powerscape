@@ -1,5 +1,4 @@
 import {
-  defaultCalendar,
   incompleteUpstream,
   shiftDependentPhases,
   type PhaseDTO,
@@ -24,8 +23,7 @@ import {
   type TaskRow,
 } from "./phaseService.js";
 import { getProjectRow } from "./projectService.js";
-
-const cal = defaultCalendar;
+import { loadCalendar } from "./workspaceSettingsService.js";
 
 // ---- Reading the project's phase schedule ----
 
@@ -180,7 +178,7 @@ export async function completePhaseWrite(w: PhaseWrite, options: CompleteOptions
       schedule.phases,
       schedule.tasks,
       schedule.dependencies,
-      cal,
+      await loadCalendar(db),
     );
     await applyPhaseShift(db, w.userId, w.batchId, shift);
     phaseChanges.push(...shift.phaseChanges);

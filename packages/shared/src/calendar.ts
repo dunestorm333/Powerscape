@@ -74,10 +74,12 @@ export function snapToMondayOrFriday(date: ISODate): ISODate {
 
 /**
  * A reminder moved by `days` working days, keeping its time of day. A reminder never lands on a
- * weekend: if the result does, it goes to the nearest Monday or Friday.
+ * day off: if the result does, it goes to the nearest Monday or Friday. With working weekends
+ * every day is a working day, so nothing snaps.
  */
 export function shiftDateTime(value: LocalDateTime, days: number, cal: WorkingCalendar): LocalDateTime {
-  return `${snapToMondayOrFriday(cal.addWorkingDays(datePart(value), days))}${value.slice(10)}`;
+  const moved = cal.addWorkingDays(datePart(value), days);
+  return `${cal.isWorkingDay(moved) ? moved : snapToMondayOrFriday(moved)}${value.slice(10)}`;
 }
 
 export function addDays(date: ISODate, days: number): ISODate {
@@ -138,6 +140,50 @@ export function createWorkingCalendar(options: WorkingCalendarOptions = {}): Wor
 }
 
 export const defaultCalendar = createWorkingCalendar();
+
+/** Every day of the week is a working day (the workspace's "Working weekends" setting). */
+export const sevenDayCalendar = createWorkingCalendar({ workingWeekdays: [0, 1, 2, 3, 4, 5, 6] });
+
+/**
+ * The workspace's calendar: Monday to Friday, or every day with working weekends. With working
+ * weekends, durations and shifts count calendar days and phases and projects may start or end on
+ * any day; without, they start and end on weekdays only.
+ */
+export function workspaceCalendar(workingWeekends: boolean): WorkingCalendar {
+  return workingWeekends ? sevenDayCalendar : defaultCalendar;
+}
+
+/** `date` if it is a working day, else the next working day after it. */
+export function nextWorkingDay(date: ISODate, cal: WorkingCalendar): ISODate {
+  return cal.isWorkingDay(date) ? date : cal.addWorkingDays(date, 1);
+}
+
+/** `date` if it is a working day, else the last working day before it. */
+export function previousWorkingDay(date: ISODate, cal: WorkingCalendar): ISODate {
+  return cal.isWorkingDay(date) ? date : cal.addWorkingDays(date, -1);
+}
+
+/**
+ * A range moved to working days: a start on a day off goes to the next working day and an end on
+ * one to the last working day before it, never before the start.
+ */
+export function toWorkingRange(start: ISODate, end: ISODate, cal: WorkingCalendar): { start: ISODate; end: ISODate } {
+  const s = nextWorkingDay(start, cal);
+  const e = previousWorkingDay(end, cal);
+  return { start: s, end: e < s ? s : e };
+}
+
+/**
+ * A range dragged by `deltaDays` calendar days, kept on working days: a start that lands on a day
+ * off goes on to the next working day in the direction of the drag (a step back from a Monday
+ * lands on the Friday), and the range keeps its length in working days.
+ */
+export function moveRange(start: ISODate, end: ISODate, deltaDays: number, cal: WorkingCalendar): { start: ISODate; end: ISODate } {
+  const length = cal.workingDaysBetween(start, end) + (cal.isWorkingDay(start) ? 1 : 0);
+  const landed = addDays(start, deltaDays);
+  const newStart = deltaDays < 0 ? previousWorkingDay(landed, cal) : nextWorkingDay(landed, cal);
+  return { start: newStart, end: cal.addWorkingDays(newStart, Math.max(length, 1) - 1) };
+}
 
 /**
  * Predicted end date for work starting on `start` that takes `hours`,

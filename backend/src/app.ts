@@ -26,6 +26,7 @@ import { projectRoutes } from "./routes/projects.js";
 import { subscriberRoutes } from "./routes/subscribers.js";
 import { tagRoutes } from "./routes/tags.js";
 import { teamRoutes } from "./routes/team.js";
+import { workspaceRoutes } from "./routes/workspace.js";
 import { createMailService, type MailService } from "./services/mailService.js";
 import { notificationMailSettled, setNotificationMailer } from "./services/notificationService.js";
 import { ResetMailThrottle } from "./services/resetThrottle.js";
@@ -127,6 +128,7 @@ export async function buildApp(
   notificationStreamRoutes(app, { db });
   notificationRoutes(app, { db });
   tagRoutes(app, { db });
+  workspaceRoutes(app, { db });
   personalBoardRoutes(app, { db });
   archiveRoutes(app, { db });
   backlogRoutes(app, { db });

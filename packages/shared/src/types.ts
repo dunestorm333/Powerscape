@@ -346,6 +346,15 @@ export interface ApiErrorDTO {
 /** Which environment an instance runs as (APP_ENV); the UI warns while it isn't production. */
 export type AppEnv = "development" | "staging" | "production";
 
+/** Workspace-wide settings (Settings > General); every user reads them, admins change them. */
+export interface WorkspaceSettingsDTO {
+  /**
+   * Weekends are working days: durations and shifts count every day, and phases and projects may
+   * start and end on a Saturday or Sunday. Off (the default), they start and end on weekdays.
+   */
+  workingWeekends: boolean;
+}
+
 /** GET /api/config: public instance configuration the frontend needs before (and without) signing in. */
 export interface AppConfigDTO {
   env: AppEnv;

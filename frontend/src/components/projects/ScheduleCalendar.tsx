@@ -1,14 +1,14 @@
-import { addDays, defaultCalendar, todayISO, type ISODate } from "@powerscape/shared";
+import { addDays, todayISO, type ISODate } from "@powerscape/shared";
 import { CalendarRange, Flag, Play } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { barSpring } from "../../lib/animations";
+import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
 import { monthGrid, monthLabel, rangeLabel } from "../../lib/dateRange";
 import { calendarMonths, phasesOnDay, pinDay, workingDaysOf, type PinMode, type ScheduleRow } from "../../lib/phaseSchedule";
 import { ESC_LOCAL } from "../shared/Menu";
 import { formatDate, Button } from "../shared/ui";
 
-const cal = defaultCalendar;
 const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 /** One colour per phase, in order, so each can be told apart where phases overlap. */
 const PALETTE = ["#818cf8", "#34d399", "#fbbf24", "#f472b6", "#38bdf8", "#a78bfa", "#fb923c", "#2dd4bf"];
@@ -128,6 +128,7 @@ export function ProjectDatesField({
   alwaysOpen?: boolean;
   calendarClassName?: string;
 }) {
+  const cal = useWorkingCalendar();
   const calendarId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState(false);
@@ -225,17 +226,24 @@ function MonthBlock({
   today: ISODate;
   onPin: (day: ISODate) => void;
 }) {
+  const cal = useWorkingCalendar();
   const [focusDay, setFocusDay] = useState<ISODate | null>(null);
 
   function onKeyDown(e: KeyboardEvent<HTMLButtonElement>, day: ISODate) {
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
     if (step === undefined) return;
     e.preventDefault();
-    const target = addDays(day, step);
-    const el = e.currentTarget.closest("[role=application]")?.querySelector<HTMLElement>(`[data-day="${target}"]`);
-    if (el && !(el as HTMLButtonElement).disabled) {
-      setFocusDay(target);
-      el.focus();
+    const list = e.currentTarget.closest("[role=application]");
+    // Left and right step over a weekend that can't be pinned, to the next day that can.
+    for (let target = addDays(day, step), tries = 0; tries < 3; target = addDays(target, step), tries++) {
+      const el = list?.querySelector<HTMLButtonElement>(`[data-day="${target}"]`);
+      if (!el) return;
+      if (!el.disabled) {
+        setFocusDay(target);
+        el.focus();
+        return;
+      }
+      if (Math.abs(step) !== 1) return;
     }
   }
 
@@ -256,6 +264,7 @@ function MonthBlock({
               const beforeProject = day < projectRange.startDate;
               const outside = beforeProject && !allowBeforeProject;
               const afterEnd = day > projectRange.endDate;
+              // Without working weekends a phase or project can't start or end on one, so it can't be pinned.
               const weekend = !cal.isWorkingDay(day);
               const isStart = selected?.startDate === day;
               const isEnd = selected?.endDate === day;
@@ -264,7 +273,8 @@ function MonthBlock({
               const isProjectEnd = day === projectRange.endDate;
               const inProject = projectSelected && day >= projectRange.startDate && day <= projectRange.endDate;
               const label = [
-                formatDate(day) + (beforeProject ? " (before the project's start)" : afterEnd ? " (after the project's end)" : ""),
+                formatDate(day) +
+                  (weekend ? " (weekend)" : beforeProject ? " (before the project's start)" : afterEnd ? " (after the project's end)" : ""),
                 ...(isProjectStart ? ["project starts"] : []),
                 ...(isProjectEnd ? ["project ends"] : []),
                 ...covering.map((r) => r.name + (r.startDate === day ? " starts" : "") + (r.endDate === day ? " ends" : "")),
@@ -274,7 +284,7 @@ function MonthBlock({
                   key={day}
                   type="button"
                   data-day={day}
-                  disabled={outside}
+                  disabled={outside || weekend}
                   tabIndex={day === (focusDay ?? selected?.startDate ?? projectRange.startDate) ? 0 : -1}
                   aria-label={label}
                   aria-current={day === today ? "date" : undefined}
@@ -284,7 +294,7 @@ function MonthBlock({
                   }}
                   onKeyDown={(e) => onKeyDown(e, day)}
                   className={`relative flex h-12 items-center justify-center rounded-md text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 disabled:cursor-not-allowed ${
-                    outside ? "opacity-25" : "hover:bg-zinc-700/60"
+                    outside ? "opacity-25" : weekend ? "" : "hover:bg-zinc-700/60"
                   } ${weekend ? "bg-zinc-800/40 text-zinc-500" : "text-zinc-200"} ${afterEnd ? "border border-dashed border-amber-400/30" : ""} ${
                     inSelected ? "!bg-indigo-500/20" : inProject ? "bg-emerald-500/10" : ""
                   } ${isProjectStart || isProjectEnd ? "ring-1 ring-inset ring-emerald-400/70" : ""} ${day === today ? "ring-1 ring-inset ring-zinc-400" : ""}`}

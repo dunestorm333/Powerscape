@@ -1,4 +1,4 @@
-import { addDays, todayISO } from "@powerscape/shared";
+import { addDays, todayISO, toWorkingRange } from "@powerscape/shared";
 import { useState, type FormEvent } from "react";
 import { PROJECT_COLORS } from "../../lib/animations";
 import { useMe } from "../../queries/useAuth";
@@ -7,6 +7,7 @@ import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText, Field, Modal } from "../shared/ui";
 import { ProjectDatesField } from "./ScheduleCalendar";
+import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
 
 export function ColorPicker({ value, onChange }: { value: string; onChange: (color: string) => void }) {
   return (
@@ -43,11 +44,14 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
   const create = useCreateProject();
   const toast = useUiStore((s) => s.toast);
   const today = todayISO();
+  const cal = useWorkingCalendar();
+  // Four weeks from today, on working days (weekdays unless weekends are working days).
+  const [defaults] = useState(() => toWorkingRange(today, addDays(today, 27), cal));
   const [form, setForm] = useState({
     name: "",
     description: "",
-    startDate: today,
-    predictedEndDate: addDays(today, 27),
+    startDate: defaults.start,
+    predictedEndDate: defaults.end,
     colorTag: PROJECT_COLORS[Math.floor(Math.random() * PROJECT_COLORS.length)]!,
     ownerId: me.id,
     isPinned: false,

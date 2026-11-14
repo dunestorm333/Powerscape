@@ -23,6 +23,7 @@ import {
   useUsers,
 } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
+import { useUpdateWorkspaceSettings, useWorkspaceSettings } from "../../queries/useWorkspaceSettings";
 import { filterTags } from "../../lib/tags";
 import { useCreateTag, useDeleteTag, useTags, useUpdateTag } from "../../queries/useTags";
 import { SwatchPicker } from "../tags/TagPicker";
@@ -48,11 +49,49 @@ export function SettingsPage() {
           </dd>
         </dl>
       </section>
+      <GeneralSection />
       <NotificationsSection />
       <TagsSection />
       {isAdmin && <InvitationsSection />}
       {isAdmin && <UsersSection />}
     </div>
+  );
+}
+
+/** Settings > General: workspace-wide settings. Everyone sees them; system admins change them. */
+export function GeneralSection() {
+  const me = useMe();
+  const isAdmin = me.systemRole === "admin";
+  const { data: settings } = useWorkspaceSettings();
+  const update = useUpdateWorkspaceSettings();
+  const toast = useUiStore((s) => s.toast);
+  return (
+    <section id="general" className="card scroll-mt-6 space-y-3">
+      <div>
+        <h2 className="font-semibold">General</h2>
+        <p className="text-xs text-zinc-500">For the whole workspace.{isAdmin ? "" : " Only admins can change these."}</p>
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-56 flex-1">
+          <span className="font-medium">Working weekends</span>
+          <span className="block text-xs text-zinc-500">
+            {settings?.workingWeekends
+              ? "Saturdays and Sundays are working days. Phases and projects can start and end on any day, and moving them counts every day."
+              : "Phases and projects start and end on weekdays, and moving them skips weekends."}
+          </span>
+        </div>
+        <Switch
+          label="Working weekends"
+          hideLabel
+          checked={settings?.workingWeekends ?? false}
+          disabled={!isAdmin || settings === undefined || update.isPending}
+          title={isAdmin ? undefined : "Only admins can change this"}
+          onChange={(on) =>
+            update.mutate({ workingWeekends: on }, { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) })
+          }
+        />
+      </div>
+    </section>
   );
 }
 

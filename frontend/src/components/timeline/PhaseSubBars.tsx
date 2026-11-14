@@ -1,4 +1,4 @@
-import { defaultCalendar, isPhaseComplete, type ISODate, type PhaseDTO, type PhaseEscalation } from "@powerscape/shared";
+import { isPhaseComplete, type ISODate, type PhaseDTO, type PhaseEscalation } from "@powerscape/shared";
 
 /** A phase of a roadmap project: always dated. */
 export type DatedPhaseDTO = PhaseDTO & { startDate: ISODate; endDate: ISODate };
@@ -9,6 +9,7 @@ import { fillWidth, progressText, scheduleStatus } from "../../lib/timelineProgr
 import { PHASE_BAR_H, PHASE_BAR_Y, PHASE_ROW_H, phaseGeometry, phaseLineTop, type RowLayout } from "../../lib/timelineRows";
 import { shortDate, type Scale } from "../../lib/timelineScale";
 import { ESCALATION_HINT, ESCALATION_LABEL } from "../projects/PhaseEscalationBadge";
+import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
 
 /** Hatch for blocked phases, defined once in the timeline's <defs>. */
 export const BLOCKED_HATCH_ID = "phase-blocked-hatch";
@@ -91,7 +92,7 @@ function PhaseSubBar({
 }) {
   const geometry = phaseGeometry(scale, phase);
   const complete = phase.progress.total > 0 && isPhaseComplete(phase.progress);
-  const status = scheduleStatus(phase, phase.progress, today, defaultCalendar);
+  const status = scheduleStatus(phase, phase.progress, today, useWorkingCalendar());
   const dates = `${shortDate(phase.startDate)} to ${shortDate(phase.endDate)}`;
   const label = [
     `Phase ${phase.name}`,

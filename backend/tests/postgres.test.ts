@@ -109,6 +109,7 @@ describe("the 1.0 schema", () => {
       "009_api_keys.sql",
       "010_mcp_confirmations.sql",
       "011_task_comments.sql",
+      "012_workspace_settings.sql",
     ]);
   });
 

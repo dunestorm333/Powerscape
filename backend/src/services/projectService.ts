@@ -20,6 +20,7 @@ import { rejectPersonalProject, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { notifyProjectStatusChange } from "./notificationService.js";
+import { loadCalendar, requireWorkingDates } from "./workspaceSettingsService.js";
 
 export interface ProjectRow {
   id: number;
@@ -198,6 +199,7 @@ export async function createProject(db: DB, user: UserRow, input: ProjectCreateI
 
   return transaction(db, async (tx) => {
     await requireActiveUser(tx, ownerId);
+    requireWorkingDates(await loadCalendar(tx), "Projects", data.startDate, data.predictedEndDate);
     const [created] = await tx<{ id: number }[]>`
       INSERT INTO projects (owner_id, name, description, color_tag, status, start_date, predicted_end_date, is_pinned)
       VALUES (${ownerId}, ${data.name}, ${data.description}, ${data.colorTag}, ${data.status}, ${data.startDate},

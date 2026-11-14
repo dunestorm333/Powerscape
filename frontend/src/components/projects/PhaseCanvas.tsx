@@ -1,5 +1,5 @@
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { defaultCalendar, type PhaseDTO, type ProjectDetailDTO, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
+import { type PhaseDTO, type ProjectDetailDTO, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
 import { CalendarRange, ChevronsDownUp, ChevronsUpDown, Ellipsis, Plus } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -63,6 +63,7 @@ import { TaskDock } from "./TaskDock";
 import { TaskSheet } from "./TaskSheet";
 import { centreOf, ChainDrag, ChainLinks, idUnder, type ChainTargeting } from "./chain";
 import type { ReactNode } from "react";
+import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
 
 /**
  * The layout switch's leaving subtree keeps reading the canvas context while it fades out, so it
@@ -211,6 +212,7 @@ export function PhaseCanvas({
   const phaseName = (id: number) => phases.find((p) => p.id === id)?.name ?? "another phase";
   const fail = (err: unknown) => toast({ message: errorMessage(err), tone: "error" });
   const shift = usePhaseShift(project, phases);
+  const cal = useWorkingCalendar();
   const chainSourceId = chain?.sourceId ?? null;
   const linkTargets = useMemo(
     () => (chainSourceId === null ? null : chainTargets(chainSourceId, phases, dependencies)),
@@ -539,7 +541,7 @@ export function PhaseCanvas({
         .request({
           kind: "dependency",
           title: `Make “${phase.name}” depend on “${predecessor.name}”?`,
-          preview: async () => previewDependencyAdd(phase.id, predecessor.id, datedPhases(phases), tasks, dependencies, defaultCalendar),
+          preview: async () => previewDependencyAdd(phase.id, predecessor.id, datedPhases(phases), tasks, dependencies, cal),
           apply: () => addDependency.mutateAsync({ phaseId: phase.id, predecessorId: predecessor.id }),
           onApplied: (result) => writeToast(`${phase.name} now waits for ${predecessor.name}`, result),
         })

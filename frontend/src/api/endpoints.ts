@@ -1,4 +1,5 @@
 import type {
+  WorkspaceSettingsDTO,
   ActivityPageDTO,
   CommentReadResultDTO,
   MentionCandidateListDTO,
@@ -144,6 +145,11 @@ export async function uploadTaskImage(taskId: number, file: File): Promise<Image
 export const endpoints = {
   // Instance configuration (public)
   appConfig: () => api<AppConfigDTO>("/api/config"),
+
+  // Workspace settings (Settings > General)
+  workspaceSettings: () => api<WorkspaceSettingsDTO>("/api/workspace/settings"),
+  updateWorkspaceSettings: (body: Partial<WorkspaceSettingsDTO>) =>
+    api<WorkspaceSettingsDTO>("/api/workspace/settings", { method: "PATCH", body }),
 
   // Auth
   me: () => api<MeDTO>("/api/auth/me"),

@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
   autoShift,
-  defaultCalendar,
   dependencyCreateSchema,
   moveSchema,
   previewMove,
@@ -22,10 +21,9 @@ import { beginPhaseWrite, completePhaseWrite, type PhaseWrite } from "./phaseSch
 import { undoTaskTagsRow } from "./tagService.js";
 import { undoPhaseDependencyRow, undoPhaseTaskRow } from "./phaseUndo.js";
 import { notifyProjectsDelayed } from "./notificationService.js";
+import { changedDates, loadCalendar, requireWorkingDates } from "./workspaceSettingsService.js";
 import { getProjectRow, toDependencyDTO, type DependencyRow } from "./projectService.js";
 import { SUBSCRIBER_ACTIONS, undoSubscriberRow } from "./subscriberService.js";
-
-const cal = defaultCalendar;
 
 export async function previewProjectMove(db: DB, user: UserRow, projectId: number, input: unknown): Promise<MoveResultDTO> {
   const data = moveSchema.parse(input);
@@ -33,6 +31,9 @@ export async function previewProjectMove(db: DB, user: UserRow, projectId: numbe
     await requireProjectRole(tx, user, projectId, "editor");
     await rejectPersonalProject(tx, projectId);
     const { projects, dependencies } = await loadSchedule(tx);
+    const cal = await loadCalendar(tx);
+    const current = projects.get(projectId);
+    requireWorkingDates(cal, "Projects", ...changedDates([data.startDate, current?.startDate], [data.predictedEndDate, current?.endDate]));
     const result = previewMove(projectId, data.startDate, data.predictedEndDate, projects, dependencies, cal);
     const changes = toChangeList(result.changes);
     return { changes, conflicts: result.conflicts, ...(await countCarried(tx, changes)) };
@@ -45,6 +46,9 @@ export async function moveProject(db: DB, user: UserRow, projectId: number, inpu
     await requireProjectRole(tx, user, projectId, "editor");
     await rejectPersonalProject(tx, projectId);
     const { projects, dependencies } = await loadSchedule(tx);
+    const cal = await loadCalendar(tx);
+    const current = projects.get(projectId);
+    requireWorkingDates(cal, "Projects", ...changedDates([data.startDate, current?.startDate], [data.predictedEndDate, current?.endDate]));
     const result = previewMove(projectId, data.startDate, data.predictedEndDate, projects, dependencies, cal);
     if (result.conflicts.length > 0) throw conflictError(result);
     const batchId = randomUUID();
@@ -97,7 +101,7 @@ export async function addDependency(db: DB, user: UserRow, successorId: number, 
 
     // A new link may already be violated; shift everything downstream of the predecessor.
     const { projects, dependencies } = await loadSchedule(tx);
-    const result = autoShift(data.predecessorId, projects, dependencies, cal);
+    const result = autoShift(data.predecessorId, projects, dependencies, await loadCalendar(tx));
     if (result.conflicts.length > 0) throw conflictError(result);
     const changes = toChangeList(result.changes);
     await applyDateChanges(tx, user.id, batchId, changes);
