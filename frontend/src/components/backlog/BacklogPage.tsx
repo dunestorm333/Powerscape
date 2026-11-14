@@ -238,9 +238,9 @@ export function BacklogPage() {
     removeTag: (target, tagId) => {
       endpoints.setTaskTags(target.id, target.tagIds.filter((t) => t !== tagId)).then((r) => r.batchId && backlogToast("Tags updated", r.batchId)).catch((err) => toast({ message: errorMessage(err), tone: "error" })).finally(() => void invalidateBacklog(qc));
     },
-    openTask: (target) => {
-      // Keep the grid visible: the sheet follows ?task= on this page.
-      void navigate({ to: "/backlog", search: (prev) => ({ ...prev, task: target.id, comment: undefined }) });
+    openTask: (target, commentId) => {
+      // Keep the grid visible: the sheet follows ?task= on this page, and ?comment= jumps its thread.
+      void navigate({ to: "/backlog", search: (prev) => ({ ...prev, task: target.id, comment: commentId }) });
     },
     deleteTask: (target, opts) => {
       if (!opts?.confirmed && !window.confirm(`Delete “${target.title}”? You can undo this afterwards.`)) return;

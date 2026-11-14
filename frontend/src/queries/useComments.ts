@@ -114,11 +114,23 @@ function storeComment(qc: QueryClient, pageTaskId: number, result: TaskCommentRe
   patchTaskCaches(qc, comment.taskId, { commentCount });
 }
 
+/**
+ * A comment write changes an expanded card's newest-comment line (Phase 6.21). The sheet's page
+ * cache is patched in place; the card lists refetch, exactly as live sync makes the other viewers'
+ * lists refetch for the same write.
+ */
+function invalidateCardLists(qc: QueryClient): void {
+  for (const queryKey of [phaseKeys.all, backlogKey, ["tasks"], ["personal-tasks"]]) void qc.invalidateQueries({ queryKey });
+}
+
 export function usePostComment(taskId: number) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: string) => endpoints.postComment(taskId, body),
-    onSuccess: (result) => storeComment(qc, taskId, result),
+    onSuccess: (result) => {
+      storeComment(qc, taskId, result);
+      invalidateCardLists(qc);
+    },
   });
 }
 
@@ -127,7 +139,10 @@ export function useEditComment(pageTaskId: number) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, body }: { id: number; body: string }) => endpoints.editComment(id, body),
-    onSuccess: (result) => storeComment(qc, pageTaskId, result),
+    onSuccess: (result) => {
+      storeComment(qc, pageTaskId, result);
+      invalidateCardLists(qc);
+    },
   });
 }
 
@@ -136,7 +151,10 @@ export function useDeleteComment(pageTaskId: number) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => endpoints.deleteComment(id),
-    onSuccess: (result) => storeComment(qc, pageTaskId, result),
+    onSuccess: (result) => {
+      storeComment(qc, pageTaskId, result);
+      invalidateCardLists(qc);
+    },
   });
 }
 

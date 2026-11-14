@@ -244,10 +244,15 @@ export function PhaseCanvas({
     return () => cancelAnimationFrame(frame);
   }, [sheetTaskId]);
 
-  function openTask(task: TaskDTO) {
+  function openTask(task: TaskDTO, commentId?: number) {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (personal) void navigate({ to: "/board", search: (prev) => ({ ...prev, task: task.id, comment: undefined }) });
-    else void navigate({ to: "/projects/$projectId/tasks/$taskId", params: { projectId: String(projectId), taskId: String(task.id) } });
+    if (personal) void navigate({ to: "/board", search: (prev) => ({ ...prev, task: task.id, comment: commentId }) });
+    else
+      void navigate({
+        to: "/projects/$projectId/tasks/$taskId",
+        params: { projectId: String(projectId), taskId: String(task.id) },
+        search: commentId === undefined ? {} : { comment: commentId },
+      });
   }
 
   function closeTask() {

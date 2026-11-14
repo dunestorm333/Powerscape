@@ -68,6 +68,7 @@ function task(id: number, phaseId: number, orderIndex: number, overrides: Partia
     completedAt: null,
     commentCount: 0,
     hasUnreadComments: false,
+    latestComment: null,
     createdAt: "",
     updatedAt: "",
     ...overrides,

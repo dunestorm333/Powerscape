@@ -115,8 +115,8 @@ export interface CanvasApi {
   removeTag: (task: TaskDTO, tagId: number) => void;
   /** The task whose detail sheet is open, highlighted wherever it appears. */
   selectedTaskId: number | null;
-  /** Opens the task detail sheet. */
-  openTask: (task: TaskDTO) => void;
+  /** Opens the task detail sheet; `commentId` opens it at that comment (the `?comment=` deep link). */
+  openTask: (task: TaskDTO, commentId?: number) => void;
   /** Deletes after a confirmation, unless `confirmed`; `onFailed` runs if it could not be deleted. */
   deleteTask: (task: TaskDTO, opts?: { confirmed?: boolean; onFailed?: () => void; onDeleted?: () => void }) => void;
   /** Resolves "cancelled" when the user backs out of the shift confirmation. */

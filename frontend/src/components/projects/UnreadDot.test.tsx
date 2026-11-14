@@ -50,6 +50,7 @@ function task(id: number, over: Partial<TaskDTO> = {}): TaskDTO {
     completedAt: null,
     commentCount: 0,
     hasUnreadComments: false,
+    latestComment: null,
     createdAt: "",
     updatedAt: "",
     ...over,

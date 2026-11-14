@@ -83,6 +83,26 @@ export function commentFirstLine(
   return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : line;
 }
 
+/**
+ * A short excerpt of a comment as plain text: its first `maxLines` non-blank lines kept on their
+ * line breaks, then cut to `max` characters with "…". For places that show a few lines of the
+ * conversation — the expanded card's newest-comment row (Phase 6.21).
+ */
+export function commentExcerpt(
+  body: string,
+  nameOf: (userId: number) => string | null,
+  maxLines = 5,
+  maxChars = 400,
+  titleOf?: (taskId: number) => string | null,
+): string {
+  const lines = commentPlainText(body, nameOf, titleOf)
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l !== "");
+  const chars = [...lines.slice(0, maxLines).join("\n")];
+  return chars.length > maxChars ? `${chars.slice(0, maxChars - 1).join("").trimEnd()}…` : chars.join("");
+}
+
 // ---- Reference tokens ----
 
 /** What a reference to a deleted task, or one the reader can't see, reads as. */

@@ -231,6 +231,7 @@ export function toTaskDTO(
     linkedWithId: row.parent_id === null ? row.linked_with_id : null,
     commentCount: comments.commentCount,
     hasUnreadComments: comments.hasUnreadComments,
+    latestComment: comments.latest,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

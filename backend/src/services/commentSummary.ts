@@ -1,12 +1,15 @@
+import { commentExcerpt, FORMER_MEMBER, parseMentionIds, parseReferenceIds, type TaskCardCommentDTO } from "@powerscape/shared";
 import type { DB } from "../db/postgres.js";
 
-/** A task's comment fields on its DTO (Phase 6.17). */
+/** A task's comment fields on its DTO (Phases 6.17 and 6.21). */
 export interface CommentSummary {
   commentCount: number;
   hasUnreadComments: boolean;
+  /** The newest active comment of the task's thread, for the expanded card's line; null when none. */
+  latest: TaskCardCommentDTO | null;
 }
 
-export const NO_COMMENTS: CommentSummary = { commentCount: 0, hasUnreadComments: false };
+export const NO_COMMENTS: CommentSummary = { commentCount: 0, hasUnreadComments: false, latest: null };
 
 /**
  * Since when `userId` could see each project's tasks, as SQL: comments written before that count
@@ -32,15 +35,17 @@ export function visibleSinceSql(db: DB, userId: number, projectIds: readonly num
 }
 
 /**
- * Comment count and unread state of many tasks for one viewer, in one query. A comment is unread
- * for the viewer when it isn't deleted, someone else wrote it, and it was written after both their
- * read marker for the task and the moment they could see the task (`visibleSinceSql`). A top-level
- * task's `hasUnreadComments` rolls up: its own unread comments, or those of any non-archived
- * sub-task (Phase 6.18), so a parent's dot shows with the sub-task list folded. The ids asked for
- * may name a parent without its children (the Pinned list only holds top-level tasks), so
- * children's comments are aggregated through a join on `parent_id` as well as directly. Sub-task
- * rows keep their own unread (their own comments only), and `commentCount` always stays
- * per-task-own. With no viewer (a background job), nothing is unread.
+ * Comment count, unread state and newest active comment of many tasks for one viewer, in a few
+ * queries. A comment is unread for the viewer when it isn't deleted, someone else wrote it, and it
+ * was written after both their read marker for the task and the moment they could see the task
+ * (`visibleSinceSql`). A top-level task's `hasUnreadComments` rolls up: its own unread comments, or
+ * those of any non-archived sub-task (Phase 6.18), so a parent's dot shows with the sub-task list
+ * folded. The ids asked for may name a parent without its children (the Pinned list only holds
+ * top-level tasks), so children's comments are aggregated through a join on `parent_id` as well as
+ * directly. Sub-task rows keep their own unread (their own comments only), and `commentCount`
+ * always stays per-task-own. `latest` follows the sheet's merged thread — the task's own newest
+ * non-deleted comment or any non-archived sub-task's, whichever is newer (Phase 6.21); a sub-task's
+ * own `latest` covers only its own comments. With no viewer (a background job), nothing is unread.
  */
 export async function loadCommentSummaries(
   db: DB,
@@ -63,8 +68,8 @@ export async function loadCommentSummaries(
           WITH vis AS (${visibleSinceSql(db, viewerId, tasks.map((t) => t.project_id))})
           SELECT c.task_id, t.parent_id, t.archived_at IS NOT NULL AS archived, COUNT(*) AS count,
                  COALESCE(bool_or(c.author_id IS DISTINCT FROM ${viewerId}::int
-                                  AND c.created_at > COALESCE(r.read_at, '-infinity'::timestamptz)
-                                  AND c.created_at > v.since), false) AS unread
+                                   AND c.created_at > COALESCE(r.read_at, '-infinity'::timestamptz)
+                                   AND c.created_at > v.since), false) AS unread
           FROM task_comments c
           JOIN tasks t ON t.id = c.task_id
           LEFT JOIN vis v ON v.project_id = t.project_id
@@ -74,15 +79,77 @@ export async function loadCommentSummaries(
           GROUP BY c.task_id, t.parent_id, t.archived_at`;
   const wanted = new Set(ids);
   for (const r of rows) {
-    if (wanted.has(r.task_id)) result.set(r.task_id, { commentCount: r.count, hasUnreadComments: r.unread });
+    if (wanted.has(r.task_id)) result.set(r.task_id, { commentCount: r.count, hasUnreadComments: r.unread, latest: null });
   }
   for (const r of rows) {
     // A sub-task's unread rolls up to the parent when that parent was asked for; archived don't count.
     if (r.parent_id !== null && !r.archived && wanted.has(r.parent_id) && r.unread) {
-      const parent = result.get(r.parent_id) ?? { commentCount: 0, hasUnreadComments: false };
+      const parent = result.get(r.parent_id) ?? { commentCount: 0, hasUnreadComments: false, latest: null };
       parent.hasUnreadComments = true;
       result.set(r.parent_id, parent);
     }
   }
+  await attachLatestComments(db, ids, result);
   return result;
+}
+
+/**
+ * The newest active comment of each asked-for task's thread (Phase 6.21), one query, then the
+ * mention names and reference titles inside those lines resolved in two more, so the card text
+ * reads like the sheet does. Comments are visible to everyone who can see the task, and every
+ * task asked for passed its project's access check, so the line needs no per-viewer filter; a
+ * reference to a task that no longer exists reads "Unavailable task" as in the sheet.
+ */
+async function attachLatestComments(db: DB, ids: readonly number[], result: Map<number, CommentSummary>): Promise<void> {
+  const newest = await db<{ for_task: number; id: number; body: string; author_name: string | null; created_at: string }[]>`
+    WITH thread AS (
+      SELECT c.task_id AS for_task, c.id, c.body, c.author_id, c.created_at
+      FROM task_comments c
+      WHERE c.task_id = ANY(${ids}::int[]) AND c.deleted_at IS NULL
+      UNION ALL
+      SELECT t.parent_id, c.id, c.body, c.author_id, c.created_at
+      FROM task_comments c
+      JOIN tasks t ON t.id = c.task_id
+      WHERE t.parent_id = ANY(${ids}::int[]) AND t.archived_at IS NULL AND c.deleted_at IS NULL
+    ),
+    per_task AS (
+      SELECT DISTINCT ON (for_task) for_task, id, body, author_id, created_at
+      FROM thread
+      ORDER BY for_task, created_at DESC, id DESC
+    )
+    SELECT p.for_task, p.id, p.body, p.created_at, a.display_name AS author_name
+    FROM per_task p
+    LEFT JOIN users a ON a.id = p.author_id`;
+  if (newest.length === 0) return;
+  const mentionIds = new Set<number>();
+  const referenceIds = new Set<number>();
+  for (const r of newest) {
+    for (const id of parseMentionIds(r.body)) mentionIds.add(id);
+    for (const id of parseReferenceIds(r.body)) referenceIds.add(id);
+  }
+  const names = new Map<number, string>(
+    mentionIds.size === 0
+      ? []
+      : (await db<{ id: number; display_name: string }[]>`SELECT id, display_name FROM users WHERE id = ANY(${[...mentionIds]}::int[])`).map(
+          (u) => [u.id, u.display_name],
+        ),
+  );
+  const titles = new Map<number, string>(
+    referenceIds.size === 0
+      ? []
+      : (await db<{ id: number; title: string }[]>`SELECT id, title FROM tasks WHERE id = ANY(${[...referenceIds]}::int[])`).map((t) => [
+          t.id,
+          t.title,
+        ]),
+  );
+  for (const r of newest) {
+    const entry = result.get(r.for_task) ?? { commentCount: 0, hasUnreadComments: false, latest: null };
+    entry.latest = {
+      id: r.id,
+      authorName: r.author_name ?? FORMER_MEMBER,
+      text: commentExcerpt(r.body, (id) => names.get(id) ?? null, 5, 400, (id) => titles.get(id) ?? null),
+      createdAt: r.created_at,
+    };
+    result.set(r.for_task, entry);
+  }
 }

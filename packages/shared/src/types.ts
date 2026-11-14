@@ -62,6 +62,21 @@ export interface PhaseDependencyDTO {
   targetPhaseId: number;
 }
 
+/**
+ * The newest active comment of a task's thread, shown on the expanded card (Phase 6.21). The text
+ * is server-resolved so the card needs no comment queries of its own: mentions read "@Name" and
+ * references "!!Title" inside the comment's first line.
+ */
+export interface TaskCardCommentDTO {
+  /** The comment's id, so clicking the line can open the sheet at it (`?comment=` deep link). */
+  id: number;
+  /** The author's current name; "Former member" for an author that is gone. */
+  authorName: string;
+  /** Up to the first few non-blank lines of the comment as plain text, mentions read `@Name` and references `!!Title`, cut with "…". */
+  text: string;
+  createdAt: string;
+}
+
 export interface TaskDTO {
   id: number;
   projectId: ProjectId;
@@ -101,6 +116,12 @@ export interface TaskDTO {
    * unread comment after they last opened its sheet, and after they could see the task.
    */
   hasUnreadComments: boolean;
+  /**
+   * The newest active (not deleted) comment of this task's thread — its own comments and, for a
+   * top-level task, those of its non-archived sub-tasks (the merged thread the sheet shows) — for
+   * the line under the markdown preview of the expanded card (Phase 6.21). Null when there is none.
+   */
+  latestComment: TaskCardCommentDTO | null;
   createdAt: string;
   updatedAt: string;
 }

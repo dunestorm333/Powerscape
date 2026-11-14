@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   COMMENT_MAX_LENGTH,
   commentBody,
+  commentExcerpt,
   commentFirstLine,
   commentLength,
   commentPlainText,
@@ -30,6 +31,14 @@ describe("mention tokens", () => {
     expect(commentFirstLine("\n\n  @[user:3] look  \nsecond", () => "Sam")).toBe("@Sam look");
     expect(commentFirstLine("x".repeat(300), () => null)).toHaveLength(200);
     expect(commentFirstLine("x".repeat(300), () => null).endsWith("…")).toBe(true);
+  });
+
+  it("give the card its first few lines, blank ones dropped, cut to length", () => {
+    expect(commentExcerpt("  one\n\n  two\nthree\nfour\nfive\nsix", () => null)).toBe("one\ntwo\nthree\nfour\nfive");
+    expect(commentExcerpt("x".repeat(500), () => null)).toHaveLength(400);
+    expect(commentExcerpt("x".repeat(500), () => null).endsWith("…")).toBe(true);
+    const names = new Map([[3, "Sam"]]);
+    expect(commentExcerpt(`a @[user:3] b\n!![task:3]`, (id) => names.get(id) ?? null, 5, 400, (id) => (id === 3 ? "Build" : null))).toBe("a @Sam b\n!!Build");
   });
 });
 

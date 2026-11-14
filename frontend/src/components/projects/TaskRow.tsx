@@ -4,6 +4,7 @@ import { Archive, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Arr
 import { motion, useReducedMotion } from "motion/react";
 import { isSubtaskDimmed } from "../../lib/kanbanFilters";
 import { contrastText } from "../../lib/color";
+import { exactTime, relativeTime } from "../../lib/activity";
 import { formatReminder } from "../../lib/reminder";
 import { canNestInto, isMirrored } from "../../lib/nestTask";
 import { insertionIndex, subtaskDropIndex } from "../../lib/phaseCanvas";
@@ -291,6 +292,8 @@ function TaskSection({
     setFlipped(false);
   }
   const descriptionOpen = descriptionsOpen !== flipped;
+  // The newest-comment line times itself against the render's clock, as the sheet's comments do.
+  const now = Date.now();
   const toggleDescription = (e: MouseEvent) => {
     // Links and images in the description keep their own clicks, and selecting text isn't a click.
     if (e.target instanceof Element && e.target.closest("a, button, img, [data-image-lightbox]")) return;
@@ -399,6 +402,32 @@ function TaskSection({
                 <RichText text={task.description} />
               </div>
             </div>
+          </div>
+        )}
+        {task.latestComment !== null && descriptionOpen && (
+          // Expanded card (Phase 6.21): directly under the description, the newest active comment
+          // of the thread — a few lines before it clamps, mentions and references read as in the
+          // sheet. Same inset as the description's own box (-m-1 p-1) so the highlighted rectangle
+          // lines up with it, with even breathing on every side. Clicking opens the sheet at this
+          // very comment (the ?comment= deep link: it loads older pages until the comment shows,
+          // scrolls to it and highlights it); mousing over the row highlights it in the sheet's
+          // selection colours.
+          <div className={`pr-2 ${task.description.trim() ? "" : "pt-2"} ${c.canEdit ? "pl-[26px]" : "pl-2"}`}>
+            <button
+              type="button"
+              data-task-comment-preview
+              onClick={() => c.openTask(task, task.latestComment?.id)}
+              title={task.latestComment.text}
+              aria-label={`Latest comment by ${task.latestComment.authorName}. Open ${task.title} at this comment.`}
+              className="-m-1 mb-1 flex min-w-0 items-baseline gap-1.5 rounded-md p-1 text-left text-xs leading-snug text-zinc-400 transition-colors hover:bg-amber-500/15 hover:text-zinc-200 hover:ring-2 hover:ring-amber-400/60"
+            >
+              <MessageSquare size={12} aria-hidden className="shrink-0 text-zinc-500" />
+              <span className="shrink-0 font-semibold text-zinc-300">{task.latestComment.authorName}</span>
+              <span className="min-w-0 flex-1 line-clamp-3 break-words whitespace-pre-line">{task.latestComment.text}</span>
+              <time dateTime={task.latestComment.createdAt} title={exactTime(task.latestComment.createdAt)} className="shrink-0 whitespace-nowrap text-zinc-500">
+                {relativeTime(task.latestComment.createdAt, now)}
+              </time>
+            </button>
           </div>
         )}
         <div className={`pb-2 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"} ${task.description.trim() ? "" : "pt-2"}`}>

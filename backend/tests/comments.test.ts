@@ -711,3 +711,48 @@ describe("MCP", () => {
     expect(refused.content[0]!.text).toContain("Only tasks in this task's project can be referenced");
   });
 });
+
+describe("the card's newest comment (Phase 6.21)", () => {
+  it("names the thread's newest active comment, rolled up from non-archived sub-tasks, and falls back when it goes", async () => {
+    const parent = await mkTask("P");
+    const sub = await mkTask("S", { parentId: parent.id });
+    expect((await getTask(parent.id, ctx.admin)).latestComment).toBeNull();
+
+    await postOk(parent.id, "First\nsecond line");
+    const own = (await getTask(parent.id, ctx.admin)).latestComment;
+    // The author, the first few lines kept, and when it was written.
+    expect(own).toMatchObject({ authorName: "Ada Admin", text: "First\nsecond line" });
+    expect(own!.createdAt).toMatch(/T/);
+
+    // A newer comment on a sub-task wins on the parent (the merged thread), mentions read as in
+    // the sheet, and the sub-task's own line still covers only its own comments.
+    await ctx.db`UPDATE task_comments SET created_at = created_at - interval '1 minute'`;
+    const onSub = await postOk(sub.id, `Ping ${mentionToken(sam.id)} over here`, sam.cookie);
+    // The line carries the comment's id, so a click on the card can jump to it in the sheet.
+    expect((await getTask(parent.id, ctx.admin)).latestComment).toMatchObject({ id: onSub.comment.id, authorName: "sam", text: "Ping @sam over here" });
+    expect((await getTask(sub.id, ctx.admin)).latestComment).toMatchObject({ text: "Ping @sam over here" });
+    // ...and it lands on the canvas's task rows, which is where the expanded card reads it from.
+    const canvasTasks = (await ok<PhaseListDTO>(req("GET", `/api/projects/${pid}/phases`, ctx.admin))).tasks;
+    expect(canvasTasks.find((t) => t.id === parent.id)!.latestComment).toMatchObject({ text: "Ping @sam over here" });
+
+    // Deleting the newest falls back to the one before it, and a sub-task that goes dark (archived)
+    // stops feeding the parent's line.
+    await ok(req("DELETE", `/api/comments/${onSub.comment.id}`, sam.cookie));
+    expect((await getTask(parent.id, ctx.admin)).latestComment).toMatchObject({ id: own!.id, text: "First\nsecond line" });
+    expect((await getTask(sub.id, ctx.admin)).latestComment).toBeNull();
+    await postOk(sub.id, "On the archived sub");
+    await ctx.db`UPDATE tasks SET archived_at = now() WHERE id = ${sub.id}`;
+    expect((await getTask(parent.id, ctx.admin)).latestComment).toMatchObject({ text: "First\nsecond line" });
+  });
+
+  it("reads task references by their current titles", async () => {
+    const design = await mkTask("Design");
+    const task = await mkTask();
+    await postOk(task.id, `Done after ${referenceToken(design.id)}`);
+    expect((await getTask(task.id, ctx.admin)).latestComment).toMatchObject({ authorName: "Ada Admin", text: "Done after !!Design" });
+
+    // The line follows the current title: a rename is what the card shows next, as in the sheet.
+    await ok(req("PATCH", `/api/tasks/${design.id}`, ctx.admin, { title: "Design v2" }));
+    expect((await getTask(task.id, ctx.admin)).latestComment).toMatchObject({ text: "Done after !!Design v2" });
+  });
+});

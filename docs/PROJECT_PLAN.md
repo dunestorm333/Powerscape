@@ -3132,6 +3132,45 @@ other's changes without refreshing, on one stream that costs nothing when nothin
 
 ---
 
+### Phase 6.21: The newest comment on the expanded card (short, between Phases 6.20 and 7)
+
+A thread of comments lived only in the task sheet, so a conversation could be running behind a
+card nobody had opened. On an expanded card in the phase view — in every card view, since they
+share the card — the newest active comment now shows directly under the markdown preview, and
+clicking it jumps to that very comment in the task's sheet.
+
+- [x] Data: each task DTO carries `latestComment` — the newest non-deleted comment of the task's
+       thread (its own plus, for a parent, its non-archived sub-tasks', matching the sheet's merged
+       thread and the unread dot) — as `{id, authorName, text, createdAt}`, where `text` is the
+       excerpt `commentExcerpt` cuts (its first few non-blank lines, mentions read `@Name` and
+       references `!!Title`). Null when the thread has no active comment; a deleted or archived
+       newest comment falls back to the one before
+- [x] Loading: `loadCommentSummaries` fetches it with the counts it already computes — one newest-
+       comment query per task list plus two small lookups only when the shown lines hold mentions
+       or references — so no per-card comment request is ever made. The sheet's page cache stays
+       the source of the full thread
+- [x] Card: a line directly under the description block when the card is expanded (the board-wide
+       *Expand tasks*, the card's own chevron, or the description's click) — same inset as the
+       description's own box and even breathing on every side, so it reads as part of the card: a
+       small bubble icon, the author, the text on up to three clamped lines (hover for the excerpt
+       whole) and the time. Clicking opens the task's sheet *at that comment* through the existing
+       `?comment=` deep link (`openTask` takes the comment id), which loads older pages until the
+       comment is in, scrolls to it and highlights it. On the card itself the highlight is a hover
+       state only — the sheet's amber ring and wash appear while the pointer is over the row, and
+       no standing selection marks it. Sub-task rows keep their one line as they are
+- [x] Freshness: comment posts, edits and deletes from this tab refetch the card lists (the sheet's
+       own pages stay patched in place), and the Phase 6.20 `comment` announcement does the same
+       for every other viewer, so the line keeps up with the conversation live
+- [x] Tests: the DTO line — newest of the merged thread, sub-task roll-up, fallback after delete
+       or archive, mentions and references read, landing on the canvas's task rows
+       (`comments.test.ts`); the card itself in all three views — hidden while collapsed, opens the
+       sheet, nothing without an active comment, not on sub-task rows (`TaskCardComment.test.tsx`)
+
+**Deliverable**: Expanding a card shows what the conversation about it last said, and one click
+goes straight to that comment in the sheet.
+
+---
+
 ### Phase 7: Launch Prep
 
 - [ ] E2E tests (Playwright) against the Docker image
