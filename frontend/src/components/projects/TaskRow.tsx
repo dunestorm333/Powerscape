@@ -387,8 +387,9 @@ function TaskSection({
       {task.description.trim() && (
           // Four lines of the description, across the band's full width; clicking it expands the
           // card to show all of it, and clicking it again collapses it. On hover it gains a border,
-          // marking it as its own target beside the card's header.
-          <div className={`pb-2 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"}`}>
+          // marking it as its own target beside the card's header. Its text lines up with the
+          // title and the rows below it, and the right inset mirrors the left so the box sits centred.
+          <div className={`pb-2 ${c.canEdit ? "px-[26px]" : "px-2"}`}>
             <div
               data-task-description
               data-expanded={descriptionOpen ? "" : undefined}
@@ -407,12 +408,12 @@ function TaskSection({
         {task.latestComment !== null && descriptionOpen && (
           // Expanded card (Phase 6.21): directly under the description, the newest active comment
           // of the thread — a few lines before it clamps, mentions and references read as in the
-          // sheet. Same inset as the description's own box (-m-1 p-1) so the highlighted rectangle
-          // lines up with it, with even breathing on every side. Clicking opens the sheet at this
+          // sheet. Same inset as the description's own box (-m-1 p-1, the card's inset on both sides)
+          // so the highlighted rectangle lines up with it. Clicking opens the sheet at this
           // very comment (the ?comment= deep link: it loads older pages until the comment shows,
           // scrolls to it and highlights it); mousing over the row highlights it in the sheet's
           // selection colours.
-          <div className={`pr-2 ${task.description.trim() ? "" : "pt-2"} ${c.canEdit ? "pl-[26px]" : "pl-2"}`}>
+          <div className={`${task.description.trim() ? "" : "pt-2"} ${c.canEdit ? "px-[26px]" : "px-2"}`}>
             <button
               type="button"
               data-task-comment-preview
