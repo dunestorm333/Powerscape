@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { endpoints, type ApiKeyDTO } from "../../api/endpoints";
-import { ApiKeysSection, MAX_API_KEYS } from "./ApiKeysSection";
+import { ApiKeysSection, MAX_API_KEYS, mcpConfigSnippet } from "./ApiKeysSection";
 
 const KEY: ApiKeyDTO = {
   id: 1,
@@ -82,6 +82,9 @@ describe("Profile > API keys", () => {
     expect(within(shown).getByText(/won't see it again/)).toBeTruthy();
     expect((within(shown).getByRole("textbox", { name: 'Key "Claude"' }) as HTMLInputElement).value).toBe("psk_new_full_secret_token");
     expect((within(shown).getByRole("textbox", { name: "MCP endpoint" }) as HTMLInputElement).value).toBe("https://ps.example.com/mcp");
+    // The HTTPS endpoint gets the mcp-remote bridge, with the full key in AUTH_HEADER.
+    expect(within(shown).getByText(/"mcp-remote"/)).toBeTruthy();
+    expect(within(shown).getByText(/"AUTH_HEADER": "Bearer psk_new_full_secret_token"/)).toBeTruthy();
     fireEvent.click(within(shown).getByRole("button", { name: "Copy key" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("psk_new_full_secret_token"));
 
@@ -111,5 +114,30 @@ describe("Profile > API keys", () => {
     await screen.findByText("Key 20");
     expect((screen.getByRole("button", { name: "Create key" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/the most allowed/)).toBeTruthy();
+  });
+});
+
+describe("mcpConfigSnippet", () => {
+  it("connects plain-http endpoints directly, with the key as a bearer header", () => {
+    const config = JSON.parse(mcpConfigSnippet("http://localhost:8080/mcp"));
+    expect(config.mcpServers.powerscape).toEqual({
+      type: "http",
+      url: "http://localhost:8080/mcp",
+      headers: { Authorization: "Bearer <your key>" },
+    });
+  });
+
+  it("bridges HTTPS (proxied) endpoints through mcp-remote, the key in AUTH_HEADER", () => {
+    const config = JSON.parse(mcpConfigSnippet("https://ps.example.com/mcp", "psk_secret"));
+    expect(config.mcpServers.powerscape).toEqual({
+      command: "npx",
+      args: ["-y", "mcp-remote", "https://ps.example.com/mcp", "--header", "Authorization:${AUTH_HEADER}"],
+      env: { AUTH_HEADER: "Bearer psk_secret" },
+    });
+  });
+
+  it("keeps the key a placeholder in the bridged snippet when none is given", () => {
+    const config = JSON.parse(mcpConfigSnippet("https://ps.example.com/mcp"));
+    expect(config.mcpServers.powerscape.env).toEqual({ AUTH_HEADER: "Bearer <your key>" });
   });
 });

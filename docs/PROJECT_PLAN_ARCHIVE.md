@@ -1568,10 +1568,13 @@ tasks can be archived through MCP, never deleted.
       via text with `omitVia`); the write tools use the app's services, so their batches
       undo from the app and they notify as the app does (`tests/mcpWrite.test.ts`).*
 - [x] Setup help: under the API keys list, a short how-to with the endpoint URL and a copyable
-      MCP client config snippet (URL plus `Authorization` header); the README and Phase 7's
-      API docs describe the tools
-      *`ApiKeysSection.tsx`'s how-to; the README's "MCP server" section lists every tool and the
-      rules, for Phase 7's API docs to build on.*
+      MCP client config snippet (URL plus `Authorization` header); an HTTPS endpoint (the
+      instance routed through a proxy) gets an `mcp-remote` bridge snippet instead, the key
+      carried as `Bearer …` in an `AUTH_HEADER` env var so it is never split as an argument;
+      the README and Phase 7's API docs describe the tools
+      *`ApiKeysSection.tsx`'s how-to and `mcpConfigSnippet` (HTTPS picks the bridge); the
+      README's "MCP server" section lists every tool and the rules, for Phase 7's API docs to
+      build on.*
 - [x] Tests: creating, listing and revoking keys, the key shown only once and stored hashed,
       the 20-key limit, keys managed only from a session; 401 for revoked, expired, unknown and
       deactivated-user keys and for a key used on the REST API; read-only keys refused every
@@ -1609,6 +1612,10 @@ project owner, a project admin or a system admin; editors keep date edits in the
 change reminders on their own tasks.)*
 *(2026-11-13: moved after the activity logs, now Phase 6.15, so MCP can read them and its changes
 appear in them as "via *key name*".)*
+*(2026-11-16: an HTTPS endpoint — the instance detected as routed through a proxy — gets an
+`mcp-remote` bridge snippet instead of the direct `type: "http"` one, so clients that only start
+local servers can connect; the key travels as `Bearer …` in the `AUTH_HEADER` env var, referenced
+as `Authorization:${AUTH_HEADER}` so it is never split as an argument.)*
 
 **Deliverable**: A user can create a personal API key on their Profile page and connect an MCP
 client to Powerscape, which can then read everything they can see, including task and project

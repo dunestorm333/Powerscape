@@ -21,13 +21,21 @@ function formatTimestamp(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
-/** The MCP client config a user pastes into their assistant, with the key left as a placeholder unless given. */
+/**
+ * The MCP client config a user pastes into their assistant, with the key left as a placeholder
+ * unless given. An HTTPS endpoint (the instance sits behind a proxy) is bridged through
+ * mcp-remote for clients that only start local servers; the header travels in an env var so the
+ * token is never split as a command-line argument.
+ */
 export function mcpConfigSnippet(url: string, token = "<your key>"): string {
-  return JSON.stringify(
-    { mcpServers: { powerscape: { type: "http", url, headers: { Authorization: `Bearer ${token}` } } } },
-    null,
-    2,
-  );
+  const server = url.startsWith("https:")
+    ? {
+        command: "npx",
+        args: ["-y", "mcp-remote", url, "--header", "Authorization:${AUTH_HEADER}"],
+        env: { AUTH_HEADER: `Bearer ${token}` },
+      }
+    : { type: "http", url, headers: { Authorization: `Bearer ${token}` } };
+  return JSON.stringify({ mcpServers: { powerscape: server } }, null, 2);
 }
 
 /** A Copy button that says "Copied" once the text is on the clipboard. `label` names what it copies. */
@@ -158,12 +166,15 @@ export function ApiKeysSection() {
 /** How to connect an MCP client: the endpoint and a config snippet to paste. */
 function McpSetup({ url }: { url: string }) {
   const snippet = mcpConfigSnippet(url);
+  const proxied = url.startsWith("https:");
   return (
     <div className="space-y-3 border-t border-zinc-800 pt-4">
       <h3 className="text-sm font-semibold">Connect an MCP client</h3>
       <p className="text-xs text-zinc-500">
-        Add Powerscape as an HTTP MCP server at this endpoint, sending your key as a bearer token. In clients that
-        read an <code className="font-mono">mcpServers</code> config, paste the snippet and replace{" "}
+        {proxied
+          ? "This instance is routed through a proxy (HTTPS), so the snippet connects through the mcp-remote bridge, which needs Node.js. "
+          : "Add Powerscape as an HTTP MCP server at this endpoint, sending your key as a bearer token. "}
+        In clients that read an <code className="font-mono">mcpServers</code> config, paste the snippet and replace{" "}
         <code className="font-mono">&lt;your key&gt;</code>.
       </p>
       <CopyField label="MCP endpoint" value={url} copyLabel="Copy MCP endpoint" />
