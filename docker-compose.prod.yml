@@ -1,6 +1,7 @@
 # Production overrides: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
-# The app is stateless, so it can run as several replicas behind a load balancer.
-# Back up the database with pg_dump (see README), or use your provider's managed backups.
+# The app's only state is the database and the uploaded images (the app-images volume), so it can
+# run as several replicas behind a load balancer when they share that volume (one host, or shared
+# storage). Back up the database with pg_dump (see README), or use your provider's managed backups.
 services:
   postgres:
     environment:

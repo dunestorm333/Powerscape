@@ -30,6 +30,9 @@ ENV NODE_ENV=production
 # Non-root user for security
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
+# Uploaded description images land in STORAGE_DIR; the non-root user must be able to write there.
+RUN mkdir -p /app/data/images && chown -R appuser:appgroup /app/data
+
 COPY --from=deps  /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./
 COPY --from=build /app/packages/shared/package.json ./packages/shared/
@@ -39,7 +42,7 @@ COPY --from=build /app/backend/dist ./backend/dist
 COPY --from=build /app/frontend/dist ./public
 
 USER appuser
-ENV STATIC_DIR=/app/public PORT=8080
+ENV STATIC_DIR=/app/public PORT=8080 STORAGE_DIR=/app/data/images
 EXPOSE 8080
 # 127.0.0.1, not localhost: BusyBox wget resolves localhost to ::1 first and the server listens
 # on IPv4 only, so the probe would fail even though the app is up.

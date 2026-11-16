@@ -49,6 +49,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    # Uploaded description images, kept across container rebuilds.
+    volumes:
+      - app-images:/app/data/images
     restart: unless-stopped
     healthcheck:
       # 127.0.0.1, not localhost: BusyBox wget tries ::1 first, which the IPv4-only server refuses.
@@ -60,3 +63,4 @@ services:
 
 volumes:
   postgres-data:
+  app-images:

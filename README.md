@@ -284,11 +284,14 @@ be healthy. The app listens on port 8080. Look for the first-admin sign-up link 
   defaulting from `NODE_ENV`). Anything but production shows the environment in red under the
   app name in the header, so a staging deployment is never mistaken for the real thing. The same
   image serves both: only the variable differs.
-- The app keeps no state of its own, so it can run as several replicas behind a load balancer
-  and be updated with rolling updates. The reminder job and the expired-session purge (which also
+- Apart from the database, the app's only state is the images uploaded into descriptions, kept in
+  the `app-images` volume (`STORAGE_DIR`, `/app/data/images` in the image). It can run as several
+  replicas behind a load balancer and be updated with rolling updates when they share that volume
+  (one host, or shared storage). The reminder job and the expired-session purge (which also
   clears used and expired password-reset links) run on one
   instance at a time (a Postgres advisory lock). Login rate limits are counted per instance.
-- Back up the database with `pg_dump`, or use your provider's managed backups:
+- Back up the database with `pg_dump`, or use your provider's managed backups, and back up the
+  `app-images` volume alongside it (the database rows reference the files by name):
 
   ```bash
   docker compose exec -T postgres pg_dump -U powerscape -Fc powerscape > powerscape.dump
