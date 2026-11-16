@@ -12,7 +12,7 @@ import {
 } from "@powerscape/shared";
 import { useSearch } from "@tanstack/react-router";
 import { ChevronRight, Pencil, Trash2 } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { exactTime, relativeTime } from "../../lib/activity";
 import { filterCandidates, insertMention, mentionQuery, toEditableText, toStoredBody, type ChosenMention } from "../../lib/mentions";
 import { filterReferences, insertReference, referenceQuery, toEditableTextRefs, toStoredRefs, type ChosenReference } from "../../lib/references";
@@ -28,6 +28,7 @@ import {
 } from "../../queries/useComments";
 import { useUiStore } from "../../stores/uiStore";
 import { ActorAvatar, McpBadge } from "../shared/ActivitySection";
+import { withLineGaps } from "../shared/RichText";
 import { Button, ConfirmDialog, ErrorText } from "../shared/ui";
 
 /*
@@ -54,7 +55,7 @@ import { Button, ConfirmDialog, ErrorText } from "../shared/ui";
  * through, so it closes the sheet as anywhere else in it. Escape while editing cancels the edit.
  */
 
-const HIGHLIGHT_MS = 2500;
+export const HIGHLIGHT_MS = 2500;
 /** From here on the composer shows how many characters are left. */
 const COUNTER_FROM = COMMENT_MAX_LENGTH - 500;
 
@@ -98,11 +99,14 @@ export function TaskComments({ taskId, opener }: { taskId: number; opener: Comme
     });
   }, [composeTaskId, taskId, loaded, canComment, setComposeTaskId]);
 
-  // ?comment=<id>: load older pages until it is present, then scroll to it and highlight it.
+  // ?comment=<id>: load older pages until it is present, then scroll to it and highlight it. A
+  // click on the card's comment line while the sheet is already there (sheetJump) does it again.
   const { comment: target } = useSearch({ strict: false }) as { comment?: number };
-  const [highlight, setHighlight] = useState<number | null>(null);
+  const jump = useUiStore((s) => s.sheetJump);
+  const [lit, setLit] = useState<{ id: number; key: string } | null>(null);
+  const highlight = lit?.id ?? null;
   const handled = useRef<string | null>(null);
-  const targetKey = target === undefined ? null : `${taskId}:${target}`;
+  const targetKey = target === undefined ? null : `${taskId}:${target}:${jump}`;
   const present = target !== undefined && comments.some((c) => c.id === target);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
   useEffect(() => {
@@ -114,14 +118,16 @@ export function TaskComments({ taskId, opener }: { taskId: number; opener: Comme
     }
     handled.current = targetKey;
     setOpen(true);
-    setHighlight(target!);
+    setLit({ id: target!, key: targetKey });
     requestAnimationFrame(() => document.getElementById(commentDomId(target!))?.scrollIntoView?.({ block: "center", behavior: "smooth" }));
   }, [targetKey, target, present, loaded, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  // Keyed on the jump, so a repeat while it is still lit restarts the fade.
+  const litKey = lit?.key ?? null;
   useEffect(() => {
-    if (highlight === null) return;
-    const timer = setTimeout(() => setHighlight(null), HIGHLIGHT_MS);
+    if (litKey === null) return;
+    const timer = setTimeout(() => setLit(null), HIGHLIGHT_MS);
     return () => clearTimeout(timer);
-  }, [highlight]);
+  }, [litKey]);
 
   const [deleting, setDeleting] = useState<TaskCommentDTO | null>(null);
   const remove = useDeleteComment(taskId);
@@ -350,7 +356,8 @@ export function CommentText({ comment, opener }: { comment: Pick<TaskCommentDTO,
   return (
     <p data-comment-text className="mt-0.5 text-sm break-words whitespace-pre-wrap text-zinc-300">
       {commentSegments(comment.body).map((seg, i): ReactNode => {
-        if (seg.type === "text") return seg.text;
+        // A gap after each typed line, as in descriptions (Phase 6.22).
+        if (seg.type === "text") return <Fragment key={i}>{withLineGaps(seg.text)}</Fragment>;
         if (seg.type === "url")
           return (
             <a

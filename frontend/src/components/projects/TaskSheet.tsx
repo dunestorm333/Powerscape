@@ -1,5 +1,6 @@
 import { BACKLOG_REMINDER_NOTE, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
 import { Archive, ArrowDown, ArrowUp, CornerDownRight, CornerUpRight, Copy, Forward, Inbox, Link2, Link2Off, Lock, Pin, Trash2, X } from "lucide-react";
+import { useSearch } from "@tanstack/react-router";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { subtaskPosition } from "../../lib/phaseCanvas";
@@ -8,6 +9,7 @@ import { useWindowShape } from "../../lib/phaseLayout";
 import { clampSheetWidth, SHEET_FULLSCREEN_BELOW } from "../../lib/sheetWidth";
 import { useWriteToast } from "../../queries/usePhases";
 import { useSetTaskTags } from "../../queries/useTags";
+import { useUiStore } from "../../stores/uiStore";
 import { TaskActivity } from "../shared/ActivitySection";
 import { ESC_LOCAL } from "../shared/Menu";
 import { Button, ErrorText, Field } from "../shared/ui";
@@ -20,7 +22,7 @@ import { RichTextEditor } from "../shared/RichTextEditor";
 import { useCanvas } from "./canvasContext";
 import { SheetSubtasks } from "./SheetSubtasks";
 import { TaskSubscribers } from "./Subscribers";
-import { TaskComments } from "./TaskComments";
+import { HIGHLIGHT_MS, TaskComments } from "./TaskComments";
 import { DueBadge } from "./TaskBadges";
 import { ReminderChip, LinkedBadge } from "./TaskRow";
 import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
@@ -186,6 +188,34 @@ function CloseButton({ onClose }: { onClose: () => void }) {
   );
 }
 
+/**
+ * `?section=description` (Phase 6.22, the card's description): the sheet scrolls its description
+ * into view and lights it for as long as a comment opened from the card's comment line stays lit.
+ * It runs once per task and jump (`sheetJump`, bumped by every click on the card's description), so
+ * clicking the description again while the sheet is already open there jumps and lights it again.
+ */
+export function useDescriptionHighlight(taskId: number) {
+  const { section } = useSearch({ strict: false }) as { section?: string };
+  const jump = useUiStore((s) => s.sheetJump);
+  const descriptionRef = useRef<HTMLDivElement>(null);
+  const [litKey, setLitKey] = useState<string | null>(null);
+  const handled = useRef<string | null>(null);
+  const key = section === "description" ? `${taskId}:${jump}` : null;
+  useEffect(() => {
+    if (key === null || handled.current === key) return;
+    handled.current = key;
+    setLitKey(key);
+    requestAnimationFrame(() => descriptionRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" }));
+  }, [key]);
+  // Keyed on the jump, so a repeat while it is still lit restarts the fade.
+  useEffect(() => {
+    if (litKey === null) return;
+    const timer = setTimeout(() => setLitKey(null), HIGHLIGHT_MS);
+    return () => clearTimeout(timer);
+  }, [litKey]);
+  return { descriptionRef, descriptionLit: litKey !== null };
+}
+
 function TaskSheetBody({
   task,
   projectOwnerId,
@@ -215,6 +245,7 @@ function TaskSheetBody({
   }
 
   const set = <K extends keyof Values>(key: K, value: Values[K]) => setForm((f) => ({ ...f, [key]: value }));
+  const { descriptionRef, descriptionLit } = useDescriptionHighlight(task.id);
 
   // An image pasted or dropped into the description is uploaded now and referenced by its URL.
   async function uploadImage(file: File) {
@@ -340,15 +371,26 @@ function TaskSheetBody({
           <Field label="Title">
             <input className="input" required maxLength={300} value={form.title} onChange={(e) => set("title", e.target.value)} />
           </Field>
-          <RichTextEditor
-            label="Description"
-            maxLength={10_000}
-            value={form.description}
-            onChange={(v) => set("description", v)}
-            disabled={!c.canEdit}
-            onUploadImage={c.canEdit ? uploadImage : undefined}
-            onUploadError={setError}
-          />
+          {/* Opened from the card's description (?section=description), it is scrolled to and lit
+              briefly in the same colours as a comment opened from the card's comment line. */}
+          <div
+            ref={descriptionRef}
+            data-sheet-description
+            data-highlighted={descriptionLit ? "" : undefined}
+            // Reaches 0.5rem past the field on the top and sides; below, mb-2 plus the padding keeps
+            // the form's 1rem gap (a bare -m-2 overrode it, and the lit box ran into the next labels).
+            className={`-mx-2 -mt-2 mb-2 rounded-lg p-2 transition-colors duration-700 ${descriptionLit ? "bg-amber-500/15 ring-2 ring-amber-400/60" : ""}`}
+          >
+            <RichTextEditor
+              label="Description"
+              maxLength={10_000}
+              value={form.description}
+              onChange={(v) => set("description", v)}
+              disabled={!c.canEdit}
+              onUploadImage={c.canEdit ? uploadImage : undefined}
+              onUploadError={setError}
+            />
+          </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Owner">
               <select

@@ -119,17 +119,24 @@ function idParam(value: unknown): number | undefined {
   return Number.isInteger(n) && n > 0 ? n : undefined;
 }
 
+/** Where the open task sheet starts: a comment (by id) or the description. */
+type SheetSearch = { comment?: number; section?: "description" };
+
 /**
  * Optional `comment` (a comment id, Phase 6.17): the open task sheet scrolls to that comment and
- * briefly highlights it (a mention notification's link).
+ * briefly highlights it (a mention notification's link, or the card's comment line). Optional
+ * `section=description` does the same for the description (the card's description, Phase 6.22).
  */
-function commentSearch(search: Record<string, unknown>): { comment?: number } {
+function commentSearch(search: Record<string, unknown>): SheetSearch {
   const comment = idParam(search.comment);
-  return comment === undefined ? {} : { comment };
+  return {
+    ...(comment === undefined ? {} : { comment }),
+    ...(search.section === "description" ? { section: "description" as const } : {}),
+  };
 }
 
-/** Optional `task` (task id) opens that task's sheet, and `comment` scrolls it to a comment. */
-function taskSearch(search: Record<string, unknown>): { task?: number; comment?: number } {
+/** Optional `task` (task id) opens that task's sheet, and `comment` or `section` scrolls it to a part. */
+function taskSearch(search: Record<string, unknown>): { task?: number } & SheetSearch {
   const task = idParam(search.task);
   return { ...(task === undefined ? {} : { task }), ...(task === undefined ? {} : commentSearch(search)) };
 }

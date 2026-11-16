@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import type { SearchScope } from "@powerscape/shared";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -25,6 +25,7 @@ import {
   type SearchChipKind,
   type SearchItem,
 } from "../../lib/search";
+import { useNarrowTitlebar } from "../../lib/responsive";
 import { useSearch } from "../../queries/useSearch";
 import { useUiStore } from "../../stores/uiStore";
 
@@ -40,6 +41,10 @@ const CHIP_LABEL: Record<SearchChipKind, string> = {
  * The header search box; it expands into a results panel beneath it (combobox + listbox). Its
  * filters (members, tags, projects and phases picked as chips) narrow only these results — they
  * never change what a view shows — and clear when the panel closes.
+ *
+ * On a window too narrow for it beside the breadcrumb (Phase 6.22) the box folds into a magnifier
+ * button. The button or a search hotkey unfolds it over the titlebar with focus in it; Escape, or
+ * a click outside while the box is empty, folds it again, so a query in progress keeps it open.
  */
 export function SearchHud() {
   const [input, setInput] = useState("");
@@ -56,6 +61,11 @@ export function SearchHud() {
   // A search starts in the current view when opened with Ctrl+F, on All when opened with "/"; the
   // crumbs or Alt+0-3 change it for this search.
   const [scope, setScope] = useState<SearchScope>(() => defaultScopeFor(pathname));
+  const narrow = useNarrowTitlebar();
+  // Whether the narrow titlebar's box is unfolded; it starts folded whenever the width crosses.
+  const [revealed, setRevealed] = useState(false);
+  useEffect(() => setRevealed(false), [narrow]);
+  const folded = narrow && !revealed;
 
   // The active filters: any of each kind, combined across kinds; removed one chip at a time.
   const [chips, setChips] = useState<SearchChip[]>([]);
@@ -76,10 +86,19 @@ export function SearchHud() {
     if (!open) setScope(defaultScopeFor(pathname));
     setOpen(true);
   }
-  /** Leaving the panel drops the filters: a search starts fresh every time it is opened. */
+  /**
+   * Leaving the panel drops the filters: a search starts fresh every time it is opened. On a narrow
+   * titlebar an empty box folds back into its icon; one holding a query stays open.
+   */
   function close() {
     setOpen(false);
     setChips([]);
+    // Deferred like Escape's fold below, so the event that closed it finishes with the box in place.
+    if (!inputRef.current?.value.trim()) setTimeout(() => setRevealed(false));
+  }
+  /** Unfolds the narrow titlebar's box (a no-op when it isn't folded) so the input can take focus. */
+  function unfold() {
+    flushSync(() => setRevealed(true));
   }
   const busy = pending || isFetching;
 
@@ -93,6 +112,7 @@ export function SearchHud() {
       if (!isSearchShortcut(e) && !isSearchAllShortcut(e)) return;
       if (isEditableTarget(e.target)) return;
       e.preventDefault();
+      unfold();
       // onFocus's show() resets the scope to the current view; override it for "/" afterwards.
       inputRef.current?.focus();
       inputRef.current?.select();
@@ -155,6 +175,14 @@ export function SearchHud() {
         e.preventDefault();
         close();
       }
+      if (narrow) {
+        // Escape always folds the narrow titlebar's box, query or not; the query is kept for next time.
+        // Folded after this key event has finished: the project focus view checks for its Esc on the
+        // document, after this handler, and must still find focus in the box (data-esc-local) — an
+        // input removed at once would leave focus on the body and the view would close.
+        e.preventDefault();
+        setTimeout(() => setRevealed(false));
+      }
     } else if (e.key === "`" && !e.ctrlKey && !e.altKey && !e.metaKey && open) {
       // Backtick undoes the filter applied last — mid-typing too, which is what sets it apart
       // from Backspace. With nothing to undo it stays an ordinary character.
@@ -189,149 +217,176 @@ export function SearchHud() {
           mounted and fades via .search-scrim's transition (AnimatePresence can't render a
           createPortal child), matching the timing of the results panel below. */}
       {createPortal(<div aria-hidden className={`search-scrim ${frosted ? "" : "search-scrim-closed"}`} />, document.body)}
-      <div ref={rootRef} className="relative w-full max-w-md">
-        <div className="relative">
-          <Search size={15} aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-zinc-400" />
-          <input
-            ref={inputRef}
-            data-search-input
-            type="text"
-            role="combobox"
-            aria-label="Search tasks, tags, projects and phases"
-            aria-expanded={expanded}
-            aria-controls={listId}
-            aria-autocomplete="list"
-            aria-activedescendant={expanded && flat[active] ? `${uid}-opt-${flat[active]!.key}` : undefined}
-            autoComplete="off"
-            placeholder="Search tasks, tags, projects, phases"
-            title="Ctrl+F to search this view, / to search All. Alt+0-3 to change where. Tab adds the highlighted member, tag, project or phase as a filter, ` takes the last one off. Start with @ for members, & for tags, % for projects, ! for tasks"
-            value={input}
-            onChange={(e) => {
-              setInput(e.target.value);
-              show();
-            }}
-            onFocus={show}
-            onKeyDown={onKeyDown}
-            className="w-full rounded-md border border-zinc-700 bg-zinc-900 py-1.5 pr-3 pl-8 text-sm text-zinc-100 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
-          />
-        </div>
-        <AnimatePresence>
-          {open && (
-            <motion.div
-              initial={reduce ? false : { opacity: 0, y: -4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
-              transition={{ duration: reduce ? 0 : 0.12 }}
-              className="search-panel absolute top-full right-0 z-30 w-[max(100%,28rem)] max-w-[calc(100vw-2rem)] mt-1 max-h-96 overflow-y-auto p-1"
-            >
-              <nav aria-label="Search scope (Alt+0 to 3 to change)" className="flex items-center gap-0.5 border-b border-zinc-800 px-2 py-1.5 text-xs whitespace-nowrap text-zinc-400">
-                <span className="mr-1">Search in</span>
-                {SEARCH_SCOPES.map((s, i) => (
-                  <span key={s.scope} className="flex items-center gap-0.5">
-                    {i > 0 && <span aria-hidden>/</span>}
-                    <button
-                      type="button"
-                      aria-current={scope === s.scope ? "true" : undefined}
-                      title={`Alt+${s.key}`}
-                      onClick={() => {
-                        setScope(s.scope);
-                        inputRef.current?.focus();
-                      }}
-                      className={`rounded px-1.5 py-0.5 font-medium ${scope === s.scope ? "bg-zinc-800 text-zinc-50" : "text-zinc-300 underline-offset-2 hover:underline"}`}
-                    >
-                      {s.label}
-                      <kbd aria-hidden className="ml-1 text-[10px] font-normal text-zinc-400">{s.key}</kbd>
-                    </button>
-                  </span>
-                ))}
-              </nav>
-              {narrowed.length > 0 && (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-zinc-800 px-2 py-1.5 text-xs text-zinc-400">
-                  {SEARCH_CHIP_KINDS.map((kind) => {
-                    const ofKind = narrowed.filter((c) => c.kind === kind);
-                    if (ofKind.length === 0) return null;
+      {/* The narrow titlebar's magnifier. It stays mounted (hidden) while the box is unfolded: removed
+          in its own click, it would leave the click on a detached node, which the project focus view's
+          outside-click check can't place in the titlebar, and the view would close. */}
+      {narrow && (
+        <button
+          type="button"
+          data-search-toggle={folded ? "" : undefined}
+          aria-label="Search"
+          title="Search (Ctrl+F for this view, / for All)"
+          hidden={!folded}
+          onClick={() => {
+            unfold();
+            inputRef.current?.focus();
+          }}
+          className={`size-8 place-items-center rounded-md border border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 ${folded ? "grid" : "hidden"}`}
+        >
+          <Search size={15} aria-hidden />
+        </button>
+      )}
+      {!folded && (
+        <div
+          ref={rootRef}
+          // Esc closes (or folds) the search only, never the project focus view behind it.
+          data-esc-local
+          data-search-unfolded={narrow ? "" : undefined}
+          className={narrow ? "absolute inset-x-4 top-1/2 z-50 -translate-y-1/2" : "relative w-full max-w-md"}
+        >
+          <div className="relative">
+            <Search size={15} aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-zinc-400" />
+            <input
+              ref={inputRef}
+              data-search-input
+              type="text"
+              role="combobox"
+              aria-label="Search tasks, tags, projects and phases"
+              aria-expanded={expanded}
+              aria-controls={listId}
+              aria-autocomplete="list"
+              aria-activedescendant={expanded && flat[active] ? `${uid}-opt-${flat[active]!.key}` : undefined}
+              autoComplete="off"
+              placeholder="Search tasks, tags, projects, phases"
+              title="Ctrl+F to search this view, / to search All. Alt+0-3 to change where. Tab adds the highlighted member, tag, project or phase as a filter, ` takes the last one off. Start with @ for members, & for tags, % for projects, ! for tasks"
+              value={input}
+              onChange={(e) => {
+                setInput(e.target.value);
+                show();
+              }}
+              onFocus={show}
+              onKeyDown={onKeyDown}
+              className="w-full rounded-md border border-zinc-700 bg-zinc-900 py-1.5 pr-3 pl-8 text-sm text-zinc-100 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+          <AnimatePresence>
+            {open && (
+              <motion.div
+                initial={reduce ? false : { opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={{ duration: reduce ? 0 : 0.12 }}
+                className="search-panel absolute top-full right-0 z-30 w-[max(100%,28rem)] max-w-[calc(100vw-2rem)] mt-1 max-h-96 overflow-y-auto p-1"
+              >
+                <nav aria-label="Search scope (Alt+0 to 3 to change)" className="flex items-center gap-0.5 border-b border-zinc-800 px-2 py-1.5 text-xs whitespace-nowrap text-zinc-400">
+                  <span className="mr-1">Search in</span>
+                  {SEARCH_SCOPES.map((s, i) => (
+                    <span key={s.scope} className="flex items-center gap-0.5">
+                      {i > 0 && <span aria-hidden>/</span>}
+                      <button
+                        type="button"
+                        aria-current={scope === s.scope ? "true" : undefined}
+                        title={`Alt+${s.key}`}
+                        onClick={() => {
+                          setScope(s.scope);
+                          inputRef.current?.focus();
+                        }}
+                        className={`rounded px-1.5 py-0.5 font-medium ${scope === s.scope ? "bg-zinc-800 text-zinc-50" : "text-zinc-300 underline-offset-2 hover:underline"}`}
+                      >
+                        {s.label}
+                        <kbd aria-hidden className="ml-1 text-[10px] font-normal text-zinc-400">{s.key}</kbd>
+                      </button>
+                    </span>
+                  ))}
+                </nav>
+                {narrowed.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-zinc-800 px-2 py-1.5 text-xs text-zinc-400">
+                    {SEARCH_CHIP_KINDS.map((kind) => {
+                      const ofKind = narrowed.filter((c) => c.kind === kind);
+                      if (ofKind.length === 0) return null;
+                      return (
+                        <span key={kind} className="flex flex-wrap items-center gap-1">
+                          <span>{CHIP_LABEL[kind]}</span>
+                          {ofKind.map((c) => (
+                            <button
+                              key={`${c.kind}-${c.id}`}
+                              type="button"
+                              onClick={() => setChips((cs) => toggleChip(cs, c))}
+                              aria-label={`Remove ${c.label} from the filter`}
+                              className="flex items-center gap-1 rounded-full bg-zinc-800 px-2 py-0.5 text-zinc-100 hover:bg-zinc-700"
+                            >
+                              {c.color && <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: c.color }} />}
+                              {c.label} <X size={11} aria-hidden />
+                            </button>
+                          ))}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+                {expanded && (
+                  <>
+                <div role="status" className="sr-only">
+                  {busy ? "Searching" : error ? "Search failed" : `${flat.length} results`}
+                </div>
+                <ul id={listId} role="listbox" aria-label="Search results">
+                  {groups.map((g) => {
+                    const start = offset;
+                    offset += g.items.length;
                     return (
-                      <span key={kind} className="flex flex-wrap items-center gap-1">
-                        <span>{CHIP_LABEL[kind]}</span>
-                        {ofKind.map((c) => (
-                          <button
-                            key={`${c.kind}-${c.id}`}
-                            type="button"
-                            onClick={() => setChips((cs) => toggleChip(cs, c))}
-                            aria-label={`Remove ${c.label} from the filter`}
-                            className="flex items-center gap-1 rounded-full bg-zinc-800 px-2 py-0.5 text-zinc-100 hover:bg-zinc-700"
-                          >
-                            {c.color && <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: c.color }} />}
-                            {c.label} <X size={11} aria-hidden />
-                          </button>
-                        ))}
-                      </span>
+                      <li key={g.key} role="presentation">
+                        <div role="presentation" className="px-2 pt-2 pb-1 text-xs font-semibold tracking-wide text-zinc-400 uppercase">
+                          {g.label}
+                        </div>
+                        <ul role="group" aria-label={g.label}>
+                          {g.items.map((item, i) => {
+                            const idx = start + i;
+                            return (
+                              <li
+                                key={item.key}
+                                id={`${uid}-opt-${item.key}`}
+                                role="option"
+                                aria-selected={idx === active}
+                                onPointerMove={() => idx !== active && setActive(idx)}
+                                onClick={() => choose(item)}
+                                className={`flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm ${idx === active ? "bg-zinc-700 text-zinc-50" : "text-zinc-200"}`}
+                              >
+                                {item.color && <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />}
+                                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                                {item.detail && <span className="max-w-[45%] shrink-0 truncate text-xs text-zinc-400">{item.detail}</span>}
+                                {item.group !== "tasks" && (
+                                  <span aria-hidden className={`shrink-0 text-[10px] ${idx === active ? "text-zinc-300" : "text-zinc-500"}`}>
+                                    {chips.some((c) => c.kind === item.group && c.id === item.id) ? "filtered" : "Tab"}
+                                  </span>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </li>
                     );
                   })}
-                </div>
-              )}
-              {expanded && (
-                <>
-              <div role="status" className="sr-only">
-                {busy ? "Searching" : error ? "Search failed" : `${flat.length} results`}
-              </div>
-              <ul id={listId} role="listbox" aria-label="Search results">
-                {groups.map((g) => {
-                  const start = offset;
-                  offset += g.items.length;
-                  return (
-                    <li key={g.key} role="presentation">
-                      <div role="presentation" className="px-2 pt-2 pb-1 text-xs font-semibold tracking-wide text-zinc-400 uppercase">
-                        {g.label}
-                      </div>
-                      <ul role="group" aria-label={g.label}>
-                        {g.items.map((item, i) => {
-                          const idx = start + i;
-                          return (
-                            <li
-                              key={item.key}
-                              id={`${uid}-opt-${item.key}`}
-                              role="option"
-                              aria-selected={idx === active}
-                              onPointerMove={() => idx !== active && setActive(idx)}
-                              onClick={() => choose(item)}
-                              className={`flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm ${idx === active ? "bg-zinc-700 text-zinc-50" : "text-zinc-200"}`}
-                            >
-                              {item.color && <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />}
-                              <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                              {item.detail && <span className="max-w-[45%] shrink-0 truncate text-xs text-zinc-400">{item.detail}</span>}
-                              {item.group !== "tasks" && (
-                                <span aria-hidden className={`shrink-0 text-[10px] ${idx === active ? "text-zinc-300" : "text-zinc-500"}`}>
-                                  {chips.some((c) => c.kind === item.group && c.id === item.id) ? "filtered" : "Tab"}
-                                </span>
-                              )}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </li>
-                  );
-                })}
-              </ul>
-              {flat.length === 0 && (
-                <p className="px-2 py-3 text-sm text-zinc-400">
-                  {error ? "Search failed. Try again." : busy ? "Searching..." : "No results."}
+                </ul>
+                {flat.length === 0 && (
+                  <p className="px-2 py-3 text-sm text-zinc-400">
+                    {error ? "Search failed. Try again." : busy ? "Searching..." : "No results."}
+                  </p>
+                )}
+                  </>
+                )}
+                <p className={`sticky bottom-0 mt-1 bg-zinc-900 px-2 pt-1.5 pb-1 text-[11px] text-zinc-400 ${expanded ? "border-t border-zinc-800" : ""}`}>
+                  <span className="block">
+                    <span className="font-medium text-zinc-500">Filters:</span> <kbd>@</kbd> members · <kbd>&amp;</kbd> tags · <kbd>%</kbd> projects · <kbd>!</kbd> tasks
+                  </span>
+                  <span className="mt-1 block border-t border-zinc-800 pt-1">
+                    <span className="font-medium text-zinc-500">Actions:</span> <kbd>Tab</kbd> add filter · <kbd>Enter</kbd> open · <kbd>`</kbd> undo filter
+                  </span>
                 </p>
-              )}
-                </>
-              )}
-              <p className={`sticky bottom-0 mt-1 bg-zinc-900 px-2 pt-1.5 pb-1 text-[11px] text-zinc-400 ${expanded ? "border-t border-zinc-800" : ""}`}>
-                <span className="block">
-                  <span className="font-medium text-zinc-500">Filters:</span> <kbd>@</kbd> members · <kbd>&amp;</kbd> tags · <kbd>%</kbd> projects · <kbd>!</kbd> tasks
-                </span>
-                <span className="mt-1 block border-t border-zinc-800 pt-1">
-                  <span className="font-medium text-zinc-500">Actions:</span> <kbd>Tab</kbd> add filter · <kbd>Enter</kbd> open · <kbd>`</kbd> undo filter
-                </span>
-              </p>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      )}
     </>
   );
 }

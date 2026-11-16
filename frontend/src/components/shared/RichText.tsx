@@ -1,6 +1,6 @@
 import { Link } from "lucide-react";
 import { animate, useReducedMotion } from "motion/react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { parseBlocks, type RichNode } from "../../lib/richText";
 
@@ -15,9 +15,20 @@ function textOf(nodes: RichNode[]): string {
     .join("");
 }
 
+/**
+ * Text with a small gap after each line the user typed (Phase 6.22), so separate lines read as
+ * separate paragraphs. Each line break becomes an empty block a third of a line tall: it ends the
+ * line and adds the gap, while a line that only wraps keeps its normal line height. Used by
+ * descriptions and comments; code blocks and checklist rows don't go through it.
+ */
+export function withLineGaps(text: string): ReactNode {
+  if (!text.includes("\n")) return text;
+  return text.split("\n").flatMap((line, i) => (i === 0 ? [line] : [<span key={i} aria-hidden data-line-gap className="block h-[0.35em]" />, line]));
+}
+
 function renderNodes(nodes: RichNode[]) {
   return nodes.map((node, i) => {
-    if (node.kind === "text") return <span key={i}>{node.text}</span>;
+    if (node.kind === "text") return <span key={i}>{withLineGaps(node.text)}</span>;
     if (node.kind === "link")
       return (
         <a

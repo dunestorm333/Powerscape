@@ -1949,3 +1949,91 @@ clicking it jumps to that very comment in the task's sheet.
 
 **Deliverable**: Expanding a card shows what the conversation about it last said, and one click
 goes straight to that comment in the sheet.
+
+### Phase 6.22: Version label, rich text spacing, five-line expanded descriptions and a collapsing search box (short, between Phases 6.21 and 7)
+
+Small refinements to the shell, rich text and task cards: the sidebar shows which version of the
+app is running, rendered descriptions and comments get more room between lines, expanded cards
+show a five-line description, and the titlebar's search box folds into an icon on narrow windows.
+
+- [x] App version: one constant, `APP_VERSION` in `packages/shared`, is the only place the version
+      is set; changing it there changes it everywhere it is shown. Set it to `0.9.0.0`. It is a
+      four-part display version, not semver, so the workspaces' `package.json` versions are left
+      as they are and nothing parses it
+- [x] Version in the sidebar: the expanded sidebar shows `v0.9.0.0` in small muted text
+      (`text-xs text-zinc-500`) directly below the Pinned group, inside the sidebar and outside the
+      group's border and glow, so it sits at the very bottom whatever the group's height. The
+      collapsed rail shows no label; the version is the `title` of the rail's bottom edge instead
+- [x] Rich text line spacing: rendered descriptions and comments (`RichText.tsx`, wherever it is
+      used: the task sheet, the expanded card, comment threads) leave more space after each line,
+      a gap of about a third of a line below every line break, so separate lines read as separate
+      paragraphs. The task sheet's description box shows the same spacing when not being edited;
+      the editing textarea keeps plain line spacing, as a textarea can't space typed lines apart
+      from wrapped ones (and it shows the raw markers anyway). Comments get the same gaps
+      (`CommentText` in `TaskComments.tsx`). Fenced code blocks and checklist rows keep their
+      current tight spacing, and a wrapped line keeps its normal line height (the gap is between
+      lines the user typed, not inside one)
+- [x] Five-line description on the expanded card: when a card is expanded (`TaskRow.tsx`, in a
+      project's focus view and wherever else the same card is shown: My board and the backlog), its
+      description shows at most five lines and ends in an ellipsis when there is more, instead of
+      the whole text; the full description is read in the task sheet. Clicking the description
+      opens the task sheet, the same target as the card's title (links and images in it keep their
+      own clicks, and selecting text opens nothing), at the description: as the card's comment line
+      does for its comment (`?comment=`), it opens with `?section=description` (project task URL,
+      My board and the backlog), and the sheet scrolls the description into view and lights it in
+      the same amber for the same 2.5 s. A click on the description or the comment line while the
+      sheet is already open there jumps and lights it again, though the URL doesn't change (a
+      `sheetJump` counter in the UI store, bumped by each such click, keys both highlights, and a
+      repeat restarts the fade). Opening the task any other way clears it; expanding and
+      collapsing is the card's expand button and the board's Expand control only. The collapsed
+      card keeps its four-line preview.
+      The five lines count the line gap above, so the clamp never cuts a line in half
+- Even expanded cards *(built, then dropped at the user's request on 2026-11-16)*: expanded
+  cards reserved the five-line description height and the newest-comment row so they shared one
+  size. Removed again; expanded cards size to their content as before Phase 6.22, and the card's
+  expand button and open state are unchanged from Phase 6.21
+- [x] Description surface: the task sheet's rendered description (the description box while not
+      being edited, `.rich-preview`) is white in the light theme and a step lighter than the
+      fields around it in the dark theme (white under the dark theme's light text would be
+      unreadable); the editing textarea keeps the field colour. Added at the user's request while
+      building (a lighter panel behind the card's own description was tried and removed again)
+- [x] Collapsing search box: when the window is too narrow for the titlebar to hold the full
+      search box beside the breadcrumb (below about 900px wide), the box collapses into a
+      magnifier icon button in the same place, labelled "Search". A click on the icon or a search
+      hotkey (`/` or Ctrl+F) expands the box over the titlebar with focus in it; Escape, or a click
+      outside while the query is empty, collapses it again. A non-empty query or open results keep
+      it expanded. Above the width the box is always shown as now. The results panel and filter
+      chips behave the same in both states. Esc in the search box now closes only the search, never
+      the project focus view behind it (the box is `data-esc-local`); before, Esc there also closed
+      the focus view. The fold waits for the key or click to finish, and the magnifier stays mounted
+      (hidden) while the box is open, so the focus view never reads them as outside its panel
+- [x] Tests: `APP_VERSION` is `0.9.0.0` and the sidebar renders it below the Pinned group, not in
+      the collapsed rail; rendered rich text puts the line gap between typed lines but not inside
+      code blocks or checklists; an expanded card clamps a long description to five lines with an
+      ellipsis and keeps the four-line clamp when collapsed; clicking the description opens the
+      sheet like the title, at the description, without expanding the card, and a link in it keeps
+      its click; the sheet lights and scrolls to the description only when opened at it
+      (`SheetDescriptionHighlight.test.tsx`), and a repeat click with the sheet already there
+      lights the description or the comment again (that file and `TaskComments.test.tsx`); below the
+      breakpoint the search box renders as an icon button that the click and the hotkeys expand
+      and focus, Escape collapses, and a non-empty query keeps open; above it the full box shows
+      (`version.test.ts`, `AppVersion.test.tsx`, `RichText.test.tsx`, `TaskComments.test.tsx`,
+      `ExpandedCardDescription.test.tsx`, `SearchHud.test.tsx`)
+
+**Decisions (2026-11-16).** Taken on the user's behalf, to correct if wrong: the version lives in
+`packages/shared` so the frontend and backend can both read it, and stays apart from the
+`package.json` versions because npm needs three-part semver; the label is hidden on the collapsed
+rail; the line gap is about a third of a line; the search box
+collapses below about 900px and expands over the titlebar rather than pushing the breadcrumb
+aside; the expanded card's five-line clamp and even size apply in every view that shows the
+card (focus view, My board, backlog) and the collapsed card keeps four lines. Made while building
+(2026-11-16): the editing textarea keeps plain spacing; Esc in the search box no longer closes the
+project focus view; the even card size was dropped after it was built; at the user's request
+the description now opens the task sheet like the title instead of expanding the card, and
+highlights the description there the way the comment line highlights its comment; both now jump
+and light again when clicked with the sheet already open at that part. This plan
+has no §14 Decisions section, so the entry is recorded here.
+
+**Deliverable**: The sidebar shows the running version from one project-wide constant, rich text
+lines are easier to tell apart, expanded cards show five description lines, and
+the search box stays usable as an icon on narrow windows.

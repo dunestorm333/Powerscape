@@ -23,22 +23,38 @@ function currentWidth(): number {
   return typeof window === "undefined" ? Number.MAX_SAFE_INTEGER : window.innerWidth;
 }
 
-/** React hook: whether the current viewport is a phone; updates on resize. False outside a DOM. */
-export function useIsMobile(): boolean {
+/**
+ * Below this width the titlebar has no room for the full search box beside the breadcrumb, so it
+ * folds into an icon (Phase 6.22).
+ */
+export const SEARCH_COLLAPSE_BREAKPOINT = 900;
+
+/** True when the window is too narrow for the full titlebar search box. */
+export function isNarrowTitlebar(width: number): boolean {
+  return width < SEARCH_COLLAPSE_BREAKPOINT;
+}
+
+/** React hook: the viewport's width, updated on resize. Huge outside a DOM. */
+function useViewportWidth(): number {
   const [width, setWidth] = useState(currentWidth);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const media = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`);
     const onChange = () => setWidth(currentWidth());
     setWidth(currentWidth());
-    media.addEventListener?.("change", onChange);
     window.addEventListener("resize", onChange);
-    return () => {
-      media.removeEventListener?.("change", onChange);
-      window.removeEventListener("resize", onChange);
-    };
+    return () => window.removeEventListener("resize", onChange);
   }, []);
 
-  return isMobileViewport(width);
+  return width;
+}
+
+/** React hook: whether the current viewport is a phone; updates on resize. False outside a DOM. */
+export function useIsMobile(): boolean {
+  return isMobileViewport(useViewportWidth());
+}
+
+/** React hook: whether the titlebar search box should fold into an icon; updates on resize. */
+export function useNarrowTitlebar(): boolean {
+  return isNarrowTitlebar(useViewportWidth());
 }

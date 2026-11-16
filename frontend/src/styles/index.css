@@ -156,6 +156,16 @@
     @apply w-full rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-400 focus:outline-none disabled:opacity-60;
   }
 
+  /* The task sheet's rendered description (RichTextEditor while not editing): white in the light
+     theme, so it reads as the page it will print as; in the dark theme a step lighter than the
+     fields around it, since white under the dark theme's light text would be unreadable. */
+  .rich-preview {
+    background-color: var(--color-zinc-800);
+  }
+  :root[data-theme="light"] .rich-preview {
+    background-color: #fff;
+  }
+
   /* Dropdowns draw their own chevron: the native arrow sits hard against the right border on macOS.
      The chevron is a mid grey that reads on both themes' surfaces, inset 10px from the edge, with
      the text kept clear of it. */

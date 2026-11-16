@@ -128,8 +128,9 @@ describe("comment list", () => {
     expect(link.getAttribute("rel")).toContain("noopener");
     expect(within(items[0]!).getByText("@Ana Silva").getAttribute("data-mention")).toBe("3");
     expect(within(items[0]!).getByText("@Former member").getAttribute("data-mention")).toBe("former");
-    // Line breaks are kept (pre-wrap) in the text itself.
-    expect(items[0]!.querySelector("[data-comment-text]")!.textContent).toContain("\nthanks");
+    // Each line break ends the line with a gap after it (Phase 6.22).
+    const text = items[0]!.querySelector("[data-comment-text]")!;
+    expect(text.querySelector("[data-line-gap]")?.nextSibling?.textContent).toMatch(/^thanks/);
 
     expect(within(items[1]!).getByText("Comment deleted")).toBeTruthy();
     expect(items[1]!.querySelector("[data-comment-text]")).toBeNull();
@@ -538,6 +539,15 @@ describe("deep link", () => {
       const item = target.closest("li")!;
       await waitFor(() => expect(item.hasAttribute("data-highlighted")).toBe(true));
       expect(item.id).toBe("comment-5");
+      await act(async () => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(item.hasAttribute("data-highlighted")).toBe(false);
+
+      // The card's comment line clicked again while the sheet is already at this comment: the URL
+      // stays the same, but the jump lights it again.
+      act(() => useUiStore.getState().bumpSheetJump());
+      await waitFor(() => expect(item.hasAttribute("data-highlighted")).toBe(true));
       await act(async () => {
         vi.advanceTimersByTime(3000);
       });

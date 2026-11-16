@@ -5,6 +5,14 @@ import type { KanbanFilterState } from "../../lib/kanbanFilters";
 import type { OwnerOption } from "../../lib/phaseCanvas";
 import type { PhaseLayout } from "../../lib/phaseLayout";
 
+/** Where the task sheet opens: at a comment (its id) or at the description. */
+export type SheetTarget = number | "description";
+
+/** The sheet search params for a target: `?comment=` or `?section=description`, nothing when absent. */
+export function sheetSearch(at: SheetTarget | undefined): { comment?: number; section?: "description" } {
+  return { comment: typeof at === "number" ? at : undefined, section: at === "description" ? "description" : undefined };
+}
+
 /** What is being dragged on the phase canvas (HTML5 drag and drop). */
 export type DragItem =
   | { kind: "task"; taskId: number; phaseId: number }
@@ -115,8 +123,11 @@ export interface CanvasApi {
   removeTag: (task: TaskDTO, tagId: number) => void;
   /** The task whose detail sheet is open, highlighted wherever it appears. */
   selectedTaskId: number | null;
-  /** Opens the task detail sheet; `commentId` opens it at that comment (the `?comment=` deep link). */
-  openTask: (task: TaskDTO, commentId?: number) => void;
+  /**
+   * Opens the task detail sheet. `at` opens it at a part and highlights it: a comment id (the
+   * `?comment=` deep link) or "description" (`?section=description`).
+   */
+  openTask: (task: TaskDTO, at?: SheetTarget) => void;
   /** Deletes after a confirmation, unless `confirmed`; `onFailed` runs if it could not be deleted. */
   deleteTask: (task: TaskDTO, opts?: { confirmed?: boolean; onFailed?: () => void; onDeleted?: () => void }) => void;
   /** Resolves "cancelled" when the user backs out of the shift confirmation. */

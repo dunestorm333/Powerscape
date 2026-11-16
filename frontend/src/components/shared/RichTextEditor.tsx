@@ -194,7 +194,7 @@ export function RichTextEditor({
             onDrop={(e) => onDrop(e, "end")}
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
-            className={`input min-h-24 break-words whitespace-pre-line ${disabled ? "" : "cursor-text focus-visible:border-indigo-400 focus-visible:outline-none"}`}
+            className={`input rich-preview min-h-24 break-words whitespace-pre-line ${disabled ? "" : "cursor-text focus-visible:border-indigo-400 focus-visible:outline-none"}`}
           >
             {value.trim() !== "" ? (
               <RichText text={value} />

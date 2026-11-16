@@ -283,8 +283,8 @@ function TaskSection({
 
   // The header's expand button opens or closes the whole board: every description, every sub-task list.
   const descriptionsOpen = c.descriptionsOpen;
-  // Clicking a description flips just this card's: open in full, or back to a few lines. The flip
-  // is dropped when the whole board is expanded or collapsed, so every card follows the board again.
+  // The card's own expand button flips just this card's. The flip is dropped when the whole board
+  // is expanded or collapsed, so every card follows the board again.
   const [flipped, setFlipped] = useState(false);
   const [boardOpen, setBoardOpen] = useState(descriptionsOpen);
   if (boardOpen !== descriptionsOpen) {
@@ -294,11 +294,13 @@ function TaskSection({
   const descriptionOpen = descriptionsOpen !== flipped;
   // The newest-comment line times itself against the render's clock, as the sheet's comments do.
   const now = Date.now();
-  const toggleDescription = (e: MouseEvent) => {
+  // The description opens the task's sheet, the same target as the title, scrolled to the
+  // description and highlighting it, as the comment line does for its comment.
+  const openFromDescription = (e: MouseEvent) => {
     // Links and images in the description keep their own clicks, and selecting text isn't a click.
     if (e.target instanceof Element && e.target.closest("a, button, img, [data-image-lightbox]")) return;
     if (window.getSelection()?.isCollapsed === false) return;
-    setFlipped((f) => !f);
+    c.openTask(task, "description");
   };
   // The card's own expand button opens or closes just this card: its description and its sub-tasks.
   // The header's button stays the board-wide control.
@@ -385,21 +387,22 @@ function TaskSection({
         )}
       </div>
       {task.description.trim() && (
-          // Four lines of the description, across the band's full width; clicking it expands the
-          // card to show all of it, and clicking it again collapses it. On hover it gains a border,
-          // marking it as its own target beside the card's header. Its text lines up with the
+          // Four lines of the description across the band's full width, five on an expanded card
+          // (Phase 6.22). Clicking it opens the task's sheet, like the title; the card's expand
+          // button is what expands it. On hover it gains a border. Its text lines up with the
           // title and the rows below it, and the right inset mirrors the left so the box sits centred.
+          // The title button is the keyboard route to the sheet, so the box needs no focus of its own.
           <div className={`pb-2 ${c.canEdit ? "px-[26px]" : "px-2"}`}>
             <div
               data-task-description
               data-expanded={descriptionOpen ? "" : undefined}
-              title={descriptionOpen ? "Click to collapse" : "Click to expand"}
-              onClick={toggleDescription}
+              title="Open task"
+              onClick={openFromDescription}
               className="-m-1 cursor-pointer rounded-md border border-transparent p-1 text-xs leading-snug break-words whitespace-pre-line text-zinc-400 transition-colors hover:border-zinc-600 hover:bg-zinc-800/40"
             >
               {/* The clamp sits on an unpadded inner box: padding on the clamped box itself would
                   let the top of the next line show through below the last one. */}
-              <div className={descriptionOpen ? "" : "line-clamp-4"}>
+              <div className={descriptionOpen ? "line-clamp-5" : "line-clamp-4"}>
                 <RichText text={task.description} />
               </div>
             </div>

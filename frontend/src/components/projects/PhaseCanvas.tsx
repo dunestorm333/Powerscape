@@ -46,7 +46,7 @@ import {
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { ErrorText, PILL_GROUP, PILL_ITEM } from "../shared/ui";
-import { CanvasContext, useCanvas, type CanvasApi, type ChainDragState, type DragItem, type DropTarget } from "./canvasContext";
+import { CanvasContext, sheetSearch, useCanvas, type CanvasApi, type ChainDragState, type DragItem, type DropTarget, type SheetTarget } from "./canvasContext";
 import { Menu, type MenuEntry } from "../shared/Menu";
 import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog } from "./PhaseDialogs";
 import { PhaseScheduleDialog } from "./PhaseScheduleDialog";
@@ -244,21 +244,23 @@ export function PhaseCanvas({
     return () => cancelAnimationFrame(frame);
   }, [sheetTaskId]);
 
-  function openTask(task: TaskDTO, commentId?: number) {
+  function openTask(task: TaskDTO, at?: SheetTarget) {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (personal) void navigate({ to: "/board", search: (prev) => ({ ...prev, task: task.id, comment: commentId }) });
+    // Jump again even when the sheet is already open at this part (the URL won't change).
+    if (at !== undefined) useUiStore.getState().bumpSheetJump();
+    if (personal) void navigate({ to: "/board", search: (prev) => ({ ...prev, task: task.id, ...sheetSearch(at) }) });
     else
       void navigate({
         to: "/projects/$projectId/tasks/$taskId",
         params: { projectId: String(projectId), taskId: String(task.id) },
-        search: commentId === undefined ? {} : { comment: commentId },
+        search: sheetSearch(at),
       });
   }
 
   function closeTask() {
     const taskId = sheetTaskId;
     const closed = personal
-      ? navigate({ to: "/board", search: (prev) => ({ ...prev, task: undefined, comment: undefined }) })
+      ? navigate({ to: "/board", search: (prev) => ({ ...prev, task: undefined, comment: undefined, section: undefined }) })
       : navigate({ to: "/projects/$projectId", params: { projectId: String(projectId) } });
     void closed.then(() =>
       // After the canvas stops being inert: back to what opened the sheet, else the task's row.

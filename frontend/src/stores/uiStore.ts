@@ -68,6 +68,13 @@ interface UiState {
    */
   composeTaskId: number | null;
   setComposeTaskId: (taskId: number | null) => void;
+  /**
+   * Counts the clicks that open a task sheet at a part (the card's description or comment line).
+   * The sheet's highlights key on it as well as the URL, so a click that leaves the URL as it is
+   * (the sheet is already open there) still scrolls to the part and lights it again.
+   */
+  sheetJump: number;
+  bumpSheetJump: () => void;
   /** A phase to bring into view once its project's panel shows its phases (e.g. from a notification). */
   phaseToFocus: number | null;
   setPhaseToFocus: (phaseId: number | null) => void;
@@ -139,6 +146,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   setToastHost: (toastHost) => set({ toastHost }),
   composeTaskId: null,
   setComposeTaskId: (composeTaskId) => set({ composeTaskId }),
+  sheetJump: 0,
+  bumpSheetJump: () => set((s) => ({ sheetJump: s.sheetJump + 1 })),
   phaseToFocus: null,
   setPhaseToFocus: (phaseToFocus) => set({ phaseToFocus }),
   expandedProjects: new Set(),

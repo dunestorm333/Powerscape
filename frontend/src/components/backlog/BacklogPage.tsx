@@ -18,7 +18,7 @@ import { KanbanFilters } from "../board/KanbanFilters";
 import { MoveToBacklogDialog } from "../board/MoveToBacklogDialog";
 import { MoveToBoardDialog } from "../board/MoveToBoardButton";
 import { MoveToRoadmapDialog } from "../board/MoveToRoadmapDialog";
-import { CanvasContext, type CanvasApi, type DragItem } from "../projects/canvasContext";
+import { CanvasContext, sheetSearch, type CanvasApi, type DragItem } from "../projects/canvasContext";
 import { DelegateDialog } from "../projects/PhaseDialogs";
 import { LinkSubtasksDialog } from "../projects/LinkSubtasksDialog";
 import { NestTaskDialog } from "../projects/NestTaskDialog";
@@ -238,9 +238,12 @@ export function BacklogPage() {
     removeTag: (target, tagId) => {
       endpoints.setTaskTags(target.id, target.tagIds.filter((t) => t !== tagId)).then((r) => r.batchId && backlogToast("Tags updated", r.batchId)).catch((err) => toast({ message: errorMessage(err), tone: "error" })).finally(() => void invalidateBacklog(qc));
     },
-    openTask: (target, commentId) => {
-      // Keep the grid visible: the sheet follows ?task= on this page, and ?comment= jumps its thread.
-      void navigate({ to: "/backlog", search: (prev) => ({ ...prev, task: target.id, comment: commentId }) });
+    openTask: (target, at) => {
+      // Jump again even when the sheet is already open at this part (the URL won't change).
+      if (at !== undefined) useUiStore.getState().bumpSheetJump();
+      // Keep the grid visible: the sheet follows ?task= on this page, and ?comment= or ?section=
+      // jumps it to a comment or the description.
+      void navigate({ to: "/backlog", search: (prev) => ({ ...prev, task: target.id, ...sheetSearch(at) }) });
     },
     deleteTask: (target, opts) => {
       if (!opts?.confirmed && !window.confirm(`Delete “${target.title}”? You can undo this afterwards.`)) return;
@@ -376,7 +379,7 @@ export function BacklogPage() {
                 }}
                 task={selected}
                 projectOwnerId={me.id}
-                onClose={() => void navigate({ to: "/backlog", search: (prev) => ({ ...prev, task: undefined, comment: undefined }) })}
+                onClose={() => void navigate({ to: "/backlog", search: (prev) => ({ ...prev, task: undefined, comment: undefined, section: undefined }) })}
                 onSave={(target, changes) => patch(target, changes as Record<string, unknown>, `Saved “${target.title}”`)}
               />
             )}

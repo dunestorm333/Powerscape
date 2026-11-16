@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { AppEnv, PinnedTaskDTO } from "@powerscape/shared";
+import { APP_VERSION, type AppEnv, type PinnedTaskDTO } from "@powerscape/shared";
 import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { Archive, ChevronRight, GanttChart, Inbox, KanbanSquare, LogOut, PanelLeftClose, PanelLeftOpen, Pin, Settings, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -210,7 +210,8 @@ export function AppShell() {
         </div>
         <Breadcrumb />
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          <div className="w-[min(28rem,40vw)]">
+          {/* Below 900px the box folds into an icon and unfolds over the whole titlebar (Phase 6.22). */}
+          <div className="min-[900px]:w-[min(28rem,40vw)]">
             <SearchHud />
           </div>
           <NotificationBell />
@@ -383,6 +384,20 @@ function PinnedPin({ pinned }: { pinned: PinnedTaskDTO[] }) {
   );
 }
 
+/**
+ * The running version (Phase 6.22), from the one APP_VERSION constant, at the very bottom of the
+ * sidebar. Expanded, it sits below the Pinned group, outside its border and glow; the narrow rail
+ * has no room for the text, so there the bottom strip only carries it as a tooltip.
+ */
+export function AppVersion({ collapsed }: { collapsed: boolean }) {
+  if (collapsed) return <div data-app-version title={`Powerscape v${APP_VERSION}`} className="h-3 shrink-0" />;
+  return (
+    <p data-app-version className="shrink-0 px-4 pb-2 text-xs text-zinc-500">
+      v{APP_VERSION}
+    </p>
+  );
+}
+
 function Sidebar() {
   const collapsed = useUiStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
@@ -437,6 +452,7 @@ function Sidebar() {
 
       <PinnedList collapsed={collapsed} />
 
+      <AppVersion collapsed={collapsed} />
     </nav>
   );
 }
