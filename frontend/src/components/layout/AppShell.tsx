@@ -78,6 +78,12 @@ const ENV_LABELS: Partial<Record<AppEnv, string>> = {
   staging: "Staging Mode",
 };
 
+/** The label's text colour per environment; development stays red. */
+const ENV_TEXT: Partial<Record<AppEnv, string>> = {
+  development: "text-red-600",
+  staging: "text-green-600",
+};
+
 /**
  * A red second line under the app's name while this instance runs as development or staging
  * (APP_ENV on the server, GET /api/config), so nobody mistakes it for production. In production
@@ -94,7 +100,7 @@ function EnvLabel() {
   return (
     <span
       title={`This Powerscape instance runs in ${env} mode`}
-      className="w-fit rounded-full border border-white/70 bg-white px-2 py-[2px] text-[10px] leading-none font-bold tracking-[0.18em] text-red-600 uppercase"
+      className={`w-fit rounded-full border border-white/70 bg-white px-2 py-[2px] text-[10px] leading-none font-bold tracking-[0.18em] uppercase ${env ? ENV_TEXT[env] : ""}`}
     >
       {label}
     </span>
