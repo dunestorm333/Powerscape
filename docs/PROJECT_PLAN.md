@@ -1273,6 +1273,121 @@ list are taken, so a new intermediate phase uses the next free decimal.
 - Phase 6.20: Live updates for every viewer
 - Phase 6.21: The newest comment on the expanded card
 
+### Phase 6.22: Version label, rich text spacing, even expanded cards and a collapsing search box (short, between Phases 6.21 and 7)
+
+Small refinements to the shell, rich text and task cards: the sidebar shows which version of the
+app is running, rendered descriptions and comments get more room between lines, expanded cards
+show a five-line description and share one size, and the titlebar's search box folds into an icon
+on narrow windows.
+
+- [ ] App version: one constant, `APP_VERSION` in `packages/shared`, is the only place the version
+      is set; changing it there changes it everywhere it is shown. Set it to `0.9.0.0`. It is a
+      four-part display version, not semver, so the workspaces' `package.json` versions are left
+      as they are and nothing parses it
+- [ ] Version in the sidebar: the expanded sidebar shows `v0.9.0.0` in small muted text
+      (`text-xs text-zinc-500`) directly below the Pinned group, inside the sidebar and outside the
+      group's border and glow, so it sits at the very bottom whatever the group's height. The
+      collapsed rail shows no label; the version is the `title` of the rail's bottom edge instead
+- [ ] Rich text line spacing: rendered descriptions and comments (`RichText.tsx`, wherever it is
+      used: the task sheet, the expanded card, comment threads) leave more space after each line,
+      a gap of about a third of a line below every line break, so separate lines read as separate
+      paragraphs. The editor (`RichTextEditor.tsx`) uses the same spacing so text does not jump
+      between editing and reading. Fenced code blocks and checklist rows keep their current tight
+      spacing, and a wrapped line keeps its normal line height (the gap is between lines the user
+      typed, not inside one)
+- [ ] Five-line description on the expanded card: when a card is expanded (`TaskRow.tsx`, in a
+      project's focus view and wherever else the same card is shown: My board and the backlog), its
+      description shows at most five lines and ends in an ellipsis when there is more, instead of
+      the whole text; the full description is read in the task sheet. Clicking the description
+      still collapses the card. The collapsed card keeps its four-line preview. The five lines
+      count the line gap above, so the clamp never cuts a line in half
+- [ ] Even expanded cards: an expanded card always reserves the full five-line height for the
+      description, and the height of the newest-comment row (Phase 6.21), whether or not the task
+      has a description or a comment, so the spare space is left blank and expanded cards are one
+      consistent size. Only the parts that list things (sub-tasks, tags) still make a card taller,
+      so two expanded cards with the same sub-tasks and tags are the same height. Collapsed cards
+      keep sizing to their content
+- [ ] Collapsing search box: when the window is too narrow for the titlebar to hold the full
+      search box beside the breadcrumb (below about 900px wide), the box collapses into a
+      magnifier icon button in the same place, labelled "Search". A click on the icon or a search
+      hotkey (`/` or Ctrl+F) expands the box over the titlebar with focus in it; Escape, or a click
+      outside while the query is empty, collapses it again. A non-empty query or open results keep
+      it expanded. Above the width the box is always shown as now. The results panel and filter
+      chips behave the same in both states
+- [ ] Tests: `APP_VERSION` is `0.9.0.0` and the sidebar renders it below the Pinned group, not in
+      the collapsed rail; rendered rich text puts the line gap between typed lines but not inside
+      code blocks or checklists; an expanded card clamps a long description to five lines with an
+      ellipsis and keeps the four-line clamp when collapsed; expanded cards with a short, missing or
+      long description and with or without a comment render at the same height; below the
+      breakpoint the search box renders as an icon button that the click and the hotkeys expand
+      and focus, Escape collapses, and a non-empty query keeps open; above it the full box shows
+
+**Decisions (2026-11-16).** Taken on the user's behalf, to correct if wrong: the version lives in
+`packages/shared` so the frontend and backend can both read it, and stays apart from the
+`package.json` versions because npm needs three-part semver; the label is hidden on the collapsed
+rail; the line gap is about a third of a line and also applies in the editor; the search box
+collapses below about 900px and expands over the titlebar rather than pushing the breadcrumb
+aside; the expanded card's five-line clamp and even size apply in every view that shows the
+card (focus view, My board, backlog), the collapsed card keeps four lines, and sub-tasks and tags
+still grow a card. This plan has no §14 Decisions section, so the entry is recorded here.
+
+**Deliverable**: The sidebar shows the running version from one project-wide constant, rich text
+lines are easier to tell apart, expanded cards show five description lines at one even size, and
+the search box stays usable as an icon on narrow windows.
+
+### Phase 6.23: OAuth sign-in for the mail server (short, between Phases 6.22 and 7)
+
+Phase 6.10 signs in to the SMTP server with a user name and password only. Microsoft 365 and
+Google Workspace are retiring password sign-in for SMTP, so this phase lets the mail service sign
+in with OAuth 2.0 (SMTP XOAUTH2) instead. Everything else about mail stays as it is: it is still
+optional, set by environment variables, and sent through the same mail service.
+
+- [ ] Mail sign-in method: a new `SMTP_AUTH` variable picks how the app signs in to `SMTP_HOST`:
+      `password` (the default, today's `SMTP_USER` + `SMTP_PASSWORD`, or no sign-in when both are
+      unset) or `oauth2`. Nothing changes for an existing deployment that leaves it unset
+- [ ] OAuth settings: with `SMTP_AUTH=oauth2` the app reads `SMTP_USER` (the mailbox it sends as),
+      `SMTP_OAUTH_CLIENT_ID`, `SMTP_OAUTH_CLIENT_SECRET`, `SMTP_OAUTH_TOKEN_URL` and
+      `SMTP_OAUTH_SCOPE`, plus an optional `SMTP_OAUTH_REFRESH_TOKEN`. `SMTP_PASSWORD` must be unset
+      in this mode. All are added to `config.ts`, `.env.example`, `docker-compose.yml` and
+      `docker-compose.prod.yml`. A missing or contradictory setting stops the app at startup with a
+      message naming the variable, as a half-set mail configuration does now
+- [ ] Two grants, picked by whether a refresh token is set: without one, the client-credentials
+      grant (app-only sign-in, the Microsoft 365 / Exchange Online route: an Entra app registration
+      with the `SMTP.SendAsApp` permission and the mailbox granted to its service principal); with
+      one, the refresh-token grant (the Google Workspace / Gmail route, and delegated Microsoft
+      365). The README gives the token URL, scope and setup steps for both providers
+- [ ] Access tokens: fetched from the token URL on the first send, cached in memory and renewed a
+      minute before they expire, or at once when the server rejects one; a refresh token the
+      provider rotates is used for the rest of the process's life. Tokens, the client secret and
+      the refresh token are never logged or sent to the browser
+- [ ] Failures: a token request that fails is reported like any failed send: the invitation or
+      reset is kept, `emailError` names the cause ("Could not get a mail sign-in token: …" without
+      secrets), and the admin still gets the link to copy. Startup does not contact the provider,
+      so a provider outage never stops the app
+- [ ] Check the mail setup: a "Send test email" action in Settings (system admin only,
+      `POST /api/mail/test`, shown only while mail is on) sends a short message to the admin's own
+      address and shows whether it went out or the error, so a new sign-in setup can be checked
+      without inviting anyone
+- [ ] Tests: config parsing for each `SMTP_AUTH` mode, including the startup errors for missing
+      OAuth variables and for a password set in OAuth mode; the client-credentials and
+      refresh-token grants request the right fields; a cached token is reused until a minute
+      before expiry and renewed after a rejection; a token failure keeps the invitation and returns
+      `emailError` without the secret; the test-email endpoint is admin-only, refused while mail is
+      off, and reports success and failure; password mode behaves exactly as before
+
+**Decisions (2026-11-16).** Taken on the user's behalf, to correct if wrong: OAuth is generic
+SMTP XOAUTH2 configured by environment variables like the rest of mail, not a sign-in flow in the
+Settings UI; the client-credentials grant is the default (no refresh token to keep alive) and
+targets Microsoft 365, with the refresh-token grant for Google; sending through a provider's HTTP
+API (such as Microsoft Graph `sendMail`) is left out, since both providers accept XOAUTH2 over
+SMTP and it keeps one transport; the Entra app registration may be the same one Phase 8 uses for
+SSO, but neither phase depends on the other; a "Send test email" action is added so the setup can
+be checked. This plan has no §14 Decisions section, so the entry is recorded here.
+
+**Deliverable**: A workspace on Microsoft 365 or Google Workspace can send invitations, password
+resets and notification emails while signing in to the mail server with OAuth instead of a
+password, and an admin can check the setup with a test email.
+
 ---
 
 ### Phase 7: Launch Prep
