@@ -3,7 +3,7 @@ import type { PhaseDTO, PhaseListDTO, TaskDTO } from "@powerscape/shared";
 import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 
-/** Phase 6.45: reordering sub-tasks within their parent. */
+/** Reordering sub-tasks within their parent. */
 
 type User = { cookie: string; id: number };
 

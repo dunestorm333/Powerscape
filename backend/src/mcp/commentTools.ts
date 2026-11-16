@@ -5,12 +5,12 @@ import { defineTool, type Tool } from "./registry.js";
 import { id } from "./writeShared.js";
 
 /**
- * Task comments through MCP (Phase 6.17): read a task's comments and post one as the key's user.
+ * Task comments through MCP: read a task's comments and post one as the key's user.
  * Posting isn't guarded by the owner-approval rule, since a comment doesn't change the task, and
  * it is a write tool, so a read-only key can't. There are no edit or delete tools, matching the
  * no-deletes rule. A comment posted here carries its key, so the app shows "via *key name*".
- * Phase 6.18 makes a parent's list the merged thread of its sub-tasks' comments too, each entry
- * saying where it was written, and lets bodies carry `!![task:<id>]` references.
+ * A parent's list is the merged thread of its sub-tasks' comments too, each entry
+ * saying where it was written; bodies may carry `!![task:<id>]` references.
  */
 
 const taskId = id.describe("Task or sub-task id (from list_tasks, get_task or search)");
@@ -21,7 +21,7 @@ function shapeComment(c: TaskCommentDTO) {
   const refs = new Map(c.references.map((r) => [r.taskId, r]));
   return {
     id: c.id,
-    /** The task or sub-task this comment was written on; on a parent's merged list, entries may name its sub-tasks (Phase 6.18). */
+    /** The task or sub-task this comment was written on; on a parent's merged list, entries may name its sub-tasks. */
     taskId: c.taskId,
     author: { id: c.author.id, name: c.author.name },
     text:

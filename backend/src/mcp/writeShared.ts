@@ -9,7 +9,7 @@ import { dateRuleMessage, mayChangeDates } from "./dateRules.js";
 import { ToolResult } from "./registry.js";
 import { namesForTasks, shapeTasks, type Ref } from "./shape.js";
 
-/** Pieces shared by the write tools (Phase 6.16). */
+/** Pieces shared by the write tools. */
 
 export const id = z.number().int().positive();
 

@@ -2,7 +2,7 @@ import type { ReferenceCandidateDTO } from "@powerscape/shared";
 import { describe, expect, it } from "vitest";
 import { filterReferences, insertReference, referenceQuery, toEditableTextRefs, toStoredRefs } from "./references";
 
-/* Phase 6.18: the composer shows "!!Title" and stores `!![task:<id>]`. A single "!" never triggers. */
+/* The composer shows "!!Title" and stores `!![task:<id>]`. A single "!" never triggers. */
 
 const task = (id: number, title: string, parentTitle: string | null = null): ReferenceCandidateDTO => ({
   id,

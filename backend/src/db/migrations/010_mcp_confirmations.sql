@@ -1,4 +1,4 @@
--- Confirmation tokens for MCP write calls that would change other users' tasks (Phase 6.16).
+-- Confirmation tokens for MCP write calls that would change other users' tasks.
 -- The first call changes nothing and returns a summary plus a token; only a second call carrying
 -- the token applies the change. A token is single-use, belongs to one API key, expires after ten
 -- minutes and is bound to `call_hash`: the tool, its arguments and the affected tasks with their

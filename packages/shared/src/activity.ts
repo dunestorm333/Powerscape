@@ -3,7 +3,7 @@ import type { TaskStatus } from "./phases.js";
 import type { ProjectRole, ProjectStatus, SubscriberRole } from "./types.js";
 
 /**
- * Activity logs (Phase 6.15): a task's and a project's history, read from `audit_log` and turned
+ * Activity logs: a task's and a project's history, read from `audit_log` and turned
  * into display records by the backend (`GET /api/tasks/:id/activity`,
  * `GET /api/projects/:id/activity?includeTasks=1`). The sentences are written here, in shared, so
  * the frontend and the backend's tests agree on them.
@@ -46,9 +46,9 @@ export type ActivityChange =
   | { type: "pinned"; pinned: boolean }
   | { type: "title_edited" }
   | { type: "description_edited" }
-  /** This task became a sub-task of `into` (Phase 6.14). */
+  /** This task became a sub-task of `into`. */
   | { type: "nested"; into: ActivityRef }
-  /** This sub-task became a top-level task (Phase 6.14). */
+  /** This sub-task became a top-level task. */
   | { type: "promoted"; from: ActivityRef }
   /** A summary line in a parent's log for a change to one of its sub-tasks. */
   | { type: "subtask"; action: SubtaskAction; subtask: ActivityRef }
@@ -138,7 +138,7 @@ export interface ActivityEntryDTO {
   /** Set when the action was later undone (and not redone). */
   undone: { by: ActivityActorDTO; at: string } | null;
   /**
-   * The name of the personal API key the change was made through (an MCP call, Phase 6.16), kept
+   * The name of the personal API key the change was made through (an MCP call), kept
    * after the key is revoked; null for changes made in the app.
    */
   viaKey: string | null;

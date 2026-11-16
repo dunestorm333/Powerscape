@@ -1,5 +1,5 @@
 /**
- * Limits how often a password-reset email goes to one address (§Phase 6.10). The reset request
+ * Limits how often a password-reset email goes to one address. The reset request
  * endpoint is also rate-limited per IP by Fastify; this is the second, per-address guard so one
  * account cannot be mailed more than once every few minutes, whatever IP the asks come from.
  * In memory and per instance, like the login throttle.

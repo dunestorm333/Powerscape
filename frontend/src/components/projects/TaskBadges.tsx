@@ -2,7 +2,7 @@ import type { DueStatus, TaskDTO } from "@powerscape/shared";
 import { CalendarClock, OctagonAlert, type LucideIcon } from "lucide-react";
 
 /*
- * Due-status badges (§2.6). Each pairs a colour with an icon and a text label, so meaning never
+ * Due-status badges. Each pairs a colour with an icon and a text label, so meaning never
  * rests on colour alone. Colours come from the themed palette (rose/amber, redefined for light
  * mode in index.css); indigo is avoided because the focus view remaps it to the project colour.
  */

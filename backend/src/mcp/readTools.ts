@@ -30,7 +30,7 @@ import { defineTool, type Tool } from "./registry.js";
 import { listedTasks, loadNames, namesForTasks, pageInput, paginate, shapeTasks, type Names, type Ref } from "./shape.js";
 
 /**
- * The read tools (Phase 6.16). Each is a thin wrapper over the service a REST route uses, so it
+ * The read tools. Each is a thin wrapper over the service a REST route uses, so it
  * sees exactly what the key's user sees in the app; filtering and paging happen on what the service
  * returned. All are `readOnly`, so a read-only key can use every one.
  */

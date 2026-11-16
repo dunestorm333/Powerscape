@@ -5,7 +5,7 @@ import { TimelineView } from "./TimelineView";
 
 /**
  * The roadmap tab. The timeline stays mounted under project URLs: opening a project shows it as
- * a focus panel over the (defocused) roadmap rather than navigating to another page (§5.5).
+ * a focus panel over the (defocused) roadmap rather than navigating to another page.
  */
 export function RoadmapPage() {
   const { projectId } = useParams({ strict: false }) as { projectId?: string };

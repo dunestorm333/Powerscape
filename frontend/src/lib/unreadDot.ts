@@ -1,5 +1,5 @@
 /*
- * The unread-comments dot on cards and sub-task rows (Phase 6.17). It is red with a thin ring in
+ * The unread-comments dot on cards and sub-task rows. It is red with a thin ring in
  * the card's surface colour. When the colour around it is itself red (a red, rose or pink project
  * colour, or a red accent on My board), a red dot would be lost against the header band, glow and
  * focus ring, so it swaps to the theme's ink with a red ring instead.

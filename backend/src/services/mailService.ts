@@ -39,7 +39,7 @@ export interface PasswordResetMail {
   resetUrl: string;
 }
 
-/** One notification, emailed (§Phase 6.13): the bell's wording and the place it opens. */
+/** One notification, emailed: the bell's wording and the place it opens. */
 export interface NotificationMail {
   to: string;
   /** The notification's title, as the bell shows it; the subject line. */
@@ -53,7 +53,7 @@ export interface NotificationMail {
 }
 
 /**
- * Outbound mail for invitations and password resets (§Phase 6.10), and notifications (§Phase 6.13). One transport-agnostic
+ * Outbound mail for invitations and password resets, and notifications. One transport-agnostic
  * interface over SMTP (nodemailer); tests and development swap in a recording transport. Every
  * method is safe to call on a disabled service — it does nothing and reports `sent: false` — so
  * routes do not branch on the configuration: they always attempt the send, and fall back to
@@ -67,7 +67,7 @@ export interface MailService {
   sendInvitation(mail: InvitationMail): Promise<SendOutcome>;
   sendPasswordReset(mail: PasswordResetMail): Promise<SendOutcome>;
   sendNotification(mail: NotificationMail): Promise<SendOutcome>;
-  /** The Settings "Send test email" check (Phase 6.23): a short message to the admin's own address. */
+  /** The Settings "Send test email" check: a short message to the admin's own address. */
   sendTest(mail: { to: string }): Promise<SendOutcome>;
 }
 
@@ -163,7 +163,7 @@ function testBodies(): { subject: string; text: string; html: string } {
 /** One OAuth SMTP attempt with the sign-in to use; nodemailer opens a connection per message. */
 export type OAuthSmtpSend = (mail: OutgoingMail, auth: { user: string; accessToken: string }) => Promise<void>;
 
-/** The nodemailer relay for one XOAUTH2 attempt (Phase 6.23): the token was fetched beforehand. */
+/** The nodemailer relay for one XOAUTH2 attempt: the token was fetched beforehand. */
 function nodemailerOAuthSend(settings: MailSettings): OAuthSmtpSend {
   return async (mail, auth) => {
     const relay = createTransport({
@@ -177,8 +177,8 @@ function nodemailerOAuthSend(settings: MailSettings): OAuthSmtpSend {
 }
 
 /**
- * The nodemailer relay the server uses in every real deployment. Password mode is the Phase 6.10
- * behaviour unchanged; OAuth mode (Phase 6.23) fetches an access token per send (cached by
+ * The nodemailer relay the server uses in every real deployment. Password mode is the original
+ * behaviour unchanged; OAuth mode fetches an access token per send (cached by
  * `MailOAuthTokens`) and, when the server rejects one, renews it at once and tries once more.
  * `tokens` and `send` are test seams: a stub token source and a stub SMTP attempt.
  */

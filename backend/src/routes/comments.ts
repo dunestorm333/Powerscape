@@ -26,7 +26,7 @@ const pageQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(COMMENT_PAGE_SIZE),
 });
 
-/** Task comments, mentions and references (Phases 6.17 and 6.18). Access matches reading the task. */
+/** Task comments, mentions and references. Access matches reading the task. */
 export function commentRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   app.get<{ Params: { id: string } }>("/api/tasks/:id/comments", async (req) => {
     const { before, limit } = pageQuerySchema.parse(req.query);

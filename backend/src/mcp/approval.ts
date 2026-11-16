@@ -6,7 +6,7 @@ import type { TaskRow } from "../services/phaseService.js";
 import { loadNames, type Ref } from "./shape.js";
 
 /**
- * Other users' tasks need a separate approval (Phase 6.16). A write call that would change a task
+ * Other users' tasks need a separate approval. A write call that would change a task
  * or sub-task owned by another user is never applied on its first call: it changes nothing and
  * returns a summary of the affected tasks grouped by owner, plus a confirmation token. Only a
  * second, identical call carrying the token applies it.

@@ -4,7 +4,7 @@ import type { PointerEvent } from "react";
 import { Menu } from "../shared/Menu";
 
 /**
- * The chain handle on a roadmap bar (§3.6): a small port on the bar's right edge, where its
+ * The chain handle on a roadmap bar: a small port on the bar's right edge, where its
  * finish → start chain attaches. Editors press and drag it onto another bar to make that project
  * wait on this one. Each project has one chain, so once it leads on to a project the handle is in
  * use until that link is removed. Like the phase handles, it isn't focusable: the Dependencies

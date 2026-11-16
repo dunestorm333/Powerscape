@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 /**
  * Per-call context that services read without it being threaded through their signatures
- * (Phase 6.16). While an MCP call runs inside `runWithApiKey`, every audit row it writes records
+ *. While an MCP call runs inside `runWithApiKey`, every audit row it writes records
  * the key it came through (`audit_log.api_key_id`), so the activity logs can say "via “Key”".
  * Work outside it (the app's own requests, undo from the app, background jobs) has no key.
  */
@@ -19,7 +19,7 @@ export function currentApiKeyId(): number | null {
 }
 
 /**
- * The signed-in user a request runs for (Phase 6.17), so DTOs that differ per user (a task's
+ * The signed-in user a request runs for, so DTOs that differ per user (a task's
  * `hasUnreadComments`) can be built deep inside services without threading the user through every
  * signature. `registerAuth` opens a scope for each request and sets the viewer once the session
  * resolves; the MCP endpoint sets the key's user. Outside a request (background jobs, direct

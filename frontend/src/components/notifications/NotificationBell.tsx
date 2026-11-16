@@ -11,7 +11,7 @@ import { Button, ErrorText } from "../shared/ui";
 import { NotificationItem } from "./NotificationItem";
 
 /**
- * The header bell (§2.5): unread count badge and a popover list of the user's notifications.
+ * The header bell: unread count badge and a popover list of the user's notifications.
  * Choosing one marks it read and opens what it is about (project, phase or task). Arrow keys move
  * through the list; Esc or a click elsewhere closes it and returns focus to the bell.
  */
@@ -66,7 +66,7 @@ export function NotificationBell() {
     if (!target) return;
     close(false);
     const projectId = String(target.projectId);
-    // A comment mention (Phase 6.17) also carries `comment`: the sheet scrolls to it (notificationPath's links).
+    // A comment mention also carries `comment`: the sheet scrolls to it (notificationPath's links).
     const comment = target.commentId !== undefined ? { comment: target.commentId } : {};
     if (target.taskId !== undefined && target.backlog) {
       void navigate({ to: "/backlog", search: { task: target.taskId, ...comment } });

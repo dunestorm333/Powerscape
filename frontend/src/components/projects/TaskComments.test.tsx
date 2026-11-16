@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * Phases 6.17 and 6.18: the task sheet's Comments section. Rendering (links, mention chips, Former
+ * The task sheet's Comments section. Rendering (links, mention chips, Former
  * member, reference chips, deleted placeholders, "(edited)", the MCP badge), Show older, the
  * composer's keys (Cmd/Ctrl+Enter posts, Escape clears), the mention and `!!` reference pickers,
  * read on open (and the merged read's summaries), the archived read-only state, the card menu's
@@ -128,7 +128,7 @@ describe("comment list", () => {
     expect(link.getAttribute("rel")).toContain("noopener");
     expect(within(items[0]!).getByText("@Ana Silva").getAttribute("data-mention")).toBe("3");
     expect(within(items[0]!).getByText("@Former member").getAttribute("data-mention")).toBe("former");
-    // Each line break ends the line with a gap after it (Phase 6.22).
+    // Each line break ends the line with a gap after it.
     const text = items[0]!.querySelector("[data-comment-text]")!;
     expect(text.querySelector("[data-line-gap]")?.nextSibling?.textContent).toMatch(/^thanks/);
 
@@ -198,7 +198,7 @@ describe("comment list", () => {
   });
 });
 
-describe("merged thread (Phase 6.18)", () => {
+describe("merged thread", () => {
   it("chips a rolled-up sub-task comment with its title after the author, and not the parent's own", async () => {
     vi.spyOn(endpoints, "taskComments").mockResolvedValue(
       page([comment(1), comment(2, { taskId: 21 }), comment(3, { taskId: 23 })], {

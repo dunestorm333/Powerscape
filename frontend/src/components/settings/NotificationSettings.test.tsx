@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * Phase 6.13: Settings > Notifications shows an In-app and an Email switch per row, under Tasks
+ * Settings > Notifications shows an In-app and an Email switch per row, under Tasks
  * and Projects, and the Profile page holds the master "Email notifications" switch. Both save to
  * the account, and the Email column greys out when the master switch is off or the workspace has
  * no mail. The API is the real `endpoints` object with `updateMe` spied.

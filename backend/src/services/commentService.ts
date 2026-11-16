@@ -32,7 +32,7 @@ import { getTaskRow, type TaskRow } from "./phaseService.js";
 import { currentApiKeyId } from "./requestContext.js";
 
 /**
- * Task comments and mentions (Phase 6.17). Anyone who can see a task (viewers and subscribers
+ * Task comments and mentions. Anyone who can see a task (viewers and subscribers
  * included) can read and post its comments, since a comment doesn't change the task; authors edit
  * their own, and authors, project admins and system admins delete them, leaving a placeholder.
  * Archived tasks keep their comments read only. Comments are not audited: they aren't in the
@@ -43,7 +43,7 @@ import { currentApiKeyId } from "./requestContext.js";
  * `comment_mention` notification goes to each person a post mentions, or an edit newly mentions,
  * never to the author.
  *
- * Phase 6.18 adds two things. A top-level task's thread is the merged timeline of its own comments
+ * A top-level task's thread is the merged timeline of its own comments
  * and those of its non-archived sub-tasks: pages, counts and read markers work over the thread,
  * while a sub-task's own sheet lists only its own comments. And task references are `!![task:<id>]`
  * tokens: on every write the server refuses tokens that don't name a task in the commented task's
@@ -128,9 +128,9 @@ export async function taskAudience(db: DB, task: Pick<TaskRow, "id" | "project_i
 }
 
 /**
- * The tasks whose comments one task's sheet shows (Phase 6.18): a top-level task's own thread is
+ * The tasks whose comments one task's sheet shows: a top-level task's own thread is
  * itself plus its non-archived sub-tasks; a sub-task's is itself alone. It reads the structure as
- * it is now, so nesting or promoting a task (Phase 6.14) moves its comments between timelines.
+ * it is now, so nesting or promoting a task moves its comments between timelines.
  */
 async function threadTaskIds(db: DB, task: TaskRow): Promise<number[]> {
   if (task.parent_id !== null) return [task.id];
@@ -177,7 +177,7 @@ async function taskTitles(db: DB, ids: readonly number[]): Promise<Map<number, s
 }
 
 /**
- * The reference check on a write (Phase 6.18): every `!![task:<id>]` token must name a task in the
+ * The reference check on a write: every `!![task:<id>]` token must name a task in the
  * same project as the commented task. Archived ones pass (the chip strikes them through), and so
  * does the commented task itself — only the picker leaves it out. Unknown ids and other projects
  * are refused, naming the offenders like the mention check does.
@@ -286,7 +286,7 @@ async function commentCount(db: DB, taskId: number): Promise<number> {
 
 /**
  * The live count of the thread as the sheet that shows the commenting task's comments sees it
- * (Phase 6.18): written on a parent, the parent's merged thread; written on a sub-task, the
+ *: written on a parent, the parent's merged thread; written on a sub-task, the
  * parent's, because the parent's page header is what shows the merged count too.
  */
 async function threadCommentCount(db: DB, task: TaskRow): Promise<number> {
@@ -317,7 +317,7 @@ export interface CommentPageQuery {
 /**
  * GET /api/tasks/:id/comments: the latest page (or the one before `before`), oldest first. On a
  * top-level task that is the merged thread: its own comments and its non-archived sub-tasks',
- * paged together by comment id, each keeping the `taskId` it was written on (Phase 6.18). The
+ * paged together by comment id, each keeping the `taskId` it was written on. The
  * counts cover the thread; `threadTasks` names the sub-tasks on the page for the source chips.
  */
 export async function listComments(db: DB, user: UserRow, taskId: number, query: CommentPageQuery = {}): Promise<TaskCommentPageDTO> {
@@ -491,7 +491,7 @@ export async function deleteComment(db: DB, user: UserRow, commentId: number): P
 
 /**
  * POST /api/tasks/:id/comments/read: the user opened the task's sheet. On a parent that means the
- * whole thread: read markers go in for the task and its non-archived sub-tasks (Phase 6.18),
+ * whole thread: read markers go in for the task and its non-archived sub-tasks,
  * clearing the parent's dot and every sub-task row's, and unread mention notifications about any
  * of those tasks are marked read too. A sub-task's read covers only itself, as before.
  */
@@ -512,7 +512,7 @@ export async function markCommentsRead(db: DB, user: UserRow, taskId: number): P
 }
 
 /**
- * The cards whose dot this read changed (Phase 6.18): on a parent, the parent and every sub-task
+ * The cards whose dot this read changed: on a parent, the parent and every sub-task
  * it marked, all cleared; on a sub-task, the sub-task, and its parent recomputed — the other
  * sub-tasks may still be unread.
  */
@@ -527,7 +527,7 @@ async function readSummaries(db: DB, user: UserRow, task: TaskRow, marked: reado
 }
 
 /**
- * GET /api/tasks/:id/reference-candidates: what the `!!` picker offers (Phase 6.18) — the tasks
+ * GET /api/tasks/:id/reference-candidates: what the `!!` picker offers — the tasks
  * and sub-tasks of the commented task's own project, not archived, other than that task itself,
  * by title. Access matches reading the task; everything on offer lives in a project the asker can
  * already see. The shared backlog and each personal board are single projects, so this one rule

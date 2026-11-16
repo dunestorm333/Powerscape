@@ -1,5 +1,5 @@
 /*
- * The activity section's UI helpers (Phase 6.15). The sentences themselves are written in
+ * The activity section's UI helpers. The sentences themselves are written in
  * @powerscape/shared (`describeActivity`); this adds the header summary, times and paging.
  */
 import { activityText, type ActivityEntryDTO, type ActivityPageDTO, type ActivityTextOptions } from "@powerscape/shared";

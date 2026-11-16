@@ -32,7 +32,7 @@ const DESTINATIONS: Destination[] = [
 const GO_ARIA_LABEL = `Go mode: press ${DESTINATIONS.map((d) => `${d.k} for ${d.label}`).join(", ")}`;
 
 /**
- * Global keyboard shortcuts (PROJECT_PLAN.md §9 Phase 6). One `keydown` listener on the document
+ * Global keyboard shortcuts. One `keydown` listener on the document
  * routes actions from the shared matcher: focus search, open the new-project dialog, jump between
  * the five sections, and toggle this help dialog. While a `g` chord is armed it shows an on-screen
  * "go mode" hint for five seconds, styled like the task dock and swapping places with it (the dock

@@ -7,7 +7,7 @@ import { useUiStore } from "../stores/uiStore";
 import { projectKeys, useApplyDateChanges } from "./useProjects";
 
 /*
- * Phases and their tasks for the focus view's phase canvas (§5.5). One query per project
+ * Phases and their tasks for the focus view's phase canvas. One query per project
  * (GET /api/projects/:id/phases returns phases, dependencies, tasks and progress together), so
  * every task write updates or invalidates that single cache entry. Writes also invalidate the
  * project queries, so the roadmap behind the panel stays in sync.
@@ -237,7 +237,7 @@ export function useUpdateTask(projectId: number) {
   });
 }
 
-// ---- Shifting phases and phase dependencies (§2.4) ----
+// ---- Shifting phases and phase dependencies ----
 
 /** Sets several phases' dates at once (their tasks' reminders move too, and dependents are pushed later). */
 export function useSchedulePhases(projectId: number) {

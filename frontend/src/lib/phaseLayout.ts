@@ -1,5 +1,5 @@
 /*
- * The phase canvas's layout (PROJECT_PLAN.md Phase 6.6): phases as columns (Horizontal) or as
+ * The phase canvas's layout: phases as columns (Horizontal) or as
  * full-width rows with their cards running left to right (Vertical). The viewer picks Auto,
  * Horizontal or Vertical; Auto follows the window's shape. Vertical is the default, as in most
  * project and task tools; Auto is only ever the user's own choice. The choice is remembered per user

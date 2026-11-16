@@ -4,7 +4,7 @@ import { endpoints, type TaskSubscriberWriteDTO } from "../api/endpoints";
 import { phaseKeys } from "./usePhases";
 
 /*
- * Project subscribers (managed by project admins) and task-level overrides (editors), §2.5.
+ * Project subscribers (managed by project admins) and task-level overrides (editors).
  * Project changes also refresh every task's resolved list, since tasks inherit from the project.
  */
 

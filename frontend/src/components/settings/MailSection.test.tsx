@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * Phase 6.23: Settings > Email lets an admin check the mail setup with a test email to their own
+ * Settings > Email lets an admin check the mail setup with a test email to their own
  * address. The section is shown only to admins while mail is on, and reports whether the message
  * went out — including an OAuth token failure — without hiding the reason. The API is the real
  * `endpoints` object with the calls spied.

@@ -3,7 +3,7 @@ import { useUiStore } from "../../stores/uiStore";
 import { PILL_GROUP, PILL_ITEM } from "../shared/ui";
 
 /**
- * The roadmap's Zoom pill (§2.1, Phase 6.11): week · month · quarter · half-year, finest to
+ * The roadmap's Zoom pill: week · month · quarter · half-year, finest to
  * coarsest left to right. It keeps the shared pill style and radiogroup role of the header rules
  * (AGENTS.md), wraps with the actions pill when the view is narrow (its parent lays them out), and
  * labels each level in full — the raw value reads badly for "half", so `ZOOM_LABELS` carries

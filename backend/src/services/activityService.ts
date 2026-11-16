@@ -19,7 +19,7 @@ import { getProjectRow } from "./projectService.js";
 import { getTaskRow } from "./phaseService.js";
 
 /**
- * Activity logs (Phase 6.15): a task's and a project's history, read from `audit_log` and turned
+ * Activity logs: a task's and a project's history, read from `audit_log` and turned
  * into display records. One entry per (batch, subject): every row of one action that touches the
  * same task or project reads as one entry. Rows written by an undo or redo (`undoes_batch`) are
  * never entries; the action they reverted carries `undone` instead (`undone_by_batch`).
@@ -629,7 +629,7 @@ async function build(
 
 /**
  * Which page of a log to read. `before` is the previous page's `nextCursor`. `since` and `until`
- * (Phase 6.16, for the MCP activity tools) limit the log to entries made in that range: each is
+ * (for the MCP activity tools) limit the log to entries made in that range: each is
  * an ISO timestamp, or a "YYYY-MM-DD" date read as a whole UTC day (so `until` includes its day).
  * `total` then counts the entries in the range.
  */

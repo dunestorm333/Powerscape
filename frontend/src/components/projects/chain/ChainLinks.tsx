@@ -58,7 +58,7 @@ function useColumnBoxes(container: HTMLElement | null, deps: unknown[]): Map<num
 }
 
 /**
- * Connected phase dependencies drawn on the canvas (§3.6): a small taut chain (the roadmap's style)
+ * Connected phase dependencies drawn on the canvas: a small taut chain (the roadmap's style)
  * from the predecessor's right edge to the dependent's left edge, with one chain-link glyph.
  * Links that skip columns are routed over the columns' tops. A link into a waiting phase carries a
  * lock (not just a colour), and a predecessor that completes flashes its outgoing links. Glyphs are

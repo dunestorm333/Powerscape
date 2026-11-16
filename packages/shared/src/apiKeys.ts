@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Personal API keys (Phase 6.16): sign an MCP client in as their user, on the MCP endpoint only.
+ * Personal API keys: sign an MCP client in as their user, on the MCP endpoint only.
  * Managed on the Profile page (`GET`/`POST /api/auth/me/api-keys`,
  * `DELETE /api/auth/me/api-keys/:id`) from a signed-in session, never with a key.
  */

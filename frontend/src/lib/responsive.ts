@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 /**
- * Viewport breakpoints for editing (PROJECT_PLAN.md §9 Phase 6): editing is full on desktop and
+ * Viewport breakpoints for editing: editing is full on desktop and
  * tablet, and the timeline and task views become read-only on mobile. A phone is below Tailwind's
  * `sm` breakpoint (640px); tablets and up keep full editing.
  */
@@ -25,7 +25,7 @@ function currentWidth(): number {
 
 /**
  * Below this width the titlebar has no room for the full search box beside the breadcrumb, so it
- * folds into an icon (Phase 6.22).
+ * folds into an icon.
  */
 export const SEARCH_COLLAPSE_BREAKPOINT = 900;
 

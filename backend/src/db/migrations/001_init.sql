@@ -1,4 +1,4 @@
--- Powerscape 1.0 schema (PROJECT_PLAN.md §4.2). Later changes go in new numbered files.
+-- Powerscape 1.0 schema. Later changes go in new numbered files.
 --
 -- Types: identity ids, boolean flags, `date` for calendar dates, `timestamptz` (milliseconds) for
 -- moments, `timestamp` for reminders (a wall-clock time in the workspace time zone), `citext` for
@@ -56,7 +56,7 @@ CREATE TABLE invitations (
 CREATE INDEX idx_invitations_email ON invitations (email);
 CREATE INDEX idx_invitations_invited_by ON invitations (invited_by);
 
--- Single-use password-reset links (Phase 6.10): a random token stored only as a hash, an hour's
+-- Single-use password-reset links: a random token stored only as a hash, an hour's
 -- expiry and a used marker. Asking again deletes the user's still-open rows, so earlier links stop
 -- working; the expired-session purge clears the rest.
 CREATE TABLE password_resets (

@@ -5,7 +5,7 @@ import { TAG_SWATCHES } from "./tags";
 import { hueOf, isRedHue, UNREAD_DOT_CLASSES, UNREAD_DOT_INK, unreadDotTone } from "./unreadDot";
 
 /*
- * Phase 6.17: the unread-comments dot swaps to the theme's ink with a red ring when the colour
+ * The unread-comments dot swaps to the theme's ink with a red ring when the colour
  * around it (a project's colour, or the accent on My board) is red, rose or pink.
  */
 

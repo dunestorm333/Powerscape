@@ -51,7 +51,7 @@ afterEach(async () => {
 });
 
 describe("what the MCP server never offers", () => {
-  /** Admin-level tools Phase 6.16 rules out, by name, whatever a future tool is called. */
+  /** Admin-level tools the MCP server rules out, by name, whatever a future tool is called. */
   const DENYLIST = [
     "list_users", "get_user", "create_user", "update_user", "deactivate_user", "delete_user",
     "invite_user", "create_invitation", "resend_invitation", "revoke_invitation", "list_invitations",

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useReducedMotion } from "motion/react";
 
 /**
- * Low-power fallback for the focus view's shared-element zoom (§5.5, §9 Phase 6). The heavy
+ * Low-power fallback for the focus view's shared-element zoom. The heavy
  * spring zoom is replaced by a short cross-fade when the user prefers reduced motion, when the
  * OS asks to reduce transparency, or when a previous transition was seen to drop frames. The
  * dropped-frames flag is remembered in session storage so the first measured hiccup turns the

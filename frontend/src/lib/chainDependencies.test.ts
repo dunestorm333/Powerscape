@@ -1,5 +1,5 @@
 /*
- * Phase 3.6: where a dragged chain can land, the rope behind it, and the routing of compact links.
+ * Where a dragged chain can land, the rope behind it, and the routing of compact links.
  */
 import { describe, expect, it } from "vitest";
 import { assignLanes, breakChain, chainLinkShapes, createRope, routeLink, sampleCubic, samplePolyline, stepPieces, stepRope, type ColumnBox } from "./phaseChain";

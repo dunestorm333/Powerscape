@@ -18,8 +18,8 @@ import type { MailService } from "./mailService.js";
 import type { ProjectRow } from "./projectService.js";
 
 /**
- * Notifications (spec §2.5): rows in `notifications`, read by the header bell, and the same
- * notification by email (Phase 6.13). Rows are written inside the transaction of the change that
+ * Notifications: rows in `notifications`, read by the header bell, and the same
+ * notification by email. Rows are written inside the transaction of the change that
  * caused them, so they commit or roll back with it. Emails are sent by this process once that
  * transaction has committed (`afterCommit`), so a rolled-back action mails nothing and, with
  * several replicas, only the instance that raised a notification sends it.
@@ -53,7 +53,7 @@ export interface NotifyOptions {
   createdAt?: string;
 }
 
-// ---- Email delivery (Phase 6.13) ----
+// ---- Email delivery ----
 
 /** How this process emails notifications: set by `buildApp` from its mail service and PUBLIC_URL. */
 export interface NotificationMailer {
@@ -208,7 +208,7 @@ export async function markAllNotificationsRead(db: DB, user: UserRow): Promise<{
   return { updated: result.count };
 }
 
-// ---- Project milestones (spec §2.5): to the project's subscribers ----
+// ---- Project milestones: to the project's subscribers ----
 
 export async function projectSubscriberIds(db: DB, projectId: number): Promise<number[]> {
   return (await db<{ user_id: number }[]>`SELECT user_id FROM subscribers WHERE project_id = ${projectId} ORDER BY user_id`).map(
@@ -238,7 +238,7 @@ export async function notifyProjectStatusChange(db: DB, actorId: number, before:
 }
 
 /**
- * Projects pushed later by auto-shift (spec §2.5 "delayed by auto-shift"). `changes` are the
+ * Projects pushed later by auto-shift ("delayed by auto-shift"). `changes` are the
  * applied date changes; `movedByUser` is the project the user moved directly, which is not
  * "delayed by auto-shift" itself.
  */

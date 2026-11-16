@@ -25,7 +25,7 @@ import { useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText } from "../shared/ui";
 
 /*
- * Subscribers (§2.5): people who are accountable or need visibility. Project subscribers are
+ * Subscribers: people who are accountable or need visibility. Project subscribers are
  * managed by project admins and get read access; tasks inherit them, and editors can override
  * per task (add someone, change their role, or exclude an inherited one).
  */
@@ -239,7 +239,7 @@ const SOURCE_LABEL: Record<TaskSubscriberSource, string> = {
 };
 
 /**
- * A task's effective subscribers (§4.1 resolution), each marked inherited from the project or
+ * A task's effective subscribers, each marked inherited from the project or
  * set on this task, plus inherited ones excluded from it. Editors change roles, exclude, include
  * again and add people; others read.
  */

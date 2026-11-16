@@ -31,7 +31,7 @@ const DEPENDENCY_LABEL: Record<DependencyType, string> = {
   FF: "Finish → finish",
 };
 
-/** The project's working sections, shown inside the focus panel (§5.5). */
+/** The project's working sections, shown inside the focus panel. */
 export function ProjectSections({ detail }: { detail: ProjectDetailDTO }) {
   const { project } = detail;
   const canEdit = project.myRole !== "viewer" && project.status !== "archived";
@@ -49,7 +49,7 @@ export function ProjectSections({ detail }: { detail: ProjectDetailDTO }) {
           <MembersCard detail={detail} isAdmin={isAdmin && project.status !== "archived"} />
           <ProjectSubscribersCard detail={detail} />
         </div>
-        {/* The project's history (Phase 6.15), open by default here: under Dependencies in the main
+        {/* The project's history, open by default here: under Dependencies in the main
             column, beside Members and Subscribers on wide screens, and last when stacked. */}
         <div className="min-w-0 lg:col-start-1">
           <ProjectActivity projectId={project.id} />
@@ -244,7 +244,7 @@ function DependenciesCard({ detail, canEdit }: { detail: ProjectDetailDTO; canEd
   const nameOf = (id: number) => projects.find((p) => p.id === id)?.name ?? `Project #${id}`;
   const predecessors = dependencies.filter((d) => d.targetProjectId === project.id);
   const successors = dependencies.filter((d) => d.sourceProjectId === project.id);
-  // One chain per project (§3.6): it waits on at most one project, and each candidate can lead
+  // One chain per project: it waits on at most one project, and each candidate can lead
   // on to only one, so ones already chained onward are listed disabled.
   const allLinks = list?.dependencies ?? dependencies;
   const candidates = projects.filter((p) => p.id !== project.id && p.myRole !== "viewer");

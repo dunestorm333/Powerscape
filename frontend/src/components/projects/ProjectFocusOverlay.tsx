@@ -20,7 +20,7 @@ import { HEADER_H, LABEL_W } from "../timeline/TimelineView";
 import { ArchiveButton, ProjectSections } from "./ProjectDetail";
 
 /*
- * Project focus view (PROJECT_PLAN.md §5.5): the project's bar zooms out into a view that fills
+ * Project focus view: the project's bar zooms out into a view that fills
  * the window below the app header (which stays visible and usable above it) and inherits the
  * project colour. Mounted by the roadmap layout inside <AnimatePresence>, so closing (by route
  * change) plays the zoom in reverse back into the bar.
@@ -181,7 +181,7 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
             if ((document.activeElement as HTMLElement | null)?.closest("[data-esc-local]")) {
               e.preventDefault();
             } else {
-              // Esc closes the innermost level first (§5.5): an open task sheet before the panel.
+              // Esc closes the innermost level first: an open task sheet before the panel.
               // Only when the sheet is actually there; otherwise Esc closes the panel as usual.
               const closeSheet = taskId ? document.querySelector<HTMLElement>("[data-task-sheet-close]") : null;
               if (closeSheet) {

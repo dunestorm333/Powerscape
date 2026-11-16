@@ -19,12 +19,12 @@ import { notify } from "./notificationService.js";
 import { getProjectRow } from "./projectService.js";
 
 /**
- * Subscribers (spec §2.5): accountability and visibility, not edit access. A project
+ * Subscribers: accountability and visibility, not edit access. A project
  * subscriber can read the project (accessService). Tasks inherit the project's subscribers;
  * a task-level override adds a user (or changes their role) for that task, or excludes an
  * inherited subscriber. One role per user per project, and per task override.
  *
- * Access (spec §4.1 Access rules): anyone who can see the project reads them. Project
+ * Access (access rules): anyone who can see the project reads them. Project
  * subscribers are managed by project admins, because being one grants read access, like
  * membership. Task overrides are part of editing a task (editor) and grant no access.
  */
@@ -104,7 +104,7 @@ async function taskRow(db: DB, taskId: number, userId: number): Promise<TaskSubs
   return row;
 }
 
-/** A task's effective subscribers (spec §4.1 Subscriber resolution). */
+/** A task's effective subscribers (subscriber resolution). */
 export async function effectiveSubscribers(db: DB, task: Pick<TaskRow, "id" | "project_id">): Promise<EffectiveSubscriberDTO[]> {
   const resolved = resolveSubscribers(
     (await projectRows(db, task.project_id)).map((r) => ({ userId: r.user_id, role: r.subscriber_role })),

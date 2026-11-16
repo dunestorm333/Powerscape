@@ -10,7 +10,7 @@ function parseId(value: string): number {
   return id;
 }
 
-/** The signed-in user's personal board: a hidden project; see docs/superpowers/plans/2026-10-30-phase-4.md. */
+/** The signed-in user's personal board: a hidden project. */
 export function personalBoardRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   type Params = { Params: { id: string } };
 

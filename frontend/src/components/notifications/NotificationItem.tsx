@@ -21,7 +21,7 @@ export function NotificationItem({
 }) {
   const text = notificationText(notification);
   const tone = TONE[text.tone];
-  // A comment mention (Phase 6.17) reads as an @ rather than the generic bell.
+  // A comment mention reads as an @ rather than the generic bell.
   const Icon = notification.type === "comment_mention" ? AtSign : tone.icon;
   const className = tone.className;
   const unread = notification.readAt === null;

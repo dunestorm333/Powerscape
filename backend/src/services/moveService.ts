@@ -82,7 +82,7 @@ export async function addDependency(db: DB, user: UserRow, successorId: number, 
     if (wouldCreateCycle(edges, data.predecessorId, successorId)) {
       throw badRequest("That link would create a circular dependency");
     }
-    // One chain per project (§3.6): each project leads on to at most one other and waits on at
+    // One chain per project: each project leads on to at most one other and waits on at
     // most one, so linked projects form single lines.
     if (existing.some((d) => d.source_project_id === data.predecessorId)) {
       throw conflict("That project is already chained to another project. Remove that link first");

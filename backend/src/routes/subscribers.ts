@@ -17,7 +17,7 @@ function parseId(value: string): number {
   return id;
 }
 
-/** Spec §6.1 SUBSCRIBERS. */
+/** Project and task subscribers. */
 export function subscriberRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   app.get<{ Params: { id: string } }>("/api/projects/:id/subscribers", async (req) =>
     listProjectSubscribers(db, requireUser(req), parseId(req.params.id)),

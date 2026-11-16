@@ -42,7 +42,7 @@ const CHIP_LABEL: Record<SearchChipKind, string> = {
  * filters (members, tags, projects and phases picked as chips) narrow only these results — they
  * never change what a view shows — and clear when the panel closes.
  *
- * On a window too narrow for it beside the breadcrumb (Phase 6.22) the box folds into a magnifier
+ * On a window too narrow for it beside the breadcrumb the box folds into a magnifier
  * button. The button or a search hotkey unfolds it over the titlebar with focus in it; Escape, or
  * a click outside while the box is empty, folds it again, so a query in progress keeps it open.
  */

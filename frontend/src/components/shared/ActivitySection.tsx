@@ -9,7 +9,7 @@ import { activityPrefsFor, useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText, Switch } from "./ui";
 
 /*
- * The read-only activity log (Phase 6.15) at the bottom of the task sheet (collapsed by default)
+ * The read-only activity log at the bottom of the task sheet (collapsed by default)
  * and of a project's Details tab (open by default). Its header names the entry count and the
  * latest change; opened, it lists entries newest first, 30 at a time, with "Show older". An entry
  * that was undone stays in place, struck through, with who undid it. No comments, edits or Undo.
@@ -63,7 +63,7 @@ function Sentence({ entry, opts, taskLink }: { entry: ActivityEntryDTO; opts: Ac
 }
 
 /**
- * Marks a change made through MCP (a personal API key, Phase 6.16). The key's name, which plain-text
+ * Marks a change made through MCP (a personal API key). The key's name, which plain-text
  * sentences give as "via “key”", is in the tooltip shown on hover or keyboard focus.
  */
 export function McpBadge({ keyName }: { keyName: string }) {

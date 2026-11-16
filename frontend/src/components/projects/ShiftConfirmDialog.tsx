@@ -8,7 +8,7 @@ function range(start: string, end: string | null): string {
 }
 
 /**
- * "This will move N phases" (§2.4, §5.2): each phase that moves with its old and new dates,
+ * "This will move N phases": each phase that moves with its old and new dates,
  * a warning on phases that would end after the project, and the offer to extend the project
  * (a normal project move, with its own confirmation if it shifts other projects).
  */

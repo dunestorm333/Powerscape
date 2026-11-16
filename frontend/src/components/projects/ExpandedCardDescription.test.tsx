@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * Phase 6.22: the expanded task card shows at most five lines of the description (four while
+ * The expanded task card shows at most five lines of the description (four while
  * collapsed). Every card view renders the same TaskRow, so it is checked per view as in
  * TaskCardComment.test.tsx. jsdom has no layout, so the clamp is checked by its class.
  */

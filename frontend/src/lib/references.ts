@@ -1,7 +1,7 @@
 import { referenceToken, REFERENCE_TOKEN_PATTERN, type ReferenceCandidateDTO } from "@powerscape/shared";
 
 /*
- * The comment composer's task references (Phase 6.18), the twin of lib/mentions.ts. The textarea
+ * The comment composer's task references, the twin of lib/mentions.ts. The textarea
  * shows a reference as "!!Title", which is what the reader of the composer sees, while the stored
  * text holds the token `!![task:<id>]`, so a later rename of the task shows its new title. The
  * composer keeps the tasks chosen from the picker (or found in a comment being edited) and swaps

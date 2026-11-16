@@ -3,7 +3,7 @@ import { addDays, daysBetween, type ISODate } from "@powerscape/shared";
 export type Zoom = "week" | "month" | "quarter" | "half";
 
 /** Pixels per day at each zoom level. Half-year sits at 1.8 so its band (~328 px) reads about as
- *  wide as a quarter's does today (3.5 px/day, ~320 px) — Phase 6.11. */
+ *  wide as a quarter's does today (3.5 px/day, ~320 px). */
 export const PX_PER_DAY: Record<Zoom, number> = { week: 32, month: 10, quarter: 3.5, half: 1.8 };
 
 /** The levels as the Zoom pill lists them: finest first, coarsest (half-year) last. */

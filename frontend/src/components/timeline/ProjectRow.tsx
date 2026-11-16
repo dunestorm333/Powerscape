@@ -29,7 +29,7 @@ export interface BarHandlers {
 export const canEdit = (p: { myRole: string; status: string }) => p.myRole !== "viewer" && p.status !== "archived";
 
 /**
- * The label block left of a project's bar (§2.1): toggle to show its phases, colour dot, title,
+ * The label block left of a project's bar: toggle to show its phases, colour dot, title,
  * progress and up to three lines of description; when expanded, a summary below: who owns its
  * tasks and how many are done (the phases themselves are on the sub-bars).
  */

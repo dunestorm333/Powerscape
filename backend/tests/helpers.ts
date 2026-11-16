@@ -152,7 +152,7 @@ export async function column<T = unknown>(query: PromiseLike<readonly Record<str
   return (await query).map((row) => Object.values(row)[0] as T);
 }
 
-// ---- MCP (Phase 6.16) ----
+// ---- MCP ----
 
 /** Creates a personal API key for the user signed in with `cookie`; returns the token. */
 export async function createApiKey(ctx: TestContext, cookie: string, body: Record<string, unknown> = {}): Promise<string> {

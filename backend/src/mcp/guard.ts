@@ -6,7 +6,7 @@ import { projectsWithDateChanges, requireDatePermission } from "./dateRules.js";
 import { ToolResult, type ToolContext } from "./registry.js";
 
 /**
- * Runs one MCP write call with the MCP-only rules (Phase 6.16) on top of the app's own:
+ * Runs one MCP write call with the MCP-only rules on top of the app's own:
  *
  * - The call runs, through the same service as the app, inside one transaction. Its audit rows
  *   show exactly what it changed.

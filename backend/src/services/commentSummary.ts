@@ -1,7 +1,7 @@
 import { commentExcerpt, FORMER_MEMBER, parseMentionIds, parseReferenceIds, type TaskCardCommentDTO } from "@powerscape/shared";
 import type { DB } from "../db/postgres.js";
 
-/** A task's comment fields on its DTO (Phases 6.17 and 6.21). */
+/** A task's comment fields on its DTO. */
 export interface CommentSummary {
   commentCount: number;
   hasUnreadComments: boolean;
@@ -39,12 +39,12 @@ export function visibleSinceSql(db: DB, userId: number, projectIds: readonly num
  * queries. A comment is unread for the viewer when it isn't deleted, someone else wrote it, and it
  * was written after both their read marker for the task and the moment they could see the task
  * (`visibleSinceSql`). A top-level task's `hasUnreadComments` rolls up: its own unread comments, or
- * those of any non-archived sub-task (Phase 6.18), so a parent's dot shows with the sub-task list
+ * those of any non-archived sub-task, so a parent's dot shows with the sub-task list
  * folded. The ids asked for may name a parent without its children (the Pinned list only holds
  * top-level tasks), so children's comments are aggregated through a join on `parent_id` as well as
  * directly. Sub-task rows keep their own unread (their own comments only), and `commentCount`
  * always stays per-task-own. `latest` follows the sheet's merged thread — the task's own newest
- * non-deleted comment or any non-archived sub-task's, whichever is newer (Phase 6.21); a sub-task's
+ * non-deleted comment or any non-archived sub-task's, whichever is newer; a sub-task's
  * own `latest` covers only its own comments. With no viewer (a background job), nothing is unread.
  */
 export async function loadCommentSummaries(
@@ -94,7 +94,7 @@ export async function loadCommentSummaries(
 }
 
 /**
- * The newest active comment of each asked-for task's thread (Phase 6.21), one query, then the
+ * The newest active comment of each asked-for task's thread, one query, then the
  * mention names and reference titles inside those lines resolved in two more, so the card text
  * reads like the sheet does. Comments are visible to everyone who can see the task, and every
  * task asked for passed its project's access check, so the line needs no per-viewer filter; a

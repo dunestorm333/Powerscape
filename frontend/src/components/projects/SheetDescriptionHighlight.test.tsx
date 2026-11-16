@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * Phase 6.22: clicking a card's description opens the task sheet at its description
+ * Clicking a card's description opens the task sheet at its description
  * (?section=description), which the sheet scrolls to and lights briefly, as a comment opened from
  * the card's comment line is (?comment=).
  */

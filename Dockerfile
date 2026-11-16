@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Single image: Fastify serves the REST API and the built frontend (PROJECT_PLAN.md §3.3).
+# Single image: Fastify serves the REST API and the built frontend.
 # The database is Postgres, run separately (docker-compose.yml) and given as DATABASE_URL.
 
 # ---- Build stage ----

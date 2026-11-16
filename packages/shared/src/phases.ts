@@ -36,7 +36,7 @@ export function isPhaseComplete(progress: Pick<Progress, "done" | "total">): boo
 
 /**
  * The incomplete phases upstream of `phaseId`, following dependencies all the way back
- * (whole-chain blocking, Phase 4.8). Direct predecessors come first, then indirect ones, each
+ * (whole-chain blocking). Direct predecessors come first, then indirect ones, each
  * group in nearest-first order. A phase is "incomplete" when it has an open task, so an empty
  * phase never blocks by itself, and it blocks the phases after it only through its own upstream
  * (an empty phase can't be used to skip the chain).
@@ -94,14 +94,14 @@ export function isPhaseBehind(
 
 /**
  * A phase is overdue when its end date is before today and at least one of its tasks is still
- * open (§2.4). Empty phases, phases whose tasks are all done and undated phases (the personal
+ * open. Empty phases, phases whose tasks are all done and undated phases (the personal
  * board, the backlog) never are. Blocked phases can be: they are still late against their dates.
  */
 export function isPhaseOverdue(phase: { endDate: ISODate | null }, progress: Pick<Progress, "done" | "total">, today: ISODate): boolean {
   return phase.endDate !== null && today > phase.endDate && progress.done < progress.total;
 }
 
-/** A phase's escalation level, from calm to most urgent (§2.4 "Phase escalation"). */
+/** A phase's escalation level, from calm to most urgent. */
 export const PHASE_ESCALATIONS = ["on_track", "behind", "overdue"] as const;
 export type PhaseEscalation = (typeof PHASE_ESCALATIONS)[number];
 

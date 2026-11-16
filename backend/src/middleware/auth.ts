@@ -51,14 +51,14 @@ export function registerAuth(app: FastifyInstance, { config, db }: { config: Con
         throw forbidden("Cross-origin request blocked");
       }
     }
-    // Personal API keys work on the MCP endpoint only (Phase 6.16). The REST API authenticates by
+    // Personal API keys work on the MCP endpoint only. The REST API authenticates by
     // the session cookie alone, and a request presenting a key is refused outright, so a key can
     // never reach it, nor manage keys.
     if (req.url.startsWith("/api/")) {
       const bearer = bearerToken(req);
       if (bearer && isApiKeyToken(bearer)) throw unauthorized("API keys can only be used on the MCP endpoint");
     }
-    // The MCP endpoint signs in with a personal API key alone (Phase 6.16): a browser's session
+    // The MCP endpoint signs in with a personal API key alone: a browser's session
     // cookie is never read there, so it can't stand in for a key.
     if (isMcpRequest(req)) return;
     const token = req.cookies[SESSION_COOKIE];

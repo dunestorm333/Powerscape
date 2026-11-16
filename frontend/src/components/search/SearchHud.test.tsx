@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * Phase 6.22: on a window too narrow for the full titlebar search box it folds into a magnifier
+ * On a window too narrow for the full titlebar search box it folds into a magnifier
  * button. The button or a search hotkey unfolds and focuses it; Escape folds it, and a click
  * outside folds it only while the box is empty. Above the breakpoint the box always shows.
  */

@@ -20,7 +20,7 @@ export interface ResolvedSubscriber {
 
 /**
  * Effective subscribers = project subscribers minus excluded rows, plus non-excluded task
- * rows (a task row's role overrides the project role). Spec §4.1.
+ * rows (a task row's role overrides the project role).
  */
 export function resolveSubscribers(
   project: readonly ProjectSubscriberRow[],

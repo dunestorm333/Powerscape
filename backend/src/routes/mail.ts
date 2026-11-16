@@ -5,7 +5,7 @@ import { requireAdmin } from "../middleware/auth.js";
 import type { MailService } from "../services/mailService.js";
 
 /**
- * The mail setup check (Phase 6.23): a system admin sends a short test email to their own
+ * The mail setup check: a system admin sends a short test email to their own
  * address, so a new sign-in setup (password or OAuth) can be checked without inviting anyone.
  * A failed send is reported, not thrown — the answer says whether the message left and why not.
  */

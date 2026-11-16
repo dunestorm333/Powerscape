@@ -1,6 +1,6 @@
 /*
- * The bell's helpers. A notification's wording and link target (PROJECT_PLAN.md §2.5, §2.4, §2.6)
- * live in @powerscape/shared, so the bell and the notification emails (Phase 6.13) say the same
+ * The bell's helpers. A notification's wording and link target
+ * live in @powerscape/shared, so the bell and the notification emails say the same
  * thing; they are re-exported here for the bell.
  */
 export { notificationTarget, notificationText, shortDay, type NotificationTarget, type NotificationText } from "@powerscape/shared";

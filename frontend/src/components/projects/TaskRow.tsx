@@ -47,7 +47,7 @@ function moveEntries(task: TaskDTO, c: CanvasApi): MenuEntry[] {
 }
 
 /**
- * The menu's Comment… entry (Phase 6.17): opens the task's sheet with the comment composer focused.
+ * The menu's Comment… entry: opens the task's sheet with the comment composer focused.
  * The sheet always has the composer (unless the task is archived), so the sheet keeps parity.
  */
 function commentEntry(task: TaskDTO, c: CanvasApi): MenuEntry {
@@ -338,7 +338,7 @@ function TaskSection({
         <div className="flex items-start gap-2 px-2 pb-1 pt-2">
           {c.canEdit && <GripVertical size={14} className="mt-0.5 -ml-1 shrink-0 text-zinc-600 group-hover:text-zinc-400" aria-hidden />}
           <div className="flex min-w-0 flex-1 items-start gap-1.5">
-            {/* Unread comments (Phase 6.17): a dot just before the title, on the title's first line. */}
+            {/* Unread comments: a dot just before the title, on the title's first line. */}
             {task.hasUnreadComments && <UnreadDot surround={c.projectColor} className="mt-[9px]" />}
             <button
               type="button"
@@ -388,7 +388,7 @@ function TaskSection({
       </div>
       {task.description.trim() && (
           // Four lines of the description across the band's full width, five on an expanded card
-          // (Phase 6.22). Clicking it opens the task's sheet, like the title; the card's expand
+          //. Clicking it opens the task's sheet, like the title; the card's expand
           // button is what expands it. On hover it gains a border. Its text lines up with the
           // title and the rows below it, and the right inset mirrors the left so the box sits centred.
           // The title button is the keyboard route to the sheet, so the box needs no focus of its own.
@@ -409,7 +409,7 @@ function TaskSection({
           </div>
         )}
         {task.latestComment !== null && descriptionOpen && (
-          // Expanded card (Phase 6.21): directly under the description, the newest active comment
+          // Expanded card: directly under the description, the newest active comment
           // of the thread — a few lines before it clamps, mentions and references read as in the
           // sheet. Same inset as the description's own box (-m-1 p-1, the card's inset on both sides)
           // so the highlighted rectangle lines up with it. Clicking opens the sheet at this

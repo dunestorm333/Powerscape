@@ -94,7 +94,7 @@ describe("adding and removing phase dependencies", () => {
   });
 
   it("refuses a direct loop back to the predecessor, and refused links change nothing", async () => {
-    // The chain drag (Phase 3.6) relies on the same refusals the picker does.
+    // The chain drag relies on the same refusals the picker does.
     const B = await mkPhase("B", "2030-01-21");
     await link(B, A);
     const before = await dates();
@@ -743,7 +743,7 @@ describe("undo access for phase dependency changes", () => {
   });
 });
 
-describe("whole-chain blocking (Phase 4.8)", () => {
+describe("whole-chain blocking", () => {
   const blocked = async (id: number) => (await phase(id)).isBlocked;
 
   it("blocks a phase on every incomplete phase upstream, through a chain of three or more", async () => {

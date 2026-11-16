@@ -36,7 +36,7 @@ describe("timeline scale", () => {
   });
 
   it("orders the zoom levels finest to coarsest", () => {
-    // Half-year is the coarsest of the four (Phase 6.11), yet one at 1.8 px/day (~328 px) reads
+    // Half-year is the coarsest of the four, yet one at 1.8 px/day (~328 px) reads
     // about as wide as a quarter does at 3.5 px/day (~320 px).
     expect(PX_PER_DAY.week).toBeGreaterThan(PX_PER_DAY.month);
     expect(PX_PER_DAY.month).toBeGreaterThan(PX_PER_DAY.quarter);

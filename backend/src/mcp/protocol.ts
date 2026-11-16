@@ -4,7 +4,7 @@ import { runWithApiKey } from "../services/requestContext.js";
 import { inputJsonSchema, ToolResult, type ToolContext, type ToolRegistry } from "./registry.js";
 
 /**
- * JSON-RPC 2.0 for MCP (Phase 6.16), hand-rolled: the server is stateless and only answers
+ * JSON-RPC 2.0 for MCP, hand-rolled: the server is stateless and only answers
  * `initialize`, `ping`, `tools/list` and `tools/call`; notifications are accepted and ignored.
  */
 

@@ -1,5 +1,5 @@
 /**
- * Keyboard shortcuts (PROJECT_PLAN.md §9 Phase 6). Global, so they only fire while focus is not
+ * Keyboard shortcuts. Global, so they only fire while focus is not
  * in an editable element and no modifier is held. Single keys are `n` (new project) and `?`
  * (shortcuts help); Gmail-style chords are `g` then `r`/`b`/`l`/`t`/`a`/`s` for the six sections.
  * The search hotkeys (`/` and Ctrl+F) are not routed here: the SearchHud handles them itself,

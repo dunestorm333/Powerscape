@@ -1,4 +1,4 @@
--- Activity logs (Phase 6.15): the task and project logs are read from audit_log.
+-- Activity logs: the task and project logs are read from audit_log.
 --
 -- undone_by_batch: set on an action's rows when its batch is undone (the undo's batch id), and
 -- cleared again when that undo is undone (redo), so the action reads as live.

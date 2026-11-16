@@ -75,7 +75,7 @@ import type {
 } from "@powerscape/shared";
 import { api, ApiError } from "./client";
 
-// ---- Phase 6.16: personal API keys for the MCP server ----
+// ---- Personal API keys for the MCP server ----
 import type { ApiKeyCreatedDTO, ApiKeyDTO, CreateApiKeyInput } from "@powerscape/shared";
 export type { ApiKeyCreatedDTO, ApiKeyDTO, CreateApiKeyInput };
 
@@ -166,7 +166,7 @@ export const endpoints = {
     api<void>(`/api/auth/password-reset/${encodeURIComponent(token)}`, { method: "POST", body }),
   /** Change one's own password from the Profile page; stays signed in on this device. */
   changePassword: (body: PasswordChangeInput) => api<void>("/api/auth/me/password", { method: "POST", body }),
-  /** The signed-in user's active API keys (Phase 6.16). */
+  /** The signed-in user's active API keys. */
   apiKeys: () => api<ApiKeyDTO[]>("/api/auth/me/api-keys"),
   /** Creates a key; the full token is in the response and can't be fetched again. */
   createApiKey: (body: CreateApiKeyInput) => api<ApiKeyCreatedDTO>("/api/auth/me/api-keys", { method: "POST", body }),
@@ -186,7 +186,7 @@ export const endpoints = {
   resendInvitation: (id: number) => api<InvitationCreatedDTO>(`/api/invitations/${id}/resend`, { method: "POST" }),
   revokeInvitation: (id: number) => api<void>(`/api/invitations/${id}`, { method: "DELETE" }),
 
-  // Mail setup check (Phase 6.23): admin-only, refused while mail is off.
+  // Mail setup check: admin-only, refused while mail is off.
   sendTestEmail: () => api<MailTestResultDTO>("/api/mail/test", { method: "POST" }),
 
   // Projects
@@ -209,7 +209,7 @@ export const endpoints = {
   removeMember: (projectId: number, userId: number) =>
     api<MemberDTO[]>(`/api/projects/${projectId}/members/${userId}`, { method: "DELETE" }),
 
-  // Phases and tasks (§6.1 TASK PHASES, TASKS)
+  // Phases and tasks
   phases: (projectId: number) => api<PhaseListDTO>(`/api/projects/${projectId}/phases`),
   createPhase: (projectId: number, body: PhaseCreateInput) =>
     api<PhaseCreateWriteDTO>(`/api/projects/${projectId}/phases`, { method: "POST", body }),
@@ -245,14 +245,14 @@ export const endpoints = {
   updateTask: (id: number, body: TaskUpdateInput) => api<TaskWriteResultDTO>(`/api/tasks/${id}`, { method: "PATCH", body }),
   pinnedTasks: () => api<PinnedTaskDTO[]>("/api/tasks/pinned"),
 
-  // ---- Phase 4: tags, personal board, team overview, search ----
+  // ---- Tags, personal board, team overview, search ----
   tags: () => api<TagDTO[]>("/api/tags"),
   createTag: (body: TagCreateInput) => api<TagDTO>("/api/tags", { method: "POST", body }),
   updateTag: (id: number, body: TagUpdateInput) => api<TagDTO>(`/api/tags/${id}`, { method: "PATCH", body }),
   deleteTag: (id: number) => api<void>(`/api/tags/${id}`, { method: "DELETE" }),
   setTaskTags: (taskId: number, tagIds: number[]) => api<TaskDTO & { batchId: string | null }>(`/api/tasks/${taskId}/tags`, { method: "PUT", body: { tagIds } }),
   personalProject: () => api<ProjectDetailDTO>("/api/personal-project"),
-  // ---- Phase 6.4: the shared backlog ----
+  // ---- The shared backlog ----
   backlog: () => api<BacklogDTO>("/api/backlog"),
   createBacklogTask: (body: BacklogTaskCreateInput) =>
     api<TaskDTO & { batchId: string }>("/api/backlog/tasks", { method: "POST", body }),
@@ -306,7 +306,7 @@ export const endpoints = {
   removePhaseDependency: (phaseId: number, depId: number) =>
     api<{ phases: PhaseDTO[]; batchId: string }>(`/api/phases/${phaseId}/dependencies/${depId}`, { method: "DELETE" }),
 
-  // Subscribers (§6.1 SUBSCRIBERS)
+  // Subscribers
   subscribers: (projectId: number) => api<SubscriberDTO[]>(`/api/projects/${projectId}/subscribers`),
   setSubscriber: (projectId: number, userId: number, role: SubscriberRole) =>
     api<{ subscriber: SubscriberDTO; batchId: string | null }>(`/api/projects/${projectId}/subscribers`, {
@@ -321,7 +321,7 @@ export const endpoints = {
   removeTaskSubscriber: (taskId: number, userId: number) =>
     api<TaskSubscriberWriteDTO>(`/api/tasks/${taskId}/subscribers/${userId}`, { method: "DELETE" }),
 
-  // Activity logs (Phase 6.15): newest first, a page at a time; `before` is the last page's nextCursor.
+  // Activity logs: newest first, a page at a time; `before` is the last page's nextCursor.
   taskActivity: (taskId: number, params: { before?: string } = {}) => {
     const q = new URLSearchParams();
     if (params.before) q.set("before", params.before);
@@ -336,7 +336,7 @@ export const endpoints = {
     return api<ActivityPageDTO>(`/api/projects/${projectId}/activity${qs ? `?${qs}` : ""}`);
   },
 
-  // Task comments (Phase 6.17): a page is the latest comments, oldest first; `before` is the last page's nextBefore.
+  // Task comments: a page is the latest comments, oldest first; `before` is the last page's nextBefore.
   taskComments: (taskId: number, params: { before?: number; limit?: number } = {}) => {
     const q = new URLSearchParams();
     if (params.before !== undefined) q.set("before", String(params.before));
@@ -349,11 +349,11 @@ export const endpoints = {
   editComment: (id: number, body: string) => api<TaskCommentResultDTO>(`/api/comments/${id}`, { method: "PATCH", body: { body } }),
   deleteComment: (id: number) => api<TaskCommentResultDTO>(`/api/comments/${id}`, { method: "DELETE" }),
   mentionCandidates: (taskId: number) => api<MentionCandidateListDTO>(`/api/tasks/${taskId}/comments/mention-candidates`),
-  // The `!!` picker's tasks (Phase 6.18): the project's non-archived tasks and sub-tasks, not this one.
+  // The `!!` picker's tasks: the project's non-archived tasks and sub-tasks, not this one.
   referenceCandidates: (taskId: number) => api<ReferenceCandidateListDTO>(`/api/tasks/${taskId}/reference-candidates`),
   markCommentsRead: (taskId: number) => api<CommentReadResultDTO>(`/api/tasks/${taskId}/comments/read`, { method: "POST" }),
 
-  // Notifications (§6.1 NOTIFICATIONS)
+  // Notifications
   notifications: (params: { unread?: boolean; before?: number; limit?: number } = {}) => {
     const q = new URLSearchParams();
     if (params.unread) q.set("unread", "1");

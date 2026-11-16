@@ -5,10 +5,10 @@ import { endpoints } from "../api/endpoints";
 import { applyChangeKinds, catchUpLive } from "./useLiveSync";
 
 /*
- * The header bell (§2.5): the current user's notifications, newest first, a page at a time.
+ * The header bell: the current user's notifications, newest first, a page at a time.
  * Refetched at once when the server announces a new one (a server-sent-events stream), and, as a
  * fallback if the stream is down, when the window regains focus and every minute; the unread
- * count comes with every page. The same stream also carries `changed` events (Phase 6.20): when
+ * count comes with every page. The same stream also carries `changed` events: when
  * anyone — another user, or an MCP client writing through their key — changes data, every other
  * viewer refetches what that kind of change can have moved, without a page refresh.
  */

@@ -1,7 +1,7 @@
 import type { SmtpOAuthSettings } from "../config.js";
 
 /**
- * OAuth 2.0 access tokens for the SMTP sign-in (Phase 6.23). The token is fetched from the
+ * OAuth 2.0 access tokens for the SMTP sign-in. The token is fetched from the
  * provider's token URL on the first send, cached in memory and renewed a minute before it
  * expires — or at once when the server rejects one (`accessToken(true)`). A refresh token the
  * provider rotates is kept for the rest of the process's life. Nothing here is logged: tokens,

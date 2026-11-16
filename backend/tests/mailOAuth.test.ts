@@ -16,7 +16,7 @@ import { as, bootstrap, createUser, setup, testApp, type TestContext } from "./h
 import { freshDatabase } from "./db.js";
 
 /**
- * Phase 6.23: OAuth sign-in for the mail server. The token manager is exercised with a stub
+ * OAuth sign-in for the mail server. The token manager is exercised with a stub
  * fetch and a fake clock (no provider is contacted), the XOAUTH2 transport with a stub SMTP
  * attempt, and the whole path — invitation kept on a token failure, the admin's test email —
  * against the app.

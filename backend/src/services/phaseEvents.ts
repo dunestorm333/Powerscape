@@ -3,13 +3,13 @@ import { notify } from "./notificationService.js";
 
 /**
  * Hook: called when phases become unblocked by a forward user action (their last incomplete
- * predecessor completed, or the dependency holding them was removed). Spec §2.4: "When a phase
+ * predecessor completed, or the dependency holding them was removed). Spec: "When a phase
  * becomes unblocked, the owners of its tasks are notified that they can start."
  *
  * It runs inside the write transaction that unblocked the phases, after their `unblocked_at`
  * has been set, so the notification rows commit or roll back
  * with that change. It is not called for undo/redo or during dry-run previews
- * (phaseSchedule.ts reconcileBlocking). Emails (Phase 6.13) leave only once that transaction commits.
+ * (phaseSchedule.ts reconcileBlocking). Emails leave only once that transaction commits.
  */
 export async function phasesUnblocked(db: DB, projectId: number, phaseIds: readonly number[], batchId: string, actorId: number): Promise<void> {
   const [project] = await db<{ name: string }[]>`SELECT name FROM projects WHERE id = ${projectId}`;

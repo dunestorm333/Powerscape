@@ -19,7 +19,7 @@ const listQuerySchema = z.object({
 
 const markSchema = z.object({ read: z.boolean().default(true) }).strict();
 
-/** Spec §6.1 NOTIFICATIONS (plus mark-all-read for the bell). */
+/** Notifications (plus mark-all-read for the bell). */
 export function notificationRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   app.get("/api/notifications", async (req) => {
     const q = listQuerySchema.parse(req.query);

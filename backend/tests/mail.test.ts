@@ -3,7 +3,7 @@ import { loadConfig } from "../src/config.js";
 import { as, bootstrap, PASSWORD, sessionCookie, setup, testApp, type TestContext } from "./helpers.js";
 
 /**
- * Phase 6.10 mail delivery: the recording transport stands in for the SMTP relay, so these tests
+ * Mail delivery: the recording transport stands in for the SMTP relay, so these tests
  * see exactly what the app would have sent — and what happens when it sends nothing at all.
  */
 let ctx: TestContext;
@@ -223,7 +223,7 @@ describe("mail configuration", () => {
   });
 });
 
-/** Phase 6.23: SMTP_AUTH picks the mail sign-in method; OAuth settings are validated at startup. */
+/** SMTP_AUTH picks the mail sign-in method; OAuth settings are validated at startup. */
 describe("mail sign-in method (SMTP_AUTH)", () => {
   const OAUTH_ENV = {
     NODE_ENV: "test",

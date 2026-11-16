@@ -12,7 +12,7 @@ import { workspaceNow, workspaceToday } from "./workspaceTime.js";
  * - `task_overdue`: the user's overdue delay (default 24 h) after the reminder, if still not done.
  *
  * Each goes out in the app and by email as the user's In-app and Email switches for that row say
- * (Phase 6.13); emails leave once the pass's transaction commits (see `notify`).
+ *; emails leave once the pass's transaction commits (see `notify`).
  *
  * Done tasks, sub-tasks and tasks of archived and completed projects are
  * skipped, and so are unowned tasks. "Once" is stored: `reminder_sent_for` on the task for the due
@@ -20,7 +20,7 @@ import { workspaceNow, workspaceToday } from "./workspaceTime.js";
  * record the reminder value that already notified, so a pass is idempotent and safe to run as
  * often as it likes, and changing the reminder arms all three again.
  *
- * The same pass sends `phase_overdue` (§2.4 "Phase escalation"): a phase whose end date is before
+ * The same pass sends `phase_overdue` ("Phase escalation"): a phase whose end date is before
  * today (workspace calendar date) with at least one open task notifies its project's owner (the
  * project manager) once, following the owner's overdue switch. Subscribers are not told. Blocked
  * phases are included; empty and all-done phases, undated phases (personal board, backlog) and
@@ -77,7 +77,7 @@ interface DueRow {
 
 /**
  * The open, reminded tasks a stage applies to, with the users to tell: owner and subscribers.
- * Their In-app and Email switches are applied by `notify`, one channel at a time (Phase 6.13), so a
+ * Their In-app and Email switches are applied by `notify`, one channel at a time, so a
  * user is listed whatever their switches say; the stage is marked as done for them either way.
  */
 function dueRows(tx: DB, stage: Stage, now: string): Promise<DueRow[]> {

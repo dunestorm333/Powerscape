@@ -6,7 +6,7 @@ import { notificationKeys } from "./useNotifications";
 import { phaseKeys, pinnedKey } from "./usePhases";
 
 /*
- * Task comments (Phases 6.17 and 6.18). A task's comments are an infinite query: the first page is
+ * Task comments. A task's comments are an infinite query: the first page is
  * the latest 30 (oldest first within the page), each further page ("Show older") the 30 before. On
  * a parent that page is the merged thread — its own comments plus its non-archived sub-tasks' —
  * so a write seen from the parent's sheet lands in the parent's page cache even when the comment
@@ -52,7 +52,7 @@ export function useMentionCandidates(taskId: number, enabled = true) {
   });
 }
 
-/** The tasks the `!!` picker offers for this task's thread (Phase 6.18). */
+/** The tasks the `!!` picker offers for this task's thread. */
 export function useReferenceCandidates(taskId: number, enabled = true) {
   return useQuery({
     queryKey: commentKeys.refCandidates(taskId),
@@ -115,7 +115,7 @@ function storeComment(qc: QueryClient, pageTaskId: number, result: TaskCommentRe
 }
 
 /**
- * A comment write changes an expanded card's newest-comment line (Phase 6.21). The sheet's page
+ * A comment write changes an expanded card's newest-comment line. The sheet's page
  * cache is patched in place; the card lists refetch, exactly as live sync makes the other viewers'
  * lists refetch for the same write.
  */

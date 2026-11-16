@@ -5,7 +5,7 @@ import { useUiStore } from "../../stores/uiStore";
 import { ZoomPill } from "./ZoomPill";
 
 /**
- * The Zoom pill (Phase 6.11) as one component test: the four levels in order, the selected one
+ * The Zoom pill as one component test: the four levels in order, the selected one
  * marked, and a click moving the scale. The store is session-only, so each case resets it.
  */
 describe("Zoom pill", () => {

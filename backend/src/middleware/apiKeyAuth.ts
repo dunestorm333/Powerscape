@@ -5,7 +5,7 @@ import { hashToken, type UserRow } from "../services/authService.js";
 import { isApiKeyToken, resolveApiKey, type ApiKeyRow } from "../services/apiKeyService.js";
 
 /**
- * Personal API key authentication (Phase 6.16), for the MCP endpoint only. The REST API never
+ * Personal API key authentication, for the MCP endpoint only. The REST API never
  * accepts a key (`registerAuth` refuses one on any /api route), and a key never sets a session
  * cookie: each call carries `Authorization: Bearer psk_...` and is checked afresh.
  */

@@ -1,5 +1,5 @@
 /*
- * Pure logic behind the focus view's phase canvas (PROJECT_PLAN.md §2.4, §5.5): grouping and
+ * Pure logic behind the focus view's phase canvas: grouping and
  * ordering tasks, optimistic cache edits with recomputed
  * progress, drop positions and the date ruler's lane layout. No React, so it is unit-tested directly.
  */
@@ -172,7 +172,7 @@ export function completesTask(before: Pick<TaskDTO, "status">, input: { status?:
 
 /**
  * True when an edit takes a task into Done and, with it, lands the last open task of its phase, so
- * the phase becomes complete (§5.3 completion confetti). The edited task counts as done itself;
+ * the phase becomes complete. The edited task counts as done itself;
  * `phaseId` in the edit wins if the save also moves the task. A phase with no tasks never counts.
  */
 export function completesPhase(
@@ -213,7 +213,7 @@ export function moveIdBy<T>(ids: readonly T[], id: T, delta: -1 | 1): T[] | null
   return moveIdTo(ids, id, i + delta);
 }
 
-/** "5 / 7 · 71%", or "No tasks" for an empty phase (§2.4). */
+/** "5 / 7 · 71%", or "No tasks" for an empty phase. */
 export function progressLabel(progress: Progress): string {
   return progress.percent === null ? "No tasks" : `${progress.done} / ${progress.total} · ${progress.percent}%`;
 }
@@ -223,7 +223,7 @@ export interface OwnerOption {
   name: string;
 }
 
-/** People a task can be assigned to: project members and subscribers (§2.4), by name. */
+/** People a task can be assigned to: project members and subscribers, by name. */
 export function ownerOptions(members: readonly MemberDTO[], subscribers: readonly SubscriberDTO[]): OwnerOption[] {
   const byId = new Map<number, OwnerOption>();
   for (const m of members) byId.set(m.userId, { id: m.userId, name: m.displayName });
@@ -255,7 +255,7 @@ export interface RulerLayout {
 /**
  * The slim date ruler across the top of the canvas: spans the project's dates (widened to any
  * phase that runs past them), with each phase as a bar under its dates. Overlapping phases stack
- * into lanes (§5.5). Dates are inclusive; a phase without dates (the personal board) isn't drawn.
+ * into lanes. Dates are inclusive; a phase without dates (the personal board) isn't drawn.
  */
 export function rulerLayout(
   allPhases: readonly Pick<PhaseDTO, "id" | "startDate" | "endDate">[],

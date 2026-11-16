@@ -20,7 +20,7 @@ function PhaseLink({ phase, className = "" }: { phase: PhaseDTO; className?: str
 }
 
 /**
- * A phase's dependencies (§2.4, §5.5): the lock with "Waiting on …" while a predecessor is
+ * A phase's dependencies: the lock with "Waiting on …" while a predecessor is
  * incomplete (each name goes to that phase), "Depends on" chips with remove, the phases it
  * unlocks, and a "Depends on…" picker. Blocked/unblocked state is never colour alone: it has
  * an icon and words.

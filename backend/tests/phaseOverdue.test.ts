@@ -4,7 +4,7 @@ import { runReminderCheck } from "../src/services/reminderJob.js";
 import { setWorkspaceTimezone } from "../src/services/workspaceTime.js";
 import { as, createPhase, createProject, createUser, setup, type TestContext } from "./helpers.js";
 
-// Phase overdue notification (PROJECT_PLAN.md §2.4 "Phase escalation"): the project owner hears
+// Phase overdue notification ("Phase escalation"): the project owner hears
 // once, from the reminder job, when a phase's end date passes with tasks still open.
 
 let ctx: TestContext;

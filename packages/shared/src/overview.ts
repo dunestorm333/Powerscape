@@ -1,7 +1,7 @@
 import type { TaskStatus } from "./phases.js";
 import type { LocalDateTime } from "./calendar.js";
 
-/** One user's workload across the projects the viewer can see (§5.1 Team Overview). */
+/** One user's workload across the projects the viewer can see. */
 export interface TeamOverviewUserDTO {
   userId: number;
   displayName: string;

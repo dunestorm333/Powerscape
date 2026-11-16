@@ -10,7 +10,7 @@ import { tagKeys } from "./useTags";
 import { workspaceSettingsKey } from "./useWorkspaceSettings";
 
 /*
- * Live updates (Phase 6.20): the notifications stream also carries `changed` events naming the
+ * Live updates: the notifications stream also carries `changed` events naming the
  * kinds of data a change touched (`useNotificationStream` reads them). This module turns a kind
  * into the query families to refetch — the same ones the local mutations' `onSettled` handlers
  * invalidate, so a remote write updates a viewer exactly as a local one updates its actor. A

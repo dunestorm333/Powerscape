@@ -12,7 +12,7 @@ export interface Toast {
 }
 
 /**
- * Whether the activity sections are open (Phase 6.15), remembered per user for this session (in
+ * Whether the activity sections are open, remembered per user for this session (in
  * memory, not across reloads), not per task: one flag for every task sheet, one for every
  * project's Details tab, and the Details section's Include tasks switch.
  */
@@ -63,8 +63,8 @@ interface UiState {
   toastHost: HTMLElement | null;
   setToastHost: (host: HTMLElement | null) => void;
   /**
-   * A task whose sheet should open with its comment composer focused (the card menu's Comment…,
-   * Phase 6.17); the sheet's Comments section takes it and clears it.
+   * A task whose sheet should open with its comment composer focused (the card menu's Comment…);
+   * the sheet's Comments section takes it and clears it.
    */
   composeTaskId: number | null;
   setComposeTaskId: (taskId: number | null) => void;

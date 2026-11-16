@@ -1,7 +1,7 @@
 import { type DB } from "../db/postgres.js";
 
 /**
- * Live updates (Phase 6.20). Every committed change announces *what kind* of entity changed and
+ * Live updates. Every committed change announces *what kind* of entity changed and
  * who made the change on this Postgres channel; `notificationStream` listens to it and tells
  * every open connection, so other viewers refetch their queries instead of waiting for a refresh.
  * The payload is `[kind, actorUserId]`: the announcement carries no data, only the hint of what

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/* Phase 6.22: the running version at the bottom of the sidebar, from the one APP_VERSION constant. */
+/* The running version at the bottom of the sidebar, from the one APP_VERSION constant. */
 import { APP_VERSION } from "@powerscape/shared";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";

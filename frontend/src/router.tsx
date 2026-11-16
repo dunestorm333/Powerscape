@@ -123,9 +123,9 @@ function idParam(value: unknown): number | undefined {
 type SheetSearch = { comment?: number; section?: "description" };
 
 /**
- * Optional `comment` (a comment id, Phase 6.17): the open task sheet scrolls to that comment and
+ * Optional `comment` (a comment id): the open task sheet scrolls to that comment and
  * briefly highlights it (a mention notification's link, or the card's comment line). Optional
- * `section=description` does the same for the description (the card's description, Phase 6.22).
+ * `section=description` does the same for the description (the card's description).
  */
 function commentSearch(search: Record<string, unknown>): SheetSearch {
   const comment = idParam(search.comment);
@@ -141,7 +141,7 @@ function taskSearch(search: Record<string, unknown>): { task?: number } & SheetS
   return { ...(task === undefined ? {} : { task }), ...(task === undefined ? {} : commentSearch(search)) };
 }
 
-/** A task's detail sheet inside the project's panel (§5.5: the URL reflects the focus state). */
+/** A task's detail sheet inside the project's panel (the URL reflects the focus state). */
 const projectTaskRoute = createRoute({
   getParentRoute: () => roadmapRoute,
   path: "/projects/$projectId/tasks/$taskId",

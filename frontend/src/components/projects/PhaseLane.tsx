@@ -65,7 +65,7 @@ export function PhaseLane({
   const hidden = c.hiddenCount(phase.id);
   const complete = progress.total > 0 && progress.done === progress.total;
 
-  // A phase that unlocks while on screen gets a brief highlight (§5.2).
+  // A phase that unlocks while on screen gets a brief highlight.
   const wasBlocked = useRef(phase.isBlocked);
   const [unlocked, setUnlocked] = useState(false);
   useEffect(() => {
@@ -78,7 +78,7 @@ export function PhaseLane({
     wasBlocked.current = phase.isBlocked;
   }, [phase.isBlocked]);
 
-  // While a chain is dragged (§3.6): phases it can link to light up, the others dim with the reason.
+  // While a chain is dragged: phases it can link to light up, the others dim with the reason.
   const chainReason = c.chainTargets?.get(phase.id);
   const chainState =
     c.chain === null || chainReason === undefined
@@ -349,7 +349,7 @@ export function PhaseLane({
         </div>
         {/* The list's padding and the gap between cards leave room for the selected card's glow
             (up to ~14px), so the scrolling edge and the neighbouring card never clip it: 16px. In
-            rows it also carries the always-visible sideways bar (`.h-scroll`, Phase 6.11) in that
+            rows it also carries the always-visible sideways bar (`.h-scroll`) in that
             bottom padding, and takes the arrow keys as scroll while the strip itself — not a card
             inside it — has focus. The step (a card's 280 px plus the gap) is instant, so there is
             nothing for prefers-reduced-motion to damp. */}

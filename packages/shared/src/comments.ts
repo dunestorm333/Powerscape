@@ -1,17 +1,17 @@
 /*
- * Task comments, mentions and task references (PROJECT_PLAN.md Phases 6.17 and 6.18): the DTOs of
+ * Task comments, mentions and task references: the DTOs of
  * the comment endpoints, the tokens stored in a comment's text, and the helpers that read them,
  * shared by the backend (which parses the tokens) and the frontend (which renders the text as
  * text, links, mention chips and reference chips).
  *
  * A comment's `body` is plain text with its line breaks. A mention is stored as the token
  * `@[user:<id>]` (see `mentionToken`), never as a name, so a later rename shows the new name and a
- * deleted user reads "Former member" (`FORMER_MEMBER`). A task reference (Phase 6.18) is stored as
+ * deleted user reads "Former member" (`FORMER_MEMBER`). A task reference is stored as
  * `!![task:<id>]` (see `referenceToken`), never as a title, so a later rename shows the new title;
  * a deleted task, or one the reader can't see, reads "Unavailable task" (`UNAVAILABLE_TASK`).
  *
  * A parent's comment thread is the merged timeline of its own comments and those of its
- * non-archived sub-tasks (Phase 6.18): pages list them oldest first, each comment carrying the id
+ * non-archived sub-tasks: pages list them oldest first, each comment carrying the id
  * of the task it was written on.
  */
 import { z } from "zod";
@@ -86,7 +86,7 @@ export function commentFirstLine(
 /**
  * A short excerpt of a comment as plain text: its first `maxLines` non-blank lines kept on their
  * line breaks, then cut to `max` characters with "…". For places that show a few lines of the
- * conversation — the expanded card's newest-comment row (Phase 6.21).
+ * conversation — the expanded card's newest-comment row.
  */
 export function commentExcerpt(
   body: string,
@@ -172,7 +172,7 @@ export type CommentSegment =
   /** `href` is what the link opens (`www.` links get `https://`); `text` is what was typed. */
   | { type: "url"; text: string; href: string }
   | { type: "mention"; userId: number }
-  /** A task reference chip (Phase 6.18): the title is resolved from the comment's `references`. */
+  /** A task reference chip: the title is resolved from the comment's `references`. */
   | { type: "reference"; taskId: number };
 
 /** http(s) URLs and bare `www.` addresses. */
@@ -246,7 +246,7 @@ export interface CommentMentionDTO {
 }
 
 /**
- * A task a comment references (Phase 6.18), resolved for the reading user. `available` is false
+ * A task a comment references, resolved for the reading user. `available` is false
  * for a deleted task or one in a project the reader can't see: the chip then reads
  * `UNAVAILABLE_TASK` and isn't a link. A token with no entry here reads the same way.
  */
@@ -261,7 +261,7 @@ export interface CommentReferenceDTO {
 
 export interface TaskCommentDTO {
   id: number;
-  /** The task the comment was written on: the parent's or one of its sub-tasks (Phase 6.18). */
+  /** The task the comment was written on: the parent's or one of its sub-tasks. */
   taskId: number;
   author: CommentAuthorDTO;
   /** Plain text with `@[user:<id>]` mention and `!![task:<id>]` reference tokens (render with `commentSegments`); "" once deleted. */
@@ -295,7 +295,7 @@ export interface TaskCommentPageDTO {
   /**
    * This page's comments, oldest first (deleted ones as placeholders). On a top-level task they are
    * the merged timeline: its own comments and those of its non-archived sub-tasks, each comment
-   * carrying its own `taskId` (Phase 6.18). A sub-task's page holds only its own comments.
+   * carrying its own `taskId`. A sub-task's page holds only its own comments.
    */
   comments: TaskCommentDTO[];
   /** Comments that aren't deleted, across the thread: the section header's count. */
@@ -339,7 +339,7 @@ export interface MentionCandidateListDTO {
 }
 
 /**
- * A task the `!!` picker offers (Phase 6.18): a task or sub-task of the commented task's project,
+ * A task the `!!` picker offers: a task or sub-task of the commented task's project,
  * not archived, other than the task being commented on.
  */
 export interface ReferenceCandidateDTO {

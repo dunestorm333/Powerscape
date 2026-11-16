@@ -3,7 +3,7 @@ import type { PointerEvent } from "react";
 import { useCanvas } from "../canvasContext";
 
 /**
- * The chain-link handle on a phase column header (§3.6), for editors only: pressing and dragging
+ * The chain-link handle on a phase column header, for editors only: pressing and dragging
  * pulls a chain out of it to the phase that should wait on this one. The "Depends on…" picker
  * stays the keyboard and screen-reader way to add a dependency, so the handle isn't focusable.
  */

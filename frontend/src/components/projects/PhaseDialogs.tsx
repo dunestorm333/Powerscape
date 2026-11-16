@@ -7,7 +7,7 @@ import { Button, ErrorText, Field, Modal } from "../shared/ui";
 import { useCanvas } from "./canvasContext";
 
 /**
- * Delete a phase. A phase with tasks can't simply be deleted (§2.4): the dialog offers to move
+ * Delete a phase. A phase with tasks can't simply be deleted: the dialog offers to move
  * them to another phase first. The server's refusal (e.g. the last phase, or tasks that would
  * start before the target can) is shown as is.
  */
@@ -96,7 +96,7 @@ function DeletePhaseForm({
   );
 }
 
-/** Dropping a task on Delegate offers to hand it to someone else (§2.6). */
+/** Dropping a task on Delegate offers to hand it to someone else. */
 export function DelegateDialog({
   task,
   onClose,

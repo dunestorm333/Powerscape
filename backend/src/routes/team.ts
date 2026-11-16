@@ -89,7 +89,7 @@ export function teamRoutes(
     return toUserDTO(updated);
   });
 
-  /** Revokes all of a user's personal API keys (system admin, Phase 6.16), as when signing them out. */
+  /** Revokes all of a user's personal API keys (system admin), as when signing them out. */
   app.delete<{ Params: { id: string } }>("/api/users/:id/api-keys", async (req): Promise<{ revoked: number }> => {
     requireAdmin(req);
     const id = Number(req.params.id);

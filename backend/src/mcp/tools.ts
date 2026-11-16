@@ -5,7 +5,7 @@ import { taskWriteTools } from "./taskWriteTools.js";
 import { writeTools } from "./writeTools.js";
 
 /**
- * Every tool the MCP server offers (Phase 6.16): the read tools, then the write tools
+ * Every tool the MCP server offers: the read tools, then the write tools
  * (`readOnly: false`), which a read-only key never lists or runs.
  *
  * Never add tools for users, invitations, password resets, workspace settings, SSO, a project's

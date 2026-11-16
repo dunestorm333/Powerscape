@@ -160,10 +160,10 @@ export function authRoutes(
   });
 
   /**
-   * "Forgot password?" (§Phase 6.10). The answer is always RESET_ANSWER, whether or not the
+   * "Forgot password?". The answer is always RESET_ANSWER, whether or not the
    * address has an account, and every path spends a password comparison, so the reply is neither
    * an oracle for which emails have accounts nor for how fast the mail server is. Accounts with
-   * no password (SSO-only, Phase 8) are skipped the same invisible way. The per-address window
+   * no password (SSO-only) are skipped the same invisible way. The per-address window
    * keeps the mails to one per few minutes whoever asks, and Fastify limits the endpoint per IP
    * as login is.
    */
@@ -229,7 +229,7 @@ export function authRoutes(
     reply.code(204);
   });
 
-  // ---- Personal API keys (Phase 6.16) ----
+  // ---- Personal API keys ----
   // Managed only from a signed-in browser session: `requireUser` reads the session cookie, and a
   // request presenting a key is refused before it gets here (`registerAuth`).
 

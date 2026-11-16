@@ -5,7 +5,7 @@ import type { AuditRow } from "../services/auditService.js";
 import type { UserRow } from "../services/authService.js";
 
 /**
- * Project and phase dates only for owners and admins (Phase 6.16). Through MCP, only a project's
+ * Project and phase dates only for owners and admins. Through MCP, only a project's
  * owner, a project admin or a system admin may change a project's or a phase's start or end date,
  * directly or through auto-shift: updating dates, moving a project or phase, creating a phase
  * (which sets its dates), adding a dependency that shifts dates. Editors keep date edits in the

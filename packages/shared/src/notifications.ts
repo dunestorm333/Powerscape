@@ -1,5 +1,5 @@
 /*
- * The wording and link target of a notification (PROJECT_PLAN.md §2.5, §2.4, §2.6, Phase 6.13),
+ * The wording and link target of a notification,
  * shared by the header bell and the notification emails so both say the same thing. Payloads are
  * JSON written by the backend (notificationService.ts, phaseEvents.ts, reminderJob.ts) and typed
  * `unknown` here: every field is read defensively, and a type this build doesn't know yet still
@@ -24,7 +24,7 @@ export interface NotificationTarget {
   personal?: boolean;
   /** The task is in the shared backlog, which opens at /backlog. */
   backlog?: boolean;
-  /** A comment on the task (Phase 6.17): the task sheet opens scrolled to it, briefly highlighted. */
+  /** A comment on the task: the task sheet opens scrolled to it, briefly highlighted. */
   commentId?: number;
 }
 
@@ -192,7 +192,7 @@ export function notificationTarget(n: Pick<NotificationDTO, "entityType" | "enti
  * then focuses the phase, which a link can't carry).
  */
 export function notificationPath(target: NotificationTarget): string {
-  // A comment (Phase 6.17) adds `comment=<id>`: the sheet opens scrolled to it.
+  // A comment adds `comment=<id>`: the sheet opens scrolled to it.
   const comment = target.commentId !== undefined ? `comment=${target.commentId}` : null;
   if (target.taskId !== undefined && target.backlog) return `/backlog?task=${target.taskId}${comment ? `&${comment}` : ""}`;
   if (target.taskId !== undefined && target.personal) return `/board?task=${target.taskId}${comment ? `&${comment}` : ""}`;

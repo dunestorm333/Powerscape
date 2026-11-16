@@ -13,7 +13,7 @@ const TONES = {
 };
 
 /**
- * A removed dependency breaking apart (§3.6): its connector turns into chain links that snap at
+ * A removed dependency breaking apart: its connector turns into chain links that snap at
  * the glyph and fly off under gravity, spinning and fading, with a small burst where it broke.
  * Drawn above the focus panel in screen coordinates, so pieces aren't clipped by the canvas.
  */

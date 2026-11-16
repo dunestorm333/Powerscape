@@ -18,7 +18,7 @@ import {
 import { notificationMailSettled } from "../src/services/notificationService.js";
 import { as, callTool, createApiKey, createProject, createUser, setup, toolOk, type TestContext } from "./helpers.js";
 
-/** Phase 6.17: task comments, mentions, unread markers and their MCP tools. */
+/** Task comments, mentions, unread markers and their MCP tools. */
 
 type U = { cookie: string; id: number };
 let ctx: TestContext;
@@ -340,7 +340,7 @@ describe("unread comments", () => {
     expect(c.comment.id).toBeLessThan(d.comment.id);
   });
 
-  it("show on every card list, and a sub-task's roll up to its parent (Phase 6.18)", async () => {
+  it("show on every card list, and a sub-task's roll up to its parent", async () => {
     const task = await mkTask();
     const sub = await mkTask("Sub", { parentId: task.id });
     await postOk(sub.id, "On the sub-task", sam.cookie);
@@ -398,7 +398,7 @@ describe("unread comments", () => {
   });
 });
 
-describe("merged thread (Phase 6.18)", () => {
+describe("merged thread", () => {
   it("merges the parent's and its sub-tasks' comments oldest first, counts the thread and pages it together", async () => {
     const parent = await mkTask();
     const a = await mkTask("A one", { parentId: parent.id });
@@ -491,7 +491,7 @@ describe("merged thread (Phase 6.18)", () => {
   });
 });
 
-describe("reading the thread (Phase 6.18)", () => {
+describe("reading the thread", () => {
   it("marks a parent's read with all its sub-tasks', and their mention notifications", async () => {
     const parent = await mkTask();
     const a = await mkTask("Sub A", { parentId: parent.id });
@@ -553,7 +553,7 @@ describe("reading the thread (Phase 6.18)", () => {
   });
 });
 
-describe("task references (Phase 6.18)", () => {
+describe("task references", () => {
   it("refuses tokens for tasks outside the project on posts and edits, and accepts those inside", async () => {
     const task = await mkTask();
     const beta = await createProject(ctx, ctx.admin, "Beta", "2030-02-01", "2030-04-01");
@@ -686,7 +686,7 @@ describe("MCP", () => {
     expect(await ctx.db`SELECT id FROM task_comments`).toEqual([]);
   });
 
-  it("lists the merged thread with taskIds and !!Title, and accepts same-project references only (Phase 6.18)", async () => {
+  it("lists the merged thread with taskIds and !!Title, and accepts same-project references only", async () => {
     const parent = await mkTask();
     const sub = await mkTask("Sub", { parentId: parent.id });
     const design = await mkTask("Design");
@@ -712,7 +712,7 @@ describe("MCP", () => {
   });
 });
 
-describe("the card's newest comment (Phase 6.21)", () => {
+describe("the card's newest comment", () => {
   it("names the thread's newest active comment, rolled up from non-archived sub-tasks, and falls back when it goes", async () => {
     const parent = await mkTask("P");
     const sub = await mkTask("S", { parentId: parent.id });

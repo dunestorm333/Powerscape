@@ -1,5 +1,5 @@
 /*
- * Pure geometry for phase dependency chains in the focus view (PROJECT_PLAN.md §3.6): the rope
+ * Pure geometry for phase dependency chains in the focus view: the rope
  * simulation behind the chain dragged from a phase handle, and the routing of the compact links
  * drawn between phase columns once phases are connected.
  */
@@ -274,7 +274,7 @@ export interface ChainPiece extends ChainLinkShape {
 }
 
 /**
- * A connector broken at `at` (§3.6): the hairline becomes chain links that burst away from the
+ * A connector broken at `at`: the hairline becomes chain links that burst away from the
  * break, the nearest fastest, each half thrown toward its own end and kicked upward, spinning.
  * `random` is injectable for tests.
  */

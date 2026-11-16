@@ -4,7 +4,7 @@ import { READ_ONLY_KEY_MESSAGE } from "../src/mcp/protocol.js";
 import { ALL_TOOLS } from "../src/mcp/tools.js";
 import { as, callTool, createApiKey, createPhase, createProject, createUser, mcp, setup, toolOk, value, type TestContext } from "./helpers.js";
 
-// The MCP write tools (Phase 6.16): permissions, archive and restore, moves with previews, the
+// The MCP write tools: permissions, archive and restore, moves with previews, the
 // MCP-only date rule, audit and undo. Approval for other users' tasks: mcpWriteApproval.test.ts.
 // 2030-01-07 is a Monday.
 
@@ -84,7 +84,7 @@ describe("which write tools exist", () => {
   });
 
   it("states the approval rule in every write tool's description, and the date rule in the date tools'", () => {
-    // A comment changes no task (Phase 6.17), so posting one needs no approval.
+    // A comment changes no task, so posting one needs no approval.
     for (const tool of writeTools.filter((t) => t.name !== "add_task_comment")) {
       expect(tool.description, tool.name).toContain("never applied on the first call");
       expect(tool.description, tool.name).toContain("does not count");

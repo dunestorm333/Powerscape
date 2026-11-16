@@ -1,6 +1,6 @@
 import { datePart, type LocalDateTime } from "./calendar.js";
 
-/** A task's due status (Phase 4.5): nothing extra unless its reminder is today or has passed. */
+/** A task's due status: nothing extra unless its reminder is today or has passed. */
 export type DueStatus = "due_today" | "overdue" | null;
 
 export interface DueStatusInput {

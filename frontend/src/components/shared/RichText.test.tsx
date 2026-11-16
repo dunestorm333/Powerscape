@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/* Phase 6.22: a gap after each typed line of a description, but not inside code or checklists. */
+/* A gap after each typed line of a description, but not inside code or checklists. */
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { RichText } from "./RichText";

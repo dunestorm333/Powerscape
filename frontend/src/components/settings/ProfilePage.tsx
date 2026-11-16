@@ -12,10 +12,10 @@ import { ApiKeysSection } from "./ApiKeysSection";
 import { Button, ErrorText, Field, Switch } from "../shared/ui";
 
 /**
- * The personal settings page (§ Profile, PROJECT_PLAN.md Phase 6.9), opened by clicking the user's
+ * The personal settings page opened by clicking the user's
  * badge in the header: the profile accent colour, which tints the user's avatar here and in the
- * header, the theme (Appearance), and the master switch for notification emails (Phase 6.13). Changes save straight to
- * the account, like the theme. Below them, the user's API keys for the MCP server (Phase 6.16).
+ * header, the theme (Appearance), and the master switch for notification emails. Changes save straight to
+ * the account, like the theme. Below them, the user's API keys for the MCP server.
  */
 export function ProfilePage() {
   const me = useMe();
@@ -145,7 +145,7 @@ function AppearanceSection() {
 }
 
 /**
- * The master email switch (§Phase 6.13). Off, no notification is emailed whatever the Email
+ * The master email switch. Off, no notification is emailed whatever the Email
  * switches in Settings > Notifications say; in-app notifications are never affected. Disabled when
  * the workspace has no mail set up, since nothing could be sent anyway.
  */
@@ -179,10 +179,10 @@ export function EmailNotificationsSection() {
 }
 
 /**
- * Change one's own password (§Phase 6.10). The current password is verified first, and a wrong one
+ * Change one's own password. The current password is verified first, and a wrong one
  * counts towards the same lockout as a wrong sign-in; the new one follows the registration rules.
  * On success this device stays signed in and every other one is signed out. Not shown to accounts
- * that sign in without a password (SSO-only, Phase 8).
+ * that sign in without a password (SSO-only).
  */
 function ChangePasswordSection() {
   const change = useChangePassword();

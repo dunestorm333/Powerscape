@@ -32,7 +32,7 @@ import { withLineGaps } from "../shared/RichText";
 import { Button, ConfirmDialog, ErrorText } from "../shared/ui";
 
 /*
- * The task sheet's Comments section (Phases 6.17 and 6.18), just above Activity and open by
+ * The task sheet's Comments section, just above Activity and open by
  * default. On a parent task the server returns the MERGED thread: its own comments and those of
  * its non-archived sub-tasks, oldest first, in one page list (a sub-task's own sheet still lists
  * only its own comments). A rolled-up comment carries a chip with its sub-task's current title
@@ -274,7 +274,7 @@ function CommentItem({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
           <span className="font-semibold text-zinc-100">{comment.author.name}</span>
-          {/* The chip of a comment rolled up from a sub-task (Phase 6.18): its current title, which
+          {/* The chip of a comment rolled up from a sub-task: its current title, which
               opens the sub-task's sheet; plain text when that task isn't in the loaded lists. */}
           {sourceTitle !== null &&
             (openSource ? (
@@ -347,7 +347,7 @@ function CommentItem({
 /**
  * A comment's text: line breaks kept, URLs as links opening in a new tab, mentions as chips with
  * the person's current name, and `!!` references as chips with the referenced task's current title
- * (Phase 6.18) that open its sheet — struck through when archived, and plain "!!Unavailable task"
+ * that open its sheet — struck through when archived, and plain "!!Unavailable task"
  * text for a task that is deleted or hidden from the reader.
  */
 export function CommentText({ comment, opener }: { comment: Pick<TaskCommentDTO, "body" | "mentions" | "references">; opener: CommentTaskOpener }) {
@@ -356,7 +356,7 @@ export function CommentText({ comment, opener }: { comment: Pick<TaskCommentDTO,
   return (
     <p data-comment-text className="mt-0.5 text-sm break-words whitespace-pre-wrap text-zinc-300">
       {commentSegments(comment.body).map((seg, i): ReactNode => {
-        // A gap after each typed line, as in descriptions (Phase 6.22).
+        // A gap after each typed line, as in descriptions.
         if (seg.type === "text") return <Fragment key={i}>{withLineGaps(seg.text)}</Fragment>;
         if (seg.type === "url")
           return (

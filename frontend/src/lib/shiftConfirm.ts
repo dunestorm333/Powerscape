@@ -1,5 +1,5 @@
 /*
- * View model of the "this will move N phases" confirmation (PROJECT_PLAN.md §2.4, §5.2): which
+ * View model of the "this will move N phases" confirmation: which
  * phases a change moves, from and to which dates, whether any would end after the project
  * (offering to extend it), and whether the change needs confirming at all. Pure, so it is
  * unit-tested; the dialog only renders it.

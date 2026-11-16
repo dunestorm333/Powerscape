@@ -1,5 +1,5 @@
 /*
- * Chaining projects on the roadmap (§3.6): dropping a chain on a project makes it depend on the
+ * Chaining projects on the roadmap: dropping a chain on a project makes it depend on the
  * one the chain started from (finish → start). Each project has one chain: it leads on to at
  * most one project and waits on at most one, so linked projects form single lines. The server
  * enforces the same rule.

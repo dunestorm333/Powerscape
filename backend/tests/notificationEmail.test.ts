@@ -17,7 +17,7 @@ import { as, bootstrap, createPhase, createProject, createUser, setup, TEST_MAIL
 import { freshDatabase } from "./db.js";
 
 /**
- * Phase 6.13: every notification can also go out by email, per row and channel, after the
+ * Every notification can also go out by email, per row and channel, after the
  * raising transaction commits. The recording transport stands in for SMTP.
  */
 

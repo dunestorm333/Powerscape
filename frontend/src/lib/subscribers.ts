@@ -1,5 +1,5 @@
 /*
- * Subscriber lists for the inspector and the task sheet (PROJECT_PLAN.md §2.5, §4.1): who can
+ * Subscriber lists for the inspector and the task sheet: who can
  * be added, and a task's rows with where each comes from (inherited from the project, set on
  * the task, or an inherited one excluded from it).
  */

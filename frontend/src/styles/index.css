@@ -73,7 +73,7 @@
 }
 
 /*
- * Inside a project's focus view (§5.5) the accent colour becomes the project's colour:
+ * Inside a project's focus view the accent colour becomes the project's colour:
  * primary buttons, links, badges and focus rings all use the indigo scale, so remapping it
  * here is enough. Lighter/darker steps are mixed toward the theme's text colour for contrast.
  */
@@ -90,7 +90,7 @@
 }
 
 /*
- * The header takes the project's colour while a focus view is open (§5.5). Its bell reads like a
+ * The header takes the project's colour while a focus view is open. Its bell reads like a
  * control on the focus view's own header band: on-colour text over a dark translucent hover. The
  * rule is scoped to the bell only, so the notifications popover (rendered inside the header) keeps
  * its own zinc surfaces. Unlayered, so it wins over the bell's grey utilities.
@@ -227,7 +227,7 @@
   }
 
   /*
-   * The always-visible horizontal scrollbar for sideways scrollers (Phase 6.11): a wheel that only
+   * The always-visible horizontal scrollbar for sideways scrollers: a wheel that only
    * scrolls vertically shouldn't be the only way sideways, so the roadmap canvas, the Horizontal
    * column scroller, the Vertical card strips and the backlog grid carry a real bar you can grab
    * instead of the overlay that hides itself. `scrollbar-width: thin` and `scrollbar-color` cover

@@ -7,7 +7,7 @@ import { useApiKeys, useCreateApiKey, useRevokeApiKey } from "../../queries/useA
 import { useUiStore } from "../../stores/uiStore";
 import { Badge, Button, ConfirmDialog, ErrorText, Field, Modal, Switch } from "../shared/ui";
 
-/** How many active keys a user may hold (Phase 6.16); the backend enforces the same limit. */
+/** How many active keys a user may hold; the backend enforces the same limit. */
 export { MAX_API_KEYS };
 
 const EXPIRY_OPTIONS: { value: CreateApiKeyInput["expiresInDays"]; label: string }[] = [
@@ -62,7 +62,7 @@ function CopyField({ label, value, copyLabel }: { label: string; value: string; 
 }
 
 /**
- * Profile > API keys (Phase 6.16): the user's personal keys for the MCP server. Lists the active
+ * Profile > API keys: the user's personal keys for the MCP server. Lists the active
  * keys with Create key and per-key Revoke, and below them how to point an MCP client at Powerscape.
  * A new key's full token is shown once, in the create dialog, and is gone when the dialog closes.
  */

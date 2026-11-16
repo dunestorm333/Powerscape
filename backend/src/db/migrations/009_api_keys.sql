@@ -1,4 +1,4 @@
--- Personal API keys (Phase 6.16): sign an MCP client in as their user. Only the MCP endpoint
+-- Personal API keys: sign an MCP client in as their user. Only the MCP endpoint
 -- accepts them, never the REST API. The token is shown once and stored hashed like sessions;
 -- `prefix` (its first characters) is what lists show. Revoking keeps the row so the audit trail
 -- can still name the key that made a change.

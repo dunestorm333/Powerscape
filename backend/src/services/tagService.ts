@@ -84,7 +84,7 @@ interface TaskTagsSnapshot {
   project_id: number;
   task_id: number;
   tag_ids: number[];
-  /** The tags' names and colours at the time (Phase 6.15), so the activity log can name a tag deleted since. */
+  /** The tags' names and colours at the time, so the activity log can name a tag deleted since. */
   tags?: { id: number; name: string; color: string }[];
 }
 

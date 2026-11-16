@@ -16,7 +16,7 @@ function textOf(nodes: RichNode[]): string {
 }
 
 /**
- * Text with a small gap after each line the user typed (Phase 6.22), so separate lines read as
+ * Text with a small gap after each line the user typed, so separate lines read as
  * separate paragraphs. Each line break becomes an empty block a third of a line tall: it ends the
  * line and adds the gap, while a line that only wraps keeps its normal line height. Used by
  * descriptions and comments; code blocks and checklist rows don't go through it.

@@ -6,7 +6,7 @@ import type { UserRow } from "./authService.js";
 const RANK: Record<ProjectRole, number> = { viewer: 1, editor: 2, admin: 3 };
 
 /**
- * Effective project role (PROJECT_PLAN.md §4.1 Access rules): system admins are project
+ * Effective project role (access rules): system admins are project
  * admins everywhere; members have their stored role (owners are stored as admins);
  * subscribers can read. A personal project belongs to its owner alone.
  */

@@ -25,7 +25,7 @@ import { colorOf, PinModeToggle, ScheduleCalendar } from "./ScheduleCalendar";
 type Target = number | "project";
 
 /**
- * The project's Schedule dialog (PROJECT_PLAN.md Phase 4.6): one calendar spanning the whole
+ * The project's Schedule dialog: one calendar spanning the whole
  * project with every phase drawn on it as a coloured band. Pick a phase or the project's own
  * dates, then click days to pin its start and its end. Moving the project's start carries its
  * phases with it. Nothing is saved until Save dates, which applies every pin (and the project's

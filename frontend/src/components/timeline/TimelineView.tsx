@@ -210,7 +210,7 @@ function TimelineCanvas({
   const isMobile = useIsMobile();
   const cal = useWorkingCalendar();
   const { projectId } = useParams({ strict: false }) as { projectId?: string };
-  // A focused project overlays the roadmap (§5.5); while it does, the timeline stops animating.
+  // A focused project overlays the roadmap; while it does, the timeline stops animating.
   const defocused = projectId !== undefined;
   const paused = reduced || defocused;
   const shiftOrder = useUiStore((s) => s.shiftOrder);
@@ -226,7 +226,7 @@ function TimelineCanvas({
   const linkProjects = useLinkProjects();
   const unlinkProjects = useUnlinkProjects();
   const undo = useUndo();
-  // A chain dragged from a bar's handle (§3.6): `chain` while it's held, `chainRun` until its
+  // A chain dragged from a bar's handle: `chain` while it's held, `chainRun` until its
   // retract or connect animation ends.
   const [chain, setChain] = useState<{ sourceId: number; overId: number | null } | null>(null);
   const [chainRun, setChainRun] = useState<{ key: number; sourceId: number; start: Point } | null>(null);
@@ -519,7 +519,7 @@ function TimelineCanvas({
     : null;
   const activeRow = active ? layout.byId.get(active.project.id) : undefined;
 
-  // Sideways keyboard scrolling for the region (Phase 6.11): only when the region itself has focus,
+  // Sideways keyboard scrolling for the region: only when the region itself has focus,
   // so the arrow keys keep their meanings on the bars, labels and steppers inside it. The step is
   // instant — no smooth scroll, so there is nothing for prefers-reduced-motion to damp.
   function scrollWithKeys(e: KeyboardEvent<HTMLDivElement>) {
@@ -540,7 +540,7 @@ function TimelineCanvas({
     <div
       ref={scrollRef}
       data-timeline-scroll
-      // A keyboard-reachable scroll region (Phase 6.11): it takes the always-visible sideways bar
+      // A keyboard-reachable scroll region: it takes the always-visible sideways bar
       // (`.h-scroll`), whose 10 px sits in the bottom padding so nothing shifts and the bar covers
       // no content, and while the region itself — not a bar or label inside it — has focus,
       // Left/Right and Page Up/Down scroll the timeline.
@@ -753,7 +753,7 @@ function TimelineCanvas({
               );
             })}
 
-            {/* Chains (§3.6): link glyphs, drop targets while one is dragged, and each linkable bar's handle. */}
+            {/* Chains: link glyphs, drop targets while one is dragged, and each linkable bar's handle. */}
             {!chain &&
               dependencies.map((d) => {
                 const pred = byId.get(d.sourceProjectId);

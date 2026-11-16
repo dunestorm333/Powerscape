@@ -5,7 +5,7 @@ import { shortDate } from "../../lib/timelineScale";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /**
- * Slim date ruler across the top of the phase canvas (§5.5): spans the project's dates, so the
+ * Slim date ruler across the top of the phase canvas: spans the project's dates, so the
  * panel reads as the project bar opened up. Each phase sits under its dates, filled to its
  * progress; overlapping phases stack into lanes. Clicking a phase brings its column into view.
  */

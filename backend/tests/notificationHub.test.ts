@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { NotificationHub } from "../src/services/notificationStream.js";
 
 /*
- * The SSE hub's delivery rules (Phase 6.20), without a database: notifications go only to the
+ * The SSE hub's delivery rules, without a database: notifications go only to the
  * recipients' connections, and changes go to everyone except the actor's (their tab already
  * refetched what it wrote). The channel listening itself needs a real Postgres and is covered in
  * notifications.test.ts.

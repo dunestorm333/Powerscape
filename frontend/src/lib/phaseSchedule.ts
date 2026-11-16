@@ -1,5 +1,5 @@
 /*
- * Helpers for the project's Schedule dialog (PROJECT_PLAN.md Phase 4.6): one table of every
+ * Helpers for the project's Schedule dialog: one table of every
  * phase's dates edited together. Pure, so unit-tested; the dialog only renders them.
  */
 import { type ISODate, type PhaseDateEdit, type WorkingCalendar } from "@powerscape/shared";

@@ -6,7 +6,7 @@ import type { ApiKeyRow } from "../services/apiKeyService.js";
 import type { UserRow } from "../services/authService.js";
 
 /**
- * The MCP server's tools (Phase 6.16). A tool is a name, a one-line description, a Zod input
+ * The MCP server's tools. A tool is a name, a one-line description, a Zod input
  * schema (its JSON Schema is built from it for `tools/list`), whether it only reads, and a handler
  * that calls the same service functions as the REST routes, as the key's user. Access checks live
  * in those services, never here.

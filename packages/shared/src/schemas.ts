@@ -60,7 +60,7 @@ export const passwordChangeSchema = z.object({
 });
 
 /**
- * The rows of Settings > Notifications (Phase 6.13). Each row has an in-app switch (the row's own
+ * The rows of Settings > Notifications. Each row has an in-app switch (the row's own
  * key) and an email switch (`<row>Email`, see `notificationEmailKey`), independent of each other.
  * The first six are about tasks, the rest about projects.
  */
@@ -132,7 +132,7 @@ export const NOTIFICATION_SETTING_DEFAULTS = {
   /** Tell me when I'm added as a subscriber of a task. */
   subscribed: true,
   subscribedEmail: true,
-  /** Someone mentioned me in a task's comment (Phase 6.17). */
+  /** Someone mentioned me in a task's comment. */
   commentMention: true,
   commentMentionEmail: true,
   /** A project I follow has started. */
@@ -280,7 +280,7 @@ export type MoveInput = z.input<typeof moveSchema>;
 export type DependencyCreateInput = z.input<typeof dependencyCreateSchema>;
 export type MemberAddInput = z.input<typeof memberAddSchema>;
 
-// ---- Phase 3: tasks, project phases, subscribers, notifications ----
+// ---- Tasks, project phases, subscribers, notifications ----
 
 export const taskStatus = z.enum(TASK_STATUSES);
 export const subscriberRole = z.enum(["reviewer", "approver", "notify", "cc"]);

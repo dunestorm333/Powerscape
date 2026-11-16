@@ -2,7 +2,7 @@ import { isPhaseBehind, type ISODate, type Progress, type WorkingCalendar } from
 import { shortDate } from "./timelineScale";
 
 /*
- * Progress and "behind" for the roadmap (§2.4): project bars filled to the project's roll-up,
+ * Progress and "behind" for the roadmap: project bars filled to the project's roll-up,
  * phase sub-bars filled to their own progress, and a marker when less is done than the share of
  * the date range already elapsed.
  */

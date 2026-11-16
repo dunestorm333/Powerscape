@@ -7,6 +7,12 @@ there only when you need how a built feature was specified, and never read that 
 
 ## Rules
 
+- **Never mention phases or plan sections in source code.** Comments, test names, section
+  dividers and config comments must not say which phase or part of the plan a feature was built
+  for (no "Phase 6.17", "§2.4", "PROJECT_PLAN.md", "spec §…", or links to plan files). That history
+  belongs in the plan and git. Keep comments short and say what the code does and why. "Phase"
+  as a domain term (a project's phases) is fine.
+
 - **Every action in a task's context menu must also be available in the task's focus view.** The
   focus view of a task is its task sheet (`TaskSheet.tsx`), the panel that opens from the card's
   title or its "Open…" entry. The context menu is the "..." menu on a task card (`TaskRow.tsx`).

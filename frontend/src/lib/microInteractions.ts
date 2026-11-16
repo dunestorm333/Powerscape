@@ -1,7 +1,7 @@
 import type { Transition } from "motion/react";
 
 /**
- * Reusable Motion.dev presets for hover / press / completion micro-interactions (§9 Phase 6).
+ * Reusable Motion.dev presets for hover / press / completion micro-interactions.
  * Every preset collapses to an instant, inert value when the user prefers reduced motion, so a
  * component can call them and stay accessible without extra branching.
  */

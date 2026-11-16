@@ -1,7 +1,7 @@
 import { FORMER_MEMBER, mentionToken, MENTION_TOKEN_PATTERN, type MentionCandidateDTO } from "@powerscape/shared";
 
 /*
- * The comment composer's mentions (Phase 6.17). The textarea shows a mention as "@Name", which is
+ * The comment composer's mentions. The textarea shows a mention as "@Name", which is
  * what the person reads, while the stored text holds the token `@[user:<id>]`. The composer keeps
  * the people chosen from the picker (or found in a comment being edited) and swaps each "@Name" for
  * its token on submit; text that only looks like a mention (typed by hand, or a chosen name later

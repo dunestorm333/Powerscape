@@ -48,7 +48,7 @@ export interface PhaseDTO {
   /** Which of `waitingOnIds` are indirect (upstream of a predecessor, not linked directly). */
   waitingOnIndirectIds: number[];
   /**
-   * Escalation level (§2.4): on track, behind (less done than the time elapsed) or overdue (past
+   * Escalation level: on track, behind (less done than the time elapsed) or overdue (past
    * its end date with tasks open), in the workspace's time zone. Always on track without dates.
    */
   escalation: PhaseEscalation;
@@ -63,7 +63,7 @@ export interface PhaseDependencyDTO {
 }
 
 /**
- * The newest active comment of a task's thread, shown on the expanded card (Phase 6.21). The text
+ * The newest active comment of a task's thread, shown on the expanded card. The text
  * is server-resolved so the card needs no comment queries of its own: mentions read "@Name" and
  * references "!!Title" inside the comment's first line.
  */
@@ -101,25 +101,25 @@ export interface TaskDTO {
   /** True when the task lives in the workspace's shared backlog, outside every project phase. */
   isBacklog: boolean;
   completedAt: string | null;
-  /** Ids of the task's tags (§Phase 4); resolve names and colours from GET /api/tags. */
+  /** Ids of the task's tags; resolve names and colours from GET /api/tags. */
   tagIds: number[];
   /**
    * The top-level task this one shares its sub-task list with (set on both tasks of a link, which
    * stay separate cards on the same board); null when not linked. Always null for sub-tasks.
    */
   linkedWithId: number | null;
-  /** Comments on this task (Phase 6.17), not counting deleted ones; a sub-task's never count here. */
+  /** Comments on this task, not counting deleted ones; a sub-task's never count here. */
   commentCount: number;
   /**
    * The signed-in user hasn't read some comment in this task's thread: the task's own comments or,
-   * for a top-level task, those of any non-archived sub-task (Phase 6.18). Someone else wrote the
+   * for a top-level task, those of any non-archived sub-task. Someone else wrote the
    * unread comment after they last opened its sheet, and after they could see the task.
    */
   hasUnreadComments: boolean;
   /**
    * The newest active (not deleted) comment of this task's thread — its own comments and, for a
    * top-level task, those of its non-archived sub-tasks (the merged thread the sheet shows) — for
-   * the line under the markdown preview of the expanded card (Phase 6.21). Null when there is none.
+   * the line under the markdown preview of the expanded card. Null when there is none.
    */
   latestComment: TaskCardCommentDTO | null;
   createdAt: string;
@@ -264,7 +264,7 @@ export interface MemberDTO {
   email: string;
 }
 
-/** A roadmap row: the project plus its task roll-up (done ÷ all tasks across its phases, §2.4). */
+/** A roadmap row: the project plus its task roll-up (done ÷ all tasks across its phases). */
 export interface ProjectListItemDTO extends ProjectDTO {
   progress: Progress;
   /** Ids of the tags in use on the project's tasks (the roadmap's tag filter). */
@@ -340,7 +340,7 @@ export interface PasswordResetSendDTO {
   resetUrl?: string;
 }
 
-/** POST /api/mail/test (Phase 6.23): whether the test email left, and the failure when it did not. */
+/** POST /api/mail/test: whether the test email left, and the failure when it did not. */
 export interface MailTestResultDTO {
   sent: boolean;
   /** Why the send failed (e.g. a refused OAuth token), without any secret. */

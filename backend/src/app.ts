@@ -63,7 +63,7 @@ export async function buildApp(
     for (const stop of app.stopOnClose) await stop();
   });
 
-  // Notification emails (Phase 6.13) go out through this app's mail service, linking to PUBLIC_URL.
+  // Notification emails go out through this app's mail service, linking to PUBLIC_URL.
   // A failed send is logged and not retried; the in-app notification is already committed.
   const removeMailer = setNotificationMailer({
     mail,
@@ -137,7 +137,7 @@ export async function buildApp(
   overviewRoutes(app, { db });
   activityRoutes(app, { db });
   commentRoutes(app, { db });
-  // The MCP server (Phase 6.16): POST /mcp, signed in with a personal API key.
+  // The MCP server: POST /mcp, signed in with a personal API key.
   await mcpRoutes(app, { config, db });
 
   const staticDir = config.staticDir ? resolve(config.staticDir) : null;

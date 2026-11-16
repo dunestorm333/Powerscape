@@ -3,7 +3,7 @@ import { endpoints, type CreateApiKeyInput } from "../api/endpoints";
 
 export const API_KEYS_KEY = ["apiKeys"] as const;
 
-/** The signed-in user's active API keys (Profile > API keys, Phase 6.16). */
+/** The signed-in user's active API keys (Profile > API keys). */
 export function useApiKeys() {
   return useQuery({ queryKey: API_KEYS_KEY, queryFn: endpoints.apiKeys });
 }

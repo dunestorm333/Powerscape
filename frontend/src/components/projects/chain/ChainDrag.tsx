@@ -44,7 +44,7 @@ export function centreOf(selector: string): Point | null {
 const lerp = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 
 /**
- * The chain dragged from a handle (§3.6), for phases in the focus view and projects on the
+ * The chain dragged from a handle, for phases in the focus view and projects on the
  * roadmap: a rope of interlocking links from the handle to the pointer that sags, sways and
  * lengthens with the drag, drawn above everything but dialogs. Over a target it can link to, it
  * snaps tight to it; dropping there calls `onDrop` and the chain pulls tight and fades into the

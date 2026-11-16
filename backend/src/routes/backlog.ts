@@ -10,7 +10,7 @@ function parseId(value: string): number {
   return id;
 }
 
-/** Phase 6.4: the one workspace-wide shared backlog. */
+/** The one workspace-wide shared backlog. */
 export function backlogRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   app.get("/api/backlog", async (req) => getBacklog(db, requireUser(req)));
 

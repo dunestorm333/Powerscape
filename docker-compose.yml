@@ -30,7 +30,7 @@ services:
       - PUBLIC_URL=${PUBLIC_URL:-http://localhost:8080}
       - INITIAL_ADMIN_EMAIL=${INITIAL_ADMIN_EMAIL:-}
       - APP_ENV=${APP_ENV:-}
-      # Optional mail (Phase 6.10): set both SMTP_HOST and MAIL_FROM to email invitations and
+      # Optional mail: set both SMTP_HOST and MAIL_FROM to email invitations and
       # password resets; with neither, the app keeps handing out links to copy.
       - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-}
@@ -38,7 +38,7 @@ services:
       - SMTP_PASSWORD=${SMTP_PASSWORD:-}
       - SMTP_SECURE=${SMTP_SECURE:-}
       - MAIL_FROM=${MAIL_FROM:-}
-      # OAuth mail sign-in (Phase 6.23): SMTP_AUTH=oauth2 uses the SMTP_OAUTH_* settings instead
+      # OAuth mail sign-in: SMTP_AUTH=oauth2 uses the SMTP_OAUTH_* settings instead
       # of SMTP_PASSWORD (see the README's email section).
       - SMTP_AUTH=${SMTP_AUTH:-}
       - SMTP_OAUTH_CLIENT_ID=${SMTP_OAUTH_CLIENT_ID:-}

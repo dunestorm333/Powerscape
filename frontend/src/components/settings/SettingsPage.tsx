@@ -100,7 +100,7 @@ export function GeneralSection() {
   );
 }
 
-/** Settings > Email (Phase 6.23): admins check the mail setup — password or OAuth sign-in —
+/** Settings > Email: admins check the mail setup — password or OAuth sign-in —
  * with a test email to their own address, without inviting anyone. Shown only while mail is on. */
 export function MailSection() {
   const me = useMe();
@@ -160,7 +160,7 @@ interface NotificationRow {
   hours?: { key: HoursKey; label: string };
 }
 
-/** Settings > Notifications (Phase 6.13): each row has an In-app and an Email switch. */
+/** Settings > Notifications: each row has an In-app and an Email switch. */
 const NOTIFICATION_GROUPS: { heading: string; rows: NotificationRow[] }[] = [
   {
     heading: "Tasks",
@@ -449,7 +449,7 @@ function UsersSection() {
   const revokeKeys = useRevokeUserApiKeys();
   const [revokingKeysOf, setRevokingKeysOf] = useState<{ id: number; displayName: string } | null>(null);
 
-  /** Phase 6.16: revoke every API key of the user, so no MCP client can act as them any more. */
+  /** Revoke every API key of the user, so no MCP client can act as them any more. */
   function confirmRevokeKeys() {
     if (!revokingKeysOf) return;
     const who = revokingKeysOf;

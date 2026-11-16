@@ -29,7 +29,7 @@ import { loadNames } from "./shape.js";
 import { datePermission, describe, id, projectRefs, shaped, shapePhaseBrief, shiftedTasks } from "./writeShared.js";
 
 /**
- * The write tools for projects, phases and notifications (Phase 6.16); task tools are in
+ * The write tools for projects, phases and notifications; task tools are in
  * `taskWriteTools.ts`. Each runs the same service as the app's REST route, inside `guarded`, which
  * adds the MCP-only rules: project and phase dates only for owners and admins, and approval for
  * other users' tasks. Moves that can auto-shift other projects or phases come as `preview_*` and

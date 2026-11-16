@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * Phase 6.16: Profile > API keys lists the user's keys, creates one (showing its token once, with
+ * Profile > API keys lists the user's keys, creates one (showing its token once, with
  * Copy and the MCP endpoint) and revokes one after a confirm. The API is the real `endpoints`
  * object with its API-key calls spied.
  */

@@ -29,7 +29,7 @@ desktop.ini
 *.log
 logs/
 
-# Database files from before Postgres (Phase 6.5), left in local checkouts
+# Database files from before Postgres, left in local checkouts
 *.db
 *.sqlite
 *.sqlite3

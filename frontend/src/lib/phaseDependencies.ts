@@ -1,5 +1,5 @@
 /*
- * Pure logic for phase dependencies in the focus view (PROJECT_PLAN.md §2.4): which phases can
+ * Pure logic for phase dependencies in the focus view: which phases can
  * be added as a predecessor, the predecessor/successor chips of a phase, and a client-side
  * preview of what adding a dependency would shift (the API applies it directly, without a
  * preview endpoint, so the confirmation is computed here with the shared scheduler, the same
@@ -100,7 +100,7 @@ export function previewDependencyAdd(
 }
 
 /**
- * Where a chain dragged from `sourceId` can land (§3.6): every phase mapped to null when dropping
+ * Where a chain dragged from `sourceId` can land: every phase mapped to null when dropping
  * on it would make it depend on the source, or to the reason it can't (the phase itself, an
  * existing link, or a loop), in the picker's wording.
  */

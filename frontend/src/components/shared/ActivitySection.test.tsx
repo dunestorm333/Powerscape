@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * Phase 6.15: the activity section is collapsed by default on the task sheet and open on a
+ * The activity section is collapsed by default on the task sheet and open on a
  * project's Details tab, remembers its state for the session (for every task, not per task),
  * shows undone entries struck through, pages with "Show older", and Include tasks adds task
  * entries to the project log. The API is the real `endpoints` object with its calls spied.

@@ -25,7 +25,7 @@ export type DragItem =
 /** Where the dragged item would land: a task slot in a phase, or a phase slot in the order. */
 export type DropTarget = { kind: "task"; phaseId: number; index: number } | { kind: "phase"; index: number } | null;
 
-/** A chain being dragged from a phase's handle (§3.6): where it started and what it's over. */
+/** A chain being dragged from a phase's handle: where it started and what it's over. */
 export interface ChainDragState {
   sourceId: number;
   /** The phase column under the pointer, if any. */
@@ -147,7 +147,7 @@ export interface CanvasApi {
   focusPhase: (phaseId: number) => void;
   /** Ends any drag, clearing the drop indicator. */
   endDrag: () => void;
-  /** The chain being dragged from a phase handle, if any (§3.6). */
+  /** The chain being dragged from a phase handle, if any. */
   chain: ChainDragState | null;
   /** Starts dragging a chain from a phase's handle, at the pointer's position on screen. */
   startChain: (phaseId: number, pointer: { x: number; y: number }) => void;

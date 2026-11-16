@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PhaseListDTO, TaskDTO } from "@powerscape/shared";
 import { as, callTool, createApiKey, createProject, createUser, setup, toolOk, value, type TestContext } from "./helpers.js";
 
-// Other users' tasks need a separate approval (Phase 6.16): the first call changes nothing and
+// Other users' tasks need a separate approval: the first call changes nothing and
 // returns a summary grouped by owner with a confirmation token; only the token applies it.
 
 type U = { cookie: string; id: number; key: string };

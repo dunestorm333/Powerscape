@@ -10,7 +10,7 @@ import type { TaskResultDTO } from "../src/services/taskService.js";
 import { openPool, realPostgres } from "./db.js";
 import { as, column, createProject, setup, value, type TestContext } from "./helpers.js";
 
-/** Phase 6.5: Postgres as the only database. */
+/** Postgres as the only database. */
 
 let ctx: TestContext;
 let pid: number;

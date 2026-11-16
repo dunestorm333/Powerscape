@@ -1,7 +1,7 @@
 import type { PhaseEscalation } from "@powerscape/shared";
 import { OctagonAlert, TriangleAlert } from "lucide-react";
 
-/** Words for each escalation level (§2.4): the badge's text, never colour alone. */
+/** Words for each escalation level: the badge's text, never colour alone. */
 export const ESCALATION_LABEL: Record<PhaseEscalation, string> = {
   on_track: "On track",
   behind: "Behind",

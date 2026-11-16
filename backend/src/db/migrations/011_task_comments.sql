@@ -1,4 +1,4 @@
--- Task comments and mentions (Phase 6.17).
+-- Task comments and mentions.
 --
 -- A comment's body is plain text; a mention is stored in it as the token `@[user:<id>]`
 -- (packages/shared/src/comments.ts), and `comment_mentions` holds the users a comment's tokens

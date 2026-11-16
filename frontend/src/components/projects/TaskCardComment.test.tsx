@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * Phase 6.21: the newest-comment line on the expanded task card. Every card view (a project's
+ * The newest-comment line on the expanded task card. Every card view (a project's
  * focus view, My board, the backlog) renders the same TaskRow inside its CanvasContext, so the
  * card is rendered here with a stub canvas per view, as in UnreadDot.test.tsx.
  */

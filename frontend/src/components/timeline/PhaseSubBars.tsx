@@ -23,7 +23,7 @@ export function BlockedHatch() {
 }
 
 /**
- * An expanded project's phases on the timeline (§2.4), drawn inside its block: one line per phase, a sub-bar from its
+ * An expanded project's phases on the timeline, drawn inside its block: one line per phase, a sub-bar from its
  * start to its end filled to its progress, in a lighter tone of the project colour. Blocked
  * phases are hatched with a lock, complete ones get a check, and behind or overdue phases an
  * escalation badge (icon and text, the same level as the focus view's column header). Activating one opens the project's focus view at that phase. Phases can't be moved

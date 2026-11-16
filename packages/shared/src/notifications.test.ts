@@ -10,7 +10,7 @@ import {
   resolveNotificationSettings,
 } from "./schemas.js";
 
-describe("notification settings (Phase 6.13)", () => {
+describe("notification settings", () => {
   it("default every In-app and Email switch on", () => {
     for (const row of NOTIFICATION_ROW_KEYS) {
       expect(NOTIFICATION_SETTING_DEFAULTS[row]).toBe(true);

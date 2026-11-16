@@ -25,7 +25,7 @@ export type AuditAction =
   | "task_subscriber_updated"
   | "task_subscriber_removed"
   | "task_tags_updated"
-  // Recorded for the activity log only (Phase 6.15); never undoable, so written in batches of their own
+  // Recorded for the activity log only; never undoable, so written in batches of their own
   // or alongside other non-undoable rows.
   | "member_added"
   | "member_updated"
@@ -43,11 +43,11 @@ export interface AuditRow {
   old_values: any;
   new_values: any;
   created_at: string;
-  /** The undo batch that reverted this row's batch, while it stays undone (Phase 6.15). */
+  /** The undo batch that reverted this row's batch, while it stays undone. */
   undone_by_batch?: string | null;
   /** Set on rows written by an undo or redo: the batch it reverted. Never shown in activity logs. */
   undoes_batch?: string | null;
-  /** The personal API key the change was made through (an MCP call, Phase 6.16); null in the app. */
+  /** The personal API key the change was made through (an MCP call); null in the app. */
   api_key_id?: number | null;
 }
 
@@ -82,7 +82,7 @@ export async function writeAudit(
   oldValues: unknown,
   newValues: unknown,
 ): Promise<void> {
-  // Every audited change announces itself (Phase 6.20): the delivered event tells every viewer
+  // Every audited change announces itself: the delivered event tells every viewer
   // but the actor to refetch. A rolled-back transaction's announcement never goes out.
   await announceChange(db, entityType as ChangeKind, userId);
   const actions = COALESCED[entityType];

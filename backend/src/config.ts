@@ -1,10 +1,10 @@
 import type { AppEnv } from "@powerscape/shared";
 
-/** How the app signs in to the SMTP server (SMTP_AUTH, Phase 6.23). */
+/** How the app signs in to the SMTP server (SMTP_AUTH). */
 export type SmtpAuthMethod = "password" | "oauth2";
 
 /**
- * OAuth 2.0 sign-in for the SMTP server (SMTP_AUTH=oauth2, Phase 6.23): the app fetches an access
+ * OAuth 2.0 sign-in for the SMTP server (SMTP_AUTH=oauth2): the app fetches an access
  * token from `tokenUrl` and signs in with SMTP XOAUTH2. With a refresh token the grant is
  * `refresh_token` (Gmail, delegated Microsoft 365); without one it is `client_credentials`
  * (app-only Microsoft 365). None of these values is ever logged or sent to the browser.
@@ -73,7 +73,7 @@ function isTruthyFlag(value: string | undefined): boolean {
 }
 
 /**
- * Reads the mail settings (§Phase 6.10). Mail is optional: with both `SMTP_HOST` and `MAIL_FROM`
+ * Reads the mail settings. Mail is optional: with both `SMTP_HOST` and `MAIL_FROM`
  * unset it returns null, and the app behaves as it does today (the admin copies the link). Setting
  * only one of the two is a half-configured mail server — the app refuses to start with a message
  * naming what is missing, rather than silently not sending, or sending from an address nobody chose.
@@ -114,7 +114,7 @@ export function loadMailSettings(env: NodeJS.ProcessEnv): MailSettings | null {
 const OAUTH_VARS = ["SMTP_OAUTH_CLIENT_ID", "SMTP_OAUTH_CLIENT_SECRET", "SMTP_OAUTH_TOKEN_URL", "SMTP_OAUTH_SCOPE", "SMTP_OAUTH_REFRESH_TOKEN"] as const;
 
 /**
- * The OAuth half of the mail settings (Phase 6.23). The mailbox (SMTP_USER) and the four grant
+ * The OAuth half of the mail settings. The mailbox (SMTP_USER) and the four grant
  * settings are required; the refresh token is optional and picks the grant. A password beside
  * OAuth is a contradiction, not a fallback. Nothing here contacts the provider: a provider
  * outage must never stop the app at startup.

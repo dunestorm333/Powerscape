@@ -5,7 +5,7 @@ import { conflict, notFound } from "../errors.js";
 import { hashToken, type UserRow } from "./authService.js";
 
 /**
- * Personal API keys (Phase 6.16). A key signs an MCP client in as its user, on the MCP endpoint
+ * Personal API keys. A key signs an MCP client in as its user, on the MCP endpoint
  * only. The token (`psk_` + 256 random bits, base64url) is returned once on create and stored
  * hashed like a session token; `prefix` (its first characters) is kept to tell keys apart.
  * Revoking sets `revoked_at` and keeps the row, so audit rows can still name the key.

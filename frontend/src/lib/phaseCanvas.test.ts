@@ -305,7 +305,7 @@ describe("phase canvas logic", () => {
   });
 });
 
-describe("reordering sub-tasks (Phase 6.45)", () => {
+describe("reordering sub-tasks", () => {
   /** Task 10 with sub-tasks 21..24 (saved order 0..3, stored out of id order), and task 30 with one. */
   function family(): PhaseListDTO {
     return {

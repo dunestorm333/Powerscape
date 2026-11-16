@@ -33,7 +33,7 @@ const navActive = "bg-zinc-900 text-zinc-100";
 
 /**
  * The page each tab renders. The roadmap tab covers project focus URLs too, and is keyed once for
- * the whole tab so moving from / to a project URL keeps the timeline mounted (§5.5).
+ * the whole tab so moving from / to a project URL keeps the timeline mounted.
  */
 const PAGES: Record<ReturnType<typeof pageTab>, React.ComponentType> = {
   roadmap: RoadmapPage,
@@ -46,7 +46,7 @@ const PAGES: Record<ReturnType<typeof pageTab>, React.ComponentType> = {
 };
 
 /**
- * While the project focus view is open (/projects/:id, §5.5) the header takes the project's
+ * While the project focus view is open (/projects/:id) the header takes the project's
  * colour, so the titlebar reads as the top edge of the view. Null (no focus URL, project not
  * in the list yet — a personal project can't open here) keeps the header in the theme colour.
  */
@@ -84,7 +84,7 @@ const ENV_LABELS: Partial<Record<AppEnv, string>> = {
  * it renders nothing and the name sits alone.
  *
  * It sits on a white rounded pill rather than directly on the header, because the header takes the
- * open project's colour (§5.5) and a red project colour makes red text unreadable. The white
+ * open project's colour and a red project colour makes red text unreadable. The white
  * surface keeps the label legible on every colour, and the border keeps it distinct on a light one.
  */
 function EnvLabel() {
@@ -194,8 +194,8 @@ export function AppShell() {
   return (
     <div className="flex h-full flex-col">
       {/* The titlebar: the app's name on the left, search in the middle, notifications on the right, across the whole
-          window. While a project's focus view is open (§5.5) the header takes the project's colour, so it reads as the
-          top edge of the view; the search box (§5.3) stays usable above it. The colour eases in and out. */}
+          window. While a project's focus view is open the header takes the project's colour, so it reads as the
+          top edge of the view; the search box stays usable above it. The colour eases in and out. */}
       <header
         data-app-header
         className={`relative z-40 flex shrink-0 items-center gap-4 border-b border-zinc-800 bg-zinc-950 px-4 py-2 transition-colors duration-300 ${focusColor ? "project-colour-header" : ""}`}
@@ -210,7 +210,7 @@ export function AppShell() {
         </div>
         <Breadcrumb />
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          {/* Below 900px the box folds into an icon and unfolds over the whole titlebar (Phase 6.22). */}
+          {/* Below 900px the box folds into an icon and unfolds over the whole titlebar. */}
           <div className="min-[900px]:w-[min(28rem,40vw)]">
             <SearchHud />
           </div>
@@ -230,7 +230,7 @@ export function AppShell() {
 }
 
 /**
- * The tab content, with a transition between tabs (§5.3): the current page fades out and the next
+ * The tab content, with a transition between tabs: the current page fades out and the next
  * rises into place; with reduced motion it is a short cross-fade with no travel. The roadmap tab
  * also covers the project focus URLs, so they must not remount while a project is open — both key
  * on pageTab.
@@ -302,7 +302,7 @@ function PinnedList({ collapsed }: { collapsed: boolean }) {
             <li key={t.id}>
               <PinnedLink task={t}>
                 <span className="flex items-center gap-1.5">
-                  {/* Unread comments (Phase 6.17). The group glows red, so the dot wears the theme's ink with a red ring. */}
+                  {/* Unread comments. The group glows red, so the dot wears the theme's ink with a red ring. */}
                   {t.hasUnreadComments && <UnreadDot tone="ink" />}
                   <span className="block min-w-0 truncate text-sm text-zinc-100">{t.title}</span>
                 </span>
@@ -385,7 +385,7 @@ function PinnedPin({ pinned }: { pinned: PinnedTaskDTO[] }) {
 }
 
 /**
- * The running version (Phase 6.22), from the one APP_VERSION constant, at the very bottom of the
+ * The running version, from the one APP_VERSION constant, at the very bottom of the
  * sidebar. Expanded, it sits below the Pinned group, outside its border and glow; the narrow rail
  * has no room for the text, so there the bottom strip only carries it as a tooltip.
  */

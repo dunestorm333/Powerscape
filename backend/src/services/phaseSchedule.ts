@@ -71,7 +71,7 @@ export async function blockedPhases(db: DB, projectId: number): Promise<Map<numb
   return blocked;
 }
 
-/** The To-do gate (spec §2.4): tasks of a blocked phase can't leave To do. */
+/** The To-do gate: tasks of a blocked phase can't leave To do. */
 export async function requireUnblocked(db: DB, phase: PhaseRow): Promise<void> {
   const dto = (await loadPhaseList(db, phase.project_id)).phases.find((p) => p.id === phase.id);
   if (dto?.isBlocked) {
@@ -233,7 +233,7 @@ export async function extendProjectStart(
 }
 
 /**
- * Applies blocked-state transitions since `beginPhaseWrite` (spec §2.4):
+ * Applies blocked-state transitions since `beginPhaseWrite`:
  * - unblocked: `unblocked_at` = now; then, for a forward action that is not a dry run, the
  *   unblock hook runs (it writes the "you can start" notifications).
  * - (re)blocked: `unblocked_at` is cleared; tasks already started or finished keep their status.

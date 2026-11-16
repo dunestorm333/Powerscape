@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * Phase 3.6: dragging a chain from a phase's handle onto another phase, end to end through the
+ * Dragging a chain from a phase's handle onto another phase, end to end through the
  * real phase canvas (PhaseCanvas -> ChainHandle -> ChainDrag -> usePhaseShift -> the API), and
  * the compact links drawn for every dependency. The pure rules (which phases a chain can land on,
  * the rope, the routing) are covered in lib/chainDependencies.test.ts; this covers the wiring.

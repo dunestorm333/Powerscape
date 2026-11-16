@@ -1,5 +1,5 @@
 /*
- * Sentences for activity log entries (Phase 6.15). An entry (one batch, one subject) becomes one
+ * Sentences for activity log entries. An entry (one batch, one subject) becomes one
  * sentence, actor first: "Sam moved it to Review and changed its due date to 14 Dec, 09:00". In a
  * task's own log the task is "it"; in a project's log a task is named (as a link) on first
  * mention and is "it" after that. A change the system made for another action is phrased with

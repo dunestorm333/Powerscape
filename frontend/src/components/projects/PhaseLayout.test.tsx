@@ -5,7 +5,7 @@ import { LAYOUT_KEY, usePhaseLayout } from "../../lib/phaseLayout";
 import { CanvasActionsMenu } from "./PhaseCanvas";
 
 /**
- * The phase canvas's layout choice (PROJECT_PLAN.md Phase 6.6) in a DOM: Auto following the
+ * The phase canvas's layout choice in a DOM: Auto following the
  * window as it is resized, a locked choice surviving the resize, the choice remembered per user,
  * and the toggle staying in the canvas toolbar for read-only viewers.
  */

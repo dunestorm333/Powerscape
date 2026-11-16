@@ -13,7 +13,7 @@ import { loadNames } from "./shape.js";
 import { confirmationInput, describe, id, shaped, shapePhaseBrief, shapeTask } from "./writeShared.js";
 
 /**
- * The task write tools (Phase 6.16): create and update tasks and sub-tasks, nest and promote,
+ * The task write tools: create and update tasks and sub-tasks, nest and promote,
  * tags, links, subscriber overrides, archive and restore. Each wraps the app's own service in
  * `guarded`, naming the tasks it works on, so a change to a task another user owns is applied only
  * once the key's user has approved a summary of it (see `guard.ts`). Own and unowned tasks need

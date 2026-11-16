@@ -50,7 +50,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * The task detail sheet (§5.5 "Drilling further: tasks"): a panel beside the phase canvas, which
+ * The task detail sheet: a panel beside the phase canvas, which
  * narrows to the space left of it (nothing sits behind the panel) and keeps scrolling. Its left edge
  * can be dragged to resize it. When the window is too narrow to fit the panel and a usable canvas
  * side by side, it covers the whole view instead. Shows and edits every field, its due status, and
@@ -189,7 +189,7 @@ function CloseButton({ onClose }: { onClose: () => void }) {
 }
 
 /**
- * `?section=description` (Phase 6.22, the card's description): the sheet scrolls its description
+ * `?section=description` (the card's description): the sheet scrolls its description
  * into view and lights it for as long as a comment opened from the card's comment line stays lit.
  * It runs once per task and jump (`sheetJump`, bumped by every click on the card's description), so
  * clicking the description again while the sheet is already open there jumps and lights it again.
@@ -510,7 +510,7 @@ function TaskSheetBody({
           </section>
         )}
 
-        {/* Comments (Phases 6.17 and 6.18), just above the history: open by default, with the composer
+        {/* Comments, just above the history: open by default, with the composer
             at the bottom (none while the task is archived). On a parent this is the merged timeline of
             its own and its non-archived sub-tasks' comments; a chip on a rolled-up comment opens that
             sub-task's sheet, the same path the history uses for named tasks. */}
@@ -522,7 +522,7 @@ function TaskSheetBody({
           }}
         />
 
-        {/* The task's history, below everything else (Phase 6.15). A sub-task named in it opens its sheet. */}
+        {/* The task's history, below everything else. A sub-task named in it opens its sheet. */}
         <TaskActivity
           taskId={task.id}
           opener={(id) => {

@@ -2,7 +2,7 @@ import type { MentionCandidateDTO } from "@powerscape/shared";
 import { describe, expect, it } from "vitest";
 import { filterCandidates, insertMention, mentionQuery, toEditableText, toStoredBody } from "./mentions";
 
-/* Phase 6.17: the composer shows "@Name" and stores `@[user:<id>]`. */
+/* The composer shows "@Name" and stores `@[user:<id>]`. */
 
 const person = (id: number, displayName: string, email = `${displayName.split(" ")[0]!.toLowerCase()}@example.com`): MentionCandidateDTO => ({
   id,

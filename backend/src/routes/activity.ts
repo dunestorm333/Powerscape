@@ -22,7 +22,7 @@ const activityQuerySchema = z.object({
 
 type ActivityQuery = { Params: { id: string }; Querystring: Record<string, string | undefined> };
 
-/** Activity logs (Phase 6.15): read-only history of a task or a project, newest first, paged. */
+/** Activity logs: read-only history of a task or a project, newest first, paged. */
 export function activityRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   app.get<ActivityQuery>("/api/tasks/:id/activity", async (req) => {
     const { before, since, until } = activityQuerySchema.parse(req.query);

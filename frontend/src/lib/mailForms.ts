@@ -1,5 +1,5 @@
 /**
- * What the Settings forms show after an invitation or a password-reset send (Phase 6.10).
+ * What the Settings forms show after an invitation or a password-reset send.
  * "Sent" when the mail went out; otherwise the copy-link box, with the reason when the send
  * failed and plain instructions when this instance simply has no mail server.
  */

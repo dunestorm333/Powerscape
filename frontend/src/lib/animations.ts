@@ -14,7 +14,7 @@ export const instant: Transition = { duration: 0 };
 export const pageIn: Transition = { duration: 0.22, ease: [0.22, 1, 0.36, 1] };
 export const pageOut: Transition = { duration: 0.12, ease: "easeIn" };
 
-/** Opacity-only fade used when motion is reduced (§5.3): no travel, but still a visible switch. */
+/** Opacity-only fade used when motion is reduced: no travel, but still a visible switch. */
 export const crossFade: Transition = { duration: 0.15, ease: "easeOut" };
 
 export const PROJECT_COLORS = ["#6366f1", "#8b5cf6", "#ec4899", "#f43f5e", "#f97316", "#eab308", "#22c55e", "#14b8a6", "#06b6d4", "#3b82f6"];

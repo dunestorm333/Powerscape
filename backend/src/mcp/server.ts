@@ -53,7 +53,7 @@ function sendUnauthorized(reply: FastifyReply, message: string, tokenSent: boole
 }
 
 /**
- * The MCP endpoint (Phase 6.16): Streamable HTTP, stateless, JSON responses only. A client POSTs a
+ * The MCP endpoint: Streamable HTTP, stateless, JSON responses only. A client POSTs a
  * JSON-RPC message (or a batch) with `Authorization: Bearer psk_...` and gets the answer as JSON;
  * notifications get 202. There is no SSE stream, so GET and DELETE answer 405. The endpoint
  * authenticates by the key alone: the session cookie is ignored (see `registerAuth`) and no cookie

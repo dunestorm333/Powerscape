@@ -1,5 +1,5 @@
 /*
- * Reminders (PROJECT_PLAN.md Phase 4.5): a task's reminder is "YYYY-MM-DDTHH:mm" in the
+ * Reminders: a task's reminder is "YYYY-MM-DDTHH:mm" in the
  * workspace's time zone, with no zone of its own, so it is formatted from its parts rather than
  * through Date's local zone.
  */

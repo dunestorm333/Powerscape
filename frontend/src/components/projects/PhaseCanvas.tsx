@@ -78,7 +78,7 @@ function CanvasLayoutScope({ layout, children }: { layout: PhaseLayout; children
 }
 
 /**
- * The focus view's main area (§5.5): a date ruler, then the project's phases in order as columns,
+ * The focus view's main area: a date ruler, then the project's phases in order as columns,
  * each a checklist of its tasks. Tasks can be ticked, added, edited, reordered, moved between
  * phases and reclassified (drag, or the row's menu), and opened in a detail sheet; phases can be
  * added, renamed, reordered, given dates (dialog), linked by dependencies and deleted. Changes that
@@ -159,7 +159,7 @@ export function PhaseCanvas({
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
-  // A chain dragged from a phase handle (§3.6): `chain` while it's held, `chainRun` until its
+  // A chain dragged from a phase handle: `chain` while it's held, `chainRun` until its
   // retract or connect animation ends.
   const [chain, setChain] = useState<ChainDragState | null>(null);
   const [chainRun, setChainRun] = useState<{ key: number; sourceId: number; start: { x: number; y: number } } | null>(null);
@@ -599,8 +599,7 @@ export function PhaseCanvas({
   return (
     <CanvasContext.Provider value={api}>
       {/* The canvas and, beside it, the task panel: the canvas narrows to the space left of the panel.
-          My board wears the user's profile colour the way a focus view wears its project's (§ Phase
-          6.9): this scope remaps the indigo scale, so everything accent-styled inside it — the
+          My board wears the user's profile colour the way a focus view wears its project's: this scope remaps the indigo scale, so everything accent-styled inside it — the
           selected card's glow, the sheet's divider, primary buttons like Save, focus rings and form
           ticks — reads in the accent. Portals (dialogs, popovers) sit outside, as in the focus view. */}
       <div
@@ -648,7 +647,7 @@ export function PhaseCanvas({
           )}
         </div>
 
-        {/* The layout switch crossfades like the Phases ↔ Details tabs (§5.3): the current layout lifts
+        {/* The layout switch crossfades like the Phases ↔ Details tabs: the current layout lifts
             away and the next rises into place; with reduced motion it is a short cross-fade with no
             travel. Frozen while exiting, so the canvas can't be interacted with mid-fade. The wrapper
             holds the space while the scroller (ref'd, tracked for menus and chains) remounts. */}
@@ -677,7 +676,7 @@ export function PhaseCanvas({
                     vertical
                       ? /* pb keeps the last element one row gap (24px) above the floating dock (it sits 16px up and is ~44px tall) */
                         `flex-col overflow-x-hidden overflow-y-auto scroll-py-6 pr-6 pt-6 pb-21 ${skipsColumns ? "pl-12" : "pl-6"}`
-                      : /* h-scroll keeps a grabbable sideways bar in the pb-3 (Phase 6.11) */
+                      : /* h-scroll keeps a grabbable sideways bar in the pb-3 */
                         `h-scroll items-stretch overflow-x-auto overflow-y-hidden scroll-px-6 px-6 pt-6 pb-3 ${skipsColumns ? "pt-8" : ""}`
                   }`}
                 >
@@ -814,7 +813,7 @@ export function PhaseCanvas({
 }
 
 /**
- * The canvas actions (§6.6): a pill of controls beside the Kanban filters. The filters get priority
+ * The canvas actions: a pill of controls beside the Kanban filters. The filters get priority
  * for the width; when the container is too tight for the whole pill it collapses into one "…"
  * menu carrying the same actions, so the filter bar keeps as much room as possible. The layout
  * toggle is always there, even when `canEdit` is false; the editing actions are not.

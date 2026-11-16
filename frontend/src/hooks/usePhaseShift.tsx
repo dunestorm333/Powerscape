@@ -37,7 +37,7 @@ interface Pending {
 /**
  * Preview -> (confirm when other phases move or the project would be too short) -> apply ->
  * undo toast, for phase moves (dates set in the dialog or by dragging its block) and new phase
- * dependencies (§2.4). The same pattern as useMoveProject; an accepted project extension then
+ * dependencies. The same pattern as useMoveProject; an accepted project extension then
  * runs as a normal project move.
  *
  * `request` resolves once the change applied or was cancelled, and rejects with the preview's

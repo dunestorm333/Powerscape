@@ -2,7 +2,7 @@ import { useInfiniteQuery, type QueryClient } from "@tanstack/react-query";
 import { endpoints } from "../api/endpoints";
 
 /*
- * Activity logs (Phase 6.15): a task's or a project's history, newest first, 30 entries a page
+ * Activity logs: a task's or a project's history, newest first, 30 entries a page
  * with "Show older" fetching the next. Every write can add an entry, so the whole family is
  * invalidated after any mutation settles (main.tsx's MutationCache) and after a toast's Undo;
  * it is also refetched whenever a section mounts or the window regains focus.
