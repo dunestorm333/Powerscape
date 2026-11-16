@@ -1,6 +1,9 @@
 # Powerscape
 
-Project plan and decisions: `docs/PROJECT_PLAN.md`.
+Project plan and decisions: `docs/PROJECT_PLAN.md` (the spec in §2 to §8, and the phases still to
+build in §9). It is long, so read the section you need (`grep -n "^##" docs/PROJECT_PLAN.md`)
+rather than the whole file. Finished phases are in `docs/PROJECT_PLAN_ARCHIVE.md`: open one phase
+there only when you need how a built feature was specified, and never read that file in full.
 
 ## Rules
 

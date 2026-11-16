@@ -1,0 +1,1951 @@
+# Powerscape — Completed Development Phases
+
+> The finished phases of [PROJECT_PLAN.md](PROJECT_PLAN.md) §9, moved here in full so the live plan
+> stays short. Every item is ticked. This file is a record: read the one phase you need
+> (`grep -n "^### Phase" docs/PROJECT_PLAN_ARCHIVE.md`), and plan new work in the live plan.
+> Section references (§2, §5.5 and so on) point at the live plan.
+
+---
+
+### Phase 2: Timeline & Dependencies
+
+- [x] Working calendar (`packages/shared/calendar.ts`)
+- [x] Auto-shift engine (topological, §6.2) with the full unit-test list
+- [x] Custom SVG TimelineView with draggable project bars and live preview
+- [x] Dependency links (add/edit/remove, lag/lead), visual arrows
+- [x] Cycle and self-dependency detection
+- [x] Pinned projects + conflict reporting; move preview/confirm dialog
+- [x] Transactional move endpoint + audit batches + undo
+
+**Deliverable**: Drag a project, see dependents shift (correctly for multi-predecessor graphs), confirm, and undo.
+
+### Phase 3: Tasks, Project Phases & Subscribers
+
+- [x] Task CRUD within phases, owner selection
+- [x] Project phases as checklists: create/rename/reorder/delete, progress bar
+      (done ÷ total), project roll-up, drag tasks within and between phases
+- [x] Phase overdue notification: when a phase's end date passes with tasks still open, the project
+      owner (project manager) gets one in-app bell notification (`phase_overdue`), once per overdue
+      episode, from the reminder job, following the owner's overdue switch (§2.4)
+- [x] Phase escalation levels: On track / Behind / Overdue, shown as a badge on the phase header
+      and the roadmap phase row (§2.4)
+- [x] Tests: a phase is notified once on the day after its end date passes with open tasks; empty,
+      all-done, archived, completed-project and personal-board phases are skipped;
+      rescheduling the end re-arms the notice; the overdue switch off suppresses it; the
+      notification reaches only the project owner; blocked phases are included; the badge and the
+      notice agree (`backend/tests/phaseOverdue.test.ts`, `packages/shared/src/phases.test.ts`)
+- [x] Project focus view (§5.5): overlay route over the roadmap, phase
+      canvas with tasks grouped by phase, inspector, project-colour theming, task detail sheet;
+      basic open/close transition (refined in Phase 6)
+- [x] Phase dependencies: finish → start, cycle check, blocked state, To-do gate,
+      phase date moves and shifting via the shared scheduler with confirm/undo, unblock notifications
+- [x] Timeline: expandable projects with phase sub-bars filled to progress; project bars filled to
+      overall progress
+- [x] Project subscribers + task-level overrides (add / exclude)
+- [x] In-app notifications for subscriber milestone events
+- [x] Tests: progress maths (incl. empty phases and roll-up), phase completion and blocking,
+      multi-predecessor phases, cycle rejection, phase date shifting and project extension;
+      subscriber resolution; notifications; task/phase APIs
+
+**Deliverable**: Tasks organised into dependent phases (checklists), with notifications and subscribers.
+
+### Phase 3.5: Project moves, move lock and roadmap phase blocks (short, between Phases 3 and 4)
+
+This phase makes moving a project bar carry its phases with it, adds a lock to prevent accidental
+moves, and makes an expanded project bar a taller block that contains its phases.
+
+- [x] Project moves carry phases: moving a project (drag, or a dependency-driven auto-shift) shifts
+      its phases' dates and their tasks' reminders by the same number of working days. The move
+      preview and confirm dialog mention the phase shifts, and the whole move is one audit batch
+      that a single undo reverses.
+- [x] Move lock: a toggle in the roadmap header bar (next to the zoom control) that locks the project
+      bars so they can't be moved, to prevent accidental drags. While locked, dragging and the
+      arrow-key move do nothing, bars show a default cursor, and the header and bar labels say the
+      roadmap is locked; opening a project, expanding phases and zooming still work. The toggle is
+      a button with `aria-pressed`, off by default, and remembered per user in this browser (like
+      the expanded rows). It only guards moves made on the roadmap, not edits made in a project's
+      focus view.
+- [x] Phases inside the project block: expanding a project on the roadmap makes its bar a taller
+      block that extends down over the project's phase rows, with each phase drawn inside it as a
+      bar on the
+      same line as its label in the left column, which keeps its phase rows as today. The block
+      keeps the project's colour and progress fill, and the title strip stays at the top.
+      Collapsing animates the block back
+      to its original single-row height and hides the phases. Dragging the block, the move lock
+      and dependency arrows keep working in both states, with arrows still attaching to the
+      project's own row, and the expanded state is remembered as today.
+- [x] Tests: a project move shifts phase dates across weekends, applies to dependents of an
+      auto-shift, and undoes in one step; the lock blocks drag and keyboard
+      moves, still allows opening a project, and is remembered (and survives unavailable storage); an
+      expanded project renders its phases inside a taller block and collapsing restores the
+      original height; dragging and the lock work in both states
+
+**Deliverable**: Moving a project moves its phases with it, project moves can be locked, and
+expanded roadmap projects show their phases inside a taller block.
+
+### Phase 3.6: Draggable phase dependency chains (short, between Phases 3 and 4)
+
+Phase dependencies are set today only through the "Depends on…" picker, and the canvas never
+draws the connections. This phase lets an editor drag a chain from one phase to another in the
+project focus view to link them. Once connected, the chain collapses to a very small link that
+shows the dependency while keeping the canvas compact.
+
+- [x] Chain handle: each phase column header in the focus view's phase canvas has a small
+      chain-link handle on its right edge, shown to editors only (viewers see the links but no
+      handles). The handle has a tooltip ("Drag to a phase that waits on this one") and a
+      grab cursor
+- [x] Dragging the chain: pressing on the handle and dragging draws a chain of small links from
+      the handle to the pointer. The chain sags and sways slightly as it follows the pointer
+      (spring animation) and lengthens or shortens with the distance. It works with mouse, touch
+      and pen (pointer events), and the canvas scrolls horizontally when the pointer nears its
+      edge. The phase the chain starts from becomes the **predecessor**: dropping on phase B
+      makes B depend on the starting phase (finish → start, §2.4)
+- [x] Drop targets: while dragging, phases that can be linked highlight as the chain nears them,
+      and the chain end snaps to the hovered column's header. Phases that can't be linked (the
+      phase itself, an existing link, or a link that would create a cycle) are dimmed and show
+      the reason, using the same rules and wording as the picker. Dropping on an invalid phase
+      or on empty canvas, or pressing Esc, retracts the chain back into its handle and changes
+      nothing
+- [x] Connecting: dropping on a valid phase opens the existing "Make B depend on A?" confirmation
+      with its shift preview (dependent phases that would move, project extension), so the
+      result and undo match the picker exactly. On confirm the chain pulls tight and shrinks into
+      the compact link; on cancel it retracts
+- [x] Compact link: a connected dependency is drawn as a fine chain (the roadmap's chain style at
+      about three quarters of its size, in the amber and indigo colours of the focus view) from the predecessor
+      column's right edge to the dependent column's left edge, with a single small chain-link
+      glyph (about 12 px) at its midpoint, so it takes no extra space between columns. Links to
+      phases in other lanes route around columns rather than across task cards. Waiting and
+      unblocked links differ by icon as well as colour (a lock on the glyph while the dependent
+      phase is waiting), never colour alone. When a predecessor completes, its outgoing links play
+      the existing brief unlock highlight
+- [x] Link actions: hovering or focusing a compact link enlarges it slightly and shows "B waits on
+      A". Clicking it (or Enter when focused) opens a small menu with **Remove link**, which uses
+      the existing removal and undo. Links are keyboard-focusable in canvas order
+- [x] Unchanged: the "Depends on…" picker, "Waiting on" chips and their remove buttons stay as the
+      keyboard and screen-reader way to add and remove dependencies, and nothing here changes
+      the API, the data model or the scheduler. The roadmap doesn't draw phase dependency links
+- [x] Breaking a link: removing a dependency (link menu, chip, or undoing a new link) breaks
+      its connector into chain links that snap apart and fly off, fading; reduced motion just
+      removes it
+- [x] Roadmap chains: project dependency arrows on the roadmap are drawn as small taut chains
+      along the same curves, with a ring on each bar they attach to, following the bars' spring
+- [x] Chaining projects: each roadmap bar an editor can change has a chain handle on its right
+      edge. Dragging it onto another bar links them (finish → start) the same way as phases:
+      targets highlight or dim with the reason, the chain snaps and pulls tight, and an Undo toast
+      follows. Hovering a chain shows a glyph whose menu has **Remove link**, and the chain breaks
+      apart. Linking needs edit rights on both projects; the move lock doesn't apply. Pinned
+      projects are never chainable: their handle is hidden, dropping on one dims it with "Cannot
+      chain pinned Projects", the Dependencies card says to unpin it, and the server refuses the
+      link at either end
+- [x] One chain per project: a project leads on to at most one project and waits on at most one,
+      so linked projects form single lines. Once chained onward its handle is in use until the link
+      is removed. The server enforces this, and the Dependencies card follows it. Phases still allow
+      several links
+- [x] Spacing: phase columns sit 36 px apart so a short length of chain shows between neighbours,
+      and a link that skips columns routes over their tops with the same 12 px clearance from
+      the columns on every side
+- [x] Reduced motion: with `prefers-reduced-motion`, the chain is drawn as a straight line with no
+      sag, sway, tightening or retract animation, and connecting replaces it with the compact link
+      straight away
+- [x] Tests: drag-and-drop from a handle onto a phase opens the confirmation with the right
+      predecessor and dependent and adds the dependency on confirm; cancel, Esc and drops on
+      empty canvas or invalid phases leave dependencies unchanged; self, duplicate and cyclic
+      targets are refused with the picker's reasons; viewers get no handles; compact links render
+      for every dependency, show the waiting lock, and remove via their menu with undo; links are
+      reachable by keyboard; reduced motion skips the animations *(component tests in
+      `frontend/src/components/projects/chain/PhaseChains.test.tsx` on the real `PhaseCanvas` with
+      spied endpoints, plus two-phase-loop and undo cases in `backend/tests/phaseDependencies.test.ts`.
+      jsdom can't turn Enter into a click, so the keyboard case checks a focusable native button;
+      reduced motion is set through Motion's cached flag, which a Motion upgrade could break)*
+
+**Deliverable**: In the project focus view, editors link phases by dragging an animated chain
+from one phase to another, and every phase dependency shows on the canvas as a small link that
+can be removed in place.
+
+### Phase 3.7: Due status, pinned tasks and the floating dock (short, between Phases 3 and 4)
+
+Tasks get a simple due status, a way to pin them for their owner, and a dock of task actions
+that floats at the bottom of the focus view, where it reads as a drop target.
+
+- [x] Due status: a task shows **Due today** and **Overdue**, in the workspace's time zone, until
+      it is done (from its reminder, Phase 4.5). The status sits on task cards and in task detail,
+      with Overdue in red and Due today in amber, each with an icon and text, never colour alone.
+      Done tasks show no status
+- [x] Pinned tasks: pinned tasks appear in a **Pinned** list in the sidebar, across all
+      projects, each showing its title, project, and due status, and opening the task in its
+      project's focus view when clicked. A task leaves the list when it is done, unpinned,
+      deleted, or reassigned
+- [x] Delegate reassigns: **Delegate** (dock or menu) always opens the reassignment dialog. It
+      lists the project's members other than the current owner, and nothing changes until a new
+      owner is chosen; cancelling leaves the owner unchanged. The change is one undo step and
+      the new owner is notified
+- [x] Floating task dock: the dock floats at the bottom centre of the project focus view, as a
+      raised bar with a shadow that stays put while the canvas scrolls, so it is clearly where
+      tasks can be dropped. While a task is dragged it lifts and grows slightly, each target
+      shows as a larger drop target with its action, and the one under the pointer highlights. It
+      sits above the canvas but below the task sheet, menus and dialogs, leaves room so the last
+      task in each column can still be scrolled into view, and fits a narrow window by shortening
+      to icons
+- [x] Tests: Due today and Overdue across the date boundary and in the workspace time zone, none
+      for done tasks; the Pinned list updates on done, delete and reassignment; Delegate
+      requires a different member, cancel changes nothing, and undo restores the owner; the dock
+      floats at the bottom centre while the canvas scrolls and enlarges while a task is dragged
+
+**Deliverable**: Tasks show a simple Due today or Overdue status, can be pinned in their owner's
+sidebar, and are delegated to another member, from a dock floating at the bottom of the focus
+view.
+
+### Phase 3.8: Sub-tasks, single owner and task card refinements (short, between Phases 3 and 4)
+
+Tasks can have sub-tasks, one level deep, to break a task into steps without giving each its own
+schedule. Alongside it: a project has exactly one owner, task status becomes a stepped slider on
+a clearer card, roadmap blocks get borders, and a seed script builds a sample database.
+
+- [x] Sub-tasks: a task can have sub-tasks (`parent_id`); a sub-task can't have its own, and
+      always stays in its parent's phase and project. Moving the parent to another phase moves its
+      sub-tasks; deleting it deletes them, as one undo step
+- [x] No reminder of their own: a sub-task has no reminder, so it shows no due status and never
+      triggers a notification. It does count toward the phase's progress
+- [x] Simple status: a sub-task is only To do or Done, not the four-step status of a task
+- [x] Promote a sub-task: a sub-task can be moved out of its parent to become a top-level task, from
+      its actions menu ("Make this a task") and from its sheet. It stays in the same phase and is
+      placed directly after its former parent. It keeps its title, description, owner
+      and To do / Done status, and from then on has the full four-step status and can have a
+      reminder. It is one undo step, which returns it under its parent
+      *(implemented in `POST /api/tasks/:id/promote`. A sub-task shared with a linked task can't
+      be promoted until the tasks are unlinked, and the action is hidden there)*
+- [x] Single owner: a project has exactly one owner, `projects.owner_id`. Members
+      are added with a role only; the owner can't be demoted below admin. Ownership changes
+      through the project's Owner field or a crown button on a member, and the previous owner
+      stays on as an admin
+- [x] Status stepper: a task's status is a stepped slider of four icon steps (To do, In progress,
+      Review, Done) with a sliding thumb, used on the task card (directly under the title) and,
+      large, in the task sheet's footer beside Save. A sub-task uses the same widget with only To
+      do and Done, small on its row and large in its sheet. Steps after To do are disabled while the
+      phase is blocked; the arrow keys move between steps
+- [x] Task card: the title, description (clamped to three lines) and status form a tinted header
+      under a hard border and above a divider, followed by the badges, owner and reminder. Sub-tasks
+      are listed below with a square elbow arrow and an inline "Add sub-task" (title only). The task
+      sheet says "Part of ..." for a sub-task and hides its phase
+- [x] Roadmap: every project block has a border in its colour (pinned stay dashed, conflicts
+      red), and an expanded row shows up to six member avatars before the "+n" overflow, with
+      names only for one or two members
+- [x] Seed script: `npm run seed` builds a realistic sample workspace (users, projects across
+      every status, phases and dependencies, tasks and sub-tasks, linked tasks, tags,
+      personal boards, the shared backlog, subscribers, invitations, sessions and notifications)
+      with the password `Password123`; it refuses to replace an existing database unless forced
+      (`-- --force` or `SEED_FORCE=1`). See the README for connection-string examples.
+- [x] Tests: one level deep, same phase and project, moves and deletes with the parent (undo
+      restores all), only To do or Done, no due status or overdue notification,
+      progress counts them; one owner, ownership transfer
+- [x] Tests for promoting: the sub-task becomes top-level in the same phase right after its former
+      parent, keeps its fields, can then have a reminder and sub-tasks of its own, and one undo
+      puts it back under its parent
+      *(in `backend/tests/promoteTask.test.ts`; undo and redo are covered, as are the refusals
+      for top-level and mirrored sub-tasks)*
+
+**Deliverable**: Tasks can be broken into one level of sub-tasks (and a sub-task promoted
+back to a task), projects have a single owner, status is a stepped slider on a clearer card, and a
+sample database is one command away.
+
+### Phase 4: Personal Board, Tags & Search
+
+- [x] Personal (Per-User) Kanban Board — A new section on the left hand side-bar which re-uses the
+      existing code on the Roadmap view. The board looks and works like the roadmap detail (phase
+      lanes, task rows, status slider, dock, sub-tasks, tags), minus phase links and
+      the project inspector. Each user has a hidden personal project that never appears on the
+      roadmap, in the team overview or in anyone else's search, and that even admins can't open.
+      Tasks added here are separate from the Roadmap. It supports moving tasks to and from the main
+      Roadmap, and both moves are one undoable step. Any task you can edit can be moved to your
+      board, whoever owns it: a confirmation says it leaves the roadmap and is reassigned to you,
+      and its sub-tasks go with it. It is offered in the task sheet, in the card's menu ("Move to
+      my board…") and as a target, My board, in the floating dock. On the board, "Move to
+      roadmap…" in the card menu or task sheet picks a project and phase. Delegate has no one to
+      hand a task to there.
+- [x] Team Overview — per-user workload (open tasks, tasks per project)
+- [x] Tagging support - ability to tag individual tasks with coloured tags.
+- [x] Filters support in the roadmap detail and the personal board, in a bar at the top by:
+      - Members
+      - Tags
+      - Completion status
+- [x] Settings — account, team management, invitations
+- [x] Search HUD - Search for tasks, tags, projects and phases. It lives in the header as a
+      search box and expands out into a results panel beneath it, like VS Code's search bar:
+      results are grouped by type (tasks, tags, projects, phases) and update as you type, the
+      arrow keys move through them, Enter opens the highlighted one and Esc closes the panel.
+      Opening a result goes to it: a task or phase opens in its project's focus view, a project
+      opens its focus view. The panel only shows what the user
+      can access
+- [x] Duplicate task - copy a task with all its sub-tasks from the card's menu or the task
+      sheet, on the roadmap detail and the personal board. The copy is placed right after the
+      original, keeps its owner and tags, and starts again at To do; it is one
+      undoable step
+- [x] Tests: personal tasks stay off the Roadmap, moving a task to and from the board (and its
+      undo), tags create/assign/remove, each Kanban filter alone and combined, Team Overview
+      counts (open tasks, tasks per project), search across tasks, tags, projects and phases,
+      duplicating a task with its sub-tasks (and its undo)
+
+**Deliverable**: A richer user experience for filtering individual tasks and Personal Kanban
+support.
+
+### Phase 4.5: Task reminders and dated phases (short, between Phases 4 and 5)
+
+Tasks have no dates of their own and get an optional reminder, so dates belong to phases, which
+are set directly.
+
+- [x] Phase dates: a phase has its own start and end date. Defaults: a new project
+      has no phases (they are added manually); a first phase starts on the project's start, and a
+      later phase starts and ends on the working day after the previous phase ends. A phase must
+      sit within its project's dates (with the offer to extend the project), and moving its end
+      shifts dependent phases with the "this will move N phases" confirmation and undo. Empty
+      phases keep their dates
+- [x] No task dates: tasks have no start or due date anywhere (card, sheet, forms, API, data
+      model), and nothing about a task moves a phase's dates. Sub-tasks have no dates either
+- [x] Reminder: every top-level task can have a reminder, a date and time in the workspace's time
+      zone, set in the task sheet and shown on the card. It is optional; a task without one
+      never notifies. When it is reached, the task's owner gets one in-app notification
+      (`task_reminder`) linking to the task. It isn't sent for done or unowned tasks, and changing
+      the reminder after it fired arms it again. Sub-tasks have no reminder
+- [x] Due status from the reminder: a task shows **Due today** on its reminder's day and
+      **Overdue** once the reminder time has passed until it is done. The
+      Pinned list orders by reminder (none last)
+- [x] Moves and shifts: when a phase moves (a project move, a dependency shift or a schedule
+      change), its tasks' reminders move with it by the same number of working days, keeping
+      their time. Moving a task to another phase, to the board or to the roadmap keeps its
+      reminder; "Move to roadmap…" picks only a project and phase
+- [x] Personal board: board phases have no dates at all (no date fields, no escalation,
+      no shifting), while board tasks have reminders, due status and notifications exactly as on
+      the roadmap
+- [x] Tests: phase dates set directly, defaults for new phases, project bounds and
+      dependency shifting from a phase's own end, empty phases keeping their dates; tasks
+      rejected with dates; reminder sent once at its time to the owner, skipped for done and
+      unowned tasks, re-armed when changed; Due today and Overdue from the reminder across the
+      time-zone boundary; reminders moving with a shifted phase; board phases without dates and
+      board reminders
+
+**Deliverable**: Phases carry the dates and tasks carry an optional reminder that notifies their
+owner, on the roadmap and the personal board alike.
+
+### Phase 4.6: Unified schedule calendar (short, between Phases 4.5 and 5)
+
+Phase dates are set in one place per project: a single Schedule calendar shows every phase of
+the project and lets you pin each one's start and end on it.
+
+- [x] Schedule calendar: a "Schedule" button in the project focus view (and "Schedule…" in a phase's
+      menu, or a click on its dates, which open on that phase) opens one dialog with a single scrolling calendar of whole
+      months from the project's start to its end (wider if a phase already lies outside).
+      Every phase is drawn on it as a coloured band (up to three stacked on a day, the selected
+      phase thicker), with the selected phase's start and end days marked S and E. Weekends are
+      shaded and days outside the project can't be pinned. Only editors see it, and not on the
+      personal board, whose phases have no dates
+- [x] Pinning: a list of the phases sits beside the calendar, each showing its dates and length in
+      working days. Pick a phase, then click a day to pin its start and the next click pins its
+      end (a Start/End toggle switches between them). Pinning a start after the end moves the end to
+      the same day, and an end before the start moves the start back, so a range never inverts.
+      Arrow keys move between days. All pins are held in the dialog and saved together with Save
+      dates, as one undoable step; Cancel discards them
+- [x] Compact: a "Compact phases" button lays the phases out back-to-back in their order: the
+      first keeps its start and each next one starts the working day after the previous one ends,
+      keeping its length in working days. It also pulls overlapping phases apart and doesn't
+      touch phase dependencies. It fills the calendar for review (it can run past the project's
+      end, which is flagged and blocks Save) and nothing is saved until Save dates
+- [x] Expand: an "Expand phases" button next to Compact stretches the phases across the project
+      in their order: it splits the project's span, from its start to its end, into consecutive
+      blocks of equal calendar days (weekends counted), so the first phase starts when the project
+      starts and the last ends when it ends. A span that doesn't divide evenly gives the spare day
+      to the earlier phases; when there are more phases than days every phase still gets one day
+      and the overflow past the project's end is flagged and blocks Save, as with Compact. It
+      doesn't touch phase dependencies, and nothing is saved until Save dates
+- [x] Project dates in the dialog: the list starts with the project's own dates. Selecting it and
+      clicking days pins its start and end on the same calendar (marked PS and PE). Moving the
+      start carries every phase with it by the same working days, keeping their spacing. Project
+      dates and phase pins are saved together by Save dates as one undoable step: the project move
+      previews and pushes dependent projects (listed in the confirmation), its own phases are taken
+      as pinned rather than shifted again, and a phase ending after the pinned end extends the
+      project in the same save. A project with no phases can still have its dates set
+- [x] New phases: a new phase is created with the default dates (starting and ending the working
+      day after the previous phase ends) and pinned on the calendar afterwards; the phase menu
+      links to the Schedule calendar
+- [x] Phases can't be moved from the roadmap: the phase sub-bars on the roadmap only open the
+      project's focus view at that phase, with no dragging
+- [x] Apply as entered: the dates pinned are applied as given. Phases that wait on a pinned phase
+      are pushed later only where a dependency is violated, never earlier, and the "this will
+      move N phases" confirmation lists them (with the phases the user pinned marked) before
+      saving; if a push would pass the project's end it offers to extend the project, as
+      elsewhere. A phase pinned in the same save is never pushed: pins that break a dependency
+      among themselves are refused with the earliest start allowed
+- [x] Reminders: a saved change of a phase's dates moves its tasks' reminders by the same number
+      of working days as the phase's start moved, keeping their time, as for any phase move. A
+      moved reminder never lands on a weekend: a Saturday goes to the Friday before and a Sunday to
+      the Monday after (this applies to every reminder move: phase shifts and project moves).
+      With working weekends (Phase 6.19) a weekend is a working day, so a reminder may land on one
+- [x] Tests: the schedule endpoint applies several phases as one step (and its undo), dependents
+      pushed with their reminders, pinned phases never pushed, refusal naming the earliest start,
+      project end and start effects, no-op edits, body validation, other projects' phases,
+      viewer and outsider access; the shared preview and schema; compacting (gaps, overlaps,
+      weekends, lengths kept); expanding evenly (the spare day going early, a lone phase and none,
+      more phases than days overflowing the project); setting the project's dates with the phases
+      (phases carried with its start, reminders moved, dependent projects pushed, project-only
+      dates, one undo); pinning a start or an end (dragging the other end along), the months the
+      calendar spans, the phases covering a day, changed-pin detection, inline validation, and the
+      schedule confirmation in the frontend helpers
+- [x] Same calendar everywhere: the project's Schedule card opens this calendar (`ScheduleCalendar`)
+      under its Dates field, with the phases drawn on it and Start/End pinning as in the dialog.
+      Reschedule still previews and moves only the project's dates, so its phases stay put. The
+      New project dialog shows it beside the form
+
+**Deliverable**: A project's phase dates are pinned together on one Schedule calendar.
+
+### Phase 4.7: Reopening a sub-task reopens its Done task (short, between Phases 4.6 and 5)
+
+A task that was marked Done stays Done today when one of its sub-tasks is unticked again. This phase
+makes the task fall back to Review so it can't sit complete with open work under it.
+
+- [x] Auto-revert: when a task's status is Done and one of its sub-tasks is set back to To do (or a
+      new open sub-task is added to it), the task's status changes to Review in the same step.
+      A task that is not Done is left alone. The revert applies wherever the sub-task is
+      toggled (task card, sub-task sheet, focus view)
+- [x] Undo: the sub-task change and the task's revert are one undoable step, so undo restores both
+      the sub-task and the Done status
+- [x] Feedback: the status slider moves back to Review straight away, with no extra confirmation
+- [x] Tests: unticking a sub-task of a Done task reverts it to Review; adding an open sub-task to a
+      Done task does too; non-Done tasks keep their status; unticking on a task whose other
+      sub-tasks are all Done still reverts; undo restores both; the status change is returned to the client
+
+**Deliverable**: A task marked Done drops back to Review as soon as one of its sub-tasks is reopened.
+
+### Phase 4.8: Whole-chain phase unlocking (short, between Phases 4.7 and 5)
+
+A phase that is chained to others, directly or through a run of phases, stays locked until every
+task in every phase before it in the chain is done, not only in the phase it directly follows.
+
+- [x] Whole-chain blocking: a phase is blocked while any phase upstream of it is incomplete,
+      following its dependencies all the way back (if phase 3 depends on 2 and 2 depends on 1,
+      phase 3 waits on both 1 and 2; a phase with several predecessors waits on all of their
+      chains)
+- [x] Waiting on: the lock and the "Waiting on" chips list every incomplete upstream phase, the
+      direct ones first and the indirect ones marked as such, so it is clear why a phase is
+      locked. Dependency arrows and the stored links are unchanged (only direct links are drawn
+      and edited)
+- [x] Unlocking: a phase unlocks, with its brief highlight and the "you can start" notification
+      to its tasks' owners, only when the last incomplete upstream phase completes. Re-blocking
+      works the same way: reopening or adding a task in any upstream phase locks every downstream
+      phase again, and tasks already past To do in them keep their status
+- [x] Empty phases: a phase with no tasks counts as complete for the phases after it only once it
+      is itself unblocked, so an empty middle phase can't be used to skip the chain
+- [x] Tests: blocking through a chain of three or more phases, a phase with two chains converging,
+      an empty middle phase, a diamond shape, listing direct and indirect "Waiting on" phases,
+      unlocking and its notification only when the last upstream phase completes, re-blocking from
+      a reopened task or sub-task upstream (including the Phase 4.7 revert of a Done task),
+      guarded status changes (a task can't leave To do while blocked), and the personal board
+      (no phase dependencies, so unaffected)
+
+**Deliverable**: A chained phase unlocks only when all the phases before it in the chain are fully
+done.
+
+### Phase 4.9: Search bar improvements (short, between Phases 4.8 and 5)
+
+The Search HUD (Phase 4) gets a visible scope, a member filter and a more readable results panel.
+
+- [x] Scope breadcrumb: the search box and its results panel show a breadcrumb naming where the
+      search runs (the scopes are listed below), and the results are limited to that scope.
+      Clicking another crumb switches the scope for that search without leaving the current view.
+      Default: the scope resets each time the box is opened
+- [x] Readable panel: the results panel and search box are given a solid, near-opaque surface
+      (less transparency or blur) so result text, group headings and the highlighted row stay
+      legible over the roadmap or board behind them, in light and dark themes, meeting the
+      same text contrast as the rest of the app
+- [x] Member filter: on the Roadmap scope, search also finds members by name (a Members group in
+      the results). Picking one doesn't navigate: it adds a removable chip in the panel and
+      narrows the task results to tasks that member owns, so several members can be combined (any
+      of them) and a query can be left empty to list their tasks. It is not offered on My board,
+      which only holds your own tasks, so the chips are hidden and ignored there (and come back when
+      the scope switches back)
+- [x] Prefixes: a leading character limits the search to one kind of result: `@` members, `&`
+      tags, `%` projects, `!` tasks. The rest of the text is the term, and a bare prefix lists that
+      kind. Picking a member adds it as a filter chip; picking a task or project opens it as
+      usual. Phases have no prefix and
+      are only found without one. A hint line in the panel lists the prefixes. Default: only a
+      prefix at the very start counts, so "plain @ann" is an ordinary search
+- [x] Shortcut: Ctrl+F focuses the search box (selecting its text) from anywhere in the app and
+      starts the search in the current view's scope; `/` also focuses it but starts the search on
+      All. Neither does anything while typing in a text field, a text area or a dropdown, where
+      cutting and typing keep their usual meaning, and neither needs another modifier (on macOS
+      Ctrl+F is the Control key, not Command)
+- [x] Search scopes: All, Roadmap, My board and Backlog. The Backlog
+      is its own scope; All searches all three. Alt+0 (All), Alt+1 (Roadmap), Alt+2 (My
+      board) and Alt+3 (Backlog) jump straight to one; the crumbs show the keys. A search opened with Ctrl+F starts in the
+      current view (Roadmap, My board or Backlog on their pages and a project's; All on other
+      pages), and one opened with `/` starts on All
+- [x] Tests: results limited to the active scope for tasks, tags, projects and phases (and My
+      board results never leaking into Roadmap scope or the reverse), the breadcrumb following
+      the current view and switching scope, member
+      results and the owner filter (one, several, an empty query, never on the board), each
+      prefix limiting results to its kind (and a bare prefix listing it, a prefix mid-text being
+      ordinary), the Ctrl+F and `/` shortcuts (alone, not in text fields, and their starting
+      scopes), and the panel's text contrast in both themes
+
+**Deliverable**: Search shows which scope it covers, can be narrowed to chosen members, and
+stays readable over the page behind it.
+
+### Phase 4.11: Roadmap phase rows (short, between Phases 4.9 and 5)
+
+The phases drawn under an expanded project on the roadmap were thin lines with small text. They are
+made much taller so the space in the project block is used more efficiently, and the roadmap
+can collapse or expand every project at once.
+
+- [x] Taller rows: each phase line under an expanded project is about 60% taller (48 px instead of
+      30) with a phase bar of 34 px instead of 16, and the name and progress beside it are
+      larger (13 px). The project's own bar, the label column and the dependency arrows keep
+      lining up, since every position comes from the same row layout
+- [x] Collapse all: a button in the roadmap's controls reads "Collapse all" while any project
+      shows its phases, and closes every project's phases at once; when none is open it reads
+      "Expand all" and opens them all. The choice is remembered per user in this browser, like
+      a single project's toggle, and it covers every project on the roadmap
+- [x] Tests: the row layout, label column and block height follow the phase row height (they are
+      tested against it, not a fixed number), and expanding or collapsing every row at once and
+      remembering it per user
+
+**Deliverable**: Expanded projects on the roadmap show their phases as larger, easier to read bars,
+and one button collapses or expands them all.
+
+### Phase 4.12: A Roadmap target, the pinned group and the pin button (short, between Phases 4.11 and 5)
+
+Pinning a task takes it over, the personal board's dock gets a Roadmap target that mirrors My
+board, and the sidebar's pinned tasks get a more prominent home.
+
+- [x] Pin takes the task over: dropping a task on the dock's **Pin** target, or choosing it from
+      the menu, pins the task and reassigns its owner to the signed-in user in the same
+      undoable step. A task that is already pinned but owned by someone else is still taken
+      over. The former owner isn't notified, and the new owner (you) gets no notification
+      for your own action
+- [x] Roadmap target: on the personal board the dock has a **Roadmap** target, in the place
+      of My board (which is only offered on the roadmap). Dropping a top-level task on it opens
+      the same project-and-phase picker as "Move to roadmap…" in the card menu and task sheet,
+      and the move is one undoable step. Sub-tasks can't be dropped on it. It is a drop target
+      like My board, so the menu route stays the keyboard alternative
+- [x] Pinned group: the sidebar's Pinned list moves to the bottom of the sidebar, just above the
+      account row, and the whole group (heading and all pinned tasks) sits inside one red border
+      that glows and pulses slowly (a 4 second cycle), not each task. With nothing pinned the
+      group keeps a plain border and doesn't glow. With reduced motion the pulse stops and the
+      glow stays steady. A long list scrolls inside the group, which takes at most 40% of the
+      sidebar
+- [x] Pin button: every top-level task on the roadmap and the personal board has a pin icon just
+      left of its "..." menu, and the task sheet has the same pin beside its close button (for
+      editors). One click pins: the task's owner becomes the signed-in user, in one undoable step
+      with the usual toast, and it appears in the sidebar's Pinned group. A task that is already
+      pinned for you shows a filled red pin, and clicking it unpins: the task keeps its owner.
+      Sub-tasks have no pin
+- [x] Task sheet has every card-menu action: besides Duplicate, Move to my board, the pin and the
+      Phase field it already had, the sheet gets Move up, Move down (top-level tasks, among the
+      cards shown in the phase) and the delete action, which asks to confirm and closes the sheet
+      once deleted
+- [x] Tests: pinning a task sets the pin and the owner in one patch and undo restores both
+
+**Deliverable**: Dropping a task on Pin takes it over and pins it, the personal board's
+dock moves a task to the roadmap through the project and phase picker, and the pinned tasks sit
+in a glowing red group at the bottom of the sidebar, with a pin button on each task to put it there.
+
+### Phase 4.13: Task panel, titlebar and pinning refinements (short, between Phases 4.12 and 5)
+
+A round of interface changes on top of the earlier phases: the task panel sits beside the phase
+canvas, and search lives in a full-width titlebar that stays usable above a project's focus view.
+
+- [x] Pinned tasks carry no label: a pinned task shows no badge on the card or in the task
+      sheet. The sidebar's empty Pinned message reads "Tasks you pin show up here."
+- [x] Beside the canvas: opening a task puts the panel on the right of the phase canvas and the
+      canvas narrows to the space left of it. The columns keep their size and scroll sideways
+      within that space, the filter bar and ruler fit it, and the floating dock is centred in the
+      free area so the panel never covers it. The panel doesn't dim or lock the canvas and
+      has no click-away backdrop: the canvas stays usable beside it, clicking another task opens
+      that task in the panel, and Esc or the close button closes it. On narrow screens (under
+      640 px) it still covers the whole view. Its left corners are rounded
+- [x] Switching tasks: picking another task while the panel is open keeps the panel in place at
+      its width, so the canvas doesn't resize or jump; only the panel's content changes, sliding
+      out to the left and the next task sliding in from the right (a quick fade with reduced
+      motion)
+- [x] Resizable: dragging the panel's left edge (or the arrow keys when it has focus) changes
+      its width, from 384 px up to what leaves the canvas 320 px. The width starts at 576 px and
+      is remembered in this browser
+- [x] Titlebar: the header runs across the whole window, above the sidebar: the Powerscape logo
+      and name on the left, the search box in the middle and the notification bell at the top
+      right (its list opens right-aligned beneath it). The sidebar starts below it with the
+      navigation
+- [x] Search above the focus view: the header stays on top, undimmed and usable, while a project's
+      focus view is open. The focus view starts below the header, and using the search box
+      doesn't close it. For that the focus view isn't modal: it doesn't trap focus or lock
+      the page behind it, and Esc closes it
+- [x] Tests: the task panel's width limits and its remembering (including unavailable storage)
+- [x] Drag a filter chip onto a task: the tag and member chips in the filter bar can be dragged
+      onto any task card section or sub-task row (the target highlights). A tag is added to the
+      task's tags; a member becomes its owner (an undoable save, with a toast). This is a shortcut
+      for the task sheet's Tags picker and Owner field, which already offer both, so the sheet
+      needs no new action
+
+**Deliverable**: The task panel sits next to the phase canvas, which shifts left to make room, and
+can be resized; search sits in a full-width titlebar that stays usable over a project's focus
+view; pinned tasks carry no label.
+
+### Phase 6: Polish & Animations
+
+- [x] Motion.dev spring animations on timeline
+- [x] Staggered dependent project shifts
+- [x] Micro-interactions (hover, click, completion)
+- [x] Focus transitions (§5.5): shared-element zoom from the bar, colour flood,
+      staggered content, task-level zoom, reduced-motion and low-power fallbacks
+- [x] Light, dark and device (follow OS) themes, saved per user (chosen in the Profile page's
+      Appearance section)
+- [x] Responsive layout: full editing on desktop and tablet; read-only timeline and task views on mobile
+- [x] Keyboard shortcuts
+
+**Deliverable**: A polished, delightful user experience.
+
+*Notes on this phase.* The focus view's shared-element zoom, colour flood and
+staggered content were already in place (the task-level "zoom" is the task panel's spring slide
+beside the canvas, from Phase 4.13).
+Phase 6 added: a low-power fallback that swaps the zoom for a short cross-fade when the user
+prefers reduced motion, the OS asks to reduce transparency, or the first transition is measured to
+drop frames (the flag is remembered for the session — `frontend/src/lib/lowPower.ts`); the roadmap
+stops animating while a project is focused; micro-interactions (bar/card/column hover lifts and a
+completion "pop" on the status stepper, plus a confetti burst from the top of the screen when the
+edit that lands a phase's last open task completes it — `frontend/src/lib/confetti.ts`); a mobile
+(< 640px) read-only mode for the timeline, board and task views; and global keyboard shortcuts
+(`/` search, `n` new project, `?` help, `g` then `r`/`b`/`l`/`t`/`a`/`s` navigation; its hint sits
+where the task dock does, in the dock's style, slides the dock off screen for the five seconds it
+is up, then swaps back). See `frontend/src/lib/{responsive,shortcuts,microInteractions}.ts`.
+
+### Phase 6.4: Shared backlog (between Phases 6 and 6.5)
+
+The workspace gets a shared backlog: a sidebar section that holds unscheduled tasks for the whole
+workspace, not inside any project phase, so it has no lanes or dates. Tasks reach it from the
+roadmap or the board and lose their reminder. The floating dock's targets are Pin, Backlog,
+Delegate, My board and Eliminate.
+
+- [x] Dock: the floating dock at the bottom of the focus view and on the board has the
+      targets Pin, Backlog, Delegate, My board and Eliminate (My board only on the roadmap).
+      Dropping a task on Backlog moves it to the shared backlog; dropping on Pin, Delegate or
+      Eliminate does the same as their menu entries
+- [x] Pin is a flag: a task has a stored pinned flag. Pin sets the flag and
+      assigns the task to the signed-in user. The owner's Pinned sidebar list shows their flagged
+      tasks, ordered by reminder (none last). Unpin clears the flag and keeps the owner
+- [x] Delegate reassigns: Delegate in the card menu and dock opens the owner picker to hand the task
+      to someone else. It does the same as the task sheet's Owner field, as one undoable step
+- [x] Eliminate deletes: Eliminate in the card menu and dock deletes the task after a confirmation
+      that names it and its sub-tasks. It is undoable (default chosen here: an undo window, like
+      the other undoable actions)
+- [x] Backlog view: a new sidebar section, placed next to My board. It shows every backlog task in
+      the workspace as a grid of cards that wraps across rows (horizontal) and down the page
+      (vertical), with no phase lanes, no phase headers and no dates. Cards look like board task
+      cards (title, owner, tags, sub-task progress, status). Cards can be dragged to reorder within
+      the grid; the order is saved for the workspace, so everyone sees the same order
+- [x] Backlog is global: there is one backlog for the workspace, not a personal one and not inside
+      any personal project. Every signed-in user can see it and its tasks follow the normal access
+      rules for tasks. Backlog tasks appear in search like roadmap tasks and in the team overview
+      under their owners
+- [x] Creating in the backlog: a "New task" action in the backlog view adds a task straight into
+      it. Its owner is optional and defaults to none
+- [x] Unowned tasks: a backlog task may have no owner. An unowned task never notifies, as today
+- [x] Moving to the backlog: "Move to backlog" in the card menu (roadmap and board cards) and in the
+      task sheet, plus a Backlog target in the floating dock on the roadmap and the board. It works
+      for any task the user can edit, whoever owns it. It shows the same confirmation as "Move to my
+      board…" but says the task leaves its phase or board, and its sub-tasks go with it. The
+      owner is kept (no reassignment), since the backlog is shared. This is one undoable step, like
+      the board moves
+- [x] Reminder cleared and disabled: moving a task to the backlog clears its reminder and turns
+      reminders off for it. The reminder field in the task sheet is shown disabled, with the text
+      "Backlog tasks have no reminder", and no notification is sent for it. Moving the task out
+      of the backlog leaves the reminder off until it is set again. Undo restores the old reminder
+      and its state
+- [x] Leaving the backlog: "Move to my board…" and "Move to roadmap…" (which picks a project and
+      phase, as on the board) are offered on backlog cards and in the task sheet. Moving out
+      keeps the task's tags and sub-tasks, and it stays without a reminder. "Move to my board…"
+      reassigns the task to the user, as on the board; "Move to roadmap…" keeps the owner
+- [x] Pin from the backlog: pinning a backlog task assigns it to the signed-in user and sets the
+      pinned flag, in one undoable step. The task stays in the backlog and keeps its reminder off,
+      and it appears in the user's Pinned list. It is not moved to their board
+- [x] Same actions in both places: Pin, Delegate, Eliminate, Backlog, Move to my board and Move to
+      roadmap are offered on the card menu and in the task sheet
+- [x] Filters: the tag, member and completion filters work in the backlog
+- [x] Tests: Pin, Delegate and Eliminate each as one undoable step;
+      moving from the roadmap and from the board clears and disables the reminder; a backlog task
+      never notifies, including unowned ones; the reminder field is disabled in the sheet; undo
+      restores the reminder; sub-tasks move with the task; moving out keeps tags and sub-tasks
+      (owner kept for "Move to roadmap…"); pinning from the backlog keeps the task in the backlog with the flag and owner set;
+      the grid order is saved for the workspace and survives reload; another user sees the same
+      backlog and order
+
+**Deliverable**: The workspace has one shared backlog in the sidebar, a
+grid of unscheduled tasks that can be created in or moved into from the roadmap or the board.
+Tasks in it lose their reminder, and any user can move them back out.
+
+*Implementation notes.* Tasks have `is_pinned` and a nullable `owner_id`; the workspace's hidden
+backlog project is one per database, enforced by a partial unique index. The backlog reuses the
+hidden-project pattern from the
+personal board: `backend/src/services/backlogService.ts` serves `GET /api/backlog`,
+`POST /api/backlog/tasks`, `POST /api/backlog/reorder` and `POST /api/tasks/:id/move-to-backlog`,
+and the frontend adds `BacklogPage` at `/backlog` with a wrapping card grid, shared order, filters
+and the same task sheet and card-menu actions.
+
+### Phase 6.45: Reordering sub-tasks (short, between Phases 6.4 and 6.5)
+
+Sub-tasks have an order (`order_index`). This phase makes it editable in the card and in the
+sub-task's sheet.
+
+- [x] Drag within the parent: a sub-task row drags by a grip (shown on hover, like the card's) and
+      drops before or after another sub-task of the same task, with the usual drop indicator.
+      Cards keep their own order. New sub-tasks still go at the end
+- [x] Move up and Move down: in the sub-task's "..." menu and in its task sheet, the two entries
+      move it one place among its siblings and are disabled at either end. They appear in both
+      places in the same change, as the card menu and the sheet must match
+- [x] Saved order: the order is stored on the sub-task as today and is shared — every user sees
+      the same order in the card and after a reload, like the cards' order. One reorder is one
+      undoable step with no toast, as moving a card within a phase is, and it is allowed while the
+      phase is blocked (only status changes are gated)
+- [x] Wherever sub-tasks appear: reordering works on roadmap cards, personal board cards, backlog
+      cards and in the sheet, and each list shows the saved order
+- [x] Linked tasks: reordering the sub-tasks of a linked task reorders the shared list on both
+      cards, as one undoable step
+- [x] Later steps keep the order: duplicating a task copies its sub-tasks in their order, promoting
+      one leaves the rest in order and contiguous, and deleting one does the same
+- [x] Tests: a dropped sub-task lands between the right siblings, the order survives a reload and
+      another user sees it; Move up / Move down in the menu and in the sheet, disabled at the ends;
+      one reorder is one
+      undo step, including on a linked task, where both cards follow; reordering works in a
+      blocked phase; duplicate, promote and delete leave the remaining sub-tasks in order. The
+      API cases are in `backend/tests/subtaskOrder.test.ts`; the frontend has no component tests,
+      so its list logic (drop slot to index, Move up / Move down ends, the mirrored move on a
+      linked card) is unit-tested in `phaseCanvas.test.ts` and the card, menu and sheet were
+      checked in the browser
+- [x] Promote fix: promoting a sub-task used to leave a gap in its former siblings' order; they
+      now close it, keeping their order (`promoteTask` renumbers them in the same undo batch)
+
+**Deliverable**: Sub-tasks can be dragged into the order they are done in, or moved with Move up /
+Move down, from the card or the sheet, and everyone sees that order.
+
+### Phase 6.5: Postgres (between Phases 6 and 7)
+
+Postgres is the only database. Pre-1.0 databases are not supported, so nothing is converted: the
+1.0 schema is written fresh for Postgres, and the app can run as several replicas.
+
+- [x] Postgres only: there is no option to run on another database
+- [x] Connection: the backend uses postgres.js with a connection pool, configured by
+      `DATABASE_URL` (pool size from `DATABASE_POOL_SIZE`, default 10). In production the server
+      refuses to start, with a clear message, if `DATABASE_URL` is missing or the database can't
+      be reached
+- [x] 1.0 schema: a single Postgres `001_init.sql` using native types: identity columns,
+      `boolean`, `timestamptz` for timestamps and `date` for calendar dates, `citext`, and
+      `RETURNING` to read new ids. Dates and timestamps reach the code as ISO strings. The
+      migration runner (`schema_migrations`, one
+      transaction per file) stays for post-1.0 migrations. Existing development data is not
+      carried over; the seed script rebuilds a sample database. *(Also: `jsonb` for audit
+      snapshots and notification payloads, `timestamp` for reminders (a wall-clock time in the
+      workspace zone, read as `YYYY-MM-DDTHH:mm`), and a migration advisory lock so replicas
+      starting together apply each file once.)*
+- [x] Async data access: every service and route awaits its queries. Transactions use
+      `sql.begin(async (tx) => ...)`, and nested service calls inside a transaction use that
+      transaction's connection
+- [x] Concurrent writes: requests can interleave, so read-then-write paths lock the rows they
+      change (`SELECT ... FOR UPDATE`) or retry on serialization failure. This covers task and
+      phase reordering, moving tasks and projects, phase shifts and their cascades, undo, and
+      linked tasks. One action is still one transaction and one `audit_log` batch, so a single
+      undo still reverts it. *(Done both ways: every write action is a SERIALIZABLE
+      transaction retried on a serialization failure or deadlock, with all its reads inside, and
+      sibling lists, phase lists, the backlog order and the project row being edited are locked
+      `FOR UPDATE`. First uses of the backlog and a personal board insert with `ON CONFLICT`.)*
+- [x] Several replicas: the reminder job and the expired-session purge each run on only one
+      instance at a time, using a Postgres advisory lock. The login and registration rate limit
+      stays in memory, so it applies per instance
+- [x] Backups: backups are Postgres's job: `pg_dump` in the deployment guide, or the hosting
+      provider's own. The app has no backup schedule of its own. Phase 7's backup/restore drill
+      uses `pg_dump` / `pg_restore`
+- [x] Docker: both Compose files have a `postgres` service (pinned major version, named volume
+      `postgres-data`, health check) that the app waits for. `.env.example` has
+      `DATABASE_URL`, and `npm run dev` uses the Compose database
+- [x] Docs: this plan (§3 architecture, technology decisions and deployment,
+      §4.2 DDL, §10 risks, §12 cloud sync) and the README describe Postgres
+- [x] Tests: the suite runs on PGlite in-process with a fresh database per test file, and CI also
+      runs it against a real Postgres service. Tests cover: startup failure without a database, the 1.0 schema's
+      constraints and cascades, two concurrent moves or reorders of the same tasks giving a
+      consistent order, the advisory lock letting only one instance run the reminder job, and the
+      ISO date strings round-tripping unchanged
+
+**Deliverable**: Powerscape runs on Postgres only, with a single 1.0 schema, and can run as more
+than one replica behind a load balancer.
+
+### Phase 6.55: Due, overdue and assignment notifications (short, between Phases 6.5 and 7)
+
+Tasks with a reminder only told their owner when the reminder time arrived. They now also warn
+beforehand and when late, subscribers hear about them too, and being added to a task notifies you.
+
+- [x] Almost due, due and overdue: the reminder job sends `task_due_soon`, `task_reminder` and
+      `task_overdue` once each per task, person and reminder value (changing the reminder arms
+      them again), to the owner and the task's effective subscribers
+- [x] Added to a task: creating a task for someone else notifies them (`task_delegated`, as
+      reassigning already did), and subscribing someone to a task, or taking an exclusion off,
+      notifies them (`task_subscribed`); never the person who did it
+- [x] Settings > Notifications: per user, switches for almost due, due, overdue, assigned to me
+      and subscribed, plus how long before and after the reminder the first and last are sent
+      (stored on the user as `notification_settings`; defaults all on, 24 hours)
+- [x] Tests: each stage once at its time, re-arming, done tasks, subscribers and exclusions,
+      per-user switches and lead times, settings validation, assignment on creation, subscription
+
+**Deliverable**: Owners and subscribers are warned before a task is due, when it is, and when it
+is late, and anyone given or subscribed to a task is told, all configurable per user.
+
+### Phase 6.6: Horizontal and vertical phase layouts (between Phases 6.55 and 7)
+
+The focus view always lays phases out as columns, which leaves tall or narrow windows with cramped
+columns and unused height. A three-way layout choice lets each viewer transpose it: phases stay
+across in Horizontal, or stack as rows in Vertical with their tasks running left to right. Both
+layouts offer the same actions.
+
+- [x] Layout toggle: a three-way Auto / Horizontal / Vertical control sits beside "Collapse
+      sub-tasks" in the phase canvas toolbar, so the project focus view and My board both get it
+      (the shared backlog has no phases and is unchanged). It is a segmented `radiogroup` with
+      arrow-key/Home/End support and the current mode marked; **Vertical is the default** (familiar
+      from other project and task tools), Auto is only ever the user's own choice, and the choice is
+      remembered per user in this browser (like the roadmap's move lock), starting at Vertical when
+      storage is unavailable. The whole toolbar gives the Kanban filters priority for the width:
+      on a canvas narrower than 900 px it collapses into one "…" overflow menu carrying the same
+      actions (including the mark for the current mode), and reappears as the pill when there's
+      room again. Switching layouts animates like the Phases ↔ Details tabs: the
+      current layout lifts away and the next rises into place, with reduced motion falling back to
+      a short cross-fade. The leaving subtree keeps its own layout while it fades (a pinned
+      context scope, so chains and cards don't morph into the new layout mid-fade), and the
+      dependency chains fade in only after the phases and cards have risen in. *(Built in
+      `8557795` and `1edf33e`; the state lives in `usePhaseLayout` in `frontend/src/lib/phaseLayout.ts`.)*
+- [x] Auto: lands on Horizontal when the window is at least as wide as it is tall (a square
+      window too) and on Vertical when it is taller than wide, and follows resize and orientation
+      changes while Auto is selected. It measures the window, not the panel, and a locked
+      Horizontal or Vertical is never overridden by a resize. *(`autoLayout` / `resolveLayout`;
+      the reversed rule from `c8a5c11` is fixed.)*
+- [x] Horizontal: today's layout, unchanged — phases as columns left to right under the date ruler,
+      each phase's tasks stacked top to bottom inside its column.
+- [x] Vertical: phases as full-width rows in phase order from the top. Each row keeps its header
+      (name, dates, progress, blocked/behind state, actions) and shows its cards in one
+      left-to-right strip that scrolls sideways, with the card that was topmost in Horizontal at the
+      far left and the rest in the same order. Sub-tasks stay stacked inside their card,
+      "Add task" sits at the end of the strip, and the add-phase control sits
+      below the last row (right of the last column in Horizontal). It is one column-width strip in
+    both layouts — 280 px, never the full row width — and slimmer in Vertical (h-12), so it
+    reserves no empty band of height there.
+- [x] Reordering and moving work in both layouts: a dragged phase shows its insertion line above or
+      below rows (left or right of columns) from the pointer's Y (or X) position, and a dragged task
+      lands at the card whose left-to-right midpoint it passes within that phase; the phase menu
+      says Move up / Move down in Vertical instead of Move left / Move right. With filters on, the
+      drop still maps back to the full card order. *(Implemented in `8557795`; `taskSlot`,
+      `phaseSlot`, `phaseMoveLabels` and the filtered-order mapping are covered by
+      `phaseLayout.test.ts`.)*
+- [x] The rest of the canvas works the same in Vertical: the date ruler stays a horizontal date axis
+      (it is the project's timeline, not the phase list) and clicking a bar, or a notification's
+      phase, scrolls its row into view; phase dependency chains (handle, arrows, blocked/waiting
+      badges), Schedule and rename dialogs, collapsed sub-tasks, the task sheet beside the canvas
+      and the task dock keep working. *(Implemented in `8557795` and `1edf33e`: `focusPhase` uses
+      `scrollIntoView`, and the chain overlay routes rows with `routeLinkVertical`. Not yet checked
+      by hand in a browser.)*
+- [x] Read-only views keep the toggle (viewers, archived projects, mobile), even though dragging and
+      moving are disabled there; they open in Vertical like everyone else, and a phase's cards stay a
+      sideways strip that can be scrolled without dragging. *(`CanvasActionsMenu` always includes
+      `LayoutToggle`; only Schedule and Add phase depend on `canEdit`.)*
+- [x] Tests: the auto rule (wide → Horizontal, tall → Vertical, resize re-evaluating only in Auto),
+      the Vertical default and an invalid or unavailable store falling back to Vertical, the choice
+      remembered per user, the toggle working without edit rights in the project view and on My
+      board, card order left to right matching the phase's task order, task drop slots from X
+      midpoints and phase slots from Y midpoints (including with filters) and the up/down menu
+      labels (`phaseLayout.test.ts`, `PhaseLayout.test.tsx`). Browser checks of both layouts for
+      dragging, dependency chains, ruler focus, add phase and the Auto switch as the window changes
+      shape move to Phase 7's E2E suite.
+
+**Findings (2026-11-12).** The reversed Auto rule is fixed and the default is Vertical, by the
+user's choice: Auto is unfamiliar to people coming from other project tools, so it is an
+intentional opt-in rather than the starting point. Not yet checked by hand in a browser.
+
+**Deliverable**: Each viewer can show a project's phases as vertical rows (the default) or
+horizontal columns, or opt in to letting the window's shape choose, with every phase and task
+action working the same in both, and the choice remembered in their browser.
+
+---
+
+### Phase 6.7: Linked sub-tasks: links between tasks (short, between Phases 6.6 and 7)
+
+A link joins any two top-level tasks in the same board: they stay ordinary, separate cards, and
+only their sub-task list is shared.
+
+- [x] Create linked sub-task: any top-level task has a "Link sub-tasks..." action in its card
+      menu and in its task sheet (the two must match). It opens a linking menu
+- [x] Linking menu: lists the other top-level tasks on the same board, searchable by title, each
+      row showing its title, phase, owner and sub-task count. The board is the project for a
+      project task, My board for a personal-board task and the backlog for a backlog task. Tasks
+      already linked to this one are not offered. Sub-tasks and tasks of other boards are not
+      listed
+- [x] Link semantics: linked tasks stay separate cards, in any phase, with their own title,
+      owner, status, tags and reminder, and move independently. They share one sub-task list:
+      adding, renaming, reordering or deleting a sub-task in one does the same in the other, and
+      each task ticks its own status per sub-task. A card shows a small link badge; hovering or
+      clicking it names the linked task and opens it. A task is linked to at most one other task
+- [x] Existing sub-tasks: when the chosen task has no sub-tasks, or neither has any, the link is
+      made at once. When the chosen task already has sub-tasks (and this one does), a prompt
+      offers **Merge**, **Overwrite** or **Cancel**. Merge combines both lists into one shared
+      list, this task's sub-tasks first and then the chosen task's in their order. Overwrite
+      deletes the chosen task's own sub-tasks and replaces them with this task's. Cancel changes
+      nothing. The prompt previews both lists by title and the shared list each choice would
+      leave (Merge or Overwrite, switchable), with the sub-tasks Overwrite deletes struck through. Statuses shown on greyed-out,
+      read-only toggles. The chosen task is the destination: after Merge or Overwrite every
+      sub-task on it is open (To do), while this task keeps the statuses of its own sub-tasks and
+      receives the chosen task's as open copies If only the chosen task has sub-tasks, this task takes them with no prompt
+- [x] Unlink: "Unlink sub-tasks" in the card menu and the task sheet (again matching) splits the
+      pair, each task keeping its own copy of the list with its own status. Deleting or moving one
+      task off the board unlinks it first; the other keeps its sub-tasks
+- [x] Wherever tasks appear: filters judge each task on its own card, progress counts each task
+      and sub-task once as today, promoting a sub-task of a linked task stays blocked until it is
+      unlinked, and sub-task reordering (Phase 6.45) follows the shared list on both cards
+- [x] Undo and audit: linking (with a merge or overwrite), unlinking and each shared edit are one
+      undoable batch, with activity entries naming both tasks
+- [x] Tests: the linking menu's scope per board, search and exclusion of
+      already linked tasks; link with no, one-sided and two-sided sub-tasks; Merge order,
+      Overwrite and Cancel; mirrored add, rename, reorder and delete with per-task ticks; unlink,
+      delete and move of a linked task; the card menu and sheet matching; and undo of each step.
+      API cases in `backend/tests/linkedSubtasks.test.ts`; the frontend
+      has no component tests, so its pure logic is unit-tested and the menu, dialog, conflict prompt,
+      badge and unlink were checked in the browser on the backlog (Overwrite, roadmap and My board
+      not yet checked by hand)
+
+**Deliverable**: Any task can be linked to another task on the same board from its menu or
+sheet, sharing one sub-task list while staying a separate card, with Merge, Overwrite or Cancel
+when both already have sub-tasks.
+
+---
+
+### Phase 6.8: The Archived page (short, between Phases 6.7 and 7)
+
+Archived projects and tasks get a place of their own, from where they can be restored or deleted
+for good. Projects were already archived (status `archived`); tasks had only Eliminate, which
+deletes at once, so tasks gain an archive state.
+
+- [x] Archive a task: **Archive task** in the card's "..." menu and in the task sheet (the two
+      match; top-level tasks only, for editors). The task and its sub-tasks leave their board, the
+      phase's progress, Pinned, search, the overview and reminders, and keep everything else
+      (tags, owner, attachments). It is one undoable batch with an Undo toast. A linked task is
+      unlinked first, as with Eliminate. Stored as `tasks.archived_at` (migration 006); every
+      board, count and reminder query skips archived tasks
+- [x] Archived page: a sidebar page, **Archived**, between Team and Settings, reached with `g`
+      then `a`. It lists archived projects (name, when archived, task count) and archived tasks
+      (where they lived, status, sub-tasks, owner, when archived), newest first. Archived
+      projects' own tasks stay inside the project
+- [x] Restore: puts a project back to Active, or a task back at the end of its phase with its
+      sub-tasks. Anyone who can edit a task may restore it; restoring a project needs a project
+      admin
+- [x] Delete permanently: after a confirmation that says it cannot be undone. A project (with its
+      phases, tasks and links) can only be deleted once archived, by a project admin or system
+      admin. A task (with its sub-tasks) only once archived, by a project admin; on My board and
+      the shared backlog, by whoever can edit it
+- [x] Tests: `backend/tests/archive.test.ts` covers archive and restore (order, sub-tasks, off the
+      board and the task list), double and sub-task archive, permanent delete of tasks and projects
+      with their children, and the permission split; the shortcut chord is in
+      `frontend/src/lib/shortcuts.test.ts`. The page, restore and delete were exercised in the
+      browser against the dev server with a throwaway backlog task
+
+**Deliverable**: Archived projects and tasks can be reviewed on one page, restored, or removed
+permanently.
+
+---
+
+### Phase 6.9: The Profile page and the accent colour (short, between Phases 6.8 and 7)
+
+The signed-in user's badge in the header becomes a link, and personal settings get a page of their
+own, starting with the profile accent colour.
+
+- [x] Profile page: `/profile`, opened by clicking the avatar-and-name badge at the right of the
+      header; sign-out stays its own button there. An ✕ at the page's top-right corner, or Escape,
+      takes the user back to where they came from (the roadmap if the page was opened directly).
+      It is not a sidebar page, so the sidebar links and the `g` chord keys are unchanged
+- [x] Profile accent colour: a swatch from the tag palette, saved straight to the account through
+      `PATCH /api/auth/me` (`accentColor` in the shared `profileUpdateSchema`), with a Reset to the
+      default indigo. Stored as `users.accent_color` (migration 007) — a `#rrggbb` hex, checked in
+      the database; `UserDTO.accentColor` carries it to the app
+- [x] Shown on the avatar: the disc is a light wash of the colour and the initial is that colour
+      mixed toward the surface's ink — white in the dark theme, black in the light one — so every
+      selectable colour stays legible in both themes; on the header badge and as a large preview
+      on the page. A project-coloured header keeps its legibility override (`[data-accent-avatar]`
+      in index.css). Buttons stay legible by picking their text with `contrastText` (`--on-accent`)
+- [x] My board wears the accent: a personal canvas sets `projectColor` to the user's accent colour
+      (the card header bands), and wraps the view in a `project-accent` scope — the mechanism the
+      project focus view uses for its colour — so the selected card's glow, the task sheet's
+      divider, primary buttons like Save, focus rings and form ticks all read in the accent too
+      (the roadmap keeps each project's colour; the shared backlog stays untinted)
+- [x] Tests: `backend/tests/auth.test.ts` covers the default, saving, per-user isolation and
+      rejecting a non-hex; `frontend/src/lib/pageTab.test.ts` maps `/profile` to its own tab
+
+**Deliverable**: a personal settings page exists, reached from the user's badge, and the profile
+colour can be changed and is seen on the avatar at once.
+
+---
+
+### Phase 6.10: Email delivery: invitations and password reset (short, between Phases 6.9 and 7)
+
+Until now an invitation is only a link the admin copies and sends by hand, and there is no way to
+recover a password. This phase adds outbound email, used for both: invitations are emailed, and a
+user's password can be reset through an emailed link. Email stays optional, so a deployment with
+no mail server behaves as it does today. Users can also change their own password from the Profile
+page, which needs no mail.
+
+- [x] Mail service: `services/mailService.ts` with one transport-agnostic interface
+      (`sendInvitation`, `sendPasswordReset`), implemented over SMTP with `nodemailer`. Tests and
+      development swap in a recording transport. Mail is sent after the database transaction
+      commits, never inside it, and the links it carries are never logged
+- [x] Mail configuration: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURE`
+      and `MAIL_FROM` in `config.ts`, `.env.example`, `docker-compose.yml` and
+      `docker-compose.prod.yml`. All optional: with `SMTP_HOST` and `MAIL_FROM` unset, mail is
+      disabled and the app keeps the copy-the-link behaviour; a half-set configuration stops the
+      app at startup with a clear message. Links are built from `PUBLIC_URL`
+- [x] Emailed invitations: `POST /api/invitations` emails the link to the invitee once the
+      invitation is stored. The mail says who invited them, the role and when the link expires
+      (7 days). The response gains `emailSent` (and `emailError` when it failed); a send failure
+      never rolls back the invitation or blocks the admin, who still gets `inviteUrl` to copy
+- [x] Resend: a Resend action on each pending invitation (Settings → Team) issues a new token,
+      invalidates the old link and emails it again; the existing re-invite behaviour (a new
+      invitation for the same address replaces the pending one) is kept. The raw token is never
+      stored, so a resend always means a new link (`POST /api/invitations/:id/resend`; the
+      original expiry is kept, and the mail names the link's real expiry date)
+- [x] Settings invitation form: shows "Invitation sent to …" when `emailSent` is true and keeps
+      the copy-link box when it is false or mail is disabled; `InvitationDTO` and the create
+      response are extended in `@powerscape/shared` (the create/resend response
+      `InvitationCreatedDTO` carries `emailSent`/`emailError`; the list row itself is unchanged)
+- [x] Password reset by an admin: a "Send password reset" action on a user in Settings → Team
+      (`POST /api/users/:id/password-reset`, system admin). It emails the user a reset link. When
+      mail is disabled the admin is shown the link to pass on instead, as with invitations
+- [x] Password reset by the user: a "Forgot password?" link on the login page opens a form for an
+      email address (`POST /api/auth/password-reset`). The answer is always the same
+      ("If that address has an account, we've sent a link"), whether or not the account exists,
+      and takes the same time, so it never reveals which emails have accounts. Hidden while mail
+      is disabled (`mailEnabled` on `GET /api/config` says whether this instance can mail)
+- [x] Reset link: `/reset/:token` shows a new-password form (`POST /api/auth/password-reset/:token`)
+      that applies the same password rules as registration (minimum length 12, common-password
+      list). The token is random, stored only as a hash, single-use and expires after 1 hour;
+      asking for another link invalidates earlier ones. A successful reset deletes all the user's
+      sessions, signs them in nowhere and sends them to the login page
+- [x] Change password from the Profile page: a "Change password" section on `/profile` with fields
+      for the current password, the new password and a confirmation
+      (`POST /api/auth/me/password`, signed-in user). The current password must be typed and
+      verified first; a wrong one is refused with "Current password is incorrect" and counts
+      towards the same per-account throttle as login. The new password follows the registration
+      rules and must differ from the current one. On success the user's other sessions are
+      deleted and the current one is kept, so they stay signed in on this device. It works with
+      mail disabled, and accounts with no password (Phase 8's SSO-only users) don't see it
+- [x] Reset storage: migration for a `password_resets` table (hashed token, user, expiry, used
+      time), cleaned up by the existing expired-session purge. Per the pre-1.0 rule it is folded
+      into the fresh 1.0 schema rather than shipped as an upgrade step
+- [x] Abuse limits: the reset request endpoint is rate-limited per IP and per address (the same
+      throttle as login), and a user gets at most one reset mail per few minutes. Accounts with
+      no password (Phase 8's SSO-only users) are skipped without any visible difference
+- [x] Mail content: plain-text and simple HTML bodies, an app-name subject, no tracking, and a
+      note that the message can be ignored if it wasn't requested. A deployment guide section
+      covers choosing a provider, SPF, DKIM and DMARC for the sender domain, and allowing the
+      SMTP host through the network policy
+- [x] Tests: `backend/tests/mail.test.ts` with a recording transport covers an invitation mailed,
+      mail disabled, a failed send that still returns the invitation, resend invalidating the old
+      token, and a half-set configuration being refused at startup; `auth.test.ts` covers a password
+      change (wrong current password refused and throttled, new password rules, same password
+      refused, other sessions deleted and the current one kept), an
+      unknown address answering identically, a valid reset, an expired, reused and superseded
+      token, the password rules, sessions being deleted, the rate limit, and the admin-triggered
+      reset being refused to non-admins; the Settings and login forms cover both the sent and the
+      copy-link states
+
+**Deliverable**: with an SMTP server configured, invitations arrive by email and can be resent,
+a signed-in user can change their own password from the Profile page after confirming the
+current one, and a user who forgot their password can reset it from the login page or have an admin
+send them a link; without one, everything still works through copied links.
+
+*Implementation notes (2026-11-12).* `config.ts` exposes `loadMailSettings` / a `MailSettings` type;
+the app's `Config.mail` is null when mail is off, and `loadMailSettings` throws for a half-set
+configuration (only `SMTP_HOST`/`SMTP_PASSWORD`-without-user etc.), which `server.ts` catches and
+refuses to start. `mailService.ts` is transport-agnostic (`MailTransport`); `smtpTransport` uses
+nodemailer, `recordingTransport` and `disabledMailService` stand in for tests and mail-off
+deployments. Reset tokens live in `password_resets` (folded into `001_init.sql`, so a pre-existing
+development database must be rebuilt to pick it up); the expired-session purge clears them. The
+forgot-password mail is sent after the response and an unknown address still spends a bcrypt
+comparison, so the answer's timing is not an oracle. The Profile change-password card is hidden for
+accounts where `UserDTO.hasPassword` is false (SSO-only, Phase 8). The reset request endpoint is
+limited per IP by Fastify (as login) and per address by `ResetMailThrottle`. The invitation
+create/resend endpoint and the admin password-reset endpoint report `emailSent` / `emailError`, and
+the admin reset also returns `resetUrl` for hand-off when mail cannot go out.
+
+---
+
+### Phase 6.11: Visible horizontal scrollbars and a half-year zoom (short, between Phases 6.10 and 7)
+
+Both gaps are about reading a roadmap you can't scroll sideways in: a lot of mice have a wheel that
+scrolls vertically only, so a surface whose only sideways control is a horizontal wheel gesture is
+hard to move, and the coarsest zoom (Quarter) still leaves a multi-year roadmap off-screen. This
+phase gives every sideways scroller a scrollbar you can grab, and adds a half-year scale above
+Quarter.
+
+- [x] Visible horizontal scrollbar: every surface that scrolls sideways keeps a real, always-visible
+       horizontal scrollbar rather than only the OS overlay that appears while you scroll and then
+       hides — so someone with a two-button mouse, or no wheel at all, can grab the thumb and drag
+       it. Covered are the roadmap canvas (`[data-timeline-scroll]` in `TimelineView.tsx`), the
+       per-phase card strip in Vertical layout (`PhaseLane.tsx`, `overflow-x-auto`), and — my
+       extension of the brief, since the same rule applies — the phase canvas's column scroller in
+       Horizontal (`PhaseCanvas.tsx`), which My board shares. The shared backlog is horizontal-only
+       (it pins `layout: "horizontal"`), so it gets the column-scroller case and has no row strips.
+       Nothing else changes behaviour: no vertical bar is added where none is needed, and surfaces
+       that fit are left alone.
+- [x] One shared style for all of them: a `@layer components` utility in `styles/index.css`
+       (e.g. `.h-scroll`) applied to those scrollers rather than per-component rules, using
+       `scrollbar-width: thin` and `scrollbar-color` for Firefox and Chromium on Windows/Linux and a
+       themed `::-webkit-scrollbar { height: 10px }` with track and thumb colours for Safari and
+       Chromium on macOS, where this is what makes the bar persistent instead of an overlay. Both
+       themes are legible (a `[data-theme="light"]` variant), the thumb has a visible hover and
+       pressed state, and `prefers-reduced-motion` is respected (no smooth-scroll surprises).
+- [x] It costs no layout: the bar sits in the scroller's own padding (`pb-3` on the Horizontal
+       canvas, `pb-4` on the Vertical strip, the roadmap canvas's bottom edge), so nothing shifts
+       when it appears and it never covers the roadmap's date ruler, the project-label column, the
+       phase headers, the drop insertion lines or the task dock. A drag on the thumb is not a card
+       drag and never starts a project move; the move lock is unaffected.
+- [x] Keyboard and the existing ways still work: the roadmap canvas and a Vertical card strip are
+       focusable and move sideways with Left/Right (and Page Up/Page Down on the canvas) without
+       stealing focus from the cards, and the "Today" button, clicking a ruler band, `focusPhase`'s
+       `scrollIntoView` and the drag-to-scroll near an edge behave as they do today.
+- [x] Half-year zoom: a fourth option in the roadmap's Zoom pill, the coarsest of the four
+       (week · month · quarter · half-year), so a two- or three-year roadmap fits on one screen.
+       `Zoom` gains `"half"` in `frontend/src/lib/timelineScale.ts` and `PX_PER_DAY.half = 1.8`,
+       chosen so a band is about the same width as a quarter's today (a quarter is 3.5 px/day and
+       ≈320 px wide; a half-year at 1.8 px/day is ≈328 px). The pill keeps the shared
+       `PILL_GROUP`/`PILL_ITEM` style, the `radiogroup` role and the existing wrap-on-narrow
+       behaviour that AGENTS.md's header rules ask for, and is labelled "Half-year" — a small
+       label map, since the pill currently renders the raw value through `capitalize` and "Half"
+       reads badly.
+- [x] Its ruler: major bands are half-years, labelled `H1 2026` / `H2 2026` on the Jan 1 and Jul 1
+       boundaries, shaded alternately by the existing `bands()`; minor grid lines fall to the
+       quarter starts labelled `Q1`–`Q4` (months would be ~54 px apart, unreadable here),
+       and the "today" line and the project bars are drawn as at every other zoom. `computeRange`
+       keeps its whole-month padding, and the bar's minimum width is unchanged so a two-week project
+       is still grabbable at 1.8 px/day.
+- [x] Behaviour around the new option: switching to or from Half-year keeps today in view as the
+       other zoom changes do (the `useEffect` on `scale`), a project stays at the same dates across
+       the switch, and the choice is not persisted — `zoom` stays session-only in `uiStore` like the
+       other three, unlike the move lock.
+- [x] Tests: extend `frontend/src/lib/timelineScale.test.ts` with the half-year ticks (major on Jan 1
+       and Jul 1 labelled `H1`/`H2`, minor on quarter starts labelled `Q1`–`Q4`), the px-per-day
+       ordering week > month > quarter > half, and `bands()` shading across a half-year boundary; a
+       component test that the Zoom pill renders all four options in order, marks the selected one
+       and switches scale on click. The scrollbars are visual and need a browser check on the
+       roadmap and a project focus view and My board in both layouts and both themes: the bar is
+       visible at rest, draggable, and covers nothing (still no `e2e/` suite, so this is manual).
+       *(Done in `timelineScale.test.ts` and `ZoomPill.test.tsx`, including a range across a year
+       boundary and bars keeping their dates across zoom switches. The scrollbar browser check
+       moves to Phase 7's E2E suite.)*
+       *(The automated cases are written and pass: `timelineScale.test.ts` gained the three half-year
+       cases, and `ZoomPill.test.tsx` — the app's first component test, run in a jsdom environment
+       with `@testing-library/react` (with `@testing-library/dom` and `jsdom`, now frontend
+       devDependencies) — asserts the pill renders Week · Month · Quarter · Half-year in order,
+       marks the selected one with `aria-checked`, and stores the click; 301 frontend tests pass.
+       The scrollbars' browser check is still to be done by hand.)*
+
+*Implementation notes (2026-11-12).* `.h-scroll` in `frontend/src/styles/index.css` (a
+`@layer components` utility) sets `scrollbar-width: thin` and `scrollbar-color` — Firefox and
+current Chromium, which draw a persistent standard bar once a colour is set — plus a 10 px
+`::-webkit-scrollbar:horizontal` channel with a rounded 6 px thumb and hover and pressed states
+(Safari and older Chromium on macOS, where those rules are what make the bar persistent instead
+of an overlay). Colours read the theme's zinc variables, which light mode inverts, with a
+`[data-theme="light"]` rule deepening the thumb; only `:horizontal` is styled, so no vertical bar
+is added, and nothing sets `scroll-behavior`, so there is no smooth-scroll surprise for
+`prefers-reduced-motion`. Applied to: `[data-timeline-scroll]` in `TimelineView.tsx`, which also
+gains `pb-3`, `tabIndex={0}`, `role="region" aria-label="Roadmap timeline"`, and answers Left/Right
+(a label column's width) and Page Up/Page Down (a screen of timeline) while the region itself —
+never a bar or label inside it — has focus; the Horizontal branch of the phase canvas scroller in
+`PhaseCanvas.tsx` (its `pb-3` hosts the bar); the Vertical card strip in `PhaseLane.tsx`
+(focusable, Left/Right a card step, its `pb-4` hosts the bar); and the backlog grid wrapper — the
+backlog builds its own scroller rather than reusing `PhaseCanvas`, so its sideways case is that
+grid, which only overflows sideways on very narrow windows. The Zoom pill moved to its own
+`ZoomPill.tsx` rendering `ZOOM_LEVELS`/`ZOOM_LABELS` from `timelineScale.ts` in place of the raw
+value through `capitalize`; `Zoom` gained `"half"` at 1.8 px/day and `ticks()` breaks major bands
+on the Jan 1 / Jul 1 boundaries (`H1 2026`) with minor lines at the quarter starts (`Q1`–`Q4`);
+keep-today-in-view, bar dates and the session-only choice needed no change.
+
+**Decisions (2026-11-12).** "Bi-annually" is taken as *twice a year* — half-year bands, coarser than
+Quarter — rather than every two months or every two years, and the option is labelled "Half-year"
+because "biannual" reads both ways in English. The visible bar is extended to the Horizontal column
+scroller as well as the Vertical strips named in the brief. This plan has no §14 Decisions section,
+so the entry is recorded here.
+
+**Deliverable**: Anyone can scroll a roadmap or a board sideways by dragging a scrollbar that is
+always there, without a horizontal wheel, and can zoom the roadmap out to half-year bands to see
+years of projects at once.
+
+---
+
+### Phase 6.12: Search bar filters stay in the search bar (short, between Phases 6.11 and 7)
+
+The search bar's filters narrow only the results the bar itself shows; picking one never changes
+what a view displays. Filters add up — several members, tags, projects and phases can be active at
+once — and each comes off individually.
+
+- [x] Chips for the picker kinds: a member, tag, project or phase result can be filtered by. Each
+      becomes a removable chip in the panel (with the tag's or project's colour), the chips of one
+      kind combining with any (a task matching any selected member counts) and the kinds combining
+      across (a task must match the members and the tags and the projects and the phases). The
+      typed text combines with the chips too. The default list is tasks in scope — chips alone, with
+      an empty box, list the tasks they match; a prefix asks for another kind instead, and an empty
+      box with no filters shows nothing
+- [x] Enter and clicks keep opening things: task, project and phase results navigate as before;
+      member and tag results have no page, so they toggle their chip and the panel stays open.
+      Picking a tag never filters a view, and a search filter never replaces a Kanban
+      filter bar's own state
+- [x] Tab on a highlighted member, tag, project or phase result toggles its chip (rows show the
+      key, and "filtered" once on). The crumbs and Alt+0-3 switch scopes. Backtick takes off the filter applied last, like undoing the Tab,
+      and works mid-typing; Backspace does the same with an empty box, and each chip's × takes it
+      off; the picker groups stay listed while chips are on, so more can be added
+- [x] Tag prefix: the search box asks for tags with `&urgent` (`#` is
+      awkward to type on macOS keyboards); the panel's hint line, the box tooltip and the docs follow
+- [x] Box emptied after a pick: applying a filter chip clears what was typed, its prefix included,
+      so the next filter starts by typing its own prefix (`@`, `&`, `%` or `!`)
+- [x] Chips clear when the panel closes: a search always starts fresh. Project and phase chips are
+      hidden and ignored on the board and backlog scopes the way member chips always were on the
+      board, and come back when the scope switches
+- [x] API: GET /api/search takes `tags=`, `projects=` and `phases=` beside `owners=`, narrowing
+      only the task results; the picker groups are returned unfiltered
+- [x] Tests: the chip helpers, targets and scope rules in `search.test.ts`; the four filter params,
+      their and/any combining and their scope rules in `personalBoard.test.ts`
+
+**Deliverable**: Filtering in the search bar changes only the list under the search bar — many
+members, tags, projects and phases at once, each removable — and every view keeps filtering by its
+own controls alone.
+
+---
+
+### Phase 6.13: Email notifications (short, between Phases 6.12 and 7)
+
+Notifications only reach people in the bell, so anyone not looking at the app misses them. This
+phase lets every notification also go out by email through the Phase 6.10 mail service. It adds
+an In-app and an Email switch per notification in Settings, and a master email switch on the
+Profile page. It moves "Email notifications" out of §12's future extensions.
+
+- [x] Two switches per row: each row of Settings > Notifications (still saved per user) gets an
+      **In-app** and an **Email** switch side by side, replacing today's single checkbox, which
+      becomes the In-app switch. The "Notify me before / after" hours apply to both channels. Each
+      channel is independent: email is sent even when that row's In-app switch is off
+- [x] Every notification can be emailed: besides today's five rows (Almost due, Due, Overdue
+      (tasks, and phases of projects you manage), Assigned to me, Subscribed to a task), new rows
+      cover the notifications that have no switch today. These are **Project started**,
+      **Project completed**, **Project delayed** (auto-shift), **Phase can start**
+      (`phase_unblocked`) and **Schedule conflict**. Each new row has both switches. Today's rows
+      sit under a "Tasks" heading and the new ones under "Projects" *(nothing raises `project_schedule_conflict`
+      yet, so its row has no effect until that notification is built)*
+- [x] Master switch on the Profile page: one **Email notifications** switch. Off stops every
+      email whatever the rows say, and the Email column in Settings is greyed out with "Email is
+      off in your profile" and a link to it. On follows the rows. In-app notifications are never
+      affected by it
+- [x] Defaults on: for a user who has never changed anything, the master switch and every In-app
+      and Email switch are on, the new milestone rows included. Users get emails as soon as the
+      workspace has mail configured. Stored in `notification_settings` (per-row `email` flags,
+      the new rows' in-app flags) and a new `email_notifications` user flag; missing keys
+      resolve to on
+- [x] Sent immediately: one email per notification, sent when the notification is raised (by a
+      request or the reminder job), to the recipient's account address, after the transaction
+      that raises it commits. Recipients are exactly the in-app recipients. A failed send is
+      logged and not retried, and it never blocks or undoes the in-app notification. Deactivated
+      users get nothing. With several replicas, only the process that raises a notification sends
+      it, so nothing is mailed twice
+- [x] Mail content: subject is the notification's title ("“Build” is overdue"), the body its
+      detail line plus a link to the same place the bell opens (`PUBLIC_URL` + the in-app
+      target). A footer links to Settings > Notifications to change what is emailed. Plain text and
+      simple HTML, no tracking, as Phase 6.10's mails
+- [x] No mail configured: when SMTP isn't set up (Phase 6.10), nothing is sent. The Email
+      switches and the Profile master switch are shown disabled with "Email isn't set up for
+      this workspace". The API tells the client whether mail is configured
+- [x] Tests: settings default to all on and resolve missing keys to on; each row's In-app and
+      Email switches are honoured independently for every notification type, milestones
+      included; the master switch off sends no email and leaves in-app alone; one email per
+      notification to exactly the in-app recipients, with the right subject and link; a failed
+      send logs and keeps the in-app notification; a rolled-back action sends nothing; nothing is
+      sent without mail configured, and the client is told so; the Settings rows and the Profile
+      switch render, save, and grey out with the master off or no mail
+
+**Deliverable**: Every notification can reach people by email as well as in the bell. Each user
+chooses per notification with In-app and Email switches in Settings, and can turn all email off
+from their Profile.
+
+---
+
+### Phase 6.14: Dragging tasks into and out of sub-tasks (short, between Phases 6.13 and 7)
+
+Tasks and sub-tasks could only be converted one way, with "Make this a task" placing the promoted
+sub-task after its parent, and sub-task rows could only be dragged within their own list (Phase
+6.45). This phase lets a card be dropped into another card's sub-task list to become a sub-task,
+and a sub-task row be dragged out onto a phase (or the backlog grid) to become a task there, on
+the roadmap's focus view, the backlog and My board alike.
+
+- [x] Task into sub-task: a card dropped on another card's sub-task area (any card of the same
+      board, in any phase) becomes a sub-task of it at the slot under the pointer, with the usual
+      drop line; a card with no sub-tasks (or folded ones) highlights and takes it at the end. It
+      moves into its new parent's phase. A drop the card can't take (itself, a linked card) passes
+      through, so a card dragged over its own sub-tasks still just moves
+- [x] What it loses: In progress and Review become To do (Done stays Done), and its reminder, pin
+      and own sub-tasks are dropped (sub-tasks are one level deep, so its sub-tasks are deleted).
+      A confirmation lists exactly what will be lost before it happens; a task that loses
+      nothing is converted straight away. It keeps its title, description, owner, tags and
+      subscriber overrides. A Done parent that gains an open sub-task falls back to Review
+- [x] Sub-task out to a task: a sub-task row dragged between cards of a phase (or onto the
+      backlog grid) is promoted there, at that slot, instead of after its former parent
+- [x] Sub-task to another task: a sub-task row dropped in another card's sub-task list moves
+      there as it is;
+      within its own list it is still reordered
+- [x] Linked tasks: a linked card, and a sub-task mirrored in a linked partner's list, can't be
+      nested or dragged out until unlinked (the drop is refused and the menu entries hidden).
+      Nesting into a linked card mirrors the new sub-task into its partner's list, as adding one
+      does
+- [x] Menu and sheet: **Make sub-task of…** in a card's "..." menu and its task sheet, and
+      **Move to another task…** in a sub-task's menu and sheet, open a searchable picker of the
+      board's other top-level tasks (phase and sub-task count under each). This is the
+      keyboard-accessible counterpart of the drags
+- [x] One undoable batch each, with an Undo toast (`POST /api/tasks/:id/nest`, and
+      `POST /api/tasks/:id/promote` with an optional `phaseId` and `orderIndex`)
+- [x] Tests: nesting at a slot and appending, following the parent's phase, dropped status,
+      reminder, pin and sub-tasks, Done kept and a Done parent reopened, moving a sub-task between
+      lists, one undo restoring everything, mirroring into a linked parent, the refusals and
+      editor access; promoting at a slot of the same or another phase; the client's nesting rules
+      and confirmation text
+
+**Deliverable**: Tasks and sub-tasks convert both ways by dragging, with a picker as the keyboard
+fallback and a warning before anything is lost.
+
+---
+
+### Phase 6.15: Activity logs for tasks and projects (short, between Phases 6.14 and 7)
+
+Every change is already written to `audit_log` for undo, but nobody can see that history. This
+phase shows it as a read-only activity log at the bottom of a task's expanded view and of a
+project's Details tab, so people can see who changed what and when.
+
+- [x] Task activity: an **Activity** section at the bottom of the task sheet (the task's expanded
+      view, `TaskSheet.tsx`), below everything else, collapsed by default. Its header shows the
+      entry count and the latest change ("Activity · 12 · Sam moved it to Review 2h ago"); opening
+      it lists entries newest first. Each entry is the person's avatar and name, a one-line
+      sentence and a relative time with the exact time on hover. Whether it is open is
+      remembered per user for the session, not per task. Sub-tasks get the same section in their
+      own sheet
+- [x] What a task logs: every change, each as its own sentence — created (and where), status,
+      owner, start and due dates (old → new), phase and order moves (including between projects,
+      the backlog and My board), tags added or removed, pinned or unpinned, reminder set or
+      cleared, title and description edits (shown as "edited the title" / "edited the
+      description", no diff), sub-tasks added, completed, reopened, reordered, nested and
+      promoted (Phase 6.14), links made and removed, subscriber overrides, attachments, and
+      archive and restore. Changes made for the task by the system (an auto-shift moving its
+      dates, a reopened sub-task reopening it) name the action that caused them ("moved by
+      Sam's shift of *Build*"). A sub-task's changes show in its own log and, as one summary
+      line, in its parent's ("Sam completed sub-task *Write tests*")
+- [x] Project activity: an **Activity** section at the bottom of the project's Details tab
+      (`ProjectDetail.tsx`), laid out like the task's, open by default there since the tab is
+      the project's details. It lists project-level changes — created, details (name,
+      description, colour), status, dates and auto-shifts (with how many projects moved), pin
+      state, members and roles, subscribers, project dependencies — and phase events: added,
+      renamed, described, reordered, moved, dated, dependencies added or removed, unblocked, and
+      removed. Task changes stay in each task's own log; an **Include tasks** switch adds them to
+      the project feed, each line naming its task as a link that opens its sheet
+- [x] Undone actions: an entry whose action was later undone stays in place, struck through and
+      greyed, with "undone by Alex 5m ago". The undo itself is not a separate entry. Recorded by
+      a new `audit_log.undone_by_batch` column (set on the original rows when their batch is
+      undone); grouping and coalescing within a batch (`writeAudit`) are unchanged
+- [x] One action, one entry: rows from one batch that touch the same task or project read as one
+      entry ("Sam moved *Build* to Review and changed its due date to 14 Dec"), so a drag or a
+      multi-field save doesn't spread over several lines
+- [x] Gaps filled: any change listed above that doesn't yet write an `audit_log` row (for example
+      tags, pins, reminders, links, attachments or members, if missing) starts writing one, so the
+      log is complete from this phase on. Existing history shows too, as far back as the audit
+      log goes; entries for deleted users show "Former member"
+- [x] Who sees it: anyone who can see the task or project (viewers, subscribers, the owner of a
+      My board task) sees its full log; there are no extra permissions. Archived tasks and
+      projects keep their log, and restoring them shows it again
+- [x] Read only: no comments, edits or deletes of entries; comments may come later as their own
+      phase. Undo stays the toast's job; the log has no Undo button
+- [x] Endpoints and paging: `GET /api/tasks/:id/activity` and `GET /api/projects/:id/activity`
+      (`?includeTasks=1`) return entries already turned into display records (actor, kind, the
+      changed fields' old and new values, undone state), newest first, 30 at a time with a
+      **Show older** button; access checks match reading the task or project. The current
+      `GET /api/audit` stays for undo's own use
+- [x] Tests: each listed change writes an entry and reads back as the right sentence; a batch
+      reads as one entry; an undone action is marked and keeps its place; system changes name
+      their cause; a sub-task's change appears in its own log and as a summary in the parent's;
+      the project log excludes task events unless asked; paging; access (a non-member is refused,
+      a viewer and a subscriber can read); the section is collapsed by default on the task sheet,
+      open on the Details tab, and remembers its state for the session
+
+**Decisions (2026-11-12).** Agreed with the user: a task logs every change, with title and
+description edits named but not diffed; the project log covers the project and its phases, with
+tasks behind a switch; undone actions stay, marked as undone; the log is read-only, with no
+comments. Assumed on the user's behalf: the project log is open by default on the Details tab
+(the task log is collapsed, as asked); entries are 30 per page; older history from before this
+phase is shown where the audit log has it. This plan has no §14 Decisions section, so the entry
+is recorded here.
+
+**Decisions (2026-11-13, built).** Made while building, on the user's behalf:
+- *Schema*: migration 008 adds `audit_log.undone_by_batch` and `audit_log.undoes_batch`. An undo
+  tags its own rows with `undoes_batch` (so they never show) and marks the original action's rows
+  `undone_by_batch`; a redo clears it again. Undo batches from before this phase can't be told
+  apart and show as ordinary entries. Compatible with a later nullable `audit_log.api_key_id`.
+- *New audit rows*: `member_added` / `member_updated` / `member_removed` (entity
+  `project_member`) and `attachment_added`, none undoable, written in their own batch. Every task
+  write already went through `saveTask`. Tag snapshots now carry names and colours, and
+  `project_start_extended` carries the end date. Nothing in the app removes attachments yet.
+- *Display records*: built from the audit rows with no extra columns. A batch's primary action
+  (the one any `cause` names) is chosen by rank — a phase deletion, a link, then the earliest
+  ordinary row before clean-up, order-only and bookkeeping rows. Reorders show only when they are
+  the action itself, so siblings renumbered by a drag get no entry. Tasks have no start date: the
+  reminder is the due date. A sub-task moved to another parent reads as removed in the old
+  parent's log. With Include tasks on, the project feed lists each task's own entries without the
+  parents' sub-task summary lines.
+- *Wording* (`activityText.ts` in shared, used by the UI and the backend tests): the action that
+  caused a system change is the sentence's doer ("Sam's shift of *Build* changed its due date
+  …"), keeping the actor first; done reads "completed it", leaving done "reopened it as …";
+  dates read "14 Dec"; relative times use the bell's format. Status and role labels moved into
+  shared so the app and the log use the same words.
+- *UI*: the open states (task log collapsed, Details open) and the Include tasks switch live in
+  the UI store per signed-in user, in memory only (one browser session). The header always
+  fetches the first page, since it shows the count and the latest change. Paging uses an opaque
+  cursor (`?before=`).
+
+**Deliverable**: Every task and project has a readable history of who changed what and when, at
+the bottom of the task sheet (collapsed) and of the project's Details tab, with undone actions
+marked.
+
+---
+
+### Phase 6.16: MCP server and personal API keys (between Phases 6.15 and 7)
+
+Powerscape can only be used through its own web app. This phase adds an MCP (Model Context
+Protocol) server so an AI assistant or other MCP client can read and work with Powerscape on a
+user's behalf, signed in with a personal API key the user creates on their Profile page. A key
+can do what its user can do in the app, minus admin-level actions and anything that deletes:
+tasks can be archived through MCP, never deleted.
+
+- [x] Personal API keys: an **API keys** section on the Profile page lists the user's keys (name,
+      the first characters of the key, created, last used, expiry) with **Create key** and
+      **Revoke**. Creating asks for a name, an expiry (30, 90 or 365 days, or never; default
+      90) and an optional **Read only** switch, then shows the full key once with a Copy button
+      and the MCP endpoint URL; it can't be shown again. Keys are random 256-bit tokens with a
+      `psk_` prefix, stored hashed like sessions. Each user manages only their own keys (at most
+      20 active), and only from a signed-in browser session, never with a key. A system admin can
+      revoke a user's keys from Team, as with sessions. Stored in a new `api_keys` table (`id`,
+      `user_id`, `name`, `prefix`, `token_hash`, `read_only`, `created_at`, `last_used_at`,
+      `expires_at`, `revoked_at`); endpoints `GET`/`POST /api/auth/me/api-keys` and
+      `DELETE /api/auth/me/api-keys/:id` (revokes, keeping the row for the audit trail).
+      *Migration `009_api_keys.sql`, `apiKeyService.ts`, the three endpoints and the admin's
+      `DELETE /api/users/:id/api-keys`; the Profile's `ApiKeysSection.tsx` and Team's revoke.*
+- [x] Key authentication: `Authorization: Bearer psk_...` is accepted only on the MCP endpoint,
+      not on the REST API, and never sets a session cookie. A revoked, expired or unknown key, or
+      one whose user is deactivated, gets 401. Permissions are read from the database on every
+      call (§7.4), so role and membership changes apply at once. Calls are rate-limited per key,
+      and `last_used_at` is updated at most once a minute.
+      *`authenticateApiKey` and `API_KEY_RATE_LIMIT` (`middleware/apiKeyAuth.ts`) guard
+      `POST /mcp`, which ignores the session cookie (a browser session alone gets 401, with
+      `WWW-Authenticate: Bearer`); every tool call runs inside `runWithApiKey`
+      (`services/requestContext.ts`), so audit rows record the key as `audit_log.api_key_id`.*
+- [x] MCP endpoint: `POST /mcp` on the same server and port, using MCP's Streamable HTTP
+      transport (stateless, JSON responses; no SSE stream needed), so it works behind the same
+      Docker image and `PUBLIC_URL`. It exposes tools only, each with a JSON Schema built from
+      the shared Zod schemas and a one-line description, and each a thin wrapper over the same
+      service code the REST routes use, so validation, undo batches, auto-shift, notifications
+      and emails behave exactly as in the app
+      *Hand-rolled JSON-RPC 2.0 in `backend/src/mcp/` (`server.ts` the route, `protocol.ts`
+      `initialize`/`ping`/`tools/list`/`tools/call` and batches, `registry.ts` the tool registry,
+      `tools.ts` the list of tools). Protocol versions 2025-11-25, 2025-06-18, 2025-03-26 and
+      2024-11-05; notifications get 202, `GET` and `DELETE /mcp` 405. A refusal (the app's
+      `HttpError`) is an `isError` result with the app's message; anything unexpected is logged
+      and reported as "Something went wrong".*
+- [x] Same permissions as the user: every tool runs as the key's user and sees and changes only
+      what that user can in the app (§4.1 Access rules: viewer, editor, project admin,
+      subscriber, their own personal board, the shared backlog). A read-only key gets only the
+      read tools. Nothing a key reaches is wider than its user's access, and a refused action
+      returns the same message the app would show
+      *Every tool calls the app's own service as the key's user (`tests/mcpTools.test.ts`,
+      `tests/mcpWrite.test.ts`); a read-only key neither lists nor runs any write tool.*
+- [x] No admin-level actions, even for admins: the MCP server has no tools for managing users,
+      invitations, password resets, workspace settings or SSO, for managing a project's members,
+      or for managing API keys, whatever the user's system or project role. It deletes nothing:
+      no permanent delete of tasks, sub-tasks, phases or projects, no Eliminate, and no undo
+      (which can delete what an action created). Tasks and projects are **archived** instead and
+      can be restored, with the app's rules (top-level tasks for editors; projects for project
+      admins). Removing a link between things (a tag from a task, a dependency, a subscriber
+      override, an owner) is an edit and is allowed
+      *`tests/mcpTools.test.ts` checks a system admin's `tools/list` against a denylist of names
+      and patterns; `archive_task`, `restore_task`, `archive_project` and `restore_project` use the
+      Archived page's services.*
+- [x] Read tools: the signed-in user (`whoami`), projects (list with filters, and detail),
+      phases with dates, progress, blocked state and dependencies, tasks (by project, phase,
+      owner, tag or due status, with sub-tasks, tags, owner, dates and status), a single task,
+      My board, the shared backlog, Pinned, the schedule calendar's items for a date range,
+      search (the same as the Search HUD, with its scopes and filters), tags, project members and
+      subscribers, notifications and the Archived page's lists. Lists are paged, and results use
+      ids and names so a client can follow up
+      *`backend/src/mcp/readTools.ts`: `whoami`, `list_projects`, `get_project`, `list_phases`,
+      `list_tasks`, `get_task`, `get_my_board`, `get_backlog`, `list_pinned_tasks`,
+      `list_schedule` (projects and phases overlapping the range, and task reminders in it),
+      `search` (the Search HUD's own `GET /api/search` service), `list_tags`,
+      `list_project_members`, `list_project_subscribers`, `list_task_subscribers`,
+      `list_notifications` and `list_archived`. Project detail and member listing moved from the
+      routes into `getProjectDetail` and `listProjectMembers` (`projectService.ts`), which both
+      use.*
+- [x] Activity logs: read tools for a task's and a project's activity log (Phase 6.15), backed by
+      the same `GET /api/tasks/:id/activity` and `GET /api/projects/:id/activity` services. They
+      return the same entries the app shows (actor, kind, the changed fields' old and new
+      values, the batch, undone state and source), newest first and paged, with the project
+      log's **Include tasks** option and an optional since/until date range. Access matches
+      reading the task or project; a read-only key can use them. Entries for archived tasks and
+      projects stay readable, as their logs do in the app
+      *`get_task_activity` and `get_project_activity`, each entry with its sentence as `text`.
+      The since/until range is in the services, so the REST logs take `?since=&until=` too (a
+      `YYYY-MM-DD` date is a whole UTC day, or an ISO timestamp).*
+- [x] Write tools: create and update projects; create, rename, reorder and move phases and add
+      or remove phase dependencies; create and update tasks and sub-tasks (title, description,
+      status, dates, owner, phase, order, reminder, pin), nest and promote them (Phase 6.14),
+      set tags, link and unlink tasks, add and remove project dependencies, subscribers and task
+      subscriber overrides; archive and restore tasks and projects; mark notifications read.
+      Moves that can auto-shift other projects or phases come as a preview tool and an apply
+      tool, and the apply is refused while the preview's conflicts remain, as in the app
+      *`backend/src/mcp/writeTools.ts` (projects, phases, notifications) and `taskWriteTools.ts`:
+      `create_project`, `update_project`, `archive_project`, `restore_project`,
+      `preview_project_move`/`apply_project_move`, `add_project_dependency`,
+      `remove_project_dependency`, `set_project_subscriber`, `remove_project_subscriber`,
+      `create_phase`, `update_phase`, `reorder_phases`, `preview_phase_move`/`apply_phase_move`,
+      `add_phase_dependency`, `remove_phase_dependency`, `create_task`, `update_task`,
+      `update_tasks` (one change to several tasks), `nest_task`, `promote_task`, `set_task_tags`,
+      `link_tasks`, `unlink_tasks`, `set_task_subscriber`, `remove_task_subscriber`,
+      `archive_task`, `restore_task` and `mark_notifications_read`, each over the REST route's
+      service. Project move previews find the shifted reminders by running the apply and rolling
+      it back (`dryRun`); phase move previews use the app's own dry run.*
+- [x] Project and phase dates only for owners and admins: through MCP, only the project's owner,
+      a project admin or a system admin can change a project's or a phase's start or end date.
+      This covers every tool that would change one, directly or through auto-shift: updating
+      dates, moving a project or phase, creating a phase (which sets its dates) and adding a
+      phase or project dependency that would shift dates. An editor can still call the preview
+      tools and sees the same summary, but the apply is refused with a message naming who can
+      make the change. Everything else an editor can do stays available, and in the app editors
+      keep date edits as before (§4.1); this is a limit on MCP only. Task reminders are not
+      project or phase dates: a user can set, change and clear the reminder on tasks they own
+      (including on My board) without this rule or the approval below, and reminders moved by a
+      permitted date change shift as in the app
+      *`mcp/dateRules.ts`, enforced in `mcp/guard.ts`: every write runs in one transaction and the
+      audit rows it wrote show any project or phase date it changed; unless the user is the
+      project's owner, a project admin or a system admin, it rolls back with a 403 naming the
+      owner. Previews report `canApply` and who can apply. The explicit `actualEndDate` counts too.*
+- [x] Other users' tasks need a separate approval: a write tool call that would change any task
+      or sub-task owned by another user (any field, its tags, links, nesting, subscriber
+      overrides, archiving or restoring it, or reassigning its owner) is never applied on the
+      first call. It changes nothing and returns a summary instead: the affected tasks grouped by
+      owner (a count plus the first few titles per owner, so a bulk change reads as one summary,
+      not one approval per task), what would change, and a `confirmation` token. The agent must
+      show the summary to the user and wait for their reply; only a second call carrying the token
+      applies the change. Every write tool's description says this, and that an approval given up
+      front ("change Sam's tasks, no need to ask") does not count: the user approves the summary
+      as a second step, never in the same prompt that asked for the change. The token is
+      single-use, belongs to the key, expires after 10 minutes, and is tied to the exact change
+      and set of tasks; if the call or the tasks' owners differ when it's used, it's refused and
+      a fresh summary returned. Tasks the key's user owns and unowned tasks need no approval.
+      Moves that only shift another user's task as a side effect (auto-shifting a phase or
+      project) are not covered; the preview tool lists those tasks and their owners so the agent
+      can mention them. This guards against accidents, not abuse: the server can't see the user's
+      replies, so the user's access (above) stays the real limit
+      *`mcp/approval.ts` and `mcp/guard.ts`: the call runs for real inside a transaction; the tasks
+      it names plus every task row its audit rows changed (not new tasks, not neighbours only
+      renumbered) that another user owns need a token, else it rolls back and returns the summary.
+      Tokens live hashed in `mcp_confirmations` (migration `010_mcp_confirmations.sql`), bound to
+      the key and a hash of the tool, its arguments and the affected tasks with their owners, and
+      are used up in the same transaction as the change. The server's `initialize` instructions
+      and every write tool's description state the rule.*
+- [x] Attributed and auditable: every change is recorded in the audit log as the key's user, with
+      the key stored on the rows (a new nullable `audit_log.api_key_id`), and shows in the
+      activity logs (Phase 6.15): in the app's task and project logs every such entry carries
+      an MCP badge whose tooltip (on hover or keyboard focus) names the key ("Made through MCP
+      with the key “Claude desktop”"), and plain-text sentences (the log's collapsed header,
+      the MCP activity tools) end "via *key name*" (e.g. "Sam moved it to Review via
+      “Claude desktop”"). A revoked key's
+      entries keep its name. MCP changes can be undone from the app with the usual Undo where the
+      app offers it. Notifications and emails raised by MCP changes are the same as for the app
+      *Every tool call runs inside `runWithApiKey`, so `audit_log.api_key_id` names the key and the
+      activity entries carry `viaKey` (`McpBadge` in `ActivitySection.tsx`; the sentence drops its
+      via text with `omitVia`); the write tools use the app's services, so their batches
+      undo from the app and they notify as the app does (`tests/mcpWrite.test.ts`).*
+- [x] Setup help: under the API keys list, a short how-to with the endpoint URL and a copyable
+      MCP client config snippet (URL plus `Authorization` header); the README and Phase 7's
+      API docs describe the tools
+      *`ApiKeysSection.tsx`'s how-to; the README's "MCP server" section lists every tool and the
+      rules, for Phase 7's API docs to build on.*
+- [x] Tests: creating, listing and revoking keys, the key shown only once and stored hashed,
+      the 20-key limit, keys managed only from a session; 401 for revoked, expired, unknown and
+      deactivated-user keys and for a key used on the REST API; read-only keys refused every
+      write tool; each tool limited to the user's access (viewer refused writes, a non-member
+      sees nothing of a project, another user's board is invisible); no user, invitation,
+      member, key, delete or undo tool exists, even for a system admin; archive and restore
+      through MCP; move apply refused while conflicts remain; audit entries record the key and
+      the activity logs show "via *key name*", also after the key is revoked; the activity tools
+      return the app's entries (undone state, paging, Include tasks, date range) and refuse a
+      task or project the user can't read; a write to another user's task or sub-task returns
+      a summary grouped by owner and changes nothing; the token applies it once, and is refused
+      when reused, expired, from another key, or used for a different change or after an owner
+      changed; own and unowned tasks need no approval; an editor's project or phase date change,
+      move, phase creation or date-shifting dependency refused (previews allowed) and the owner's,
+      project admin's and system admin's accepted, while the same editor sets and clears
+      reminders on their own tasks; move previews list other users' shifted tasks; the Profile
+      section creates, copies and revokes keys
+      *`tests/apiKeys.test.ts`, `mcp.test.ts`, `mcpTools.test.ts`, `mcpWrite.test.ts`,
+      `mcpWriteApproval.test.ts` and `ApiKeysSection.test.tsx`.*
+
+**Decisions (2026-11-12).** Taken on the user's behalf, to correct if wrong: keys belong to one
+user and carry their permissions, with an optional read-only switch rather than finer scopes;
+"admin-level" covers everything only a system admin or project admin can do to people
+(users, invitations, members, settings, keys) plus every permanent delete, Eliminate and undo,
+while other project-admin actions (project dependencies, subscribers, restoring a project) stay
+available because they are part of working with projects; the server is built into the backend
+over Streamable HTTP rather than shipped as a separate local stdio process; keys default to a
+90-day expiry. This plan has no §14 Decisions section, so the entry is recorded here.
+*(2026-11-13: changes to another user's tasks need the user's approval as a separate second step:
+the first call returns a summary grouped by owner and a confirmation token, and only a second call
+with the token applies it. Enforced by the token and the tool descriptions rather than MCP
+elicitation, which the stateless transport doesn't support.)*
+*(2026-11-13: through MCP, project and phase start and end dates can only be changed by the
+project owner, a project admin or a system admin; editors keep date edits in the app. Users can
+change reminders on their own tasks.)*
+*(2026-11-13: moved after the activity logs, now Phase 6.15, so MCP can read them and its changes
+appear in them as "via *key name*".)*
+
+**Deliverable**: A user can create a personal API key on their Profile page and connect an MCP
+client to Powerscape, which can then read everything they can see, including task and project
+activity logs, and make the same changes they could in the app, archiving instead of deleting,
+with no admin actions, project and phase dates changed only by owners and admins, and other
+users' tasks changed only after the user approves a summary of the change.
+
+---
+
+### Phase 6.17: Task comments and mentions (between Phases 6.16 and 7)
+
+Tasks have a description and an activity log, but no way to talk about the work. This phase adds
+comments to tasks and sub-tasks, lets a comment @mention people so they are told through the bell
+and by email, and marks cards whose comments you haven't read with a small red dot.
+
+- [x] Comments section: a **Comments** section in the task sheet (`TaskSheet.tsx`), directly above
+      the **Activity** section (Phase 6.15), open by default. Its header shows the count
+      ("Comments · 4"); comments are listed oldest first, each with the author's avatar and name,
+      the text, and a relative time with the exact time on hover. A composer at the bottom of the
+      list posts with the Post button or Cmd/Ctrl+Enter; Escape clears it. Sub-tasks get the same
+      section in their own sheet; their comments stay on the sub-task and don't show in the parent
+- [x] Comment text: plain text up to 5,000 characters, keeping line breaks, with URLs turned into
+      links; no Markdown or attachments. Long threads show the latest 30 with **Show older**
+- [x] Mentions: typing `@` in the composer opens a picker of the people who can see the task
+      (project members and the task's effective subscribers; for a backlog task, every active
+      user), filtered as you type and chosen with the arrow keys and Enter or a click. A mention
+      reads as a chip with the person's name, stored as their user id so a later rename shows the
+      new name; a deleted user's mention reads "Former member". People who can't see the task
+      aren't offered, and a My board task, which only its owner sees, offers nobody
+- [x] Edit and delete: authors can edit their own comments (shown "(edited)" with the edit time on
+      hover) and delete them after a confirm; a project admin or system admin can delete anyone's.
+      A deleted comment leaves "Comment deleted" in its place and keeps no text. Comments aren't
+      undoable and aren't entries in the activity log; the Comments section is their record
+- [x] Who can comment: anyone who can see the task, viewers and subscribers included, since a
+      comment doesn't change the task. Archived tasks keep their comments, read only, with no
+      composer; restoring the task brings the composer back
+- [x] Mention notifications: a new `comment_mention` notification ("Sam mentioned you on
+      “Build”", the comment's first line as its detail) to each person mentioned, never to the
+      author, raised when the comment is posted. Editing a comment notifies only people newly
+      mentioned by the edit; deleting it removes nothing already sent. Clicking it in the bell (or
+      the email's link) opens the task sheet scrolled to the comment, briefly highlighted. Settings
+      > Notifications gets a **Mentioned in a comment** row under "Tasks" with In-app and Email
+      switches (Phase 6.13), both on by default and following the Profile master email switch
+- [x] Unread comments: a comment is unread for you when someone else wrote it after you last
+      opened that task's sheet. Opening the sheet marks all its comments read for you (a per-user,
+      per-task read marker), and a mention notification is marked read with it. Comments written
+      before you could see the task (before you joined the project or were subscribed) count as
+      read, so joining a project doesn't light up every card
+- [x] Red dot on cards: a card with unread comments shows a small red dot (about 6 px) just before
+      its title, and a sub-task row with unread comments shows one before its own title; a
+      sub-task's unread comments don't put a dot on its parent. It appears wherever task cards and
+      sub-task rows are shown: a project's focus view, the backlog, My board and the pinned dock.
+      The dot has an "Unread comments" label for screen readers and as a tooltip, so it never
+      relies on colour alone
+- [x] Red accent colours: the dot carries a thin ring in the card's surface colour so it stands
+      off any background. When the colour around it is red — the user's accent colour on My
+      board (Phase 6.9) or the project's colour elsewhere, when its hue is within about 25° of red
+      (the palette's red `#ef4444`, rose `#f43f5e` and pink `#ec4899`) — the dot swaps to the
+      theme's ink (white in the dark theme, near-black in the light one) with a red ring instead,
+      so it is never lost against a red header band, glow or focus ring
+- [x] Comment from the card: a **Comment…** entry in the task card's "..." menu (`TaskRow.tsx`)
+      opens the task sheet with the composer focused; the sheet always has the composer, so the
+      context-menu rule holds
+- [x] Endpoints: `GET /api/tasks/:id/comments` (paged, `?before=`), `POST /api/tasks/:id/comments`
+      (`body`, mentions parsed server-side from the stored tokens), `PATCH` and `DELETE
+      /api/comments/:id`, and `POST /api/tasks/:id/comments/read`; access checks match reading the
+      task. Task DTOs gain `commentCount` and `hasUnreadComments` for the current user. Stored in
+      new `task_comments` (author, body, edited and deleted times), `comment_mentions` and
+      `task_comment_reads` tables in one new migration
+- [x] MCP: `list_task_comments` and `add_task_comment` tools (mentions by `userId`, limited to
+      people who can see the task), so a key can read and post comments as its user; comments
+      posted through MCP carry the "via *key name*" badge. No edit or delete tools, matching the
+      no-deletes rule of Phase 6.16
+- [x] Tests: posting, listing, paging and the oldest-first order; length limit and URL linking;
+      the mention picker offers exactly the people who can see the task (members, subscribers,
+      everyone for the backlog, nobody on My board); a mention notifies only the mentioned, never
+      the author, honours the In-app and Email switches and the master switch, and an edit
+      notifies only new mentions; edit and delete permissions for the author and admins, and the
+      deleted placeholder; archived tasks are read only; read markers, unread state per user,
+      older comments counting as read for new members, and opening the sheet clearing it; the dot
+      renders in every card view and on sub-task rows, not on parents, with its label; the
+      red-accent swap for red, rose and pink accents and project colours in both themes; the
+      **Comment…** menu entry focuses the composer; the MCP tools and their access checks
+
+**Decisions (2026-11-13).** Asked for by the user: comments with @mentions on tasks, notified in
+the bell and by email, listed just above the activity log, and a red unread dot before a card's
+title that stays visible with a red accent colour. Assumed on the user's behalf, to correct if
+wrong: only mentions notify (the owner and subscribers aren't told of every comment); viewers and
+subscribers can comment; comments are plain text with mention chips and links, no Markdown;
+sub-tasks have their own comments and dots, not rolled up to the parent; opening the sheet marks
+its comments read; comments from before you could see a task count as read; a red accent turns
+the dot to the theme's ink with a red ring; deleted comments leave a placeholder; comments aren't
+in the activity log and can't be undone; MCP can list and add comments but not edit or delete
+them. This plan has no §14 Decisions section, so the entry is recorded here.
+
+**Implementation notes (2026-11-13).**
+- *Storage*: migration `011_task_comments.sql`. Mentions are stored in the body as `@[user:<id>]`
+  tokens; the helpers that parse and render them are in `packages/shared/src/comments.ts`. The
+  migration also adds `created_at` to `project_members` and `subscribers`; existing rows get the
+  migration time as their join date.
+- *Seen-since*: you can see a task from the earliest of your membership, your project
+  subscription or (for a system admin) your account's creation. A backlog task counts from your
+  account's creation. Comments posted before then count as read.
+- *Deleting a task* deletes its comments, so undoing the delete doesn't bring them back.
+- *Mentions in the composer*: the composer shows "@Name" and converts picked names to tokens on
+  post. The picker opens on an `@` at the start of the text or after a space, so email addresses
+  don't trigger it.
+- *Escape in the composer*: with text, Escape clears the composer; when it is empty, Escape
+  closes the sheet.
+- *Red dot*: a colour counts as red when its hue is within 25° of 350°. This catches red, rose
+  and pink but not orange. The pinned dock always uses the ink tone because of its red glow.
+- *Comment… in the menu*: the entry appears only where the "..." menu does, which needs edit
+  rights; viewers comment from the sheet.
+- *MCP*: the `get_task` and `list_tasks` results don't include the comment fields.
+
+**Deliverable**: People can discuss a task in comments just above its activity log, @mention
+anyone who can see it so they are told in the bell and by email, and spot cards with comments
+they haven't read by a red dot before the title that stays visible even with a red accent.
+
+### Phase 6.18: Sub-task comments on the parent and task references (short, between Phases 6.17 and 7)
+
+Phase 6.17 kept a sub-task's comments and unread dot to the sub-task itself, so a conversation
+on a sub-task was easy to miss, especially with the card's sub-task list folded. This phase rolls
+sub-task comments up to the parent's sheet and dot, and lets a comment point at another task with
+a `!!` reference, the way `@` points at a person. It replaces 6.17's "comments stay on the
+sub-task and don't show in the parent" and "a sub-task's unread comments don't put a dot on its
+parent".
+
+- [x] Parent dot: a task card's dot before its title also shows when any of its sub-tasks has
+      unread comments, not only when the task itself does, so it shows with the sub-task list
+      folded. Sub-task rows keep their own dots. It applies wherever the dot does (a project's
+      focus view, the backlog, My board and the pinned dock); the tooltip and screen-reader label
+      stay "Unread comments". Archived sub-tasks don't count
+- [x] One timeline in the parent's sheet: the parent's **Comments** section lists its own
+      comments and those of all its sub-tasks (archived sub-tasks excluded) in one oldest-first
+      list, paged together with **Show older**. A sub-task's comment carries a small chip with
+      the sub-task's current title just after the author's name; clicking it opens that
+      sub-task's sheet. The header count ("Comments · 6") counts the whole timeline. Edit and
+      delete follow the same rules as on the sub-task. The composer always posts to the parent.
+      A sub-task's own sheet still lists only its own comments, never its parent's or siblings'
+- [x] Moving between parents: the timeline follows the current structure, so a sub-task nested
+      under a task (including by dragging, Phase 6.14) brings its comments into that task's timeline, and a sub-task
+      promoted to a task takes its comments with it
+- [x] Marking read: opening a parent's sheet marks the parent's comments and all its sub-tasks'
+      comments read for you, clearing the parent's dot and every sub-task row's dot on that card,
+      and marks read the mention notifications for those comments. Opening a sub-task's sheet
+      still marks only that sub-task's comments read
+- [x] Mention notifications on sub-task comments still open the sub-task's own sheet scrolled to
+      the comment, as in Phase 6.17
+- [x] Task references: typing `!!` in the composer (at the start of the text or after white space
+      or an opening bracket) opens a picker of the tasks and sub-tasks in the same project, not
+      archived, excluding the task being commented on; the shared backlog counts as one project
+      and a My board task offers only that board's tasks. It filters by title as you type, shows
+      a sub-task's parent title beside it, and is chosen with the arrow keys and Enter or a
+      click, like the mention picker. The composer shows "!!Title"; the stored text holds a
+      `!![task:<id>]` token, so a later rename shows the new title. The server rejects a token
+      for a task outside the commented task's project
+- [x] Reference chips: a reference reads as a chip with the task's current title that opens its
+      sheet. An archived task's chip shows its title struck through and still opens it; a
+      deleted task, or one moved to a project the reader can't see, reads "Unavailable task" and
+      isn't a link. A reference only links: it sends no notification and adds nothing to the
+      referenced task's comments or activity. In mention emails and notification details a
+      reference reads as "!!Title"
+- [x] Endpoints: `GET /api/tasks/:id/comments` on a task with sub-tasks returns the merged
+      timeline, each comment carrying its `taskId`, plus the titles of its sub-tasks and of the
+      tasks referenced on the page; `POST /api/tasks/:id/comments/read` on a parent marks its
+      sub-tasks read too. A task DTO's `hasUnreadComments` becomes "this task or any of its
+      sub-tasks"; `commentCount` stays the task's own. A `GET /api/tasks/:id/reference-candidates`
+      (or a field on the existing mention-candidates response) feeds the `!!` picker
+- [x] MCP: `list_task_comments` on a parent returns the merged timeline with each comment's
+      `taskId`; `add_task_comment` accepts `!![task:<id>]` tokens in the body, limited to tasks in
+      the same project
+- [x] Tests: a sub-task's unread comment lights the parent's dot in every card view, including
+      with the sub-task list folded, and an archived sub-task's doesn't; the parent's timeline
+      merges and orders its own and its sub-tasks' comments, pages them together, chips the
+      sub-task ones and opens the sub-task from the chip; a sub-task's sheet shows only its own;
+      nesting and promoting move comments between timelines; opening the parent clears its and
+      its sub-tasks' unread state and their mention notifications, while opening a sub-task
+      clears only its own; the `!!` picker offers exactly the project's non-archived tasks (one
+      backlog, one My board) without the current task; references store as tokens, render live
+      titles, strike through archived tasks and show "Unavailable task" for deleted or hidden
+      ones; references outside the project are rejected; references notify nobody; the MCP
+      tools return `taskId` and accept reference tokens
+
+**Decisions (2026-11-13).** Asked for by the user: a sub-task's unread comments put a dot on its
+parent; the parent's sheet shows its sub-tasks' comments in one interleaved timeline with a chip
+naming the sub-task, and the composer still posts to the parent; opening the parent marks its
+sub-tasks' comments read too; `!!` references any task or sub-task in the same project and is
+only a link, with no notification and no copy on the referenced task. Assumed on the user's
+behalf, to correct if wrong: archived sub-tasks are left out of the parent's dot and timeline;
+the sub-task's own sheet doesn't show its parent's comments; the header count covers the whole
+timeline while the DTO's `commentCount` stays per task; mention notifications on sub-task
+comments still open the sub-task; the `!!` picker leaves out archived tasks and the current task;
+references to deleted or no-longer-visible tasks read "Unavailable task". This plan has no §14
+Decisions section, so the entry is recorded here.
+
+**Implementation notes (2026-11-13).** Built by two parallel agents on a contract landed first in
+`packages/shared/src/comments.ts`: references store as `!![task:<id>]` tokens (`referenceToken`,
+`REFERENCE_TOKEN_PATTERN`, `parseReferenceIds`), `commentSegments` gained a `reference` segment and
+`commentLength` counts a reference as one character, `commentPlainText(body, nameOf, titleOf?)`
+renders "!!Title" / "!!Unavailable task" for emails, notification excerpts and MCP, and the DTOs
+carry `references`, `threadTasks`, `threadCommentCount` and read `summaries`.
+- *Server* (`commentService.ts`, `commentSummary.ts`): a "thread" is the task plus its non-archived
+  sub-tasks (read from the live structure, so nesting and promoting move comments between timelines
+  with no data change); pages, counts and read markers run over it, and a sub-task's own page stays
+  its own. `loadCommentSummaries` rolls a non-archived child's unread into its parent (one query,
+  `parent_id = ANY(ids)` as well as `task_id = ANY(ids)`, so the Pinned list — which never asks for
+  children — still dots). A write refuses `!!` tokens outside the commented task's project (archived
+  targets and self-references pass; only the picker leaves them out), and reads resolve each token
+  per reader through `projectRoleFor`, once per project. `referenceCandidates` is one same-project
+  rule: the backlog and each personal board are single projects, so their scopes follow for free.
+  Sub-tasks have no API to archive, so the dot/timeline tests archive one by `UPDATE`.
+- *Client*: the dot work needed no card changes — the parent's dot reads the server's rolled-up
+  `hasUnreadComments`. `lib/references.ts` mirrors `lib/mentions.ts`; the picker fires on `!!` at
+  the start or after white space or an opening bracket (never on one `!`), a `!` inside the query
+  ends it, and picking inserts "!!Title " with `toStoredRefs` swapping titles for tokens
+  longest-first by literal scan. Editing an unavailable reference keeps its raw token through the
+  round-trip (its title can't be re-chosen). Writes land in the *sheet's* page cache (`pageTaskId`)
+  with `threadCommentCount`, so edits of a rolled-up comment from the parent's page update the right
+  pages; the read `summaries` patch every card dot to the server's recomputed value. Chips:
+  source chips `data-comment-source`, reference chips `data-reference`, sky tint, struck when
+  archived, and plain "!!Unavailable task" when not available; when a chip's task is not in the
+  loaded lists it renders as plain text (a title the app doesn't have would be stale).
+- *Tests*: shared 129 (`comments.test.ts`), backend 492 (`comments.test.ts` now 32 tests, the two
+  6.17 assertions 6.18 replaces flipped), frontend 421 (`references.test.ts` new, seven cases added
+  to `TaskComments.test.tsx`). No browser check was done; the `!!` picker and chips in a real
+  browser join Phase 7's E2E suite.
+
+**Deliverable**: A parent task's card and sheet surface the whole conversation on it and its
+sub-tasks, so a sub-task comment is never missed behind a folded list, and comments can link to
+other tasks in the project with `!!` the way they mention people with `@`.
+
+---
+
+### Phase 6.19: Working weekends (short, between Phases 6.18 and 7)
+
+Events such as a party fall on a Saturday, but the calendar treated weekends as days off: a phase
+on a Saturday after a Friday phase counted as breaking their link, and moves skipped weekends. A
+workspace setting now decides whether weekends are working days. With it on, nothing about
+scheduling skips weekends; with it off, phases and projects keep to weekdays.
+
+- [x] Setting: Settings > **General** has a **Working weekends** switch for the whole workspace,
+      off by default. Everyone sees it; only system admins change it (`GET`/`PATCH
+      /api/workspace/settings`, one `workspace_settings` row)
+- [x] On: every day is a working day (`workspaceCalendar(true)`): durations, phase and project
+      moves, auto-shift, the Schedule dialog's Compact and Expand, reminders carried along and
+      default phase dates count every day, and any day can be a start or an end
+- [x] Off: Monday to Friday, as before. A phase or project can't start or end on a weekend: the
+      Schedule calendar greys weekend days out and can't pin them (arrow keys step over them),
+      dragging a project on the roadmap snaps it to weekdays in the direction of the drag
+      keeping its length in working days, a new project's default dates are on weekdays, and the
+      API refuses a new or changed weekend start or end ("can't start or end on a weekend").
+      Dates already on a weekend stay until they are changed
+- [x] Finish → start links are met by any start after the predecessor's last day, weekends
+      included (§2.3), so linking phases that are already in order never moves them
+- [x] Tests: the calendar helpers (`toWorkingRange`, `moveRange`, reminders), the setting's
+      access and default, weekend dates refused without it and allowed with it, and shifts that
+      count every day with it (`workspaceSettings.test.ts`)
+
+**Deliverable**: A workspace can schedule weekend work and events, or keep every phase and
+project on weekdays, with one switch.
+
+---
+
+### Phase 6.20: Live updates for every viewer (short, between Phases 6.19 and 7)
+
+A change visible to several people — in the app, or made through MCP by a personal API key — only
+reached other viewers on refresh or window focus. Views now update themselves: every committed
+change announces *what kind* of data it touched on a Postgres channel, the SSE stream carries
+that to every open connection, and each viewer refetches just the queries that kind can move.
+The announcement never carries data, and the actor's own connections are skipped: their tab has
+already refetched what it wrote (other tabs of the same account share that skip; the next focus
+or reconnect catches them up).
+
+- [x] Announce: `announceChange(db, kind, actorUserId)` (`services/changeStream.ts`) notifies on a
+       second channel (`powerscape_changes`, payload `[kind, actor]`) from inside the writing
+       transaction, so Postgres delivers it only if that transaction commits — a rollback or a
+       schedule dry-run announces nothing
+- [x] Coverage: `writeAudit` announces every audited change, which is every REST and MCP entity
+       write (tasks, phases, projects, dependencies, subscribers, members, task tags, attachments,
+       undos and approved MCP writes alike); comments, tag CRUD, team changes (a user's role or
+       status, invitations) and the workspace settings — un-audited paths — announce at their own
+       service or route
+- [x] Stream: the existing `/api/notifications/stream` connection now also carries `event: changed`
+       with `{kinds: [...]}`; the hub merges announcements for 100ms, so one undo batch of dozens
+       of audit rows is one event, and every replica listening to the channel serves the
+       connections it holds (Phase 6.5's multi-instance rule unchanged)
+- [x] Client: `applyChangeKinds` (`queries/useLiveSync.ts`) maps each kind to the query families
+       the local mutations' `onSettled` handlers invalidate — boards, backlog, My board, Pinned,
+       the roadmap, search and the team overview for any entity change, plus comments, tags,
+       member/subscriber pickers, the user lists, and the activity feeds with every event. An
+       unrecognised kind (a newer server) and a reconnect both refetch everything live (`catchUpLive`)
+- [x] Long member names and emails no longer break Settings > People: each row's name and email
+       truncate with a hover title and the action cluster stays on one line (invitations and the
+       account card's email too)
+- [x] Tests: hub delivery rules with fake connections (`notificationHub.test.ts`); a real-Postgres
+       stream test that a committed change reaches every viewer but the actor
+       (`notifications.test.ts`); the kind → queries mapping, merging and fallback (`useLiveSync.test.ts`)
+
+**Deliverable**: Two people (or an MCP client and a person) working in the same workspace see each
+other's changes without refreshing, on one stream that costs nothing when nothing changed.
+
+---
+
+### Phase 6.21: The newest comment on the expanded card (short, between Phases 6.20 and 7)
+
+A thread of comments lived only in the task sheet, so a conversation could be running behind a
+card nobody had opened. On an expanded card in the phase view — in every card view, since they
+share the card — the newest active comment now shows directly under the markdown preview, and
+clicking it jumps to that very comment in the task's sheet.
+
+- [x] Data: each task DTO carries `latestComment` — the newest non-deleted comment of the task's
+       thread (its own plus, for a parent, its non-archived sub-tasks', matching the sheet's merged
+       thread and the unread dot) — as `{id, authorName, text, createdAt}`, where `text` is the
+       excerpt `commentExcerpt` cuts (its first few non-blank lines, mentions read `@Name` and
+       references `!!Title`). Null when the thread has no active comment; a deleted or archived
+       newest comment falls back to the one before
+- [x] Loading: `loadCommentSummaries` fetches it with the counts it already computes — one newest-
+       comment query per task list plus two small lookups only when the shown lines hold mentions
+       or references — so no per-card comment request is ever made. The sheet's page cache stays
+       the source of the full thread
+- [x] Card: a line directly under the description block when the card is expanded (the board-wide
+       *Expand tasks*, the card's own chevron, or the description's click) — same inset as the
+       description's own box and even breathing on every side, so it reads as part of the card: a
+       small bubble icon, the author, the text on up to three clamped lines (hover for the excerpt
+       whole) and the time. Clicking opens the task's sheet *at that comment* through the existing
+       `?comment=` deep link (`openTask` takes the comment id), which loads older pages until the
+       comment is in, scrolls to it and highlights it. On the card itself the highlight is a hover
+       state only — the sheet's amber ring and wash appear while the pointer is over the row, and
+       no standing selection marks it. Sub-task rows keep their one line as they are
+- [x] Freshness: comment posts, edits and deletes from this tab refetch the card lists (the sheet's
+       own pages stay patched in place), and the Phase 6.20 `comment` announcement does the same
+       for every other viewer, so the line keeps up with the conversation live
+- [x] Tests: the DTO line — newest of the merged thread, sub-task roll-up, fallback after delete
+       or archive, mentions and references read, landing on the canvas's task rows
+       (`comments.test.ts`); the card itself in all three views — hidden while collapsed, opens the
+       sheet, nothing without an active comment, not on sub-task rows (`TaskCardComment.test.tsx`)
+
+**Deliverable**: Expanding a card shows what the conversation about it last said, and one click
+goes straight to that comment in the sheet.

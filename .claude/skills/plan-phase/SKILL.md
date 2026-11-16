@@ -12,14 +12,25 @@ only: do not touch application code, and do not commit unless the user asks.
 
 - **Add criteria to an existing phase**: the user names a phase ("add X to phase 4") or the work
   clearly belongs to one. Only add to a phase that still has unticked items. If every item in the
-  named phase is ticked, the phase is finished: say so and offer an intermediate phase instead.
+  named phase is ticked, or the phase is listed under "Completed phases", the phase is finished:
+  say so and offer an intermediate phase instead. Never add criteria to
+  `docs/PROJECT_PLAN_ARCHIVE.md`.
 - **Create an intermediate phase**: the user asks for a phase "between" two phases, or the work
   doesn't fit any future phase. Use the next free decimal after the earlier phase (3.5, then 3.6
-  if 3.5 exists), and place it directly after that phase.
+  if 3.5 exists; numbers in the "Completed phases" list are taken), and place it directly after
+  that phase. When the earlier phase is a completed one, place the new phase after the "Completed
+  phases" list, before the next live phase.
 - If it is unclear which of the two applies, or which phase, pick the sensible default and say what
   you chose. Ask only if the choice would change the plan materially.
 
-Read §9 first (`grep -n "^### Phase" docs/PROJECT_PLAN.md`) so the new text matches what is there.
+Read §9 first (`grep -n "^### " docs/PROJECT_PLAN.md`, then only the §9 lines) so the new text
+matches what is there. §9 holds the phases still to build plus a "Completed phases" list of one
+line per finished phase; their full text is in `docs/PROJECT_PLAN_ARCHIVE.md`. Don't read the
+archive in full: open a single phase there (`grep -n "^### Phase" docs/PROJECT_PLAN_ARCHIVE.md`,
+then that line range) only when the new work builds on it or you need an example of the format.
+
+When every item of a live phase is ticked, move the phase's whole text to the end of the archive
+and add its line to the "Completed phases" list.
 
 ## 2. Write criteria the way §9 does
 
@@ -78,6 +89,7 @@ One or two sentences on why the phase exists and what it covers.
 
 - Re-read the edited section and confirm the Markdown structure is intact (headings, checklist
   markers, blank lines, Deliverable line).
-- `git diff --stat` should show only `docs/PROJECT_PLAN.md` (plus the README if asked).
+- `git diff --stat` should show only `docs/PROJECT_PLAN.md` (plus the archive when a finished
+  phase was moved, and the README if asked).
 - Reply briefly: which phase was changed or created, the criteria added, any default you chose that
   the user may want to change, and that the change is uncommitted. Offer to commit.

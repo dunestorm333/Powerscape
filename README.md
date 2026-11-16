@@ -7,7 +7,8 @@ organised into dated phases of tasks on a Kanban-style canvas.
 
 Powerscape is self-hosted: one stateless app container and one Postgres database.
 
-The design and the decisions behind it are in [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md).
+The design and the decisions behind it are in [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); the phases already built are recorded in
+[docs/PROJECT_PLAN_ARCHIVE.md](docs/PROJECT_PLAN_ARCHIVE.md).
 
 ## What it's great for
 
