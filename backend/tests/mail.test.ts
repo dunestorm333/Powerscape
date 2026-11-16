@@ -210,7 +210,7 @@ describe("mail configuration", () => {
       MAIL_FROM: "Powerscape <post@example.com>",
     });
     expect(config.mail).toEqual({
-      smtp: { host: "mail.example.com", port: 2525, user: "post", password: "secret", secure: true },
+      smtp: { host: "mail.example.com", port: 2525, user: "post", password: "secret", secure: true, auth: "password", oauth: null },
       from: "Powerscape <post@example.com>",
     });
   });
@@ -220,5 +220,83 @@ describe("mail configuration", () => {
     expect(loadConfig({ NODE_ENV: "test", SMTP_HOST: "h", MAIL_FROM: "a@b.co", SMTP_SECURE: "1" }).mail!.smtp.port).toBe(465);
     expect(() => loadConfig({ NODE_ENV: "test", SMTP_HOST: "h", MAIL_FROM: "a@b.co", SMTP_PORT: "99999" })).toThrow(/SMTP_PORT/);
     expect(() => loadConfig({ NODE_ENV: "test", SMTP_HOST: "h", MAIL_FROM: "not-an-address" })).toThrow(/MAIL_FROM/);
+  });
+});
+
+/** Phase 6.23: SMTP_AUTH picks the mail sign-in method; OAuth settings are validated at startup. */
+describe("mail sign-in method (SMTP_AUTH)", () => {
+  const OAUTH_ENV = {
+    NODE_ENV: "test",
+    SMTP_HOST: "smtp.office365.com",
+    MAIL_FROM: "Powerscape <post@example.com>",
+    SMTP_AUTH: "oauth2",
+    SMTP_USER: "post@example.com",
+    SMTP_OAUTH_CLIENT_ID: "client-id",
+    SMTP_OAUTH_CLIENT_SECRET: "client-secret",
+    SMTP_OAUTH_TOKEN_URL: "https://login.microsoftonline.com/tenant/oauth2/v2.0/token",
+    SMTP_OAUTH_SCOPE: "https://outlook.office365.com/.default",
+  };
+
+  it("defaults to password mode, and reads it explicitly", () => {
+    const base = { NODE_ENV: "test", SMTP_HOST: "h", MAIL_FROM: "a@b.co", SMTP_USER: "u", SMTP_PASSWORD: "pw" };
+    for (const env of [base, { ...base, SMTP_AUTH: "password" }, { ...base, SMTP_AUTH: " PASSWORD " }]) {
+      const smtp = loadConfig(env).mail!.smtp;
+      expect(smtp.auth).toBe("password");
+      expect(smtp.oauth).toBeNull();
+      expect(smtp.password).toBe("pw");
+    }
+  });
+
+  it("refuses an unknown method, naming SMTP_AUTH", () => {
+    expect(() => loadConfig({ NODE_ENV: "test", SMTP_HOST: "h", MAIL_FROM: "a@b.co", SMTP_AUTH: "xoauth" })).toThrow(/SMTP_AUTH/);
+  });
+
+  it("reads a full OAuth configuration without a refresh token (client credentials)", () => {
+    expect(loadConfig(OAUTH_ENV).mail).toEqual({
+      smtp: {
+        host: "smtp.office365.com",
+        port: 587,
+        user: "post@example.com",
+        password: null,
+        secure: false,
+        auth: "oauth2",
+        oauth: {
+          clientId: "client-id",
+          clientSecret: "client-secret",
+          tokenUrl: "https://login.microsoftonline.com/tenant/oauth2/v2.0/token",
+          scope: "https://outlook.office365.com/.default",
+          refreshToken: null,
+        },
+      },
+      from: "Powerscape <post@example.com>",
+    });
+  });
+
+  it("reads the refresh token when one is set (the refresh-token grant)", () => {
+    const smtp = loadConfig({ ...OAUTH_ENV, SMTP_OAUTH_REFRESH_TOKEN: "refresh-me" }).mail!.smtp;
+    expect(smtp.oauth!.refreshToken).toBe("refresh-me");
+  });
+
+  it("stops at startup for each missing OAuth variable, naming it", () => {
+    for (const name of ["SMTP_USER", "SMTP_OAUTH_CLIENT_ID", "SMTP_OAUTH_CLIENT_SECRET", "SMTP_OAUTH_TOKEN_URL", "SMTP_OAUTH_SCOPE"]) {
+      const env: NodeJS.ProcessEnv = { ...OAUTH_ENV };
+      delete env[name];
+      expect(() => loadConfig(env)).toThrow(new RegExp(name));
+    }
+  });
+
+  it("refuses a password beside OAuth, naming SMTP_PASSWORD", () => {
+    expect(() => loadConfig({ ...OAUTH_ENV, SMTP_PASSWORD: "pw" })).toThrow(/SMTP_PASSWORD/);
+  });
+
+  it("refuses OAuth settings without SMTP_AUTH=oauth2, naming the stray variable", () => {
+    expect(() =>
+      loadConfig({ NODE_ENV: "test", SMTP_HOST: "h", MAIL_FROM: "a@b.co", SMTP_OAUTH_CLIENT_ID: "client-id" }),
+    ).toThrow(/SMTP_OAUTH_CLIENT_ID.*SMTP_AUTH=oauth2/);
+  });
+
+  it("refuses a token URL that is not a full http(s) URL", () => {
+    expect(() => loadConfig({ ...OAUTH_ENV, SMTP_OAUTH_TOKEN_URL: "not a url" })).toThrow(/SMTP_OAUTH_TOKEN_URL/);
+    expect(() => loadConfig({ ...OAUTH_ENV, SMTP_OAUTH_TOKEN_URL: "ftp://tokens.example.com" })).toThrow(/SMTP_OAUTH_TOKEN_URL/);
   });
 });

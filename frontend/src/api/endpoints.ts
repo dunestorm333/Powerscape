@@ -20,6 +20,7 @@ import type {
   LinkCandidateDTO,
   ImageUploadDTO,
   LoginInput,
+  MailTestResultDTO,
   MemberAddInput,
   MeDTO,
   MemberDTO,
@@ -184,6 +185,9 @@ export const endpoints = {
   /** Admin: new token for a pending invitation (the old link dies), emailed again. */
   resendInvitation: (id: number) => api<InvitationCreatedDTO>(`/api/invitations/${id}/resend`, { method: "POST" }),
   revokeInvitation: (id: number) => api<void>(`/api/invitations/${id}`, { method: "DELETE" }),
+
+  // Mail setup check (Phase 6.23): admin-only, refused while mail is off.
+  sendTestEmail: () => api<MailTestResultDTO>("/api/mail/test", { method: "POST" }),
 
   // Projects
   projects: () => api<ProjectListDTO>("/api/projects"),

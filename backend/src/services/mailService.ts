@@ -1,6 +1,7 @@
 import { createTransport } from "nodemailer";
 import type { SystemRole } from "@powerscape/shared";
 import type { Config, MailSettings } from "../config.js";
+import { isAuthRejection, MailOAuthTokens } from "./mailOAuth.js";
 
 /** One finished message, addressed and ready for a transport. */
 export interface OutgoingMail {
@@ -66,6 +67,8 @@ export interface MailService {
   sendInvitation(mail: InvitationMail): Promise<SendOutcome>;
   sendPasswordReset(mail: PasswordResetMail): Promise<SendOutcome>;
   sendNotification(mail: NotificationMail): Promise<SendOutcome>;
+  /** The Settings "Send test email" check (Phase 6.23): a short message to the admin's own address. */
+  sendTest(mail: { to: string }): Promise<SendOutcome>;
 }
 
 const APP_NAME = "Powerscape";
@@ -147,19 +150,66 @@ ${mail.detail ? `<p>${escapeHtml(mail.detail)}</p>\n` : ""}${
   return { subject: mail.title, text, html };
 }
 
-/** The nodemailer relay the server uses in every real deployment. */
-function smtpTransport(settings: MailSettings): MailTransport {
-  const relay = createTransport({
-    host: settings.smtp.host,
-    port: settings.smtp.port,
-    secure: settings.smtp.secure,
-    ...(settings.smtp.user ? { auth: { user: settings.smtp.user, pass: settings.smtp.password ?? "" } } : {}),
-  });
+function testBodies(): { subject: string; text: string; html: string } {
+  const subject = `${APP_NAME} — test email`;
+  const text = `This is a test email from ${APP_NAME}. If it reached you, the workspace's mail setup works.`;
+  const html = `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:16px;line-height:1.5">
+<p>This is a test email from <strong>${APP_NAME}</strong>.</p>
+<p>If it reached you, the workspace's mail setup works.</p>
+</div>`;
+  return { subject, text, html };
+}
+
+/** One OAuth SMTP attempt with the sign-in to use; nodemailer opens a connection per message. */
+export type OAuthSmtpSend = (mail: OutgoingMail, auth: { user: string; accessToken: string }) => Promise<void>;
+
+/** The nodemailer relay for one XOAUTH2 attempt (Phase 6.23): the token was fetched beforehand. */
+function nodemailerOAuthSend(settings: MailSettings): OAuthSmtpSend {
+  return async (mail, auth) => {
+    const relay = createTransport({
+      host: settings.smtp.host,
+      port: settings.smtp.port,
+      secure: settings.smtp.secure,
+      auth: { type: "OAuth2", user: auth.user, accessToken: auth.accessToken },
+    });
+    await relay.sendMail({ from: settings.from, ...mail });
+  };
+}
+
+/**
+ * The nodemailer relay the server uses in every real deployment. Password mode is the Phase 6.10
+ * behaviour unchanged; OAuth mode (Phase 6.23) fetches an access token per send (cached by
+ * `MailOAuthTokens`) and, when the server rejects one, renews it at once and tries once more.
+ * `tokens` and `send` are test seams: a stub token source and a stub SMTP attempt.
+ */
+export function smtpTransport(settings: MailSettings, deps: { tokens?: MailOAuthTokens; send?: OAuthSmtpSend } = {}): MailTransport {
+  if (settings.smtp.auth !== "oauth2") {
+    const relay = createTransport({
+      host: settings.smtp.host,
+      port: settings.smtp.port,
+      secure: settings.smtp.secure,
+      ...(settings.smtp.user ? { auth: { user: settings.smtp.user, pass: settings.smtp.password ?? "" } } : {}),
+    });
+    return {
+      send: (mail) =>
+        relay
+          .sendMail({ from: settings.from, ...mail })
+          .then(() => undefined),
+    };
+  }
+  const tokens = deps.tokens ?? new MailOAuthTokens(settings.smtp.oauth!);
+  const send = deps.send ?? nodemailerOAuthSend(settings);
+  const user = settings.smtp.user!;
   return {
-    send: (mail) =>
-      relay
-        .sendMail({ from: settings.from, ...mail })
-        .then(() => undefined),
+    send: async (mail) => {
+      const token = await tokens.accessToken();
+      try {
+        await send(mail, { user, accessToken: token });
+      } catch (err) {
+        if (!isAuthRejection(err)) throw err;
+        await send(mail, { user, accessToken: await tokens.accessToken(true) });
+      }
+    },
   };
 }
 
@@ -182,6 +232,7 @@ function mailServiceFrom(enabled: boolean, transport: MailTransport | null): Mai
     sendInvitation: (mail) => send(invitationBodies(mail), mail.to),
     sendPasswordReset: (mail) => send(resetBodies(mail), mail.to),
     sendNotification: (mail) => send(notificationBodies(mail), mail.to),
+    sendTest: (mail) => send(testBodies(), mail.to),
   };
 }
 

@@ -22,9 +22,9 @@ export interface TestContext {
 
 /** The fake mail settings a test app runs with: enabled (so sends are attempted) and inert. */
 export const TEST_MAIL_SETTINGS = {
-  smtp: { host: "mail.test", port: 25, user: null, password: null, secure: false },
+  smtp: { host: "mail.test", port: 25, user: null, password: null, secure: false, auth: "password", oauth: null },
   from: "Powerscape <powerscape@mail.test>",
-};
+} as const;
 
 export interface TestApp {
   app: FastifyInstance;

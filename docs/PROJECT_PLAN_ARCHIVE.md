@@ -2037,3 +2037,66 @@ has no §14 Decisions section, so the entry is recorded here.
 **Deliverable**: The sidebar shows the running version from one project-wide constant, rich text
 lines are easier to tell apart, expanded cards show five description lines, and
 the search box stays usable as an icon on narrow windows.
+
+### Phase 6.23: OAuth sign-in for the mail server (short, between Phases 6.22 and 7)
+
+Phase 6.10 signs in to the SMTP server with a user name and password only. Microsoft 365 and
+Google Workspace are retiring password sign-in for SMTP, so this phase lets the mail service sign
+in with OAuth 2.0 (SMTP XOAUTH2) instead. Everything else about mail stays as it is: it is still
+optional, set by environment variables, and sent through the same mail service.
+
+- [x] Mail sign-in method: a new `SMTP_AUTH` variable picks how the app signs in to `SMTP_HOST`:
+      `password` (the default, today's `SMTP_USER` + `SMTP_PASSWORD`, or no sign-in when both are
+      unset) or `oauth2`. Nothing changes for an existing deployment that leaves it unset
+- [x] OAuth settings: with `SMTP_AUTH=oauth2` the app reads `SMTP_USER` (the mailbox it sends as),
+      `SMTP_OAUTH_CLIENT_ID`, `SMTP_OAUTH_CLIENT_SECRET`, `SMTP_OAUTH_TOKEN_URL` and
+      `SMTP_OAUTH_SCOPE`, plus an optional `SMTP_OAUTH_REFRESH_TOKEN`. `SMTP_PASSWORD` must be unset
+      in this mode. All are added to `config.ts`, `.env.example`, `docker-compose.yml` and
+      `docker-compose.prod.yml`. A missing or contradictory setting stops the app at startup with a
+      message naming the variable, as a half-set mail configuration does now
+- [x] Two grants, picked by whether a refresh token is set: without one, the client-credentials
+      grant (app-only sign-in, the Microsoft 365 / Exchange Online route: an Entra app registration
+      with the `SMTP.SendAsApp` permission and the mailbox granted to its service principal); with
+      one, the refresh-token grant (the Google Workspace / Gmail route, and delegated Microsoft
+      365). The README gives the token URL, scope and setup steps for both providers
+- [x] Access tokens: fetched from the token URL on the first send, cached in memory and renewed a
+      minute before they expire, or at once when the server rejects one; a refresh token the
+      provider rotates is used for the rest of the process's life. Tokens, the client secret and
+      the refresh token are never logged or sent to the browser (`MailOAuthTokens` in
+      `backend/src/services/mailOAuth.ts`; the XOAUTH2 transport in `mailService.ts`)
+- [x] Failures: a token request that fails is reported like any failed send: the invitation or
+      reset is kept, `emailError` names the cause ("Could not get a mail sign-in token: …" without
+      secrets), and the admin still gets the link to copy. Startup does not contact the provider,
+      so a provider outage never stops the app
+- [x] Check the mail setup: a "Send test email" action in Settings (system admin only,
+      `POST /api/mail/test`, shown only while mail is on) sends a short message to the admin's own
+      address and shows whether it went out or the error, so a new sign-in setup can be checked
+      without inviting anyone (the Email section in `SettingsPage.tsx`, between General and
+      Notifications)
+- [x] Tests: config parsing for each `SMTP_AUTH` mode, including the startup errors for missing
+      OAuth variables and for a password set in OAuth mode; the client-credentials and
+      refresh-token grants request the right fields; a cached token is reused until a minute
+      before expiry and renewed after a rejection; a token failure keeps the invitation and returns
+      `emailError` without the secret; the test-email endpoint is admin-only, refused while mail is
+      off, and reports success and failure; password mode behaves exactly as before
+      (`mail.test.ts`, `mailOAuth.test.ts`, `MailSection.test.tsx`)
+
+**Decisions (2026-11-16).** Taken on the user's behalf, to correct if wrong: OAuth is generic
+SMTP XOAUTH2 configured by environment variables like the rest of mail, not a sign-in flow in the
+Settings UI; the client-credentials grant is the default (no refresh token to keep alive) and
+targets Microsoft 365, with the refresh-token grant for Google; sending through a provider's HTTP
+API (such as Microsoft Graph `sendMail`) is left out, since both providers accept XOAUTH2 over
+SMTP and it keeps one transport; the Entra app registration may be the same one Phase 8 uses for
+SSO, but neither phase depends on the other; a "Send test email" action is added so the setup can
+be checked. Made while building (2026-11-16): OAuth variables set without `SMTP_AUTH=oauth2` are
+refused at startup rather than silently ignored; the refresh-token grant also sends the scope
+(Microsoft's v2 endpoint requires it, Google accepts it); concurrent sends share one grant
+request; a token answer without `expires_in` is treated as one hour; a rejected sign-in is
+nodemailer's `EAUTH` or SMTP 535, and is retried exactly once with a fresh token; the test-email
+endpoint answers 200 with `sent: false` and the error on a failed send (a failure is reported, not
+thrown) and 400 while mail is off. This plan has no §14 Decisions section, so the entry is
+recorded here.
+
+**Deliverable**: A workspace on Microsoft 365 or Google Workspace can send invitations, password
+resets and notification emails while signing in to the mail server with OAuth instead of a
+password, and an admin can check the setup with a test email.

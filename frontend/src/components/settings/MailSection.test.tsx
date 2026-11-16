@@ -1,0 +1,94 @@
+// @vitest-environment jsdom
+/*
+ * Phase 6.23: Settings > Email lets an admin check the mail setup with a test email to their own
+ * address. The section is shown only to admins while mail is on, and reports whether the message
+ * went out — including an OAuth token failure — without hiding the reason. The API is the real
+ * `endpoints` object with the calls spied.
+ */
+import type { MailTestResultDTO, MeDTO } from "@powerscape/shared";
+import { NOTIFICATION_SETTING_DEFAULTS } from "@powerscape/shared";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { endpoints } from "../../api/endpoints";
+import { appConfigQuery } from "../../queries/useAppConfig";
+import { meQuery } from "../../queries/useAuth";
+import { MailSection, SettingsPage } from "./SettingsPage";
+
+const base: MeDTO = {
+  id: 1,
+  email: "admin@example.com",
+  displayName: "Ada Admin",
+  systemRole: "admin",
+  isActive: true,
+  avatarUrl: null,
+  themePreference: "dark",
+  accentColor: "#6366f1",
+  hasPassword: true,
+  notificationSettings: { ...NOTIFICATION_SETTING_DEFAULTS },
+  emailNotifications: true,
+  mailConfigured: true,
+};
+
+let sendTestEmail: MockInstance<typeof endpoints.sendTestEmail>;
+
+beforeEach(() => {
+  sendTestEmail = vi.spyOn(endpoints, "sendTestEmail").mockResolvedValue({ sent: true });
+  // The Settings page's other sections read these; keep them quiet and empty.
+  vi.spyOn(endpoints, "workspaceSettings").mockResolvedValue({ workingWeekends: false });
+  vi.spyOn(endpoints, "tags").mockResolvedValue([]);
+  vi.spyOn(endpoints, "invitations").mockResolvedValue([]);
+  vi.spyOn(endpoints, "users").mockResolvedValue([]);
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+async function show(ui: () => ReactNode, opts: { me?: Partial<MeDTO>; mailEnabled?: boolean } = {}) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } });
+  qc.setQueryData(meQuery.queryKey, { ...base, ...opts.me });
+  qc.setQueryData(appConfigQuery.queryKey, { env: "development", mailEnabled: opts.mailEnabled ?? true });
+  const router = createRouter({
+    routeTree: createRootRoute({ component: ui }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  render(
+    <QueryClientProvider client={qc}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  await screen.findAllByRole("heading", { level: 2 });
+}
+
+describe("Settings > Email", () => {
+  it("sends a test email and says where it went", async () => {
+    await show(MailSection);
+    fireEvent.click(screen.getByRole("button", { name: /Send test email/ }));
+    await waitFor(() => expect(sendTestEmail).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(/Test email sent to admin@example\.com/)).toBeTruthy();
+  });
+
+  it("shows why the test email did not go out", async () => {
+    const failure: MailTestResultDTO = { sent: false, error: "Could not get a mail sign-in token: invalid_client" };
+    sendTestEmail.mockResolvedValue(failure);
+    await show(MailSection);
+    fireEvent.click(screen.getByRole("button", { name: /Send test email/ }));
+    expect(await screen.findByText(/The test email did not go out: Could not get a mail sign-in token: invalid_client/)).toBeTruthy();
+  });
+
+  it("is shown to admins only while mail is on", async () => {
+    await show(SettingsPage);
+    expect(screen.getByRole("button", { name: /Send test email/ })).toBeTruthy();
+
+    cleanup();
+    await show(SettingsPage, { me: { systemRole: "member" } });
+    expect(screen.queryByRole("button", { name: /Send test email/ })).toBeNull();
+
+    cleanup();
+    await show(SettingsPage, { mailEnabled: false });
+    expect(screen.queryByRole("button", { name: /Send test email/ })).toBeNull();
+  });
+});

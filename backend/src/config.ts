@@ -1,5 +1,22 @@
 import type { AppEnv } from "@powerscape/shared";
 
+/** How the app signs in to the SMTP server (SMTP_AUTH, Phase 6.23). */
+export type SmtpAuthMethod = "password" | "oauth2";
+
+/**
+ * OAuth 2.0 sign-in for the SMTP server (SMTP_AUTH=oauth2, Phase 6.23): the app fetches an access
+ * token from `tokenUrl` and signs in with SMTP XOAUTH2. With a refresh token the grant is
+ * `refresh_token` (Gmail, delegated Microsoft 365); without one it is `client_credentials`
+ * (app-only Microsoft 365). None of these values is ever logged or sent to the browser.
+ */
+export interface SmtpOAuthSettings {
+  clientId: string;
+  clientSecret: string;
+  tokenUrl: string;
+  scope: string;
+  refreshToken: string | null;
+}
+
 export interface SmtpSettings {
   host: string;
   port: number;
@@ -7,6 +24,10 @@ export interface SmtpSettings {
   password: string | null;
   /** True for an implicit-TLS connection (port 465); false uses STARTTLS when the server offers it. */
   secure: boolean;
+  /** SMTP_AUTH: "password" (the default) or "oauth2". */
+  auth: SmtpAuthMethod;
+  /** The OAuth settings when auth is "oauth2"; null in password mode. */
+  oauth: SmtpOAuthSettings | null;
 }
 
 /** One parsed SMTP configuration: the server to relay through and the address mail is sent from. */
@@ -66,7 +87,19 @@ export function loadMailSettings(env: NodeJS.ProcessEnv): MailSettings | null {
 
   const user = env.SMTP_USER?.trim() || null;
   const password = env.SMTP_PASSWORD?.trim() || null;
-  if (password && !user) throw new Error("SMTP_USER must be set when SMTP_PASSWORD is set");
+
+  const auth = (env.SMTP_AUTH?.trim().toLowerCase() || "password") as SmtpAuthMethod;
+  if (auth !== "password" && auth !== "oauth2") {
+    throw new Error(`SMTP_AUTH must be "password" or "oauth2" (got "${env.SMTP_AUTH}")`);
+  }
+
+  const oauth = auth === "oauth2" ? loadSmtpOAuthSettings(env, user, password) : null;
+  if (auth === "password") {
+    if (password && !user) throw new Error("SMTP_USER must be set when SMTP_PASSWORD is set");
+    // OAuth settings without SMTP_AUTH=oauth2 would be silently ignored — refuse them instead.
+    const stray = OAUTH_VARS.find((name) => env[name]?.trim());
+    if (stray) throw new Error(`${stray} needs SMTP_AUTH=oauth2 (the mail sign-in method)`);
+  }
 
   const secure = isTruthyFlag(env.SMTP_SECURE);
   const port = env.SMTP_PORT?.trim() ? Number(env.SMTP_PORT) : secure ? 465 : 587;
@@ -74,7 +107,41 @@ export function loadMailSettings(env: NodeJS.ProcessEnv): MailSettings | null {
     throw new Error("SMTP_PORT must be a whole number between 1 and 65535");
   }
   if (!from.includes("@")) throw new Error("MAIL_FROM must be an email address (e.g. Powerscape <powerscape@example.com>)");
-  return { smtp: { host, port, user, password, secure }, from };
+  return { smtp: { host, port, user, password, secure, auth, oauth }, from };
+}
+
+/** The OAuth variables, in the order a missing one is reported. */
+const OAUTH_VARS = ["SMTP_OAUTH_CLIENT_ID", "SMTP_OAUTH_CLIENT_SECRET", "SMTP_OAUTH_TOKEN_URL", "SMTP_OAUTH_SCOPE", "SMTP_OAUTH_REFRESH_TOKEN"] as const;
+
+/**
+ * The OAuth half of the mail settings (Phase 6.23). The mailbox (SMTP_USER) and the four grant
+ * settings are required; the refresh token is optional and picks the grant. A password beside
+ * OAuth is a contradiction, not a fallback. Nothing here contacts the provider: a provider
+ * outage must never stop the app at startup.
+ */
+function loadSmtpOAuthSettings(env: NodeJS.ProcessEnv, user: string | null, password: string | null): SmtpOAuthSettings {
+  if (!user) throw new Error("SMTP_USER must be set with SMTP_AUTH=oauth2 (the mailbox the app sends as)");
+  if (password) throw new Error("SMTP_PASSWORD must be unset with SMTP_AUTH=oauth2 (sign-in uses OAuth, not a password)");
+  for (const name of OAUTH_VARS.slice(0, 4)) {
+    if (!env[name]?.trim()) throw new Error(`${name} must be set with SMTP_AUTH=oauth2`);
+  }
+  const tokenUrl = env.SMTP_OAUTH_TOKEN_URL!.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(tokenUrl);
+  } catch {
+    throw new Error("SMTP_OAUTH_TOKEN_URL must be a full URL (e.g. https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token)");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error("SMTP_OAUTH_TOKEN_URL must be an http(s) URL");
+  }
+  return {
+    clientId: env.SMTP_OAUTH_CLIENT_ID!.trim(),
+    clientSecret: env.SMTP_OAUTH_CLIENT_SECRET!.trim(),
+    tokenUrl,
+    scope: env.SMTP_OAUTH_SCOPE!.trim(),
+    refreshToken: env.SMTP_OAUTH_REFRESH_TOKEN?.trim() || null,
+  };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {

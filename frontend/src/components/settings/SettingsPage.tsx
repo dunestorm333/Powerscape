@@ -12,6 +12,7 @@ import { errorMessage } from "../../api/client";
 import { invitationSendView, passwordResetSendView, type MailSendView } from "../../lib/mailForms";
 import { useMailEnabled } from "../../queries/useAppConfig";
 import { useMe, useUpdateProfile } from "../../queries/useAuth";
+import { useSendTestEmail } from "../../queries/useMail";
 import {
   useCreateInvitation,
   useInvitations,
@@ -33,6 +34,7 @@ import { Badge, Button, ConfirmDialog, ErrorText, Field, formatDate, Switch } fr
 export function SettingsPage() {
   const me = useMe();
   const isAdmin = me.systemRole === "admin";
+  const mailEnabled = useMailEnabled();
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-6">
       <h1 className="text-lg font-semibold">Settings</h1>
@@ -52,6 +54,7 @@ export function SettingsPage() {
         </dl>
       </section>
       <GeneralSection />
+      {isAdmin && mailEnabled && <MailSection />}
       <NotificationsSection />
       <TagsSection />
       {isAdmin && <InvitationsSection />}
@@ -92,6 +95,50 @@ export function GeneralSection() {
             update.mutate({ workingWeekends: on }, { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) })
           }
         />
+      </div>
+    </section>
+  );
+}
+
+/** Settings > Email (Phase 6.23): admins check the mail setup — password or OAuth sign-in —
+ * with a test email to their own address, without inviting anyone. Shown only while mail is on. */
+export function MailSection() {
+  const me = useMe();
+  const send = useSendTestEmail();
+  const toast = useUiStore((s) => s.toast);
+  const [result, setResult] = useState<{ sent: boolean; error?: string } | null>(null);
+  return (
+    <section id="mail" className="card scroll-mt-6 space-y-3">
+      <div>
+        <h2 className="font-semibold">Email</h2>
+        <p className="text-xs text-zinc-500">
+          This workspace emails invitations, password resets and notifications through its mail server. Send a test email to your own
+          address to check the setup.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          variant="primary"
+          disabled={send.isPending}
+          onClick={() =>
+            send.mutate(undefined, {
+              onSuccess: setResult,
+              onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
+            })
+          }
+        >
+          <Send size={14} /> {send.isPending ? "Sending…" : "Send test email"}
+        </Button>
+        {result?.sent && (
+          <p className="rounded-lg border border-emerald-900 bg-emerald-950/40 px-3 py-2 text-sm text-emerald-200">
+            Test email sent to {me.email}. Check your inbox.
+          </p>
+        )}
+        {result && !result.sent && (
+          <p className="rounded-lg border border-amber-900 bg-amber-950/40 px-3 py-2 text-sm text-amber-200">
+            The test email did not go out{result.error ? `: ${result.error}` : "."}
+          </p>
+        )}
       </div>
     </section>
   );

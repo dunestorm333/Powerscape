@@ -38,6 +38,14 @@ services:
       - SMTP_PASSWORD=${SMTP_PASSWORD:-}
       - SMTP_SECURE=${SMTP_SECURE:-}
       - MAIL_FROM=${MAIL_FROM:-}
+      # OAuth mail sign-in (Phase 6.23): SMTP_AUTH=oauth2 uses the SMTP_OAUTH_* settings instead
+      # of SMTP_PASSWORD (see the README's email section).
+      - SMTP_AUTH=${SMTP_AUTH:-}
+      - SMTP_OAUTH_CLIENT_ID=${SMTP_OAUTH_CLIENT_ID:-}
+      - SMTP_OAUTH_CLIENT_SECRET=${SMTP_OAUTH_CLIENT_SECRET:-}
+      - SMTP_OAUTH_TOKEN_URL=${SMTP_OAUTH_TOKEN_URL:-}
+      - SMTP_OAUTH_SCOPE=${SMTP_OAUTH_SCOPE:-}
+      - SMTP_OAUTH_REFRESH_TOKEN=${SMTP_OAUTH_REFRESH_TOKEN:-}
     depends_on:
       postgres:
         condition: service_healthy

@@ -17,6 +17,7 @@ import { archiveRoutes } from "./routes/archive.js";
 import { commentRoutes } from "./routes/comments.js";
 import { backlogRoutes } from "./routes/backlog.js";
 import { imageRoutes } from "./routes/images.js";
+import { mailRoutes } from "./routes/mail.js";
 import { notificationRoutes } from "./routes/notifications.js";
 import { notificationStreamRoutes } from "./services/notificationStream.js";
 import { overviewRoutes } from "./routes/overview.js";
@@ -122,6 +123,7 @@ export async function buildApp(
   authRoutes(app, { config, db, mail, resetThrottle });
   imageRoutes(app, { config, db });
   teamRoutes(app, { config, db, mail, resetThrottle });
+  mailRoutes(app, { mail });
   projectRoutes(app, { db });
   phaseRoutes(app, { db });
   subscriberRoutes(app, { db });

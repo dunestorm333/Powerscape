@@ -336,7 +336,7 @@ uses the Compose `postgres` service on `localhost:5432` (started by `npm run dev
 | **Updates** | Rolling updates are fine: instances share nothing but the database |
 | **Migrations** | Run automatically at startup, one transaction per file, under an advisory lock so replicas starting together apply each file once |
 | **Backups** | Postgres's job: `pg_dump` / `pg_restore` (see the README), or the hosting provider's managed backups. The app has no backup schedule of its own |
-| **Mail** | Optional outbound email for invitations and password resets (Phase 6.10): `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURE`, `MAIL_FROM`. With the host and sender unset the app sends nothing and links are copied and sent by hand; a half-set configuration stops the app at startup. Emailed links are built from `PUBLIC_URL`; the sender domain needs SPF, DKIM and DMARC (see the README) |
+| **Mail** | Optional outbound email for invitations and password resets (Phase 6.10): `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURE`, `MAIL_FROM`. With the host and sender unset the app sends nothing and links are copied and sent by hand; a half-set configuration stops the app at startup. `SMTP_AUTH=oauth2` (Phase 6.23) signs in with SMTP XOAUTH2 instead of a password, from `SMTP_OAUTH_CLIENT_ID`, `SMTP_OAUTH_CLIENT_SECRET`, `SMTP_OAUTH_TOKEN_URL`, `SMTP_OAUTH_SCOPE` and an optional `SMTP_OAUTH_REFRESH_TOKEN` (Microsoft 365 and Google Workspace; see the README). Emailed links are built from `PUBLIC_URL`; the sender domain needs SPF, DKIM and DMARC (see the README) |
 | **Resource limits** | 512 MB RAM + 1 CPU core (sensible default) |
 
 #### docker-compose.yml
@@ -376,6 +376,13 @@ services:
       - SMTP_PASSWORD=${SMTP_PASSWORD:-}
       - SMTP_SECURE=${SMTP_SECURE:-}
       - MAIL_FROM=${MAIL_FROM:-}
+      # OAuth mail sign-in (Phase 6.23): SMTP_AUTH=oauth2 uses these instead of SMTP_PASSWORD.
+      - SMTP_AUTH=${SMTP_AUTH:-}
+      - SMTP_OAUTH_CLIENT_ID=${SMTP_OAUTH_CLIENT_ID:-}
+      - SMTP_OAUTH_CLIENT_SECRET=${SMTP_OAUTH_CLIENT_SECRET:-}
+      - SMTP_OAUTH_TOKEN_URL=${SMTP_OAUTH_TOKEN_URL:-}
+      - SMTP_OAUTH_SCOPE=${SMTP_OAUTH_SCOPE:-}
+      - SMTP_OAUTH_REFRESH_TOKEN=${SMTP_OAUTH_REFRESH_TOKEN:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -928,6 +935,11 @@ NOTIFICATIONS
   GET    /api/notifications               → current user's notifications
   PATCH  /api/notifications/:id           → mark read
 
+MAIL
+  POST   /api/mail/test                   → system admin only (Phase 6.23): sends a short test
+                                            email to the admin's own address and reports whether
+                                            it went out; refused while mail is off
+
 AUDIT / UNDO
   GET    /api/audit?entityType=&entityId=
   POST   /api/audit/batches/:batchId/undo → revert one action (incl. its auto-shifts)
@@ -1229,7 +1241,7 @@ fixed schedule.
 
 ### Completed phases
 
-Phases 2 to 6.22 are built, with every item ticked. Their full criteria, tests, deliverables and
+Phases 2 to 6.23 are built, with every item ticked. Their full criteria, tests, deliverables and
 the decisions recorded while building them are in
 [PROJECT_PLAN_ARCHIVE.md](PROJECT_PLAN_ARCHIVE.md), under the same `### Phase N` headings. Read a
 phase there only when its detail is needed; the feature sections (§2 to §8) describe the app as
@@ -1274,61 +1286,7 @@ list are taken, so a new intermediate phase uses the next free decimal.
 - Phase 6.21: The newest comment on the expanded card
 - Phase 6.22: Version label, rich text spacing, five-line expanded descriptions and a collapsing
   search box
-
-### Phase 6.23: OAuth sign-in for the mail server (short, between Phases 6.22 and 7)
-
-Phase 6.10 signs in to the SMTP server with a user name and password only. Microsoft 365 and
-Google Workspace are retiring password sign-in for SMTP, so this phase lets the mail service sign
-in with OAuth 2.0 (SMTP XOAUTH2) instead. Everything else about mail stays as it is: it is still
-optional, set by environment variables, and sent through the same mail service.
-
-- [ ] Mail sign-in method: a new `SMTP_AUTH` variable picks how the app signs in to `SMTP_HOST`:
-      `password` (the default, today's `SMTP_USER` + `SMTP_PASSWORD`, or no sign-in when both are
-      unset) or `oauth2`. Nothing changes for an existing deployment that leaves it unset
-- [ ] OAuth settings: with `SMTP_AUTH=oauth2` the app reads `SMTP_USER` (the mailbox it sends as),
-      `SMTP_OAUTH_CLIENT_ID`, `SMTP_OAUTH_CLIENT_SECRET`, `SMTP_OAUTH_TOKEN_URL` and
-      `SMTP_OAUTH_SCOPE`, plus an optional `SMTP_OAUTH_REFRESH_TOKEN`. `SMTP_PASSWORD` must be unset
-      in this mode. All are added to `config.ts`, `.env.example`, `docker-compose.yml` and
-      `docker-compose.prod.yml`. A missing or contradictory setting stops the app at startup with a
-      message naming the variable, as a half-set mail configuration does now
-- [ ] Two grants, picked by whether a refresh token is set: without one, the client-credentials
-      grant (app-only sign-in, the Microsoft 365 / Exchange Online route: an Entra app registration
-      with the `SMTP.SendAsApp` permission and the mailbox granted to its service principal); with
-      one, the refresh-token grant (the Google Workspace / Gmail route, and delegated Microsoft
-      365). The README gives the token URL, scope and setup steps for both providers
-- [ ] Access tokens: fetched from the token URL on the first send, cached in memory and renewed a
-      minute before they expire, or at once when the server rejects one; a refresh token the
-      provider rotates is used for the rest of the process's life. Tokens, the client secret and
-      the refresh token are never logged or sent to the browser
-- [ ] Failures: a token request that fails is reported like any failed send: the invitation or
-      reset is kept, `emailError` names the cause ("Could not get a mail sign-in token: …" without
-      secrets), and the admin still gets the link to copy. Startup does not contact the provider,
-      so a provider outage never stops the app
-- [ ] Check the mail setup: a "Send test email" action in Settings (system admin only,
-      `POST /api/mail/test`, shown only while mail is on) sends a short message to the admin's own
-      address and shows whether it went out or the error, so a new sign-in setup can be checked
-      without inviting anyone
-- [ ] Tests: config parsing for each `SMTP_AUTH` mode, including the startup errors for missing
-      OAuth variables and for a password set in OAuth mode; the client-credentials and
-      refresh-token grants request the right fields; a cached token is reused until a minute
-      before expiry and renewed after a rejection; a token failure keeps the invitation and returns
-      `emailError` without the secret; the test-email endpoint is admin-only, refused while mail is
-      off, and reports success and failure; password mode behaves exactly as before
-
-**Decisions (2026-11-16).** Taken on the user's behalf, to correct if wrong: OAuth is generic
-SMTP XOAUTH2 configured by environment variables like the rest of mail, not a sign-in flow in the
-Settings UI; the client-credentials grant is the default (no refresh token to keep alive) and
-targets Microsoft 365, with the refresh-token grant for Google; sending through a provider's HTTP
-API (such as Microsoft Graph `sendMail`) is left out, since both providers accept XOAUTH2 over
-SMTP and it keeps one transport; the Entra app registration may be the same one Phase 8 uses for
-SSO, but neither phase depends on the other; a "Send test email" action is added so the setup can
-be checked. This plan has no §14 Decisions section, so the entry is recorded here.
-
-**Deliverable**: A workspace on Microsoft 365 or Google Workspace can send invitations, password
-resets and notification emails while signing in to the mail server with OAuth instead of a
-password, and an admin can check the setup with a test email.
-
----
+- Phase 6.23: OAuth sign-in for the mail server
 
 ### Phase 7: Launch Prep
 

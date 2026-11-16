@@ -340,6 +340,13 @@ export interface PasswordResetSendDTO {
   resetUrl?: string;
 }
 
+/** POST /api/mail/test (Phase 6.23): whether the test email left, and the failure when it did not. */
+export interface MailTestResultDTO {
+  sent: boolean;
+  /** Why the send failed (e.g. a refused OAuth token), without any secret. */
+  error?: string;
+}
+
 export interface AuditEntryDTO {
   id: number;
   userId: number;

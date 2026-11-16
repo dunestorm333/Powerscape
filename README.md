@@ -329,4 +329,68 @@ MAIL_FROM="Powerscape <powerscape@example.com>" docker compose up -d
   expecting mail. Providers commonly block port 25; prefer 587/465.
 - **Troubleshooting**: a failed send never rolls back the invitation or the reset — the admin's
   screen shows *why* and still gives the link to pass on. The links themselves are never written
-  to the logs.
+  to the logs. To check the setup without inviting anyone, an admin can use **Settings > Email >
+  Send test email**, which sends a short message to their own address and reports the outcome.
+
+#### OAuth sign-in (Microsoft 365 and Google Workspace)
+
+Microsoft 365 and Google Workspace are retiring password sign-in for SMTP. Set `SMTP_AUTH=oauth2`
+to sign in with OAuth 2.0 (SMTP XOAUTH2) instead; everything else about mail stays the same.
+`SMTP_USER` is the mailbox the app sends as, `SMTP_PASSWORD` must be unset, and
+`SMTP_OAUTH_CLIENT_ID`, `SMTP_OAUTH_CLIENT_SECRET`, `SMTP_OAUTH_TOKEN_URL` and `SMTP_OAUTH_SCOPE`
+are required — a missing or contradictory setting stops the app at startup, naming the variable.
+The optional `SMTP_OAUTH_REFRESH_TOKEN` picks the grant: unset, the app uses the
+**client-credentials** grant (app-only, the Microsoft 365 route); set, the **refresh-token**
+grant (Gmail, and delegated Microsoft 365). Access tokens are fetched on the first send, cached
+in memory and renewed a minute before they expire; the app never contacts the provider at
+startup, and tokens and secrets are never logged. A token that cannot be fetched fails the send
+like any other mail failure: the invitation or reset is kept and the admin gets the link to copy.
+
+**Microsoft 365 (app-only, client credentials):**
+
+1. Register an app in Entra (the same registration the SSO of Phase 8 uses may be reused) and
+   give it the **`SMTP.SendAsApp`** application permission on *Office 365 Exchange Online*,
+   with admin consent. Create a client secret.
+2. Grant the app's service principal access to the sending mailbox in Exchange Online
+   PowerShell:
+
+   ```powershell
+   New-ServicePrincipal -AppId <client-id> -ObjectId <enterprise-app-object-id>
+   Add-RecipientPermission -Identity powerscape@example.com -Trustee <service-principal-object-id> -AccessRights SendAs
+   ```
+
+3. Configure the app (tenant-specific token URL, application scope):
+
+   ```bash
+   SMTP_HOST=smtp.office365.com SMTP_PORT=587 SMTP_AUTH=oauth2 \
+   SMTP_USER=powerscape@example.com MAIL_FROM="Powerscape <powerscape@example.com>" \
+   SMTP_OAUTH_CLIENT_ID=<client-id> SMTP_OAUTH_CLIENT_SECRET=<secret> \
+   SMTP_OAUTH_TOKEN_URL=https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token \
+   SMTP_OAUTH_SCOPE=https://outlook.office365.com/.default docker compose up -d
+   ```
+
+**Google Workspace / Gmail (refresh token):**
+
+1. In Google Cloud Console create an OAuth client (type *Web application*), enable the **Gmail
+   API**, and add `https://developers.google.com/oauthplayground` as a redirect URI.
+2. In the [OAuth 2.0 Playground](https://developers.google.com/oauthplayground), use your own
+   client ID/secret (gear icon), authorize the scope `https://mail.google.com/` as the sending
+   mailbox, and exchange the code for tokens. Copy the **refresh token**. (A Google Workspace
+   admin may need to allow the app's access first.)
+3. Configure the app:
+
+   ```bash
+   SMTP_HOST=smtp.gmail.com SMTP_PORT=587 SMTP_AUTH=oauth2 \
+   SMTP_USER=powerscape@example.com MAIL_FROM="Powerscape <powerscape@example.com>" \
+   SMTP_OAUTH_CLIENT_ID=<client-id> SMTP_OAUTH_CLIENT_SECRET=<secret> \
+   SMTP_OAUTH_TOKEN_URL=https://oauth2.googleapis.com/token \
+   SMTP_OAUTH_SCOPE=https://mail.google.com/ \
+   SMTP_OAUTH_REFRESH_TOKEN=<refresh-token> docker compose up -d
+   ```
+
+   Google rotates refresh tokens occasionally; the app keeps the newest one for as long as it
+   runs. If sends start failing with an `invalid_grant` token error after a restart, mint a
+   fresh refresh token and update the variable.
+
+With either provider, check the setup with **Settings > Email > Send test email** before
+inviting anyone.
