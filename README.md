@@ -351,18 +351,39 @@ like any other mail failure: the invitation or reset is kept and the admin gets 
 
 **Microsoft 365 (app-only, client credentials):**
 
-1. Register an app in Entra (the same registration the SSO of Phase 8 uses may be reused) and
-   give it the **`SMTP.SendAsApp`** application permission on *Office 365 Exchange Online*,
-   with admin consent. Create a client secret.
-2. Grant the app's service principal access to the sending mailbox in Exchange Online
-   PowerShell:
+1. **Create the sending mailbox.** A shared mailbox works well: it needs no licence, and its
+   sign-in can stay blocked because the app never signs in as it. In the Exchange admin center,
+   go to *Recipients > Mailboxes > Add a shared mailbox* (e.g. `powerscape@example.com`).
+2. **Register an app in Entra** (*App registrations > New registration*: single tenant, no
+   redirect URI). Note the **Application (client) ID** and the **Directory (tenant) ID**.
+3. **Add the permission.** Under *API permissions > Add a permission*, open the **APIs my
+   organization uses** tab and search for *Office 365 Exchange Online* (or its app ID
+   `00000002-0000-0ff1-ce00-000000000000`). Choose **Application permissions** and tick
+   **`SMTP.SendAsApp`** under SMTP, then **Grant admin consent**. It is not listed under
+   Microsoft Graph. The delegated `SMTP.Send` and Graph's `Mail.Send` are the wrong permissions
+   for this setup.
+4. **Create a client secret** (*Certificates & secrets*). Copy its **Value**, not the Secret ID,
+   and note when it expires: sending stops when it does.
+5. **Copy the enterprise app's Object ID** from *Enterprise applications* (search the app's
+   name). It differs from the Object ID on the App registration page, and using that one is the
+   most common mistake.
+6. **Give the app access to the mailbox** in Exchange Online PowerShell. The app needs both
+   **FullAccess** and **SendAs**: with SendAs alone, sign-in succeeds but every send fails with
+   `430 4.2.0 STOREDRV; mailbox logon failure`.
 
    ```powershell
-   New-ServicePrincipal -AppId <client-id> -ObjectId <enterprise-app-object-id>
-   Add-RecipientPermission -Identity powerscape@example.com -Trustee <service-principal-object-id> -AccessRights SendAs
+   Connect-ExchangeOnline -UserPrincipalName admin@example.com
+   New-ServicePrincipal -AppId <client-id> -ObjectId <enterprise-app-object-id> -DisplayName "Powerscape Mail"
+   Add-MailboxPermission -Identity powerscape@example.com -User <enterprise-app-object-id> -AccessRights FullAccess -AutoMapping $false
+   Add-RecipientPermission -Identity powerscape@example.com -Trustee <enterprise-app-object-id> -AccessRights SendAs -Confirm:$false
+   Set-CASMailbox -Identity powerscape@example.com -SmtpClientAuthenticationDisabled $false
    ```
 
-3. Configure the app (tenant-specific token URL, application scope):
+   The last line allows SMTP AUTH on the mailbox, which many tenants turn off. Permission
+   changes can take 15 to 60 minutes to reach the mailbox, so wait before testing.
+
+7. Configure the app (tenant-specific token URL, application scope). `SMTP_USER` is the
+   mailbox's primary address, and `SMTP_PASSWORD` and `SMTP_OAUTH_REFRESH_TOKEN` stay unset:
 
    ```bash
    SMTP_HOST=smtp.office365.com SMTP_PORT=587 SMTP_AUTH=oauth2 \
@@ -371,6 +392,16 @@ like any other mail failure: the invitation or reset is kept and the admin gets 
    SMTP_OAUTH_TOKEN_URL=https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token \
    SMTP_OAUTH_SCOPE=https://outlook.office365.com/.default docker compose up -d
    ```
+
+8. Check it with **Settings > Email > Send test email**. Common errors:
+   - **Token error, e.g. `AADSTS7000215`**: the secret is wrong (often the Secret ID was pasted
+     instead of the Value) or has expired.
+   - **`535 5.7.3 Authentication unsuccessful`**: SMTP AUTH is off for the mailbox or the
+     tenant, the service principal was registered with the App registration's Object ID instead
+     of the enterprise app's, or the app also has an Exchange RBAC role assignment that conflicts
+     with the mailbox permissions (use only the mailbox permissions above).
+   - **`430 4.2.0 STOREDRV; mailbox logon failure`**: the app lacks FullAccess on the mailbox,
+     or a fresh permission hasn't reached the mailbox yet. Grant it and wait up to an hour.
 
 **Google Workspace / Gmail (refresh token):**
 
