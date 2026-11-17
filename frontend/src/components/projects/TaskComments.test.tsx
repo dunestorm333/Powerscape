@@ -32,7 +32,6 @@ const me: MeDTO = {
   notificationOverrides: {},
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
   pendingEmailChange: null,
-  emailNotifications: true,
   mailConfigured: true,
 };
 

@@ -180,7 +180,7 @@ Every project has **subscribers** — users who are accountable or need visibili
   - Task-level overrides are allowed: add a subscriber (or change their role) for one task, or exclude an inherited project subscriber from one task.
 - A user has one subscriber role per project (and per task override).
 - Subscriber badges appear on the timeline and in project detail views.
-- **Notifications** go to subscribers at milestone events (project started, completed, delayed by auto-shift). Delivery is in-app (a `notifications` table + bell icon in the header) and by email (Phase 6.13): each notification type has its own In-app and Email switch in Settings > Notifications, the Profile page has a master email switch, all default on, and nothing is emailed when the workspace has no mail configured.
+- **Notifications** go to subscribers at milestone events (project started, completed, delayed by auto-shift). Delivery is in-app (a `notifications` table + bell icon in the header) and by email (Phase 6.13): each notification type has its own In-app and Email switch in Settings > Notifications, all default on. A workspace-wide master email switch in Settings > Email overrides them: off, no notification email goes to anyone until an admin turns it back on. Nothing is emailed when the workspace has no mail configured.
 
 ### 2.6 Task Actions & Due Status
 
@@ -419,7 +419,6 @@ users
 ├── is_active (boolean, default true)  — deactivated users cannot sign in
 ├── avatar_url (nullable)
 ├── accent_color (hex, default the app's indigo)  — the user's profile colour, shown on their avatar
-├── email_notifications (boolean, default true)  — the Profile page's master switch for notification emails (Phase 6.13)
 └── created_at
 
 user_identities (external SSO identities)
@@ -601,7 +600,7 @@ startup (`schema_migrations`, one transaction per file, under an advisory lock).
 | **Team Overview** | Per-user workload view (open tasks assigned, tasks per project). |
 | **Archived** | Archived projects and tasks, to restore or delete permanently. |
 | **Settings** | Account, notifications, tags, SSO configuration, team management. |
-| **Profile** | The user's own account and preferences, opened by clicking the user's badge in the header (not a sidebar page) and closed by a ✕ that goes back: display name, profile accent colour, appearance (theme), the email master switch and password. |
+| **Profile** | The user's own account and preferences, opened by clicking the user's badge in the header (not a sidebar page) and closed by a ✕ that goes back: display name, profile accent colour, appearance (theme), notification preferences, email change and password. |
 
 ### 5.2 Interaction Design
 
@@ -826,8 +825,8 @@ AUTH
   GET    /api/auth/entra/authorize     → 302 to Microsoft (sets state/nonce/PKCE cookie)
   GET    /api/auth/entra/callback      ← Microsoft OIDC callback (response_mode=query)
   POST   /api/auth/entra/link          → link Entra identity to the signed-in local account
-  GET    /api/auth/me                  → current user info, incl. notification settings, the email
-                                         master switch and whether mail is configured (`mailConfigured`)
+  GET    /api/auth/me                  → current user info, incl. notification settings and whether
+                                         mail is configured (`mailConfigured`)
   POST   /api/auth/me/password         → change one's own password (signed-in; Phase 6.10)
   POST   /api/auth/password-reset      → "Forgot password?": emails a reset link (Phase 6.10)
   POST   /api/auth/password-reset/:token → redeem a reset link with a new password (Phase 6.10)
@@ -1335,7 +1334,18 @@ with browser notifications as a third channel.
       of the template's controls. Each setting shows the template value until the user changes it;
       a changed setting is stored as an override and marked, with a "Reset to default" per setting
       and for the whole section. Delivery uses the user's override, falling back to the template,
-      so the existing master email switch stays as the user's override of the Email column
+      so each user's Email column is their own override of the template
+- [x] Global email switch: the per-user master email switch (Profile page, `users.email_notifications`,
+      `MeDTO.emailNotifications`, `PATCH /api/auth/me`) is removed and becomes a workspace setting,
+      `emailNotifications` (default on) in `workspace_settings`, set from a switch in Settings >
+      Email with text saying that when off no notification emails are sent to anyone until it is
+      switched back on. Only admins change it (`PATCH /api/workspace/settings`); every user reads
+      it from `GET /api/workspace/settings`. Off, `notify` sends no notification email for any
+      type, the reminder job included, while in-app and browser notifications are unaffected;
+      password resets, invitations, email-change mail and the admin mail test still send. Nothing
+      turns it back on automatically (not a user's reset, not a restart). The Profile page's
+      Notifications section greys its Email column when it is off, with the note "Email
+      notifications are turned off for this workspace"
 - [x] One shared component: the template and the Profile section render from a single notification
       preferences component and a single backend resolver (template value, then user override),
       each parameterised by what it edits (template or user), so the switch list, lead-time
@@ -1363,7 +1373,10 @@ its endpoints refuse them; new users start with the template values; a user's ov
 template, resetting restores it, and editing the template leaves overrides alone; the template and
 Profile sections share one component and one resolver; browser notifications fire once per
 notification when permitted, never when denied or unsupported, and the Profile test button
-requests permission first when undecided, shows a local notification and reports a block
+requests permission first when undecided, shows a local notification and reports a block; with
+the global email switch off no notification email is sent while in-app still delivers and other
+mail still sends, the switch persists and is admin only, Profile no longer shows it, Settings
+shows it to admins, and the preferences component greys its Email column
 
 **Deliverable**: Users can change their email address after confirming they own the new one,
 manage their own notification preferences (in-app, which also shows as a browser notification, and email) on the Profile page over a

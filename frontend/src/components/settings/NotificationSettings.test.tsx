@@ -40,8 +40,9 @@ import {
 } from "vitest";
 import { endpoints } from "../../api/endpoints";
 import { applyProfileUpdate, meQuery } from "../../queries/useAuth";
-import { EmailNotificationsSection } from "./ProfilePage";
+import { workspaceSettingsKey } from "../../queries/useWorkspaceSettings";
 import { NotificationPreferences } from "./NotificationPreferences";
+import { ProfilePage } from "./ProfilePage";
 
 const base: MeDTO = {
   id: 1,
@@ -57,7 +58,6 @@ const base: MeDTO = {
   notificationOverrides: {},
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
   pendingEmailChange: null,
-  emailNotifications: true,
   mailConfigured: true,
 };
 
@@ -122,7 +122,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function show(ui: () => ReactNode, me: Partial<MeDTO> = {}) {
+async function show(ui: () => ReactNode, me: Partial<MeDTO> = {}, emailNotifications = true) {
   const qc = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Infinity },
@@ -130,6 +130,7 @@ async function show(ui: () => ReactNode, me: Partial<MeDTO> = {}) {
     },
   });
   qc.setQueryData(meQuery.queryKey, { ...base, ...me });
+  qc.setQueryData(workspaceSettingsKey, { workingWeekends: false, emailNotifications });
   const router = createRouter({
     routeTree: createRootRoute({ component: ui }),
     history: createMemoryHistory({ initialEntries: ["/"] }),
@@ -139,7 +140,7 @@ async function show(ui: () => ReactNode, me: Partial<MeDTO> = {}) {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  await screen.findByRole("heading", { level: 2 });
+  await screen.findAllByRole("heading", { level: 2 });
 }
 
 const ROWS = [
@@ -248,9 +249,10 @@ describe("Profile > Notifications (user mode)", () => {
     expect(sw("Project started — in-app").checked).toBe(true);
   });
 
-  it("greys out the Email column when the master switch is off", async () => {
-    await show(User, { emailNotifications: false });
-    expect(screen.getByText(/Email is off in your profile/)).toBeTruthy();
+  it("greys out the Email column when the workspace has email notifications off", async () => {
+    await show(User, {}, false);
+    expect(screen.getByText("Email notifications are turned off for this workspace.")).toBeTruthy();
+    expect(sw("Due — email").closest("[title]")?.getAttribute("title")).toBe("Email notifications are turned off for this workspace");
     for (const row of ROWS) {
       expect(sw(`${row} — email`).disabled).toBe(true);
       expect(sw(`${row} — in-app`).disabled).toBe(false);
@@ -378,23 +380,13 @@ describe("Settings > Notifications (template mode)", () => {
   });
 });
 
-describe("Profile > Email notifications", () => {
-  it("renders on by default and saves the master switch", async () => {
-    await show(EmailNotificationsSection);
-    const master = sw("Email notifications");
-    expect(master.checked).toBe(true);
-    fireEvent.click(master);
-    await waitFor(() =>
-      expect(updateMe).toHaveBeenCalledWith({ emailNotifications: false }),
-    );
-    await waitFor(() => expect(master.checked).toBe(false));
-  });
-
-  it("is disabled when the workspace has no mail", async () => {
-    await show(EmailNotificationsSection, { mailConfigured: false });
-    expect(sw("Email notifications").disabled).toBe(true);
-    expect(
-      screen.getByText("Email isn't set up for this workspace."),
-    ).toBeTruthy();
+describe("Profile page", () => {
+  it("no longer has an Email notifications section: the switch lives in Settings", async () => {
+    vi.spyOn(endpoints, "tags").mockResolvedValue([]);
+    vi.spyOn(endpoints, "apiKeys").mockResolvedValue([]);
+    await show(ProfilePage);
+    expect(screen.getByRole("heading", { name: "Notifications" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Email notifications" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Email notifications" })).toBeNull();
   });
 });

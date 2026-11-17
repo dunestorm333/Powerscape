@@ -19,7 +19,7 @@ import { SwatchPicker } from "../tags/TagPicker";
 import { ApiKeysSection } from "./ApiKeysSection";
 import { NotificationPreferences } from "./NotificationPreferences";
 import { TagsSection } from "./TagsSection";
-import { Button, ErrorText, Field, Switch } from "../shared/ui";
+import { Button, ErrorText, Field } from "../shared/ui";
 
 /**
  * The personal settings page opened by clicking the user's
@@ -101,7 +101,6 @@ export function ProfilePage() {
       </section>
       <AppearanceSection />
       <EmailSection />
-      <EmailNotificationsSection />
       <NotificationPreferences mode="user" />
       {me.hasPassword && <ChangePasswordSection />}
       <TagsSection />
@@ -222,36 +221,6 @@ function AppearanceSection() {
           );
         })}
       </div>
-    </section>
-  );
-}
-
-/**
- * The master email switch. Off, no notification is emailed whatever the Email
- * switches in Notifications below say; in-app notifications are never affected. Disabled when
- * the workspace has no mail set up, since nothing could be sent anyway.
- */
-export function EmailNotificationsSection() {
-  const me = useMe();
-  const update = useUpdateProfile();
-  const toast = useUiStore((s) => s.toast);
-  return (
-    <section className="card space-y-3">
-      <div>
-        <h2 className="font-semibold">Email notifications</h2>
-        <p className="text-xs text-zinc-500">
-          Saved to your account. When on, notifications are also emailed to {me.email} as you choose in Notifications below. When off, nothing is emailed; notifications in the app stay as they are.
-        </p>
-      </div>
-      <Switch
-        label="Email notifications"
-        checked={me.emailNotifications}
-        disabled={!me.mailConfigured}
-        onChange={(emailNotifications) =>
-          update.mutate({ emailNotifications }, { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) })
-        }
-      />
-      {!me.mailConfigured && <p className="text-xs text-zinc-500">Email isn't set up for this workspace.</p>}
     </section>
   );
 }

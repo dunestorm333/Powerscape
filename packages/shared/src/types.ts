@@ -273,8 +273,6 @@ export interface MeDTO extends UserDTO {
   notificationOverrides: NotificationSettingsPatch;
   /** The workspace template resolved (what each setting shows until changed). */
   notificationTemplate: NotificationSettings;
-  /** The master email switch (the Profile page): off, no notification is emailed whatever the rows say. */
-  emailNotifications: boolean;
   /** A requested email change that has not been confirmed yet. */
   pendingEmailChange: EmailChangePendingDTO | null;
 }
@@ -441,6 +439,12 @@ export interface WorkspaceSettingsDTO {
    * start and end on a Saturday or Sunday. Off (the default), they start and end on weekdays.
    */
   workingWeekends: boolean;
+  /**
+   * The master switch for notification emails (Settings > Email). Off, no notification is emailed
+   * to anyone, whatever people's own Email switches say, until an admin turns it back on;
+   * notifications in the app are unaffected.
+   */
+  emailNotifications: boolean;
 }
 
 /** GET /api/config: public instance configuration the frontend needs before (and without) signing in. */

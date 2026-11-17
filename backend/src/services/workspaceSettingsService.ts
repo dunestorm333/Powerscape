@@ -13,8 +13,9 @@ import type { UserRow } from "./authService.js";
 
 /** The workspace's settings (Settings > General); the defaults when the row is missing. */
 export async function getWorkspaceSettings(db: DB): Promise<WorkspaceSettingsDTO> {
-  const [row] = await db<{ working_weekends: boolean }[]>`SELECT working_weekends FROM workspace_settings`;
-  return { workingWeekends: row?.working_weekends ?? false };
+  const [row] = await db<{ working_weekends: boolean; email_notifications: boolean }[]>`
+    SELECT working_weekends, email_notifications FROM workspace_settings`;
+  return { workingWeekends: row?.working_weekends ?? false, emailNotifications: row?.email_notifications ?? true };
 }
 
 /** Changes the workspace's settings; system admins only. */
@@ -28,6 +29,12 @@ export async function updateWorkspaceSettings(db: DB, user: UserRow, input: unkn
         INSERT INTO workspace_settings (id, working_weekends, updated_at) VALUES (true, ${data.workingWeekends}, ${nowISO()})
         ON CONFLICT (id) DO UPDATE SET working_weekends = EXCLUDED.working_weekends, updated_at = EXCLUDED.updated_at`;
       // The calendar shows up in every view's dates, so this change asks everyone to refetch all.
+      await announceChange(tx, "workspace", user.id);
+    }
+    if (data.emailNotifications !== undefined) {
+      await tx`
+        INSERT INTO workspace_settings (id, email_notifications, updated_at) VALUES (true, ${data.emailNotifications}, ${nowISO()})
+        ON CONFLICT (id) DO UPDATE SET email_notifications = EXCLUDED.email_notifications, updated_at = EXCLUDED.updated_at`;
       await announceChange(tx, "workspace", user.id);
     }
     return getWorkspaceSettings(tx);

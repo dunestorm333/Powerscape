@@ -203,11 +203,11 @@ describe("mention notifications", () => {
     expect(mail.text).toContain(`http://localhost:8080/projects/${pid}/tasks/${task.id}?comment=${c.comment.id}`);
   });
 
-  it("honour the In-app and Email switches and the master email switch", async () => {
+  it("honour the In-app and Email switches", async () => {
     const task = await mkTask();
     await patchMe(sam.cookie, { notificationSettings: { commentMention: false } });
     await patchMe(vic.cookie, { notificationSettings: { commentMentionEmail: false } });
-    await patchMe(pat.cookie, { emailNotifications: false });
+    await patchMe(pat.cookie, { notificationSettings: { commentMentionEmail: false } });
     await postOk(task.id, `${mentionToken(sam.id)} ${mentionToken(vic.id)} ${mentionToken(pat.id)} ${mentionToken(sue.id)}`);
     expect(await mentionsIn(sam)).toEqual([]);
     expect(await mentionsIn(vic)).toHaveLength(1);

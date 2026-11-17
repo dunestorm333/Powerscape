@@ -61,7 +61,7 @@ export function useLogout() {
 /**
  * The account as the server will return it after `input`: an edit's value becomes an override
  * (and the effective value), `null` drops the override back to the template, and
- * `resetNotificationSettings` drops them all, the master email switch included.
+ * `resetNotificationSettings` drops them all.
  */
 export function applyProfileUpdate(me: MeDTO, input: ProfileUpdateInput): MeDTO {
   const { notificationSettings: edit, resetNotificationSettings, ...rest } = input;
@@ -69,7 +69,6 @@ export function applyProfileUpdate(me: MeDTO, input: ProfileUpdateInput): MeDTO 
   if (resetNotificationSettings) {
     next.notificationOverrides = {};
     next.notificationSettings = { ...me.notificationTemplate };
-    next.emailNotifications = true;
   }
   if (edit) {
     const overrides: Record<string, unknown> = { ...next.notificationOverrides };

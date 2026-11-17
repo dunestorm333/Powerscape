@@ -99,6 +99,8 @@ export function GeneralSection() {
 export function MailSection() {
   const me = useMe();
   const send = useSendTestEmail();
+  const { data: settings } = useWorkspaceSettings();
+  const updateSettings = useUpdateWorkspaceSettings();
   const toast = useUiStore((s) => s.toast);
   const [to, setTo] = useState("");
   const [result, setResult] = useState<{ sent: boolean; to: string; error?: string } | null>(null);
@@ -119,6 +121,25 @@ export function MailSection() {
           This workspace emails invitations, password resets and notifications through its mail server. Send a test email to check the
           setup, to your own address or to another one to check delivery elsewhere.
         </p>
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-56 flex-1">
+          <span className="font-medium">Email notifications</span>
+          <span className="block text-xs text-zinc-500">
+            {settings?.emailNotifications === false
+              ? "Off: no notification emails are sent to anyone, whatever people chose for themselves, until you switch this back on. Notifications in the app are not affected."
+              : "On: notifications are emailed as each person chose in their Notifications settings. When switched off, no notification emails are sent to anyone until it is switched back on; notifications in the app are not affected."}
+          </span>
+        </div>
+        <Switch
+          label="Email notifications"
+          hideLabel
+          checked={settings?.emailNotifications ?? true}
+          disabled={settings === undefined || updateSettings.isPending}
+          onChange={(on) =>
+            updateSettings.mutate({ emailNotifications: on }, { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) })
+          }
+        />
       </div>
       <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
         <div className="min-w-56 flex-1">

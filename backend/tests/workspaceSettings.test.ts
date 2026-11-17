@@ -23,14 +23,29 @@ const phases = async () =>
 
 describe("workspace settings", () => {
   it("default to weekdays only, and only system admins change them", async () => {
-    expect((await settings()).json()).toEqual({ workingWeekends: false });
+    expect((await settings()).json()).toEqual({ workingWeekends: false, emailNotifications: true });
     const member = await createUser(ctx, "m@example.com");
-    expect((await settings(member.cookie)).json()).toEqual({ workingWeekends: false });
+    expect((await settings(member.cookie)).json()).toEqual({ workingWeekends: false, emailNotifications: true });
     expect((await setWeekends(true, member.cookie)).statusCode).toBe(403);
     const res = await setWeekends(true);
     expect(res.statusCode).toBe(200);
-    expect(res.json() as WorkspaceSettingsDTO).toEqual({ workingWeekends: true });
-    expect((await settings(member.cookie)).json()).toEqual({ workingWeekends: true });
+    expect(res.json() as WorkspaceSettingsDTO).toEqual({ workingWeekends: true, emailNotifications: true });
+    expect((await settings(member.cookie)).json()).toEqual({ workingWeekends: true, emailNotifications: true });
+  });
+
+  it("keep the email master switch across changes, and only admins turn it", async () => {
+    const member = await createUser(ctx, "m@example.com");
+    const patch = (payload: object, cookie = ctx.admin) => as(ctx, cookie, { method: "PATCH", url: "/api/workspace/settings", payload });
+    expect((await patch({ emailNotifications: false }, member.cookie)).statusCode).toBe(403);
+    expect((await settings()).json().emailNotifications).toBe(true);
+    expect((await patch({ emailNotifications: "no" })).statusCode).toBe(400);
+    const off = await patch({ emailNotifications: false });
+    expect(off.statusCode).toBe(200);
+    expect(off.json()).toEqual({ workingWeekends: false, emailNotifications: false });
+    // Other changes leave it off; members can read it.
+    expect((await setWeekends(true)).json()).toEqual({ workingWeekends: true, emailNotifications: false });
+    expect((await settings(member.cookie)).json().emailNotifications).toBe(false);
+    expect((await patch({ emailNotifications: true })).json().emailNotifications).toBe(true);
   });
 });
 

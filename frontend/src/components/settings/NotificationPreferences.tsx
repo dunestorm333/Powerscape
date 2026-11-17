@@ -20,6 +20,7 @@ import {
   useNotificationTemplate,
   useUpdateNotificationTemplate,
 } from "../../queries/useNotificationTemplate";
+import { useWorkspaceSettings } from "../../queries/useWorkspaceSettings";
 import { useUiStore } from "../../stores/uiStore";
 import { Badge, Button, Switch } from "../shared/ui";
 
@@ -144,16 +145,17 @@ function PreferencesList({
   source: Source;
 }) {
   const me = useMe();
+  const emailOn = useWorkspaceSettings().data?.emailNotifications ?? true;
   const [permission, askPermission, syncPermission] = useBrowserPermission();
   const { settings, changed, save, resetAll, pending } = source;
   const isUser = mode === "user";
 
-  // Only a user's own delivery is limited by mail setup, the master switch and the browser.
+  // Only a user's own delivery is limited by mail setup, the workspace's email switch and the browser.
   const emailBlocker = !isUser
     ? null
     : !me.mailConfigured
       ? "no-mail"
-      : !me.emailNotifications
+      : !emailOn
         ? "master-off"
         : null;
 
@@ -192,8 +194,7 @@ function PreferencesList({
       )}
       {emailBlocker === "master-off" && (
         <p className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-400">
-          Email is off in your profile. Turn on "Email notifications" above to
-          use the Email column.
+          Email notifications are turned off for this workspace.
         </p>
       )}
       {isUser && (
@@ -291,7 +292,7 @@ function PreferencesList({
                           emailBlocker === "no-mail"
                             ? "Email isn't set up for this workspace"
                             : emailBlocker === "master-off"
-                              ? "Email is off in your profile"
+                              ? "Email notifications are turned off for this workspace"
                               : undefined
                         }
                         onChange={(on) => save({ [emailKey]: on })}

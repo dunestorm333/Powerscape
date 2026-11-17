@@ -174,7 +174,6 @@ describe("a user's overrides", () => {
     await patchTemplate(ctx.admin, { overdue: false });
     await patchMe(sam.cookie, {
       notificationSettings: { overdue: true, assigned: false, due: false },
-      emailNotifications: false,
     });
     const one = (
       await patchMe(sam.cookie, { notificationSettings: { overdue: null } })
@@ -185,7 +184,6 @@ describe("a user's overrides", () => {
       await patchMe(sam.cookie, { resetNotificationSettings: true })
     ).json() as MeDTO;
     expect(all.notificationOverrides).toEqual({});
-    expect(all.emailNotifications).toBe(true);
     expect(all.notificationSettings).toEqual(all.notificationTemplate);
   });
 

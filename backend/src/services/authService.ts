@@ -20,7 +20,6 @@ export interface UserRow {
   theme_preference: ThemePreference;
   accent_color: string;
   notification_settings: unknown;
-  email_notifications: boolean;
   created_at: string;
 }
 

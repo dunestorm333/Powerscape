@@ -56,30 +56,28 @@ afterEach(async () => {
 });
 
 describe("settings", () => {
-  it("default to all on, master switch included, and tell the client mail is configured", async () => {
+  it("default to all on and tell the client mail is configured", async () => {
     const user = await me();
     expect(user.notificationSettings).toEqual(NOTIFICATION_SETTING_DEFAULTS);
     for (const row of NOTIFICATION_ROW_KEYS) {
       expect(user.notificationSettings[row]).toBe(true);
       expect(user.notificationSettings[notificationEmailKey(row)]).toBe(true);
     }
-    expect(user.emailNotifications).toBe(true);
+    expect(user).not.toHaveProperty("emailNotifications");
     expect(user.mailConfigured).toBe(true);
   });
 
-  it("resolve missing keys to on, and save the master switch and each channel", async () => {
+  it("resolve missing keys to on, and save each channel", async () => {
     // Stored by an older build: only the first rows, no email flags, no milestone rows.
     await ctx.db`UPDATE users SET notification_settings = '{"due": false, "dueSoonHours": 4}'::jsonb WHERE id = ${sam.id}`;
     const stored = (await me(sam.cookie)).notificationSettings;
     expect(stored).toMatchObject({ due: false, dueSoonHours: 4, dueEmail: true, projectStarted: true, projectStartedEmail: true });
 
-    const res = await patchMe(sam.cookie, { emailNotifications: false, notificationSettings: { projectStartedEmail: false } });
+    const res = await patchMe(sam.cookie, { notificationSettings: { projectStartedEmail: false } });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({ emailNotifications: false, mailConfigured: true });
+    expect(res.json()).toMatchObject({ mailConfigured: true });
     const after = await me(sam.cookie);
-    expect(after.emailNotifications).toBe(false);
     expect(after.notificationSettings).toMatchObject({ due: false, projectStarted: true, projectStartedEmail: false });
-    expect((await patchMe(sam.cookie, { emailNotifications: "no" })).statusCode).toBe(400);
   });
 });
 
@@ -110,11 +108,27 @@ describe("channels", () => {
     }
   });
 
-  it("the master switch off sends no email and leaves in-app alone", async () => {
-    await patchMe(sam.cookie, { emailNotifications: false });
+  it("the workspace's email switch off sends no notification email, leaves in-app alone and spares other mail", async () => {
+    const setSwitch = (on: boolean) =>
+      as(ctx, ctx.admin, { method: "PATCH", url: "/api/workspace/settings", payload: { emailNotifications: on } });
+    expect((await setSwitch(false)).statusCode).toBe(200);
     await raise("project_started", [sam.id, tia.id]);
     expect((await inbox(sam)).map((n) => n.type)).toEqual(["project_started"]);
-    expect((await sent()).map((m) => m.to)).toEqual(["tia@example.com"]);
+    expect((await inbox(tia)).map((n) => n.type)).toEqual(["project_started"]);
+    expect(await sent()).toEqual([]);
+    // It stays off: nothing in the app or the server turns it back on, so later notifications are not mailed either.
+    await patchMe(sam.cookie, { resetNotificationSettings: true });
+    await raise("project_started", [sam.id]);
+    expect(await sent()).toEqual([]);
+    // Mail that is not a notification still goes out.
+    const invited = await as(ctx, ctx.admin, { method: "POST", url: "/api/invitations", payload: { email: "new@example.com" } });
+    expect(invited.statusCode).toBeLessThan(300);
+    expect((await sent()).map((m) => m.to)).toEqual(["new@example.com"]);
+    // An admin turning it back on resumes notification emails.
+    ctx.mail.sent.length = 0;
+    await setSwitch(true);
+    await raise("project_started", [sam.id]);
+    expect((await sent()).map((m) => m.to)).toEqual(["sam@example.com"]);
   });
 
   it("deactivated users get nothing", async () => {

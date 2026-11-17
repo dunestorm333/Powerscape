@@ -13,7 +13,6 @@ export async function buildMe(db: DB, row: UserRow, mailConfigured: boolean): Pr
     notificationSettings: effectiveSettings(row, template),
     notificationOverrides: validNotificationOverrides(row.notification_settings),
     notificationTemplate: template,
-    emailNotifications: row.email_notifications,
     pendingEmailChange: await pendingEmailChange(db, row.id),
   };
 }

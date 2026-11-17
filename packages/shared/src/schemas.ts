@@ -238,7 +238,7 @@ export const notificationSettingsEditSchema = z
 
 /** Settings > General (system admins only). */
 export const workspaceSettingsUpdateSchema = z
-  .object({ workingWeekends: z.boolean() })
+  .object({ workingWeekends: z.boolean(), emailNotifications: z.boolean() })
   .partial()
   .strict();
 
@@ -251,10 +251,8 @@ export const profileUpdateSchema = z
     accentColor: colorTag,
     /** Sets (or with `null` clears) the user's own overrides of the workspace template. */
     notificationSettings: notificationSettingsEditSchema,
-    /** Clears every override, the master email switch included: the user follows the template again. */
+    /** Clears every override: the user follows the template again. */
     resetNotificationSettings: z.literal(true),
-    /** The master email switch (the Profile page): off sends no notification email at all. */
-    emailNotifications: z.boolean(),
   })
   .partial();
 

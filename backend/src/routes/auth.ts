@@ -164,10 +164,7 @@ export function authRoutes(
       await db`UPDATE users SET notification_settings = ${json(db, overrides)}::jsonb WHERE id = ${user.id}`;
     }
     if (data.resetNotificationSettings) {
-      await db`UPDATE users SET notification_settings = '{}'::jsonb, email_notifications = true WHERE id = ${user.id}`;
-    }
-    if (data.emailNotifications !== undefined) {
-      await db`UPDATE users SET email_notifications = ${data.emailNotifications} WHERE id = ${user.id}`;
+      await db`UPDATE users SET notification_settings = '{}'::jsonb WHERE id = ${user.id}`;
     }
     const [row] = await db<UserRow[]>`SELECT * FROM users WHERE id = ${user.id}`;
     return buildMe(db, row!, mail.enabled);

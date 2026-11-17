@@ -21,6 +21,7 @@ import {
 } from "../db/postgres.js";
 import { notFound } from "../errors.js";
 import { effectiveSettings, loadTemplate } from "./notificationPreferences.js";
+import { getWorkspaceSettings } from "./workspaceSettingsService.js";
 import type { UserRow } from "./authService.js";
 import type { MailService } from "./mailService.js";
 import type { ProjectRow } from "./projectService.js";
@@ -104,7 +105,6 @@ interface Recipient {
   id: number;
   email: string;
   notification_settings: unknown;
-  email_notifications: boolean;
 }
 
 /** One email per recipient, sent after the surrounding transaction commits; failures are logged, never thrown. */
@@ -183,12 +183,13 @@ export async function notify(
   if (ids.length === 0) return 0;
   const createdAt = options.createdAt ?? nowISO();
   const row = NOTIFICATION_TYPE_ROW[n.type];
-  const emailing = mailer?.mail.enabled ?? false;
+  // The workspace's master switch: off, nothing is emailed to anyone (in-app delivery is unaffected).
+  const emailing = (mailer?.mail.enabled ?? false) && (await getWorkspaceSettings(db)).emailNotifications;
   const template = await loadTemplate(db);
   const users = new Map(
     (
       await db<Recipient[]>`
-        SELECT id, email, notification_settings, email_notifications FROM users WHERE id = ANY(${ids}::int[]) AND is_active`
+        SELECT id, email, notification_settings FROM users WHERE id = ANY(${ids}::int[]) AND is_active`
     ).map((u) => [u.id, u]),
   );
   const inApp: number[] = [];
@@ -200,7 +201,6 @@ export async function notify(
     if (row === null || settings[row]) inApp.push(id);
     if (
       emailing &&
-      user.email_notifications &&
       (row === null || settings[notificationEmailKey(row)])
     )
       byEmail.push(user);

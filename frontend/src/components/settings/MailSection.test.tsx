@@ -31,7 +31,6 @@ const base: MeDTO = {
   notificationOverrides: {},
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
   pendingEmailChange: null,
-  emailNotifications: true,
   mailConfigured: true,
 };
 
@@ -40,7 +39,7 @@ let sendTestEmail: MockInstance<typeof endpoints.sendTestEmail>;
 beforeEach(() => {
   sendTestEmail = vi.spyOn(endpoints, "sendTestEmail").mockImplementation(async (body) => ({ sent: true, to: body?.to ?? "admin@example.com" }));
   // The Settings page's other sections read these; keep them quiet and empty.
-  vi.spyOn(endpoints, "workspaceSettings").mockResolvedValue({ workingWeekends: false });
+  vi.spyOn(endpoints, "workspaceSettings").mockResolvedValue({ workingWeekends: false, emailNotifications: true });
   vi.spyOn(endpoints, "notificationTemplate").mockResolvedValue({ settings: { ...NOTIFICATION_SETTING_DEFAULTS }, customised: {} });
   vi.spyOn(endpoints, "invitations").mockResolvedValue([]);
   vi.spyOn(endpoints, "users").mockResolvedValue([]);
@@ -89,6 +88,17 @@ describe("Settings > Email", () => {
     await show(MailSection);
     fireEvent.click(screen.getByRole("button", { name: /Send test email/ }));
     expect(await screen.findByText(/The test email to admin@example\.com did not go out: Could not get a mail sign-in token: invalid_client/)).toBeTruthy();
+  });
+
+  it("has the workspace's email notifications switch, saved through the workspace settings", async () => {
+    const update = vi.spyOn(endpoints, "updateWorkspaceSettings").mockResolvedValue({ workingWeekends: false, emailNotifications: false });
+    await show(MailSection);
+    const master = (await screen.findByRole("switch", { name: "Email notifications" })) as HTMLInputElement;
+    await waitFor(() => expect(master.disabled).toBe(false));
+    expect(master.checked).toBe(true);
+    expect(screen.getByText(/no notification emails are sent to anyone until it is switched back on/)).toBeTruthy();
+    fireEvent.click(master);
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ emailNotifications: false }));
   });
 
   it("is shown on the Settings page while mail is on, and Settings shows nothing to a member", async () => {
