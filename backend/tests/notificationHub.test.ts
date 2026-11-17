@@ -10,13 +10,23 @@ import { NotificationHub } from "../src/services/notificationStream.js";
 
 type Out = { event: string; data: string };
 
-const event = (id: number) => ({ id, type: "task_overdue" as const, title: "T", text: null, link: "/projects/1", browser: true });
+const event = (id: number) => ({
+  id,
+  type: "task_overdue" as const,
+  title: "T",
+  text: null,
+  link: "/projects/1",
+});
 
 let hub: NotificationHub;
 
 /** Holds one connection under `id`, recording everything it is sent; returns its remove. */
 function connect(id: number, out: Out[]): () => void {
-  return hub.add(id, (event, data) => out.push({ event, data }), () => {});
+  return hub.add(
+    id,
+    (event, data) => out.push({ event, data }),
+    () => {},
+  );
 }
 
 beforeEach(() => {
@@ -49,17 +59,31 @@ describe("NotificationHub", () => {
     connect(1, actor);
     connect(2, viewer);
     connect(3, viewer2);
-    hub.broadcast("changed", JSON.stringify({ kinds: ["task", "comment"] }), new Set([1]));
+    hub.broadcast(
+      "changed",
+      JSON.stringify({ kinds: ["task", "comment"] }),
+      new Set([1]),
+    );
     expect(actor).toEqual([]);
-    expect(viewer).toEqual([{ event: "changed", data: '{"kinds":["task","comment"]}' }]);
+    expect(viewer).toEqual([
+      { event: "changed", data: '{"kinds":["task","comment"]}' },
+    ]);
     expect(viewer2).toHaveLength(1);
   });
 
   it("closeAll ends every live connection and further sends go nowhere", () => {
     let closed = 0;
     const out: Out[] = [];
-    hub.add(1, (event, data) => out.push({ event, data }), () => closed++);
-    hub.add(2, () => {}, () => closed++);
+    hub.add(
+      1,
+      (event, data) => out.push({ event, data }),
+      () => closed++,
+    );
+    hub.add(
+      2,
+      () => {},
+      () => closed++,
+    );
     hub.closeAll();
     expect(closed).toBe(2);
     hub.publish(1, event(9));

@@ -8,7 +8,7 @@ import { NOTIFICATION_CHANNEL, type NotificationAnnouncement } from "./notificat
  * Live updates: the header bell holds a server-sent-events connection open, and is told two
  * things. `event: notification` when a notification was written for its user (`notify` announces
  * on a Postgres channel, one message per recipient); its data is a `NotificationEventDTO`: the id, title,
- * text and link a system notification needs, and whether the user's Browser switch for the type is on. `event: changed` when any data change
+ * text and link a system notification needs. `event: changed` when any data change
  * commits (`announceChange` announces on a second channel, payload: `[kind, actorUserId]`): every
  * connection hears it except the actor's, whose tab already refetched what it wrote. Every
  * instance listens to both channels and forwards to the connections it holds, so it works with

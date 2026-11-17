@@ -1,7 +1,6 @@
 import {
   NOTIFICATION_SETTINGS_PATH,
   NOTIFICATION_TYPE_ROW,
-  notificationBrowserKey,
   notificationEmailKey,
   notificationPath,
   notificationTarget,
@@ -12,7 +11,14 @@ import {
   type NotificationType,
   type ProjectChangeDTO,
 } from "@powerscape/shared";
-import { afterCommit, inDryRun, json, nowISO, single, type DB } from "../db/postgres.js";
+import {
+  afterCommit,
+  inDryRun,
+  json,
+  nowISO,
+  single,
+  type DB,
+} from "../db/postgres.js";
 import { notFound } from "../errors.js";
 import { effectiveSettings, loadTemplate } from "./notificationPreferences.js";
 import type { UserRow } from "./authService.js";
@@ -69,14 +75,20 @@ export interface NotificationMailer {
   /** PUBLIC_URL, without a trailing slash; links in the mail start with it. */
   publicUrl: string;
   /** Where a failed send is reported (it is not retried). */
-  onFailure: (details: { type: NotificationType; userId: number; error: string }) => void;
+  onFailure: (details: {
+    type: NotificationType;
+    userId: number;
+    error: string;
+  }) => void;
 }
 
 let mailer: NotificationMailer | null = null;
 const pendingSends = new Set<Promise<void>>();
 
 /** Installs (or with null removes) the mailer; returns a function that removes it again if it is still the one installed. */
-export function setNotificationMailer(next: NotificationMailer | null): () => void {
+export function setNotificationMailer(
+  next: NotificationMailer | null,
+): () => void {
   mailer = next;
   return () => {
     if (mailer === next) mailer = null;
@@ -96,7 +108,11 @@ interface Recipient {
 }
 
 /** One email per recipient, sent after the surrounding transaction commits; failures are logged, never thrown. */
-function emailAfterCommit(db: DB, n: NewNotification, recipients: readonly Recipient[]): void {
+function emailAfterCommit(
+  db: DB,
+  n: NewNotification,
+  recipients: readonly Recipient[],
+): void {
   const m = mailer;
   if (!m || recipients.length === 0) return;
   const text = notificationText(n);
@@ -106,12 +122,24 @@ function emailAfterCommit(db: DB, n: NewNotification, recipients: readonly Recip
   afterCommit(db, () => {
     for (const r of recipients) {
       const send = m.mail
-        .sendNotification({ to: r.email, title: text.title, detail: text.detail, url, settingsUrl })
+        .sendNotification({
+          to: r.email,
+          title: text.title,
+          detail: text.detail,
+          url,
+          settingsUrl,
+        })
         .then(
           (outcome) => {
-            if (!outcome.sent && outcome.error) m.onFailure({ type: n.type, userId: r.id, error: outcome.error });
+            if (!outcome.sent && outcome.error)
+              m.onFailure({ type: n.type, userId: r.id, error: outcome.error });
           },
-          (err: unknown) => m.onFailure({ type: n.type, userId: r.id, error: err instanceof Error ? err.message : String(err) }),
+          (err: unknown) =>
+            m.onFailure({
+              type: n.type,
+              userId: r.id,
+              error: err instanceof Error ? err.message : String(err),
+            }),
         )
         .finally(() => pendingSends.delete(send));
       pendingSends.add(send);
@@ -137,14 +165,21 @@ function toDTO(row: NotificationRow): NotificationDTO {
  * overrides over the workspace template) allow for the type's row (`NOTIFICATION_TYPE_ROW`): an
  * in-app row when its In-app switch is on, and an email (after commit) when the workspace has
  * mail, their master "Email notifications" switch is on and the row's Email switch is on. The
- * live-update event for a new in-app row carries whether the row's Browser switch is on. The
- * channels are independent. Does nothing inside a dry run, so
+ * live-update event for a new in-app row lets the browser show it as a system notification too.
+ * The channels are independent. Does nothing inside a dry run, so
  * previews never notify even before their rollback. Returns the number of recipients told on
  * either channel.
  */
-export async function notify(db: DB, recipients: Iterable<number>, n: NewNotification, options: NotifyOptions = {}): Promise<number> {
+export async function notify(
+  db: DB,
+  recipients: Iterable<number>,
+  n: NewNotification,
+  options: NotifyOptions = {},
+): Promise<number> {
   if (inDryRun()) return 0;
-  const ids = [...new Set(recipients)].filter((id) => id !== options.exceptUserId);
+  const ids = [...new Set(recipients)].filter(
+    (id) => id !== options.exceptUserId,
+  );
   if (ids.length === 0) return 0;
   const createdAt = options.createdAt ?? nowISO();
   const row = NOTIFICATION_TYPE_ROW[n.type];
@@ -158,16 +193,17 @@ export async function notify(db: DB, recipients: Iterable<number>, n: NewNotific
   );
   const inApp: number[] = [];
   const byEmail: Recipient[] = [];
-  const browser = new Set<number>();
   for (const id of ids) {
     const user = users.get(id);
     if (!user) continue;
     const settings = effectiveSettings(user, template);
-    if (row === null || settings[row]) {
-      inApp.push(id);
-      if (row !== null && settings[notificationBrowserKey(row)]) browser.add(id);
-    }
-    if (emailing && user.email_notifications && (row === null || settings[notificationEmailKey(row)])) byEmail.push(user);
+    if (row === null || settings[row]) inApp.push(id);
+    if (
+      emailing &&
+      user.email_notifications &&
+      (row === null || settings[notificationEmailKey(row)])
+    )
+      byEmail.push(user);
   }
   if (inApp.length > 0) {
     // One row per in-app recipient, in the order given.
@@ -189,7 +225,6 @@ export async function notify(db: DB, recipients: Iterable<number>, n: NewNotific
           title: text.title,
           text: text.detail,
           link: target ? notificationPath(target) : null,
-          browser: browser.has(r.user_id),
         },
       };
       await db`SELECT pg_notify(${NOTIFICATION_CHANNEL}::text, ${JSON.stringify(announcement)}::text)`;
@@ -208,7 +243,11 @@ export interface NotificationQuery {
   before?: number;
 }
 
-export async function listNotifications(db: DB, user: UserRow, query: NotificationQuery): Promise<NotificationListDTO> {
+export async function listNotifications(
+  db: DB,
+  user: UserRow,
+  query: NotificationQuery,
+): Promise<NotificationListDTO> {
   const before = query.before ?? null;
   const rows = await db<NotificationRow[]>`
     SELECT * FROM notifications
@@ -226,25 +265,42 @@ export async function listNotifications(db: DB, user: UserRow, query: Notificati
 }
 
 /** Marks one of the user's notifications read (or unread). Someone else's is reported as not found. */
-export async function markNotification(db: DB, user: UserRow, id: number, read: boolean): Promise<NotificationDTO> {
-  const [row] = await db<NotificationRow[]>`SELECT * FROM notifications WHERE id = ${id} AND user_id = ${user.id}`;
+export async function markNotification(
+  db: DB,
+  user: UserRow,
+  id: number,
+  read: boolean,
+): Promise<NotificationDTO> {
+  const [row] = await db<
+    NotificationRow[]
+  >`SELECT * FROM notifications WHERE id = ${id} AND user_id = ${user.id}`;
   if (!row) throw notFound("Notification not found");
   const readAt = read ? (row.read_at ?? nowISO()) : null;
-  if (readAt !== row.read_at) await db`UPDATE notifications SET read_at = ${readAt} WHERE id = ${id}`;
+  if (readAt !== row.read_at)
+    await db`UPDATE notifications SET read_at = ${readAt} WHERE id = ${id}`;
   return toDTO({ ...row, read_at: readAt });
 }
 
-export async function markAllNotificationsRead(db: DB, user: UserRow): Promise<{ updated: number }> {
-  const result = await db`UPDATE notifications SET read_at = ${nowISO()} WHERE user_id = ${user.id} AND read_at IS NULL`;
+export async function markAllNotificationsRead(
+  db: DB,
+  user: UserRow,
+): Promise<{ updated: number }> {
+  const result =
+    await db`UPDATE notifications SET read_at = ${nowISO()} WHERE user_id = ${user.id} AND read_at IS NULL`;
   return { updated: result.count };
 }
 
 // ---- Project milestones: to the project's subscribers ----
 
-export async function projectSubscriberIds(db: DB, projectId: number): Promise<number[]> {
-  return (await db<{ user_id: number }[]>`SELECT user_id FROM subscribers WHERE project_id = ${projectId} ORDER BY user_id`).map(
-    (r) => r.user_id,
-  );
+export async function projectSubscriberIds(
+  db: DB,
+  projectId: number,
+): Promise<number[]> {
+  return (
+    await db<
+      { user_id: number }[]
+    >`SELECT user_id FROM subscribers WHERE project_id = ${projectId} ORDER BY user_id`
+  ).map((r) => r.user_id);
 }
 
 function projectPayload(project: Pick<ProjectRow, "id" | "name">) {
@@ -255,15 +311,27 @@ function projectPayload(project: Pick<ProjectRow, "id" | "name">) {
  * Project started (planning -> active) and completed (-> completed). Reopening a completed
  * project is not "started".
  */
-export async function notifyProjectStatusChange(db: DB, actorId: number, before: ProjectRow, after: ProjectRow): Promise<void> {
+export async function notifyProjectStatusChange(
+  db: DB,
+  actorId: number,
+  before: ProjectRow,
+  after: ProjectRow,
+): Promise<void> {
   let type: NotificationType | null = null;
-  if (before.status === "planning" && after.status === "active") type = "project_started";
-  else if (before.status !== "completed" && after.status === "completed") type = "project_completed";
+  if (before.status === "planning" && after.status === "active")
+    type = "project_started";
+  else if (before.status !== "completed" && after.status === "completed")
+    type = "project_completed";
   if (!type) return;
   await notify(
     db,
     await projectSubscriberIds(db, after.id),
-    { type, entityType: "project", entityId: after.id, payload: projectPayload(after) },
+    {
+      type,
+      entityType: "project",
+      entityId: after.id,
+      payload: projectPayload(after),
+    },
     { exceptUserId: actorId },
   );
 }
@@ -283,7 +351,9 @@ export async function notifyProjectsDelayed(
   for (const c of changes) {
     if (c.projectId === movedByUser) continue;
     if (c.newStart <= c.oldStart && c.newEnd <= c.oldEnd) continue;
-    const [project] = await db<{ name: string }[]>`SELECT name FROM projects WHERE id = ${c.projectId}`;
+    const [project] = await db<
+      { name: string }[]
+    >`SELECT name FROM projects WHERE id = ${c.projectId}`;
     await notify(
       db,
       await projectSubscriberIds(db, c.projectId),

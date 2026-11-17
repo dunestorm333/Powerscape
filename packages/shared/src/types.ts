@@ -1,10 +1,20 @@
 import type { z } from "zod";
 import type { ISODate, LocalDateTime } from "./calendar.js";
 import type { DueStatus } from "./eisenhower.js";
-import type { PhaseDateChange, PhaseEscalation, Progress, ReminderChange, TaskStatus } from "./phases.js";
-import type { Conflict, DateChange, DependencyType, ProjectId } from "./scheduler.js";
 import type {
-  NotificationBrowserKey,
+  PhaseDateChange,
+  PhaseEscalation,
+  Progress,
+  ReminderChange,
+  TaskStatus,
+} from "./phases.js";
+import type {
+  Conflict,
+  DateChange,
+  DependencyType,
+  ProjectId,
+} from "./scheduler.js";
+import type {
   NotificationEmailKey,
   notificationSettingsEditSchema,
   NotificationRowKey,
@@ -24,13 +34,19 @@ export type NotificationType = z.infer<typeof notificationType>;
  * Settings > Notifications, resolved: an in-app switch (the row's key) and an email switch
  * (`<row>Email`) per row, plus the "almost due" lead and "overdue" delay, which apply to both.
  */
-export type NotificationSettings = { [K in NotificationRowKey | NotificationEmailKey | NotificationBrowserKey]: boolean } & {
+export type NotificationSettings = {
+  [K in NotificationRowKey | NotificationEmailKey]: boolean;
+} & {
   dueSoonHours: number;
   overdueAfterHours: number;
 };
-export type NotificationSettingsPatch = z.infer<typeof notificationSettingsPatchSchema>;
+export type NotificationSettingsPatch = z.infer<
+  typeof notificationSettingsPatchSchema
+>;
 /** A change to a template or to a user's overrides; `null` clears a key. */
-export type NotificationSettingsEdit = z.infer<typeof notificationSettingsEditSchema>;
+export type NotificationSettingsEdit = z.infer<
+  typeof notificationSettingsEditSchema
+>;
 
 /** GET/PATCH /api/notifications/template (system admins): the workspace default for every user. */
 export interface NotificationTemplateDTO {
@@ -52,8 +68,6 @@ export interface NotificationEventDTO {
   text: string | null;
   /** App path the notification opens (e.g. "/projects/3/tasks/9"), or null when it names no place. */
   link: string | null;
-  /** True when this user's Browser switch for the notification's type is on. */
-  browser: boolean;
 }
 
 export interface PhaseDTO {

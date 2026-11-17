@@ -1328,7 +1328,7 @@ with browser notifications as a third channel.
       change above); anything else on Settings that members use today (for example tags) is
       checked and kept reachable for them
 - [x] Notification template: Settings > Notifications becomes the workspace default for new users.
-      It holds the same per-type In-app, Email and Browser switches and lead times as before, and
+      It holds the same per-type In-app and Email switches and lead times as before, and
       editing it changes only what users created afterwards start with and users who have not
       overridden a setting (see below); it never rewrites a user's own overrides
 - [x] Profile notification preferences: the Profile page gets a Notifications section that is a copy
@@ -1341,14 +1341,18 @@ with browser notifications as a third channel.
       each parameterised by what it edits (template or user), so the switch list, lead-time
       inputs, labels and the resolution logic exist once and a new notification type is added in
       one place
-- [x] Browser notifications: a third channel beside In-app and Email, with its own switch per
-      type in the template and the Profile section. When an in-app notification is created for a
-      user whose Browser switch for that type is on, the open app shows a system notification
-      (Notification API) with the same title and text, and clicking it focuses the tab and opens
-      the item. Permission is requested from a button on the Profile page, never on load; the
-      switches show "blocked in this browser" when permission is denied, and nothing fires without
-      permission. Each notification fires once per browser even with several tabs open, and it
-      uses the live-update channel, so it only fires while the app is open (no push service)
+- [x] Browser notifications: no separate switch. A type's In-app switch drives both the header
+      tray and the browser: when an in-app notification is created for a user (its In-app switch
+      is on), the open app also shows a system notification (Notification API) with the same
+      title and text when browser permission is granted, and clicking it focuses the tab and opens
+      the item. Permission is requested from a button on the Profile page, never on load; when it
+      is denied or unsupported a note beside that button says so (tray only), and nothing fires
+      without permission. The Profile page also has a "Send test browser notification" button
+      next to the permission control: it asks for permission first if it is undecided, then shows
+      a local "Powerscape" test notification straight through the Notification API (no server),
+      with feedback text when blocked or unsupported. Each notification fires once per browser
+      even with several tabs open, and it uses the live-update channel, so it only fires while
+      the app is open (no push service)
 - [x] Tests: requesting a change sends mail to the new address and leaves the old one in place;
       the token swaps the address once and only for its own user; expired, reused, cancelled and
       superseded tokens are rejected; duplicate addresses (any case) are refused on request and
@@ -1358,10 +1362,11 @@ with browser notifications as a third channel.
 its endpoints refuse them; new users start with the template values; a user's override beats the
 template, resetting restores it, and editing the template leaves overrides alone; the template and
 Profile sections share one component and one resolver; browser notifications fire once per
-notification when permitted and enabled, never when denied or switched off
+notification when permitted, never when denied or unsupported, and the Profile test button
+requests permission first when undecided, shows a local notification and reports a block
 
 **Deliverable**: Users can change their email address after confirming they own the new one,
-manage their own notification preferences (in-app, email and browser) on the Profile page over a
+manage their own notification preferences (in-app, which also shows as a browser notification, and email) on the Profile page over a
 workspace template that only admins edit in Settings, and admins can send the mail test to any
 address.
 

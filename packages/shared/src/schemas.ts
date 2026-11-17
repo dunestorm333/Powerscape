@@ -1,18 +1,29 @@
 import { z } from "zod";
-import type { NotificationSettings, NotificationSettingsEdit, NotificationSettingsPatch } from "./types.js";
+import type {
+  NotificationSettings,
+  NotificationSettingsEdit,
+  NotificationSettingsPatch,
+} from "./types.js";
 import { isValidDate, isValidDateTime } from "./calendar.js";
 import { TASK_STATUSES } from "./phases.js";
 
-export const isoDate = z.string().refine(isValidDate, "Must be a date in YYYY-MM-DD format");
+export const isoDate = z
+  .string()
+  .refine(isValidDate, "Must be a date in YYYY-MM-DD format");
 /** A date and time in the workspace's time zone, "YYYY-MM-DDTHH:mm". */
-export const localDateTime = z.string().refine(isValidDateTime, "Must be a date and time like 2026-01-12T09:00");
+export const localDateTime = z
+  .string()
+  .refine(isValidDateTime, "Must be a date and time like 2026-01-12T09:00");
 /**
  * One end of an activity log's date range (`since`/`until`): a "YYYY-MM-DD" date, read as a
  * whole UTC day, or an ISO timestamp with a zone ("2026-11-12T09:30:00Z").
  */
-export const activityRangeBound = z.union([isoDate, z.iso.datetime({ offset: true })], {
-  error: "Must be a date (YYYY-MM-DD) or an ISO date and time",
-});
+export const activityRangeBound = z.union(
+  [isoDate, z.iso.datetime({ offset: true })],
+  {
+    error: "Must be a date (YYYY-MM-DD) or an ISO date and time",
+  },
+);
 
 export const email = z
   .string()
@@ -24,15 +35,28 @@ export const email = z
 export const systemRole = z.enum(["admin", "member"]);
 export const themePreference = z.enum(["system", "light", "dark"]);
 export const projectRole = z.enum(["viewer", "editor", "admin"]);
-export const projectStatus = z.enum(["planning", "active", "completed", "archived"]);
+export const projectStatus = z.enum([
+  "planning",
+  "active",
+  "completed",
+  "archived",
+]);
 export const dependencyType = z.enum(["FS", "SS", "FF"]);
-export const colorTag = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Must be a hex colour like #6366f1");
+export const colorTag = z
+  .string()
+  .regex(/^#[0-9a-fA-F]{6}$/, "Must be a hex colour like #6366f1");
 
 /** The app's accent colour: the profile colour of users who have not picked their own. */
 export const DEFAULT_ACCENT_COLOR = "#6366f1";
 
 export const PASSWORD_MIN_LENGTH = 12;
-export const password = z.string().min(PASSWORD_MIN_LENGTH, `Must be at least ${PASSWORD_MIN_LENGTH} characters`).max(200);
+export const password = z
+  .string()
+  .min(
+    PASSWORD_MIN_LENGTH,
+    `Must be at least ${PASSWORD_MIN_LENGTH} characters`,
+  )
+  .max(200);
 
 export const loginSchema = z.object({
   email,
@@ -61,7 +85,7 @@ export const passwordChangeSchema = z.object({
 
 /**
  * The rows of Settings > Notifications. Each row has an in-app switch (the row's own
- * key) and an email switch (`<row>Email`, see `notificationEmailKey`), independent of each other.
+ * key; it covers the header tray and the browser's system notification) and an email switch (`<row>Email`, see `notificationEmailKey`), independent of each other.
  * The first six are about tasks, the rest about projects.
  */
 export const NOTIFICATION_ROW_KEYS = [
@@ -79,16 +103,12 @@ export const NOTIFICATION_ROW_KEYS = [
 ] as const;
 export type NotificationRowKey = (typeof NOTIFICATION_ROW_KEYS)[number];
 export type NotificationEmailKey = `${NotificationRowKey}Email`;
-export type NotificationBrowserKey = `${NotificationRowKey}Browser`;
 
 /** The email switch of a row: "overdue" -> "overdueEmail". */
-export function notificationEmailKey(row: NotificationRowKey): NotificationEmailKey {
+export function notificationEmailKey(
+  row: NotificationRowKey,
+): NotificationEmailKey {
   return `${row}Email`;
-}
-
-/** The browser switch of a row: "overdue" -> "overdueBrowser". */
-export function notificationBrowserKey(row: NotificationRowKey): NotificationBrowserKey {
-  return `${row}Browser`;
 }
 
 /**
@@ -96,7 +116,10 @@ export function notificationBrowserKey(row: NotificationRowKey): NotificationBro
  * SLA types are leftovers that nothing raises, so no row covers them (in-app always, email
  * following only the master switch).
  */
-export const NOTIFICATION_TYPE_ROW: Record<z.infer<typeof notificationType>, NotificationRowKey | null> = {
+export const NOTIFICATION_TYPE_ROW: Record<
+  z.infer<typeof notificationType>,
+  NotificationRowKey | null
+> = {
   project_started: "projectStarted",
   project_completed: "projectCompleted",
   project_delayed: "projectDelayed",
@@ -122,51 +145,40 @@ export const NOTIFICATION_SETTING_DEFAULTS = {
   /** Tell me shortly before a task of mine (or one I follow) is due. */
   dueSoon: true,
   dueSoonEmail: true,
-  dueSoonBrowser: true,
   /** How long before the reminder, in hours (both channels). */
   dueSoonHours: 24,
   /** Tell me when a task reaches its reminder time. */
   due: true,
   dueEmail: true,
-  dueBrowser: true,
   /** Tell me when a task is still not done some time after its reminder (or a phase I manage is past its end). */
   overdue: true,
   overdueEmail: true,
-  overdueBrowser: true,
   /** How long after the reminder, in hours (both channels). */
   overdueAfterHours: 24,
   /** Tell me when a task is given to me. */
   assigned: true,
   assignedEmail: true,
-  assignedBrowser: true,
   /** Tell me when I'm added as a subscriber of a task. */
   subscribed: true,
   subscribedEmail: true,
-  subscribedBrowser: true,
   /** Someone mentioned me in a task's comment. */
   commentMention: true,
   commentMentionEmail: true,
-  commentMentionBrowser: true,
   /** A project I follow has started. */
   projectStarted: true,
   projectStartedEmail: true,
-  projectStartedBrowser: true,
   /** A project I follow is complete. */
   projectCompleted: true,
   projectCompletedEmail: true,
-  projectCompletedBrowser: true,
   /** A project I follow was pushed back by auto-shift. */
   projectDelayed: true,
   projectDelayedEmail: true,
-  projectDelayedBrowser: true,
   /** A phase I have work in can start. */
   phaseUnblocked: true,
   phaseUnblockedEmail: true,
-  phaseUnblockedBrowser: true,
   /** A project I follow has a schedule conflict. */
   scheduleConflict: true,
   scheduleConflictEmail: true,
-  scheduleConflictBrowser: true,
 } as const satisfies NotificationSettings;
 
 /** The lead and delay choices the settings offer, in hours. */
@@ -175,44 +187,35 @@ export const NOTIFICATION_HOUR_CHOICES = [1, 2, 4, 8, 24, 48, 72, 168] as const;
 const hourChoice = z.number().int().min(1).max(720);
 
 const notificationSettingsShape = z.object({
-    dueSoon: z.boolean(),
-    dueSoonEmail: z.boolean(),
-    dueSoonBrowser: z.boolean(),
-    dueSoonHours: hourChoice,
-    due: z.boolean(),
-    dueEmail: z.boolean(),
-    dueBrowser: z.boolean(),
-    overdue: z.boolean(),
-    overdueEmail: z.boolean(),
-    overdueBrowser: z.boolean(),
-    overdueAfterHours: hourChoice,
-    assigned: z.boolean(),
-    assignedEmail: z.boolean(),
-    assignedBrowser: z.boolean(),
-    subscribed: z.boolean(),
-    subscribedEmail: z.boolean(),
-    subscribedBrowser: z.boolean(),
-    commentMention: z.boolean(),
-    commentMentionEmail: z.boolean(),
-    commentMentionBrowser: z.boolean(),
-    projectStarted: z.boolean(),
-    projectStartedEmail: z.boolean(),
-    projectStartedBrowser: z.boolean(),
-    projectCompleted: z.boolean(),
-    projectCompletedEmail: z.boolean(),
-    projectCompletedBrowser: z.boolean(),
-    projectDelayed: z.boolean(),
-    projectDelayedEmail: z.boolean(),
-    projectDelayedBrowser: z.boolean(),
-    phaseUnblocked: z.boolean(),
-    phaseUnblockedEmail: z.boolean(),
-    phaseUnblockedBrowser: z.boolean(),
-    scheduleConflict: z.boolean(),
-    scheduleConflictEmail: z.boolean(),
-    scheduleConflictBrowser: z.boolean(),
+  dueSoon: z.boolean(),
+  dueSoonEmail: z.boolean(),
+  dueSoonHours: hourChoice,
+  due: z.boolean(),
+  dueEmail: z.boolean(),
+  overdue: z.boolean(),
+  overdueEmail: z.boolean(),
+  overdueAfterHours: hourChoice,
+  assigned: z.boolean(),
+  assignedEmail: z.boolean(),
+  subscribed: z.boolean(),
+  subscribedEmail: z.boolean(),
+  commentMention: z.boolean(),
+  commentMentionEmail: z.boolean(),
+  projectStarted: z.boolean(),
+  projectStartedEmail: z.boolean(),
+  projectCompleted: z.boolean(),
+  projectCompletedEmail: z.boolean(),
+  projectDelayed: z.boolean(),
+  projectDelayedEmail: z.boolean(),
+  phaseUnblocked: z.boolean(),
+  phaseUnblockedEmail: z.boolean(),
+  scheduleConflict: z.boolean(),
+  scheduleConflictEmail: z.boolean(),
 });
 
-export const notificationSettingsPatchSchema = notificationSettingsShape.strict().partial();
+export const notificationSettingsPatchSchema = notificationSettingsShape
+  .strict()
+  .partial();
 
 /**
  * An edit of a template or of a user's overrides: a value sets the key, `null` clears it (on a
@@ -220,14 +223,24 @@ export const notificationSettingsPatchSchema = notificationSettingsShape.strict(
  */
 export const notificationSettingsEditSchema = z
   .object(
-    Object.fromEntries(Object.entries(notificationSettingsShape.shape).map(([key, schema]) => [key, schema.nullable().optional()])) as {
-      [K in keyof typeof notificationSettingsShape.shape]: z.ZodOptional<z.ZodNullable<(typeof notificationSettingsShape.shape)[K]>>;
+    Object.fromEntries(
+      Object.entries(notificationSettingsShape.shape).map(([key, schema]) => [
+        key,
+        schema.nullable().optional(),
+      ]),
+    ) as {
+      [K in keyof typeof notificationSettingsShape.shape]: z.ZodOptional<
+        z.ZodNullable<(typeof notificationSettingsShape.shape)[K]>
+      >;
     },
   )
   .strict();
 
 /** Settings > General (system admins only). */
-export const workspaceSettingsUpdateSchema = z.object({ workingWeekends: z.boolean() }).partial().strict();
+export const workspaceSettingsUpdateSchema = z
+  .object({ workingWeekends: z.boolean() })
+  .partial()
+  .strict();
 
 /** Changes the signed-in user makes to their own account. */
 export const profileUpdateSchema = z
@@ -257,9 +270,13 @@ export const userUpdateSchema = z
   })
   .partial();
 
-const dateRange = <T extends { startDate: string; predictedEndDate: string }>(v: T) =>
-  v.predictedEndDate >= v.startDate;
-const dateRangeMessage = { message: "End date must be on or after the start date", path: ["predictedEndDate"] };
+const dateRange = <T extends { startDate: string; predictedEndDate: string }>(
+  v: T,
+) => v.predictedEndDate >= v.startDate;
+const dateRangeMessage = {
+  message: "End date must be on or after the start date",
+  path: ["predictedEndDate"],
+};
 
 export const projectCreateSchema = z
   .object({
@@ -310,8 +327,12 @@ export const memberAddSchema = z
 
 export type LoginInput = z.input<typeof loginSchema>;
 export type RegisterInput = z.input<typeof registerSchema>;
-export type PasswordResetRequestInput = z.input<typeof passwordResetRequestSchema>;
-export type PasswordResetConfirmInput = z.input<typeof passwordResetConfirmSchema>;
+export type PasswordResetRequestInput = z.input<
+  typeof passwordResetRequestSchema
+>;
+export type PasswordResetConfirmInput = z.input<
+  typeof passwordResetConfirmSchema
+>;
 export type PasswordChangeInput = z.input<typeof passwordChangeSchema>;
 export type InvitationCreateInput = z.input<typeof invitationCreateSchema>;
 export type ProfileUpdateInput = z.input<typeof profileUpdateSchema>;
@@ -343,7 +364,6 @@ export const notificationType = z.enum([
   "comment_mention",
 ]);
 
-
 const positiveId = z.number().int().positive();
 
 /**
@@ -359,10 +379,16 @@ export const phaseCreateSchema = z
     endDate: isoDate.optional(),
   })
   .strict()
-  .refine((v) => v.startDate === undefined || v.endDate === undefined || v.endDate >= v.startDate, {
-    message: "End date must be on or after the start date",
-    path: ["endDate"],
-  });
+  .refine(
+    (v) =>
+      v.startDate === undefined ||
+      v.endDate === undefined ||
+      v.endDate >= v.startDate,
+    {
+      message: "End date must be on or after the start date",
+      path: ["endDate"],
+    },
+  );
 
 /** Name and description only: date changes go through the phase move endpoint. */
 export const phaseUpdateSchema = z
@@ -378,11 +404,20 @@ export const phaseMoveSchema = z
   .object({ startDate: isoDate, endDate: isoDate })
   .partial()
   .strict()
-  .refine((v) => v.startDate !== undefined || v.endDate !== undefined, "Give a start date or an end date")
-  .refine((v) => v.startDate === undefined || v.endDate === undefined || v.endDate >= v.startDate, {
-    message: "End date must be on or after the start date",
-    path: ["endDate"],
-  });
+  .refine(
+    (v) => v.startDate !== undefined || v.endDate !== undefined,
+    "Give a start date or an end date",
+  )
+  .refine(
+    (v) =>
+      v.startDate === undefined ||
+      v.endDate === undefined ||
+      v.endDate >= v.startDate,
+    {
+      message: "End date must be on or after the start date",
+      path: ["endDate"],
+    },
+  );
 
 /** Every phase's dates to set at once (the project's Schedule dialog); each is given in full. */
 export const phaseScheduleSchema = z
@@ -392,9 +427,15 @@ export const phaseScheduleSchema = z
         z
           .object({ id: positiveId, startDate: isoDate, endDate: isoDate })
           .strict()
-          .refine((v) => v.endDate >= v.startDate, { message: "End date must be on or after the start date", path: ["endDate"] }),
+          .refine((v) => v.endDate >= v.startDate, {
+            message: "End date must be on or after the start date",
+            path: ["endDate"],
+          }),
       )
-      .refine((list) => new Set(list.map((p) => p.id)).size === list.length, "A phase can only be listed once"),
+      .refine(
+        (list) => new Set(list.map((p) => p.id)).size === list.length,
+        "A phase can only be listed once",
+      ),
     /** The project's own dates, when the dialog changes them in the same save. */
     project: z
       .object({ startDate: isoDate, predictedEndDate: isoDate })
@@ -407,9 +448,13 @@ export const phaseScheduleSchema = z
     message: "List at least one phase or the project's dates",
   });
 
-export const phaseReorderSchema = z.object({ phaseIds: z.array(positiveId).min(1) }).strict();
+export const phaseReorderSchema = z
+  .object({ phaseIds: z.array(positiveId).min(1) })
+  .strict();
 
-export const phaseDependencyCreateSchema = z.object({ predecessorId: positiveId }).strict();
+export const phaseDependencyCreateSchema = z
+  .object({ predecessorId: positiveId })
+  .strict();
 
 /** Tasks have no start or due date; a top-level task may carry a reminder (sub-tasks may not). */
 export const taskCreateSchema = z
@@ -478,7 +523,9 @@ export const taskPromoteSchema = z
   .partial()
   .strict();
 
-export const linkCandidatesQuerySchema = z.object({ q: z.string().trim().max(300).optional() });
+export const linkCandidatesQuerySchema = z.object({
+  q: z.string().trim().max(300).optional(),
+});
 
 export const subscriberSetSchema = z.object({
   userId: positiveId,
@@ -487,7 +534,11 @@ export const subscriberSetSchema = z.object({
 
 /** A per-task override: set a role for a user, or exclude an inherited project subscriber. */
 export const taskSubscriberSetSchema = z.discriminatedUnion("isExcluded", [
-  z.object({ userId: positiveId, isExcluded: z.literal(false), role: subscriberRole }),
+  z.object({
+    userId: positiveId,
+    isExcluded: z.literal(false),
+    role: subscriberRole,
+  }),
   z.object({ userId: positiveId, isExcluded: z.literal(true) }),
 ]);
 
@@ -499,7 +550,9 @@ export type PhaseUpdateInput = z.input<typeof phaseUpdateSchema>;
 export type PhaseMoveInput = z.input<typeof phaseMoveSchema>;
 export type PhaseScheduleInput = z.input<typeof phaseScheduleSchema>;
 export type PhaseReorderInput = z.input<typeof phaseReorderSchema>;
-export type PhaseDependencyCreateInput = z.input<typeof phaseDependencyCreateSchema>;
+export type PhaseDependencyCreateInput = z.input<
+  typeof phaseDependencyCreateSchema
+>;
 export type TaskCreateInput = z.input<typeof taskCreateSchema>;
 export type TaskUpdateInput = z.input<typeof taskUpdateSchema>;
 export type SubscriberSetInput = z.input<typeof subscriberSetSchema>;
@@ -512,7 +565,10 @@ export type TaskSubscriberSetInput = z.input<typeof taskSubscriberSetSchema>;
  * template = `resolveNotificationSettings(storedTemplate)`, a user's effective settings =
  * `resolveNotificationSettings(storedOverrides, template)`.
  */
-export function resolveNotificationSettings(stored: unknown, base: NotificationSettings = NOTIFICATION_SETTING_DEFAULTS): NotificationSettings {
+export function resolveNotificationSettings(
+  stored: unknown,
+  base: NotificationSettings = NOTIFICATION_SETTING_DEFAULTS,
+): NotificationSettings {
   const resolved: Record<string, unknown> = { ...base };
   const valid = validNotificationOverrides(stored);
   for (const [key, value] of Object.entries(valid)) resolved[key] = value;
@@ -520,7 +576,9 @@ export function resolveNotificationSettings(stored: unknown, base: NotificationS
 }
 
 /** The recognised, well-typed keys of a stored settings object; everything else is dropped. */
-export function validNotificationOverrides(stored: unknown): NotificationSettingsPatch {
+export function validNotificationOverrides(
+  stored: unknown,
+): NotificationSettingsPatch {
   const out: Record<string, unknown> = {};
   if (stored !== null && typeof stored === "object" && !Array.isArray(stored)) {
     const shape = notificationSettingsPatchSchema.shape;
@@ -534,8 +592,13 @@ export function validNotificationOverrides(stored: unknown): NotificationSetting
 }
 
 /** Applies an edit to stored overrides: values set keys, `null` removes them. */
-export function applyNotificationEdit(stored: unknown, edit: NotificationSettingsEdit): NotificationSettingsPatch {
-  const out: Record<string, unknown> = { ...validNotificationOverrides(stored) };
+export function applyNotificationEdit(
+  stored: unknown,
+  edit: NotificationSettingsEdit,
+): NotificationSettingsPatch {
+  const out: Record<string, unknown> = {
+    ...validNotificationOverrides(stored),
+  };
   for (const [key, value] of Object.entries(edit)) {
     if (value === null) delete out[key];
     else if (value !== undefined) out[key] = value;
@@ -549,7 +612,9 @@ export const emailChangeRequestSchema = z.object({
   currentPassword: z.string().max(200).optional(),
 });
 
-export const emailChangeConfirmSchema = z.object({ token: z.string().min(1).max(200) });
+export const emailChangeConfirmSchema = z.object({
+  token: z.string().min(1).max(200),
+});
 
 /** POST /api/mail/test: an optional recipient, defaulting to the signed-in admin's address. */
 export const mailTestSchema = z.object({ to: email.optional() }).strict();
