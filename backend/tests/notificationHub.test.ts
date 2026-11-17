@@ -10,6 +10,8 @@ import { NotificationHub } from "../src/services/notificationStream.js";
 
 type Out = { event: string; data: string };
 
+const event = (id: number) => ({ id, type: "task_overdue" as const, title: "T", text: null, link: "/projects/1", browser: true });
+
 let hub: NotificationHub;
 
 /** Holds one connection under `id`, recording everything it is sent; returns its remove. */
@@ -28,14 +30,15 @@ describe("NotificationHub", () => {
     connect(1, alice);
     const offSecondTab = connect(1, alice);
     connect(2, bob);
-    hub.publish([1]);
+    hub.publish(1, event(7));
+    const data = JSON.stringify(event(7));
     expect(alice).toEqual([
-      { event: "notification", data: "{}" },
-      { event: "notification", data: "{}" },
+      { event: "notification", data },
+      { event: "notification", data },
     ]);
     expect(bob).toEqual([]);
     offSecondTab();
-    hub.publish([1]);
+    hub.publish(1, event(8));
     expect(alice).toHaveLength(3);
   });
 
@@ -59,7 +62,7 @@ describe("NotificationHub", () => {
     hub.add(2, () => {}, () => closed++);
     hub.closeAll();
     expect(closed).toBe(2);
-    hub.publish([1]);
+    hub.publish(1, event(9));
     hub.broadcast("changed", "{}");
     expect(out).toEqual([]);
   });

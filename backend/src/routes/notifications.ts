@@ -1,8 +1,10 @@
+import type { NotificationTemplateDTO } from "@powerscape/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { DB } from "../db/postgres.js";
 import { badRequest } from "../errors.js";
-import { requireUser } from "../middleware/auth.js";
+import { requireAdmin, requireUser } from "../middleware/auth.js";
+import { getTemplate, updateTemplate } from "../services/notificationPreferences.js";
 import { listNotifications, markAllNotificationsRead, markNotification } from "../services/notificationService.js";
 
 function parseId(value: string): number {
@@ -35,6 +37,15 @@ export function notificationRoutes(app: FastifyInstance, { db }: { db: DB }): vo
     const { read } = markSchema.parse(req.body ?? {});
     return markNotification(db, user, parseId(req.params.id), read);
   });
+
+  // The workspace template of notification settings: system admins only. Members read and
+  // override it through their own account (GET/PATCH /api/auth/me).
+  app.get("/api/notifications/template", async (req): Promise<NotificationTemplateDTO> => {
+    requireAdmin(req);
+    return getTemplate(db);
+  });
+
+  app.patch("/api/notifications/template", async (req): Promise<NotificationTemplateDTO> => updateTemplate(db, requireAdmin(req), req.body ?? {}));
 
   app.post("/api/notifications/read-all", async (req) => markAllNotificationsRead(db, requireUser(req)));
 }

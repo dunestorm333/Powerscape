@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Archive, GanttChart, Inbox, KanbanSquare, Settings, Users, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useMe } from "../../queries/useAuth";
 import { CHORD_TIMEOUT_MS, createShortcutMatcher } from "../../lib/shortcuts";
 import { useUiStore } from "../../stores/uiStore";
 import { Modal } from "../shared/ui";
@@ -17,6 +18,8 @@ interface Destination {
   k: string;
   label: string;
   icon: LucideIcon;
+  /** Only system admins have this page. */
+  adminOnly?: boolean;
 }
 
 /** Every page the `g` chord can reach; both the go-mode hint and the help dialog list these. */
@@ -26,10 +29,15 @@ const DESTINATIONS: Destination[] = [
   { k: "l", label: "Shared Backlog", icon: Inbox },
   { k: "t", label: "Team", icon: Users },
   { k: "a", label: "Archived", icon: Archive },
-  { k: "s", label: "Settings", icon: Settings },
+  { k: "s", label: "Settings", icon: Settings, adminOnly: true },
 ];
 
-const GO_ARIA_LABEL = `Go mode: press ${DESTINATIONS.map((d) => `${d.k} for ${d.label}`).join(", ")}`;
+/** The go-to destinations this user has; Settings is left out for members. */
+function destinationsFor(isAdmin: boolean): Destination[] {
+  return DESTINATIONS.filter((d) => isAdmin || !d.adminOnly);
+}
+
+const goAriaLabel = (destinations: Destination[]) => `Go mode: press ${destinations.map((d) => `${d.k} for ${d.label}`).join(", ")}`;
 
 /**
  * Global keyboard shortcuts. One `keydown` listener on the document
@@ -42,12 +50,16 @@ const GO_ARIA_LABEL = `Go mode: press ${DESTINATIONS.map((d) => `${d.k} for ${d.
  */
 export function KeyboardShortcuts() {
   const navigate = useNavigate();
+  const isAdmin = useMe().systemRole === "admin";
+  const destinations = destinationsFor(isAdmin);
+  const isAdminRef = useRef(isAdmin);
+  isAdminRef.current = isAdmin;
   const setCreateProjectOpen = useUiStore((s) => s.setCreateProjectOpen);
   const goMode = useUiStore((s) => s.goMode);
   const setGoMode = useUiStore((s) => s.setGoMode);
   const reduced = useReducedMotion() ?? false;
   const [helpOpen, setHelpOpen] = useState(false);
-  const [matcher] = useState(() => createShortcutMatcher());
+  const [matcher] = useState(() => createShortcutMatcher({ isAdmin: () => isAdminRef.current }));
   const goTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const armGoMode = () => {
@@ -119,7 +131,7 @@ export function KeyboardShortcuts() {
           <Shortcut keys={<><Kbd>Ctrl</Kbd>+<Kbd>F</Kbd></>} label="Search (this view)" />
           <Shortcut keys={<Kbd>/</Kbd>} label="Search (All)" />
           <Shortcut keys={<Kbd>n</Kbd>} label="New project" />
-          {DESTINATIONS.map((d) => (
+          {destinations.map((d) => (
             <Shortcut
               key={d.k}
               keys={
@@ -140,7 +152,7 @@ export function KeyboardShortcuts() {
         {goMode && (
           <motion.div
             role="status"
-            aria-label={GO_ARIA_LABEL}
+            aria-label={goAriaLabel(destinations)}
             className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-3"
             initial={reduced ? { opacity: 0 } : { opacity: 0, y: 16 }}
             animate={
@@ -157,7 +169,7 @@ export function KeyboardShortcuts() {
                 <span className="mt-0.5 text-[11px]">then</span>
               </span>
               <div role="separator" aria-orientation="vertical" className="mx-0.5 w-px self-stretch bg-zinc-700" />
-              {DESTINATIONS.map(({ k, label, icon: Icon }) => (
+              {destinations.map(({ k, label, icon: Icon }) => (
                 <span
                   key={k}
                   className="flex flex-col items-center justify-center rounded-xl border border-zinc-700 bg-zinc-800/60 px-3 py-1.5 text-xs font-medium text-zinc-200"

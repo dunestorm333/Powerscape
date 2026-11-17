@@ -200,8 +200,8 @@ export function notificationPath(target: NotificationTarget): string {
   return `/projects/${target.projectId}`;
 }
 
-/** Settings > Notifications, where a user chooses what reaches them in the app and by email. */
-export const NOTIFICATION_SETTINGS_PATH = "/settings#notifications";
+/** The Profile page's Notifications section, where a user chooses what reaches them in the app, by email and in the browser. */
+export const NOTIFICATION_SETTINGS_PATH = "/profile#notifications";
 
 /** The Profile page, which holds the master "Email notifications" switch. */
 export const PROFILE_PATH = "/profile";

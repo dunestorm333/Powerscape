@@ -110,6 +110,7 @@ describe("the 1.0 schema", () => {
       "010_mcp_confirmations.sql",
       "011_task_comments.sql",
       "012_workspace_settings.sql",
+      "013_email_change_notification_template.sql",
     ]);
   });
 

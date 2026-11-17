@@ -30,7 +30,8 @@ export type AuditAction =
   | "member_added"
   | "member_updated"
   | "member_removed"
-  | "attachment_added";
+  | "attachment_added"
+  | "email_changed";
 
 export interface AuditRow {
   id: number;

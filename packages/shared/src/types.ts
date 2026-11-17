@@ -4,7 +4,9 @@ import type { DueStatus } from "./eisenhower.js";
 import type { PhaseDateChange, PhaseEscalation, Progress, ReminderChange, TaskStatus } from "./phases.js";
 import type { Conflict, DateChange, DependencyType, ProjectId } from "./scheduler.js";
 import type {
+  NotificationBrowserKey,
   NotificationEmailKey,
+  notificationSettingsEditSchema,
   NotificationRowKey,
   notificationSettingsPatchSchema,
   notificationType,
@@ -22,11 +24,37 @@ export type NotificationType = z.infer<typeof notificationType>;
  * Settings > Notifications, resolved: an in-app switch (the row's key) and an email switch
  * (`<row>Email`) per row, plus the "almost due" lead and "overdue" delay, which apply to both.
  */
-export type NotificationSettings = { [K in NotificationRowKey | NotificationEmailKey]: boolean } & {
+export type NotificationSettings = { [K in NotificationRowKey | NotificationEmailKey | NotificationBrowserKey]: boolean } & {
   dueSoonHours: number;
   overdueAfterHours: number;
 };
 export type NotificationSettingsPatch = z.infer<typeof notificationSettingsPatchSchema>;
+/** A change to a template or to a user's overrides; `null` clears a key. */
+export type NotificationSettingsEdit = z.infer<typeof notificationSettingsEditSchema>;
+
+/** GET/PATCH /api/notifications/template (system admins): the workspace default for every user. */
+export interface NotificationTemplateDTO {
+  /** The template resolved over the built-in defaults. */
+  settings: NotificationSettings;
+  /** The keys an admin has changed from the built-in defaults. */
+  customised: NotificationSettingsPatch;
+}
+
+/**
+ * The live-update event `notification` (server-sent events on /api/notifications/stream): a new
+ * in-app notification for this user, with what a system notification needs.
+ */
+export interface NotificationEventDTO {
+  id: number;
+  type: NotificationType;
+  title: string;
+  /** The bell's secondary line, or null. */
+  text: string | null;
+  /** App path the notification opens (e.g. "/projects/3/tasks/9"), or null when it names no place. */
+  link: string | null;
+  /** True when this user's Browser switch for the notification's type is on. */
+  browser: boolean;
+}
 
 export interface PhaseDTO {
   id: number;
@@ -219,15 +247,31 @@ export interface UserDTO {
   accentColor: string;
   /** False for accounts that sign in without a password (SSO-only); they cannot change or reset one. */
   hasPassword: boolean;
-  notificationSettings: NotificationSettings;
-  /** The master email switch (the Profile page): off, no notification is emailed whatever the rows say. */
-  emailNotifications: boolean;
 }
 
 /** The signed-in user's own account (GET/PATCH /api/auth/me, sign-in and registration). */
 export interface MeDTO extends UserDTO {
   /** True when this workspace has mail set up (SMTP), so notification emails can go out at all. */
   mailConfigured: boolean;
+  /** Effective settings: the user's overrides over the workspace template. */
+  notificationSettings: NotificationSettings;
+  /** Only the keys the user has changed from the template (marked on the Profile page). */
+  notificationOverrides: NotificationSettingsPatch;
+  /** The workspace template resolved (what each setting shows until changed). */
+  notificationTemplate: NotificationSettings;
+  /** The master email switch (the Profile page): off, no notification is emailed whatever the rows say. */
+  emailNotifications: boolean;
+  /** A requested email change that has not been confirmed yet. */
+  pendingEmailChange: EmailChangePendingDTO | null;
+}
+
+/** An email change waiting for its link to be opened (POST /api/auth/me/email and friends). */
+export interface EmailChangePendingDTO {
+  newEmail: string;
+  /** ISO timestamp the emailed link stops working. */
+  expiresAt: string;
+  /** ISO timestamp it was requested (or last resent). */
+  requestedAt: string;
 }
 
 export interface ProjectDTO {
@@ -343,6 +387,8 @@ export interface PasswordResetSendDTO {
 /** POST /api/mail/test: whether the test email left, and the failure when it did not. */
 export interface MailTestResultDTO {
   sent: boolean;
+  /** The address the test email was sent to. */
+  to: string;
   /** Why the send failed (e.g. a refused OAuth token), without any secret. */
   error?: string;
 }

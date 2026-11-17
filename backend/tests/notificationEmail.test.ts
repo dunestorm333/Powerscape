@@ -141,9 +141,9 @@ describe("delivery", () => {
       expect(mail.subject).toBe("“Alpha” has started");
       expect(mail.text).toContain(`http://localhost:8080/projects/${pid}`);
       expect(mail.html).toContain(`href="http://localhost:8080/projects/${pid}"`);
-      // The footer leads to Settings > Notifications; no tracking pixels or redirects.
-      expect(mail.text).toContain("http://localhost:8080/settings#notifications");
-      expect(mail.html).toContain("http://localhost:8080/settings#notifications");
+      // The footer leads to the Profile notifications; no tracking pixels or redirects.
+      expect(mail.text).toContain("http://localhost:8080/profile#notifications");
+      expect(mail.html).toContain("http://localhost:8080/profile#notifications");
       expect(mail.html).not.toContain("<img");
     }
   });

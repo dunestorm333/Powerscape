@@ -1,7 +1,9 @@
 import { useEffect } from "react";
 import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import type { NotificationListDTO } from "@powerscape/shared";
+import { useRouter } from "@tanstack/react-router";
 import { endpoints } from "../api/endpoints";
+import { parseNotificationEvent, showBrowserNotification } from "../lib/browserNotifications";
 import { applyChangeKinds, catchUpLive } from "./useLiveSync";
 
 /*
@@ -36,11 +38,17 @@ export function useNotifications(unreadOnly = false) {
 /** Keeps the app live: refetches what the server says has changed — notifications, or any data. */
 export function useNotificationStream() {
   const qc = useQueryClient();
+  const router = useRouter();
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
     const source = new EventSource("/api/notifications/stream");
     const refresh = () => void qc.invalidateQueries({ queryKey: notificationKeys.all });
-    source.addEventListener("notification", refresh);
+    source.addEventListener("notification", (event) => {
+      refresh();
+      // The event says whether this user wants it as a system notification; nothing fires without permission.
+      const parsed = parseNotificationEvent((event as MessageEvent<string>).data);
+      if (parsed) showBrowserNotification(parsed, (link) => router.history.push(link ?? "/"));
+    });
     source.addEventListener("changed", (event) => {
       // Payload: { kinds: ["task", ...] } merged server-side. A malformed event is ignored: the
       // views stay stale only until the next one, the reconnect catch-up or a window focus.
@@ -64,7 +72,7 @@ export function useNotificationStream() {
       opened = true;
     };
     return () => source.close();
-  }, [qc]);
+  }, [qc, router]);
 }
 
 type Pages = InfiniteData<NotificationListDTO, number | undefined>;

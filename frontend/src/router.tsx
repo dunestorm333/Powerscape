@@ -3,6 +3,7 @@ import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect
 import { ApiError, errorMessage } from "./api/client";
 import { Button } from "./components/shared/ui";
 import { AcceptInvitePage, ForgotPasswordPage, LoginPage, ResetPasswordPage } from "./components/auth/AuthPages";
+import { ConfirmEmailPage } from "./components/auth/ConfirmEmailPage";
 import { AppShell } from "./components/layout/AppShell";
 import { useThemeSync } from "./lib/theme";
 import { meQuery } from "./queries/useAuth";
@@ -41,13 +42,17 @@ const loginRoute = createRoute({
   path: "/login",
   // `justReset=1` arrives from the reset page: the sign-in card says so, since nothing else
   // explains why the old password stopped working.
-  validateSearch: (search: Record<string, unknown>): { justReset?: "1" } => (search.justReset === "1" ? { justReset: "1" } : {}),
+  // `next` is the in-app path to return to after signing in (an emailed link opened while signed out).
+  validateSearch: (search: Record<string, unknown>): { justReset?: "1"; next?: string } => ({
+    ...(search.justReset === "1" ? { justReset: "1" as const } : {}),
+    ...(typeof search.next === "string" && /^\/(?!\/)/.test(search.next) ? { next: search.next } : {}),
+  }),
   beforeLoad: async ({ context }) => {
     if (await context.queryClient.ensureQueryData(meQuery)) throw redirect({ to: "/" });
   },
   component: function Login() {
-    const { justReset } = loginRoute.useSearch();
-    return <LoginPage justReset={justReset === "1"} />;
+    const { justReset, next } = loginRoute.useSearch();
+    return <LoginPage justReset={justReset === "1"} next={next} />;
   },
 });
 
@@ -69,6 +74,24 @@ const resetPasswordRoute = createRoute({
   component: function ResetPasswordRoute() {
     const { token } = resetPasswordRoute.useParams();
     return <ResetPasswordPage token={token} />;
+  },
+});
+
+/**
+ * The page an email-change link opens. Signed out, it goes to sign-in and comes back here; the
+ * token is redeemed only by the signed-in owner of the pending change.
+ */
+const confirmEmailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/confirm-email/$token",
+  beforeLoad: async ({ context, params }) => {
+    if (!(await context.queryClient.ensureQueryData(meQuery))) {
+      throw redirect({ to: "/login", search: { next: `/confirm-email/${encodeURIComponent(params.token)}` } });
+    }
+  },
+  component: function ConfirmEmailRoute() {
+    const { token } = confirmEmailRoute.useParams();
+    return <ConfirmEmailPage token={token} />;
   },
 });
 
@@ -149,9 +172,14 @@ const projectTaskRoute = createRoute({
   component: () => null,
 });
 
+/** Workspace settings are for system admins; a member who opens the URL lands on the roadmap. */
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings",
+  beforeLoad: async ({ context }) => {
+    const me = await context.queryClient.ensureQueryData(meQuery);
+    if (me?.systemRole !== "admin") throw redirect({ to: "/" });
+  },
 });
 
 /** The personal settings page, opened from the header's user badge rather than the sidebar. */
@@ -188,6 +216,7 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   forgotPasswordRoute,
   resetPasswordRoute,
+  confirmEmailRoute,
   inviteRoute,
   appRoute.addChildren([
     roadmapRoute.addChildren([timelineRoute, projectRoute, projectTaskRoute]),

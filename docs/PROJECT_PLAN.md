@@ -1288,6 +1288,83 @@ list are taken, so a new intermediate phase uses the next free decimal.
   search box
 - Phase 6.23: OAuth sign-in for the mail server
 
+### Phase 6.24: Email changes, admin-only Settings and notification preferences (short, between Phases 6.23 and 7)
+
+Lets users change their own email address, proving they can read the new one first, lets the
+admin's mail test go to a chosen address, makes Settings an admin page whose Notifications section
+becomes the workspace template, and gives every user their own copy of it on the Profile page,
+with browser notifications as a third channel.
+
+- [x] Change email: the Profile page has an Email section showing the current address and a
+      "Change email" form that takes the new address and the current password (an account without
+      a password, such as a future SSO-only one, is not asked for it). Submitting does not change
+      the address: it emails a confirmation link to the new address, and the account keeps the old
+      address until the link is used
+- [x] Verification: the link carries a single-use token (stored hashed, expiring after 24 hours,
+      built from `PUBLIC_URL` like the other emailed links). Opening it signed in as the same user
+      swaps the address and shows a confirmation; an expired, used or wrong-user link says so and
+      changes nothing. The old address gets a short notice that the address was changed. Starting
+      a new change invalidates the earlier pending one, and the Profile page shows the pending
+      address with Resend and Cancel
+- [x] Rules: the new address must be valid and not already used by another user or pending
+      invitation (case-insensitive, checked on request and again on confirmation, with a message
+      that does not reveal other accounts' details beyond "already in use"), and a change to the
+      current address is refused. Requests are rate limited. Changing the address ends the user's
+      other sessions, writes an activity entry, and updates the address everywhere the user is
+      shown
+- [x] No mail configured: the form is disabled with the same "mail is not configured" note used
+      for password resets, since the address cannot be verified; a system admin can still correct
+      a user's address from Settings > Users
+- [x] Test email target: the system admin's mail test in Settings (`POST /api/mail/test`) takes an
+      optional recipient address field, defaulting to the current user's own address. It sends the
+      same short test email to that address and reports whether it went out, so delivery to other
+      domains and mailboxes can be checked; the address is validated, nothing is stored, and the
+      endpoint is still admin only and refused while mail is off
+- [x] Admin-only Settings: the Settings page, its sidebar link and its go-to key are shown only to
+      system admins (the `CHORD` entry is ignored for members and left out of the help dialog and
+      go-mode hint for them). Members who open `/settings` directly are redirected to the roadmap,
+      and the settings endpoints refuse non-admins on the server too. Everything a member still
+      needs moves to the Profile page (their notification preferences below, plus the email
+      change above); anything else on Settings that members use today (for example tags) is
+      checked and kept reachable for them
+- [x] Notification template: Settings > Notifications becomes the workspace default for new users.
+      It holds the same per-type In-app, Email and Browser switches and lead times as before, and
+      editing it changes only what users created afterwards start with and users who have not
+      overridden a setting (see below); it never rewrites a user's own overrides
+- [x] Profile notification preferences: the Profile page gets a Notifications section that is a copy
+      of the template's controls. Each setting shows the template value until the user changes it;
+      a changed setting is stored as an override and marked, with a "Reset to default" per setting
+      and for the whole section. Delivery uses the user's override, falling back to the template,
+      so the existing master email switch stays as the user's override of the Email column
+- [x] One shared component: the template and the Profile section render from a single notification
+      preferences component and a single backend resolver (template value, then user override),
+      each parameterised by what it edits (template or user), so the switch list, lead-time
+      inputs, labels and the resolution logic exist once and a new notification type is added in
+      one place
+- [x] Browser notifications: a third channel beside In-app and Email, with its own switch per
+      type in the template and the Profile section. When an in-app notification is created for a
+      user whose Browser switch for that type is on, the open app shows a system notification
+      (Notification API) with the same title and text, and clicking it focuses the tab and opens
+      the item. Permission is requested from a button on the Profile page, never on load; the
+      switches show "blocked in this browser" when permission is denied, and nothing fires without
+      permission. Each notification fires once per browser even with several tabs open, and it
+      uses the live-update channel, so it only fires while the app is open (no push service)
+- [x] Tests: requesting a change sends mail to the new address and leaves the old one in place;
+      the token swaps the address once and only for its own user; expired, reused, cancelled and
+      superseded tokens are rejected; duplicate addresses (any case) are refused on request and
+      on confirmation; wrong password is refused; other sessions end after the swap; the old
+      address is notified; the form is disabled when mail is off; the mail test defaults to the
+      user's own address, honours a custom target, rejects an invalid one, and stays admin only; Settings is hidden from members in the sidebar, go-to and by direct URL and
+its endpoints refuse them; new users start with the template values; a user's override beats the
+template, resetting restores it, and editing the template leaves overrides alone; the template and
+Profile sections share one component and one resolver; browser notifications fire once per
+notification when permitted and enabled, never when denied or switched off
+
+**Deliverable**: Users can change their email address after confirming they own the new one,
+manage their own notification preferences (in-app, email and browser) on the Profile page over a
+workspace template that only admins edit in Settings, and admins can send the mail test to any
+address.
+
 ### Phase 7: Launch Prep
 
 - [ ] E2E tests (Playwright) against the Docker image

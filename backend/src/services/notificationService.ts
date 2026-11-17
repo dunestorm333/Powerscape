@@ -1,18 +1,20 @@
 import {
   NOTIFICATION_SETTINGS_PATH,
   NOTIFICATION_TYPE_ROW,
+  notificationBrowserKey,
   notificationEmailKey,
   notificationPath,
   notificationTarget,
   notificationText,
-  resolveNotificationSettings,
   type NotificationDTO,
+  type NotificationEventDTO,
   type NotificationListDTO,
   type NotificationType,
   type ProjectChangeDTO,
 } from "@powerscape/shared";
 import { afterCommit, inDryRun, json, nowISO, single, type DB } from "../db/postgres.js";
 import { notFound } from "../errors.js";
+import { effectiveSettings, loadTemplate } from "./notificationPreferences.js";
 import type { UserRow } from "./authService.js";
 import type { MailService } from "./mailService.js";
 import type { ProjectRow } from "./projectService.js";
@@ -36,8 +38,14 @@ interface NotificationRow {
   created_at: string;
 }
 
-/** The Postgres channel that announces new notifications (payload: a JSON array of user ids). */
+/** The Postgres channel that announces new notifications (payload: a `NotificationAnnouncement`, one per recipient). */
 export const NOTIFICATION_CHANNEL = "powerscape_notifications";
+
+/** What is announced on `NOTIFICATION_CHANNEL`: the recipient and the event their open tabs are sent. */
+export interface NotificationAnnouncement {
+  userId: number;
+  event: NotificationEventDTO;
+}
 
 export interface NewNotification {
   type: NotificationType;
@@ -125,10 +133,12 @@ function toDTO(row: NotificationRow): NotificationDTO {
 }
 
 /**
- * Tells each distinct, active recipient, on each channel their settings allow for the type's row
- * (`NOTIFICATION_TYPE_ROW`): an in-app row when its In-app switch is on, and an email (after
- * commit) when the workspace has mail, their master "Email notifications" switch is on and the
- * row's Email switch is on. The channels are independent. Does nothing inside a dry run, so
+ * Tells each distinct, active recipient, on each channel their effective settings (their
+ * overrides over the workspace template) allow for the type's row (`NOTIFICATION_TYPE_ROW`): an
+ * in-app row when its In-app switch is on, and an email (after commit) when the workspace has
+ * mail, their master "Email notifications" switch is on and the row's Email switch is on. The
+ * live-update event for a new in-app row carries whether the row's Browser switch is on. The
+ * channels are independent. Does nothing inside a dry run, so
  * previews never notify even before their rollback. Returns the number of recipients told on
  * either channel.
  */
@@ -139,6 +149,7 @@ export async function notify(db: DB, recipients: Iterable<number>, n: NewNotific
   const createdAt = options.createdAt ?? nowISO();
   const row = NOTIFICATION_TYPE_ROW[n.type];
   const emailing = mailer?.mail.enabled ?? false;
+  const template = await loadTemplate(db);
   const users = new Map(
     (
       await db<Recipient[]>`
@@ -147,22 +158,42 @@ export async function notify(db: DB, recipients: Iterable<number>, n: NewNotific
   );
   const inApp: number[] = [];
   const byEmail: Recipient[] = [];
+  const browser = new Set<number>();
   for (const id of ids) {
     const user = users.get(id);
     if (!user) continue;
-    const settings = resolveNotificationSettings(user.notification_settings);
-    if (row === null || settings[row]) inApp.push(id);
+    const settings = effectiveSettings(user, template);
+    if (row === null || settings[row]) {
+      inApp.push(id);
+      if (row !== null && settings[notificationBrowserKey(row)]) browser.add(id);
+    }
     if (emailing && user.email_notifications && (row === null || settings[notificationEmailKey(row)])) byEmail.push(user);
   }
   if (inApp.length > 0) {
     // One row per in-app recipient, in the order given.
-    await db`
+    const rows = await db<{ id: number; user_id: number }[]>`
       INSERT INTO notifications (user_id, type, entity_type, entity_id, payload, created_at)
       SELECT r.id, ${n.type}::text, ${n.entityType}::text, ${n.entityId}::int, ${json(db, n.payload)}::jsonb, ${createdAt}::timestamptz
       FROM unnest(${inApp}::int[]) WITH ORDINALITY AS r(id, ord)
-      ORDER BY r.ord`;
+      ORDER BY r.ord
+      RETURNING id, user_id`;
+    const text = notificationText(n);
+    const target = notificationTarget(n);
     // Delivered to listeners (the live stream) when the surrounding transaction commits.
-    await db`SELECT pg_notify(${NOTIFICATION_CHANNEL}::text, ${JSON.stringify(inApp)}::text)`;
+    for (const r of rows) {
+      const announcement: NotificationAnnouncement = {
+        userId: r.user_id,
+        event: {
+          id: r.id,
+          type: n.type,
+          title: text.title,
+          text: text.detail,
+          link: target ? notificationPath(target) : null,
+          browser: browser.has(r.user_id),
+        },
+      };
+      await db`SELECT pg_notify(${NOTIFICATION_CHANNEL}::text, ${JSON.stringify(announcement)}::text)`;
+    }
   }
   emailAfterCommit(db, n, byEmail);
   return new Set([...inApp, ...byEmail.map((u) => u.id)]).size;

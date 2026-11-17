@@ -105,6 +105,9 @@ const me: MeDTO = {
   accentColor: "#6366f1",
   hasPassword: true,
   notificationSettings: { ...NOTIFICATION_SETTING_DEFAULTS, overdueAfterHours: 0 },
+  notificationOverrides: {},
+  notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
+  pendingEmailChange: null,
   emailNotifications: true,
   mailConfigured: false,
 };

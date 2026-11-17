@@ -2,16 +2,17 @@ import type { FastifyInstance } from "fastify";
 import type { Sql } from "../db/postgres.js";
 import { requireUser } from "../middleware/auth.js";
 import { CHANGE_CHANNEL, type ChangeKind } from "./changeStream.js";
-import { NOTIFICATION_CHANNEL } from "./notificationService.js";
+import { NOTIFICATION_CHANNEL, type NotificationAnnouncement } from "./notificationService.js";
 
 /**
  * Live updates: the header bell holds a server-sent-events connection open, and is told two
  * things. `event: notification` when a notification was written for its user (`notify` announces
- * on a Postgres channel, payload: the recipient ids). `event: changed` when any data change
+ * on a Postgres channel, one message per recipient); its data is a `NotificationEventDTO`: the id, title,
+ * text and link a system notification needs, and whether the user's Browser switch for the type is on. `event: changed` when any data change
  * commits (`announceChange` announces on a second channel, payload: `[kind, actorUserId]`): every
  * connection hears it except the actor's, whose tab already refetched what it wrote. Every
  * instance listens to both channels and forwards to the connections it holds, so it works with
- * several replicas and never announces a change that rolled back. The stream carries no data
+ * several replicas and never announces a change that rolled back. A `changed` event carries no data
  * beyond what to refetch; the clients do that.
  */
 
@@ -37,8 +38,10 @@ export class NotificationHub {
     };
   }
 
-  publish(userIds: readonly number[]): void {
-    for (const id of userIds) for (const send of this.clients.get(id) ?? []) send("notification", "{}");
+  /** Sends `event` (a `NotificationEventDTO`) to every connection of the recipient. */
+  publish(userId: number, event: NotificationAnnouncement["event"]): void {
+    const data = JSON.stringify(event);
+    for (const send of this.clients.get(userId) ?? []) send("notification", data);
   }
 
   /** Tells every connection except `except`'s users (the actors, who already refetched). */
@@ -63,8 +66,8 @@ export function notificationStreamRoutes(app: FastifyInstance, { db }: { db: Sql
   const listening = db
     .listen(NOTIFICATION_CHANNEL, (payload) => {
       try {
-        const ids: unknown = JSON.parse(payload);
-        if (Array.isArray(ids)) hub.publish(ids.filter((id): id is number => typeof id === "number"));
+        const a = JSON.parse(payload) as Partial<NotificationAnnouncement> | null;
+        if (a && typeof a.userId === "number" && a.event && typeof a.event.id === "number") hub.publish(a.userId, a.event);
       } catch {
         // A malformed announcement is ignored.
       }

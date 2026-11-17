@@ -39,6 +39,22 @@ export interface PasswordResetMail {
   resetUrl: string;
 }
 
+export interface EmailChangeMail {
+  /** The new address: the confirmation goes here. */
+  to: string;
+  /** The account's current address, named so the reader knows which account is meant. */
+  currentEmail: string;
+  /** The full confirmation link; it is put in the message but never logged. */
+  confirmUrl: string;
+}
+
+/** The notice to the old address once the change went through. */
+export interface EmailChangedMail {
+  /** The address the account no longer uses. */
+  to: string;
+  newEmail: string;
+}
+
 /** One notification, emailed: the bell's wording and the place it opens. */
 export interface NotificationMail {
   to: string;
@@ -48,7 +64,7 @@ export interface NotificationMail {
   detail: string | null;
   /** PUBLIC_URL + where the bell opens it; null when it names no place. */
   url: string | null;
-  /** PUBLIC_URL + Settings > Notifications, for the footer. */
+  /** PUBLIC_URL + the Profile's Notifications section, for the footer. */
   settingsUrl: string;
 }
 
@@ -67,7 +83,9 @@ export interface MailService {
   sendInvitation(mail: InvitationMail): Promise<SendOutcome>;
   sendPasswordReset(mail: PasswordResetMail): Promise<SendOutcome>;
   sendNotification(mail: NotificationMail): Promise<SendOutcome>;
-  /** The Settings "Send test email" check: a short message to the admin's own address. */
+  sendEmailChange(mail: EmailChangeMail): Promise<SendOutcome>;
+  sendEmailChanged(mail: EmailChangedMail): Promise<SendOutcome>;
+  /** The Settings "Send test email" check: a short message to the chosen address. */
   sendTest(mail: { to: string }): Promise<SendOutcome>;
 }
 
@@ -135,8 +153,39 @@ function resetBodies(mail: PasswordResetMail): { subject: string; text: string; 
   return { subject, text, html };
 }
 
+function emailChangeBodies(mail: EmailChangeMail): { subject: string; text: string; html: string } {
+  const subject = `${APP_NAME} — confirm your new email address`;
+  const text = [
+    `Someone asked to change the email address of the ${APP_NAME} account ${mail.currentEmail} to ${mail.to}.`,
+    `Confirm the new address (sign in to ${APP_NAME} first, as the same user): ${mail.confirmUrl}`,
+    "The link works once and expires in 24 hours. Until you use it, the account keeps its current address.",
+    "If you didn't ask for this, you can ignore this message.",
+  ].join("\n\n");
+  const html = htmlBody(
+    [
+      `Someone asked to change the email address of the <strong>${APP_NAME}</strong> account ${escapeHtml(mail.currentEmail)} to ${escapeHtml(mail.to)}.`,
+      "Sign in as the same user, then open the link. It works once and expires in 24 hours. Until you use it, the account keeps its current address.",
+    ],
+    { label: "Confirm the new address", url: mail.confirmUrl },
+  );
+  return { subject, text, html };
+}
+
+function emailChangedBodies(mail: EmailChangedMail): { subject: string; text: string; html: string } {
+  const subject = `${APP_NAME} — your email address was changed`;
+  const text = [
+    `The email address of your ${APP_NAME} account was changed from ${mail.to} to ${mail.newEmail}.`,
+    "This address no longer receives mail for the account. If this wasn't you, contact your workspace admin.",
+  ].join("\n\n");
+  const html = `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:16px;line-height:1.5">
+<p>The email address of your <strong>${APP_NAME}</strong> account was changed from ${escapeHtml(mail.to)} to ${escapeHtml(mail.newEmail)}.</p>
+<p>This address no longer receives mail for the account. If this wasn't you, contact your workspace admin.</p>
+</div>`;
+  return { subject, text, html };
+}
+
 function notificationBodies(mail: NotificationMail): { subject: string; text: string; html: string } {
-  const footer = `You get this because email is on for this notification. Change what is emailed in Settings > Notifications: ${mail.settingsUrl}`;
+  const footer = `You get this because email is on for this notification. Change what is emailed in your Profile: ${mail.settingsUrl}`;
   const text = [mail.detail, mail.url ? `Open in ${APP_NAME}: ${mail.url}` : null, footer].filter(Boolean).join("\n\n");
   const settings = escapeHtml(mail.settingsUrl);
   const html = `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:16px;line-height:1.5">
@@ -145,7 +194,7 @@ ${mail.detail ? `<p>${escapeHtml(mail.detail)}</p>\n` : ""}${
     mail.url
       ? `<p><a href="${escapeHtml(mail.url)}" style="display:inline-block;padding:10px 16px;background:#6366f1;color:#fff;text-decoration:none;border-radius:8px">Open in ${APP_NAME}</a></p>\n`
       : ""
-  }<p style="font-size:12px;color:#666">You get this because email is on for this notification. <a href="${settings}">Change what is emailed in Settings &gt; Notifications</a>.</p>
+  }<p style="font-size:12px;color:#666">You get this because email is on for this notification. <a href="${settings}">Change what is emailed in your Profile</a>.</p>
 </div>`;
   return { subject: mail.title, text, html };
 }
@@ -232,6 +281,8 @@ function mailServiceFrom(enabled: boolean, transport: MailTransport | null): Mai
     sendInvitation: (mail) => send(invitationBodies(mail), mail.to),
     sendPasswordReset: (mail) => send(resetBodies(mail), mail.to),
     sendNotification: (mail) => send(notificationBodies(mail), mail.to),
+    sendEmailChange: (mail) => send(emailChangeBodies(mail), mail.to),
+    sendEmailChanged: (mail) => send(emailChangedBodies(mail), mail.to),
     sendTest: (mail) => send(testBodies(), mail.to),
   };
 }

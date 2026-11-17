@@ -2,15 +2,19 @@ import type { FastifyInstance } from "fastify";
 import {
   createApiKeySchema,
   loginSchema,
+  applyNotificationEdit,
+  emailChangeConfirmSchema,
+  emailChangeRequestSchema,
   passwordChangeSchema,
   passwordResetConfirmSchema,
   passwordResetRequestSchema,
   profileUpdateSchema,
   registerSchema,
-  resolveNotificationSettings,
   type ApiKeyCreatedDTO,
   type ApiKeyDTO,
+  type EmailChangePendingDTO,
   type InvitationLookupDTO,
+  type MeDTO,
 } from "@powerscape/shared";
 import type { Config } from "../config.js";
 import { json, nowISO, transaction, type DB } from "../db/postgres.js";
@@ -25,11 +29,17 @@ import {
   hashPassword,
   hashToken,
   isCommonPassword,
-  toMeDTO,
   verifyPassword,
   type UserRow,
 } from "../services/authService.js";
 import { createApiKey, listApiKeys, revokeApiKey } from "../services/apiKeyService.js";
+import {
+  cancelEmailChange,
+  confirmEmailChange,
+  createEmailChange,
+  renewEmailChange,
+} from "../services/emailChangeService.js";
+import { buildMe } from "../services/meService.js";
 import type { MailService } from "../services/mailService.js";
 import type { ResetMailThrottle } from "../services/resetThrottle.js";
 
@@ -87,7 +97,7 @@ export function authRoutes(
       }
       throttle.succeed(email);
       setSessionCookie(reply, config, await createSession(db, user.id));
-      return toMeDTO(user, mail.enabled);
+      return buildMe(db, user, mail.enabled);
     },
   );
 
@@ -124,7 +134,7 @@ export function authRoutes(
       });
       setSessionCookie(reply, config, await createSession(db, user.id));
       reply.code(201);
-      return toMeDTO(user, mail.enabled);
+      return buildMe(db, user, mail.enabled);
     },
   );
 
@@ -134,7 +144,7 @@ export function authRoutes(
     reply.code(204);
   });
 
-  app.get("/api/auth/me", async (req) => toMeDTO(requireUser(req), mail.enabled));
+  app.get("/api/auth/me", async (req) => buildMe(db, requireUser(req), mail.enabled));
 
   app.patch("/api/auth/me", async (req) => {
     const user = requireUser(req);
@@ -149,14 +159,18 @@ export function authRoutes(
       await db`UPDATE users SET accent_color = ${data.accentColor} WHERE id = ${user.id}`;
     }
     if (data.notificationSettings !== undefined) {
-      const merged = { ...resolveNotificationSettings(user.notification_settings), ...data.notificationSettings };
-      await db`UPDATE users SET notification_settings = ${json(db, merged)}::jsonb WHERE id = ${user.id}`;
+      // Only what the user changed is stored: a setting they never touched keeps following the template.
+      const overrides = applyNotificationEdit(user.notification_settings, data.notificationSettings);
+      await db`UPDATE users SET notification_settings = ${json(db, overrides)}::jsonb WHERE id = ${user.id}`;
+    }
+    if (data.resetNotificationSettings) {
+      await db`UPDATE users SET notification_settings = '{}'::jsonb, email_notifications = true WHERE id = ${user.id}`;
     }
     if (data.emailNotifications !== undefined) {
       await db`UPDATE users SET email_notifications = ${data.emailNotifications} WHERE id = ${user.id}`;
     }
     const [row] = await db<UserRow[]>`SELECT * FROM users WHERE id = ${user.id}`;
-    return toMeDTO(row!, mail.enabled);
+    return buildMe(db, row!, mail.enabled);
   });
 
   /**
@@ -227,6 +241,76 @@ export function authRoutes(
     });
     throttle.succeed(user.email);
     reply.code(204);
+  });
+
+  // ---- Changing one's own email address ----
+  // The account keeps its address until the emailed link is used (see emailChangeService).
+
+  const EMAIL_RATE_LIMIT = { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } };
+
+  /** Emails the confirmation link to the pending address; a send that fails withdraws the request. */
+  async function sendConfirmation(user: UserRow, token: string, newEmail: string): Promise<void> {
+    const outcome = await mail.sendEmailChange({ to: newEmail, currentEmail: user.email, confirmUrl: `${config.publicUrl}/confirm-email/${token}` });
+    if (!outcome.sent) {
+      await cancelEmailChange(db, user.id);
+      throw new HttpError(502, "The confirmation email could not be sent. Check the address and try again.");
+    }
+  }
+
+  const requireMail = () => {
+    if (!mail.enabled) throw badRequest("Mail is not configured on this instance, so a new address cannot be verified");
+  };
+
+  /** Asks to change the address: password-gated (accounts without a password are not asked), answers the pending change. */
+  app.post("/api/auth/me/email", EMAIL_RATE_LIMIT, async (req, reply): Promise<EmailChangePendingDTO> => {
+    const user = requireUser(req);
+    requireMail();
+    const { newEmail, currentPassword } = emailChangeRequestSchema.parse(req.body);
+    if (user.password_hash) {
+      throttle.check(user.email);
+      if (!currentPassword) throw badRequest("Enter your current password");
+      if (!(await verifyPassword(currentPassword, user.password_hash, config.bcryptCost))) {
+        throttle.fail(user.email);
+        throw badRequest("Current password is incorrect");
+      }
+      throttle.succeed(user.email);
+    }
+    const { token, pending } = await createEmailChange(db, user, newEmail);
+    await sendConfirmation(user, token, newEmail);
+    reply.code(201);
+    return pending;
+  });
+
+  /** Sends the pending change's link again; the earlier link stops working. */
+  app.post("/api/auth/me/email/resend", EMAIL_RATE_LIMIT, async (req): Promise<EmailChangePendingDTO> => {
+    const user = requireUser(req);
+    requireMail();
+    const renewed = await renewEmailChange(db, user);
+    if (!renewed) throw notFound("There is no pending email change");
+    await sendConfirmation(user, renewed.token, renewed.pending.newEmail);
+    return renewed.pending;
+  });
+
+  /** Cancels the pending change; its link stops working. */
+  app.delete("/api/auth/me/email", async (req, reply) => {
+    await cancelEmailChange(db, requireUser(req).id);
+    reply.code(204);
+  });
+
+  /**
+   * Opening the emailed link, signed in as the user it was sent for: swaps the address (400
+   * `invalid_link` for an unknown, used, expired, cancelled or replaced link, 403 `wrong_user`,
+   * 409 `email_in_use`), ends the user's other sessions, tells the old address, and answers the
+   * updated account.
+   */
+  app.post("/api/auth/me/email/confirm", EMAIL_RATE_LIMIT, async (req): Promise<MeDTO> => {
+    const user = requireUser(req);
+    const { token } = emailChangeConfirmSchema.parse(req.body);
+    const { oldEmail, newEmail } = await confirmEmailChange(db, user, token, req.sessionToken ? hashToken(req.sessionToken) : "");
+    // A failed notice is nothing the user needs to act on: the address has changed either way.
+    void mail.sendEmailChanged({ to: oldEmail, newEmail });
+    const [row] = await db<UserRow[]>`SELECT * FROM users WHERE id = ${user.id}`;
+    return buildMe(db, row!, mail.enabled);
   });
 
   // ---- Personal API keys ----

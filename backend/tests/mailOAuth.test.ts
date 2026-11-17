@@ -292,10 +292,20 @@ describe("POST /api/mail/test", () => {
   it("sends a short test email to the admin's own address", async () => {
     const res = await as(ctx, ctx.admin, { method: "POST", url: "/api/mail/test" });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ sent: true });
+    expect(res.json()).toEqual({ sent: true, to: "admin@example.com" });
     expect(ctx.mail.sent).toHaveLength(1);
     expect(ctx.mail.sent[0]!.to).toBe("admin@example.com");
     expect(ctx.mail.sent[0]!.subject).toContain("test");
+  });
+
+  it("sends to a chosen address, and refuses an invalid one", async () => {
+    const res = await as(ctx, ctx.admin, { method: "POST", url: "/api/mail/test", payload: { to: "Other@Example.org" } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ sent: true, to: "other@example.org" });
+    expect(ctx.mail.sent.map((m) => m.to)).toEqual(["other@example.org"]);
+    const bad = await as(ctx, ctx.admin, { method: "POST", url: "/api/mail/test", payload: { to: "not-an-address" } });
+    expect(bad.statusCode).toBe(400);
+    expect(ctx.mail.sent).toHaveLength(1);
   });
 
   it("reports a failed send instead of throwing", async () => {

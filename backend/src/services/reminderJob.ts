@@ -86,10 +86,10 @@ function dueRows(tx: DB, stage: Stage, now: string): Promise<DueRow[]> {
       ? tx`t.reminder_at <= ${now}::timestamp AND t.reminder_sent_for IS DISTINCT FROM t.reminder_at`
       : stage === "due_soon"
         ? tx`t.reminder_at > ${now}::timestamp
-             AND t.reminder_at - make_interval(hours => COALESCE((u.notification_settings ->> 'dueSoonHours')::int, 24)) <= ${now}::timestamp
+             AND t.reminder_at - make_interval(hours => COALESCE((u.notification_settings ->> 'dueSoonHours')::int, (ws.notification_template ->> 'dueSoonHours')::int, 24)) <= ${now}::timestamp
              AND NOT EXISTS (SELECT 1 FROM task_alerts_sent a
                              WHERE a.task_id = t.id AND a.user_id = u.id AND a.kind = 'due_soon' AND a.reminder_at = t.reminder_at)`
-        : tx`t.reminder_at + make_interval(hours => COALESCE((u.notification_settings ->> 'overdueAfterHours')::int, 24)) <= ${now}::timestamp
+        : tx`t.reminder_at + make_interval(hours => COALESCE((u.notification_settings ->> 'overdueAfterHours')::int, (ws.notification_template ->> 'overdueAfterHours')::int, 24)) <= ${now}::timestamp
              AND NOT EXISTS (SELECT 1 FROM task_alerts_sent a
                              WHERE a.task_id = t.id AND a.user_id = u.id AND a.kind = 'overdue' AND a.reminder_at = t.reminder_at)`;
   return tx<DueRow[]>`
@@ -108,6 +108,7 @@ function dueRows(tx: DB, stage: Stage, now: string): Promise<DueRow[]> {
       SELECT x.user_id FROM task_subscribers x WHERE x.task_id = t.id AND NOT x.is_excluded
     ) r ON true
     JOIN users u ON u.id = r.user_id AND u.is_active
+    LEFT JOIN workspace_settings ws ON true
     WHERE t.parent_id IS NULL AND t.archived_at IS NULL AND t.status <> 'done' AND t.owner_id IS NOT NULL AND t.reminder_at IS NOT NULL
       AND ${timing}
       AND p.status NOT IN ('archived', 'completed')

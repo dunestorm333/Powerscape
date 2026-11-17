@@ -407,14 +407,17 @@ export function AppVersion({ collapsed }: { collapsed: boolean }) {
 function Sidebar() {
   const collapsed = useUiStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
-  const items = [
+  const isAdmin = useMe().systemRole === "admin";
+  const allItems = [
     { to: "/", label: "Roadmap", icon: GanttChart, exact: true },
     { to: "/board", label: "My board", icon: KanbanSquare },
     { to: "/backlog", label: "Shared Backlog", icon: Inbox },
     { to: "/team", label: "Team", icon: Users },
     { to: "/archived", label: "Archived", icon: Archive },
-    { to: "/settings", label: "Settings", icon: Settings },
+    { to: "/settings", label: "Settings", icon: Settings, adminOnly: true },
   ] as const;
+  // Settings is an admin page: members don't see its link.
+  const items = allItems.filter((item) => isAdmin || !("adminOnly" in item));
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
 

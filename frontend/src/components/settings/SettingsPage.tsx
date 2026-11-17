@@ -1,17 +1,10 @@
-import {
-  NOTIFICATION_HOUR_CHOICES,
-  notificationEmailKey,
-  type NotificationRowKey,
-  type NotificationSettings,
-  type SystemRole,
-} from "@powerscape/shared";
-import { Link } from "@tanstack/react-router";
+import type { SystemRole } from "@powerscape/shared";
 import { Check, Copy, KeyRound, MailPlus, RotateCw, Send, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { invitationSendView, passwordResetSendView, type MailSendView } from "../../lib/mailForms";
 import { useMailEnabled } from "../../queries/useAppConfig";
-import { useMe, useUpdateProfile } from "../../queries/useAuth";
+import { useMe } from "../../queries/useAuth";
 import { useSendTestEmail } from "../../queries/useMail";
 import {
   useCreateInvitation,
@@ -25,16 +18,18 @@ import {
 } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { useUpdateWorkspaceSettings, useWorkspaceSettings } from "../../queries/useWorkspaceSettings";
-import { filterTags } from "../../lib/tags";
-import { useCreateTag, useDeleteTag, useTags, useUpdateTag } from "../../queries/useTags";
-import { SwatchPicker } from "../tags/TagPicker";
-import { TagChip } from "../tags/TagChip";
+import { NotificationPreferences } from "./NotificationPreferences";
 import { Badge, Button, ConfirmDialog, ErrorText, Field, formatDate, Switch } from "../shared/ui";
 
+/**
+ * Workspace settings, for system admins only (the route sends members to the roadmap). What
+ * members use lives on the Profile page: their notification preferences, email change and tags.
+ */
 export function SettingsPage() {
   const me = useMe();
   const isAdmin = me.systemRole === "admin";
   const mailEnabled = useMailEnabled();
+  if (!isAdmin) return null;
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-6">
       <h1 className="text-lg font-semibold">Settings</h1>
@@ -54,16 +49,15 @@ export function SettingsPage() {
         </dl>
       </section>
       <GeneralSection />
-      {isAdmin && mailEnabled && <MailSection />}
-      <NotificationsSection />
-      <TagsSection />
-      {isAdmin && <InvitationsSection />}
-      {isAdmin && <UsersSection />}
+      {mailEnabled && <MailSection />}
+      <NotificationPreferences mode="template" />
+      <InvitationsSection />
+      <UsersSection />
     </div>
   );
 }
 
-/** Settings > General: workspace-wide settings. Everyone sees them; system admins change them. */
+/** Settings > General: workspace-wide settings. */
 export function GeneralSection() {
   const me = useMe();
   const isAdmin = me.systemRole === "admin";
@@ -101,201 +95,58 @@ export function GeneralSection() {
 }
 
 /** Settings > Email: admins check the mail setup — password or OAuth sign-in —
- * with a test email to their own address, without inviting anyone. Shown only while mail is on. */
+ * with a test email, to their own address or any other one, without inviting anyone. Shown only while mail is on. */
 export function MailSection() {
   const me = useMe();
   const send = useSendTestEmail();
   const toast = useUiStore((s) => s.toast);
-  const [result, setResult] = useState<{ sent: boolean; error?: string } | null>(null);
+  const [to, setTo] = useState("");
+  const [result, setResult] = useState<{ sent: boolean; to: string; error?: string } | null>(null);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    send.mutate(to.trim() || undefined, {
+      onSuccess: setResult,
+      onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
+    });
+  }
+
   return (
     <section id="mail" className="card scroll-mt-6 space-y-3">
       <div>
         <h2 className="font-semibold">Email</h2>
         <p className="text-xs text-zinc-500">
-          This workspace emails invitations, password resets and notifications through its mail server. Send a test email to your own
-          address to check the setup.
+          This workspace emails invitations, password resets and notifications through its mail server. Send a test email to check the
+          setup, to your own address or to another one to check delivery elsewhere.
         </p>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          variant="primary"
-          disabled={send.isPending}
-          onClick={() =>
-            send.mutate(undefined, {
-              onSuccess: setResult,
-              onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
-            })
-          }
-        >
+      <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
+        <div className="min-w-56 flex-1">
+          <Field label="Send to" hint={`Leave empty to use your own address (${me.email}).`}>
+            <input
+              type="email"
+              className="input"
+              autoComplete="off"
+              placeholder={me.email}
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+            />
+          </Field>
+        </div>
+        <Button type="submit" variant="primary" className="py-2" disabled={send.isPending}>
           <Send size={14} /> {send.isPending ? "Sending…" : "Send test email"}
         </Button>
-        {result?.sent && (
-          <p className="rounded-lg border border-emerald-900 bg-emerald-950/40 px-3 py-2 text-sm text-emerald-200">
-            Test email sent to {me.email}. Check your inbox.
-          </p>
-        )}
-        {result && !result.sent && (
-          <p className="rounded-lg border border-amber-900 bg-amber-950/40 px-3 py-2 text-sm text-amber-200">
-            The test email did not go out{result.error ? `: ${result.error}` : "."}
-          </p>
-        )}
-      </div>
-    </section>
-  );
-}
-
-/** Hours as a label: "1 hour", "24 hours", "2 days", "1 week". */
-function hoursLabel(hours: number): string {
-  if (hours % 168 === 0) return hours === 168 ? "1 week" : `${hours / 168} weeks`;
-  if (hours % 24 === 0) return hours === 24 ? "1 day" : `${hours / 24} days`;
-  return hours === 1 ? "1 hour" : `${hours} hours`;
-}
-
-type HoursKey = "dueSoonHours" | "overdueAfterHours";
-
-interface NotificationRow {
-  key: NotificationRowKey;
-  label: string;
-  hint: string;
-  hours?: { key: HoursKey; label: string };
-}
-
-/** Settings > Notifications: each row has an In-app and an Email switch. */
-const NOTIFICATION_GROUPS: { heading: string; rows: NotificationRow[] }[] = [
-  {
-    heading: "Tasks",
-    rows: [
-      {
-        key: "dueSoon",
-        label: "Almost due",
-        hint: "Before a task's reminder time.",
-        hours: { key: "dueSoonHours", label: "Notify me before" },
-      },
-      { key: "due", label: "Due", hint: "When a task reaches its reminder time." },
-      {
-        key: "overdue",
-        label: "Overdue",
-        hint: "When a task is still not done after its reminder time, and when a phase of a project you manage passes its end date with tasks open.",
-        hours: { key: "overdueAfterHours", label: "Notify me after" },
-      },
-      { key: "assigned", label: "Assigned to me", hint: "When a task is given to you." },
-      { key: "subscribed", label: "Subscribed to a task", hint: "When you're added as a subscriber of a task." },
-      { key: "commentMention", label: "Mentioned in a comment", hint: "When someone @mentions you in a task's comment." },
-    ],
-  },
-  {
-    heading: "Projects",
-    rows: [
-      { key: "projectStarted", label: "Project started", hint: "When a project you're subscribed to starts." },
-      { key: "projectCompleted", label: "Project completed", hint: "When a project you're subscribed to is complete." },
-      { key: "projectDelayed", label: "Project delayed", hint: "When auto-shift pushes back a project you're subscribed to." },
-      { key: "phaseUnblocked", label: "Phase can start", hint: "When a phase you have open tasks in can start, because the phases before it are done." },
-      { key: "scheduleConflict", label: "Schedule conflict", hint: "When a project you're subscribed to has a schedule conflict." },
-    ],
-  },
-];
-
-/** Why the Email column is greyed out, or null when email follows the rows. */
-function emailBlocker(me: { mailConfigured: boolean; emailNotifications: boolean }): "no-mail" | "master-off" | null {
-  if (!me.mailConfigured) return "no-mail";
-  if (!me.emailNotifications) return "master-off";
-  return null;
-}
-
-export function NotificationsSection() {
-  const me = useMe();
-  const update = useUpdateProfile();
-  const toast = useUiStore((s) => s.toast);
-  const settings = me.notificationSettings;
-  const blocker = emailBlocker(me);
-  const change = (patch: Partial<NotificationSettings>) =>
-    update.mutate({ notificationSettings: patch }, { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) });
-  return (
-    <section id="notifications" className="card scroll-mt-6 space-y-3">
-      <div>
-        <h2 className="font-semibold">Notifications</h2>
-        <p className="text-xs text-zinc-500">
-          Saved to your account. Each notification can reach you in the app, by email, or both. Tasks notify their owner and subscribers
-          once their reminder is set; a task without a reminder never does.
-        </p>
-      </div>
-      {blocker === "no-mail" && (
-        <p className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-400">Email isn't set up for this workspace.</p>
-      )}
-      {blocker === "master-off" && (
-        <p className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-400">
-          Email is off in your profile.{" "}
-          <Link to="/profile" className="text-indigo-300 hover:text-indigo-200 hover:underline">
-            Turn it on in your profile
-          </Link>
+      </form>
+      {result?.sent && (
+        <p className="rounded-lg border border-emerald-900 bg-emerald-950/40 px-3 py-2 text-sm text-emerald-200">
+          Test email sent to {result.to}. Check the inbox.
         </p>
       )}
-      {NOTIFICATION_GROUPS.map(({ heading, rows }) => (
-        <div key={heading}>
-          <div className="flex items-end justify-between gap-3 border-b border-zinc-800 pb-1">
-            <h3 className="label mb-0">{heading}</h3>
-            {/* Column headings for sighted users; each switch carries its full name. */}
-            <div aria-hidden className="flex gap-3 text-xs text-zinc-500">
-              <span className="w-12 text-center">In-app</span>
-              <span className={`w-12 text-center ${blocker ? "opacity-50" : ""}`}>Email</span>
-            </div>
-          </div>
-          <ul className="divide-y divide-zinc-800">
-            {rows.map(({ key, label, hint, hours }) => {
-              const emailKey = notificationEmailKey(key);
-              const anyOn = settings[key] || (!blocker && settings[emailKey]);
-              return (
-                <li key={key} className="flex flex-wrap items-center justify-between gap-3 py-2">
-                  <div className="min-w-56 flex-1">
-                    <span className="font-medium">{label}</span>
-                    <span className="block text-xs text-zinc-500">{hint}</span>
-                  </div>
-                  {hours && (
-                    <label className="flex items-center gap-2 text-xs text-zinc-400">
-                      {hours.label}
-                      <select
-                        className="input w-auto py-1 text-xs"
-                        disabled={!anyOn}
-                        value={settings[hours.key]}
-                        onChange={(e) => change({ [hours.key]: Number(e.target.value) })}
-                      >
-                        {[...new Set([...NOTIFICATION_HOUR_CHOICES, settings[hours.key]])]
-                          .sort((a, b) => a - b)
-                          .map((h) => (
-                            <option key={h} value={h}>
-                              {hoursLabel(h)}
-                            </option>
-                          ))}
-                      </select>
-                    </label>
-                  )}
-                  <div className="flex gap-3">
-                    <span className="flex w-12 justify-center">
-                      <Switch label={`${label} — in-app`} hideLabel checked={settings[key]} onChange={(on) => change({ [key]: on })} />
-                    </span>
-                    <span className="flex w-12 justify-center">
-                      <Switch
-                        label={`${label} — email`}
-                        hideLabel
-                        checked={settings[emailKey]}
-                        disabled={blocker !== null}
-                        title={
-                          blocker === "no-mail"
-                            ? "Email isn't set up for this workspace"
-                            : blocker === "master-off"
-                              ? "Email is off in your profile"
-                              : undefined
-                        }
-                        onChange={(on) => change({ [emailKey]: on })}
-                      />
-                    </span>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
+      {result && !result.sent && (
+        <p className="rounded-lg border border-amber-900 bg-amber-950/40 px-3 py-2 text-sm text-amber-200">
+          The test email to {result.to} did not go out{result.error ? `: ${result.error}` : "."}
+        </p>
+      )}
     </section>
   );
 }
@@ -559,120 +410,6 @@ function UsersSection() {
         onConfirm={confirmRevokeKeys}
         onCancel={() => setRevokingKeysOf(null)}
       />
-    </section>
-  );
-}
-
-function TagsSection() {
-  const me = useMe();
-  const { data: tags = [] } = useTags();
-  const create = useCreateTag();
-  const update = useUpdateTag();
-  const remove = useDeleteTag();
-  const toast = useUiStore((s) => s.toast);
-  const onError = (err: unknown) => toast({ message: errorMessage(err), tone: "error" });
-  const [newName, setNewName] = useState("");
-  const [newColor, setNewColor] = useState<string>("#6366f1");
-  const [editing, setEditing] = useState<number | null>(null);
-  const [draft, setDraft] = useState({ name: "", color: "" });
-  const [confirming, setConfirming] = useState<number | null>(null);
-
-  function add(e: FormEvent) {
-    e.preventDefault();
-    create.mutate({ name: newName, color: newColor }, { onSuccess: () => setNewName(""), onError });
-  }
-
-  function save(e: FormEvent, id: number) {
-    e.preventDefault();
-    update.mutate({ id, ...draft }, { onSuccess: () => setEditing(null), onError });
-  }
-
-  return (
-    <section className="card space-y-3">
-      <div>
-        <h2 className="font-semibold">Tags</h2>
-        <p className="text-xs text-zinc-500">
-          Shared by everyone. Only the person who created a tag, or an admin, can change or delete it. Deleting a tag removes it from every task.
-        </p>
-      </div>
-      <form onSubmit={add} className="flex flex-wrap items-end gap-3">
-        <div className="min-w-48 flex-1">
-          <Field label="New tag">
-            <input className="input" required maxLength={40} value={newName} onChange={(e) => setNewName(e.target.value)} />
-          </Field>
-        </div>
-        <SwatchPicker value={newColor} onChange={setNewColor} label="New tag colour" />
-        <Button type="submit" variant="primary" className="py-2" disabled={create.isPending || !newName.trim()}>
-          Add tag
-        </Button>
-      </form>
-      {tags.length === 0 ? (
-        <p className="text-zinc-500">No tags yet.</p>
-      ) : (
-        <ul className="divide-y divide-zinc-800">
-          {filterTags(tags, "").map((tag) => (
-            <li key={tag.id} className="py-2">
-              {editing === tag.id ? (
-                <form onSubmit={(e) => save(e, tag.id)} className="flex flex-wrap items-end gap-3">
-                  <div className="min-w-48 flex-1">
-                    <Field label={`Name of ${tag.name}`}>
-                      <input
-                        className="input"
-                        required
-                        maxLength={40}
-                        autoFocus
-                        value={draft.name}
-                        onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
-                        onKeyDown={(e) => e.key === "Escape" && setEditing(null)}
-                      />
-                    </Field>
-                  </div>
-                  <SwatchPicker value={draft.color} onChange={(color) => setDraft((d) => ({ ...d, color }))} label={`Colour of ${tag.name}`} />
-                  <Button type="submit" variant="primary" disabled={update.isPending || !draft.name.trim()}>
-                    Save
-                  </Button>
-                  <Button onClick={() => setEditing(null)}>Cancel</Button>
-                </form>
-              ) : (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <TagChip tag={tag} />
-                  {confirming === tag.id ? (
-                    <div role="alertdialog" aria-label={`Delete ${tag.name}`} className="flex items-center gap-2">
-                      <span className="text-xs text-zinc-300">Delete "{tag.name}" and remove it from every task?</span>
-                      <Button
-                        variant="danger"
-                        disabled={remove.isPending}
-                        onClick={() => remove.mutate(tag.id, { onSuccess: () => setConfirming(null), onError })}
-                      >
-                        Delete
-                      </Button>
-                      <Button onClick={() => setConfirming(null)}>Cancel</Button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-1">
-                      <Button
-                        variant="ghost"
-                        onClick={() => {
-                          setEditing(tag.id);
-                          setDraft({ name: tag.name, color: tag.color });
-                        }}
-                      >
-                        Edit<span className="sr-only"> {tag.name}</span>
-                      </Button>
-                      <Button variant="ghost" aria-label={`Delete tag ${tag.name}`} onClick={() => setConfirming(tag.id)}>
-                        <Trash2 size={14} />
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {me.systemRole !== "admin" && tags.length > 0 && (
-        <p className="text-xs text-zinc-500">Changes to tags you did not create are refused.</p>
-      )}
     </section>
   );
 }

@@ -1,22 +1,32 @@
 import { useCallback, useEffect, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { DEFAULT_ACCENT_COLOR, PASSWORD_MIN_LENGTH, type ThemePreference } from "@powerscape/shared";
-import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Monitor, Moon, Sun, X } from "lucide-react";
 import { motion } from "motion/react";
 import { errorMessage } from "../../api/client";
 import { barSpring } from "../../lib/animations";
-import { useChangePassword, useMe, useUpdateProfile } from "../../queries/useAuth";
+import {
+  useCancelEmailChange,
+  useChangePassword,
+  useMe,
+  useRequestEmailChange,
+  useResendEmailChange,
+  useUpdateProfile,
+} from "../../queries/useAuth";
 import { useUiStore } from "../../stores/uiStore";
 import { ESC_LOCAL } from "../shared/Menu";
 import { SwatchPicker } from "../tags/TagPicker";
 import { ApiKeysSection } from "./ApiKeysSection";
+import { NotificationPreferences } from "./NotificationPreferences";
+import { TagsSection } from "./TagsSection";
 import { Button, ErrorText, Field, Switch } from "../shared/ui";
 
 /**
  * The personal settings page opened by clicking the user's
- * badge in the header: the display name, the profile accent colour, which tints the user's avatar here and
- * in the header, the theme (Appearance), and the master switch for notification emails. Changes save straight to
- * the account, like the theme. Below them, the user's API keys for the MCP server.
+ * badge in the header: the display name, the profile accent colour, which tints the user's avatar
+ * here and in the header, the theme (Appearance), the email address, the master switch for
+ * notification emails and the user's notification preferences. Changes save straight to the account,
+ * like the theme. Below them, the tags everyone shares and the user's API keys for the MCP server.
  */
 export function ProfilePage() {
   const me = useMe();
@@ -90,8 +100,11 @@ export function ProfilePage() {
         </div>
       </section>
       <AppearanceSection />
+      <EmailSection />
       <EmailNotificationsSection />
+      <NotificationPreferences mode="user" />
       {me.hasPassword && <ChangePasswordSection />}
+      <TagsSection />
       <ApiKeysSection />
     </div>
   );
@@ -215,7 +228,7 @@ function AppearanceSection() {
 
 /**
  * The master email switch. Off, no notification is emailed whatever the Email
- * switches in Settings > Notifications say; in-app notifications are never affected. Disabled when
+ * switches in Notifications below say; in-app notifications are never affected. Disabled when
  * the workspace has no mail set up, since nothing could be sent anyway.
  */
 export function EmailNotificationsSection() {
@@ -227,11 +240,7 @@ export function EmailNotificationsSection() {
       <div>
         <h2 className="font-semibold">Email notifications</h2>
         <p className="text-xs text-zinc-500">
-          When on, notifications are also emailed to {me.email} as you choose in{" "}
-          <Link to="/settings" hash="notifications" className="text-indigo-300 hover:text-indigo-200 hover:underline">
-            Settings &gt; Notifications
-          </Link>
-          . When off, nothing is emailed; notifications in the app stay as they are.
+          Saved to your account. When on, notifications are also emailed to {me.email} as you choose in Notifications below. When off, nothing is emailed; notifications in the app stay as they are.
         </p>
       </div>
       <Switch
@@ -320,6 +329,101 @@ function ChangePasswordSection() {
         <ErrorText error={change.error} />
         <Button type="submit" variant="primary" disabled={change.isPending || mismatch || !current || !next}>
           {change.isPending ? "Changing…" : "Change password"}
+        </Button>
+      </form>
+    </section>
+  );
+}
+
+/**
+ * The account's address and the way to change it. A change is only requested here: a link is
+ * emailed to the new address and the account keeps the old one until it is opened. The current
+ * password is asked for unless the account has none; with no mail server the form is off, since
+ * the new address could not be verified.
+ */
+export function EmailSection() {
+  const me = useMe();
+  const request = useRequestEmailChange();
+  const resend = useResendEmailChange();
+  const cancel = useCancelEmailChange();
+  const toast = useUiStore((s) => s.toast);
+  const onError = (err: unknown) => toast({ message: errorMessage(err), tone: "error" });
+  const [newEmail, setNewEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const pending = me.pendingEmailChange;
+  const disabled = !me.mailConfigured;
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    request.mutate(
+      { newEmail: newEmail.trim(), ...(me.hasPassword ? { currentPassword: password } : {}) },
+      {
+        onSuccess: (result) => {
+          setNewEmail("");
+          setPassword("");
+          toast({ message: `Confirmation link sent to ${result.newEmail}.` });
+        },
+      },
+    );
+  }
+
+  return (
+    <section id="email" className="card scroll-mt-6 space-y-4">
+      <div>
+        <h2 className="font-semibold">Email</h2>
+        <p className="text-xs text-zinc-500">
+          Your address is <span className="break-anywhere text-zinc-300">{me.email}</span>. To change it, we email a confirmation link to
+          the new address; your account keeps this one until the link is used.
+        </p>
+      </div>
+      {pending && (
+        <div role="status" className="space-y-2 rounded-lg border border-indigo-900 bg-indigo-950/40 p-3">
+          <p className="text-indigo-200">
+            Waiting for you to confirm <span className="break-anywhere font-medium">{pending.newEmail}</span>. Open the link we emailed
+            there before {new Date(pending.expiresAt).toLocaleString()}. Until then your address stays {me.email}.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              disabled={resend.isPending || disabled}
+              onClick={() => resend.mutate(undefined, { onSuccess: () => toast({ message: `Link sent again to ${pending.newEmail}.` }), onError })}
+            >
+              {resend.isPending ? "Sending…" : "Resend link"}
+            </Button>
+            <Button variant="ghost" disabled={cancel.isPending} onClick={() => cancel.mutate(undefined, { onError })}>
+              Cancel change
+            </Button>
+          </div>
+        </div>
+      )}
+      {disabled && <p className="text-xs text-zinc-500">Email isn't set up for this workspace (mail is not configured), so a new address can't be verified. An admin can correct your address.</p>}
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="New email address">
+          <input
+            type="email"
+            className="input"
+            autoComplete="email"
+            required
+            disabled={disabled}
+            value={newEmail}
+            onChange={(e) => setNewEmail(e.target.value)}
+          />
+        </Field>
+        {me.hasPassword && (
+          <Field label="Current password" hint="Confirms it's you.">
+            <input
+              type="password"
+              className="input"
+              autoComplete="current-password"
+              required
+              disabled={disabled}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </Field>
+        )}
+        <ErrorText error={request.error} />
+        <Button type="submit" variant="primary" disabled={disabled || request.isPending || !newEmail.trim() || (me.hasPassword && !password)}>
+          {request.isPending ? "Sending…" : "Change email"}
         </Button>
       </form>
     </section>

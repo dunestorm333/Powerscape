@@ -58,6 +58,38 @@ export function useLogout() {
   });
 }
 
+/**
+ * The account as the server will return it after `input`: an edit's value becomes an override
+ * (and the effective value), `null` drops the override back to the template, and
+ * `resetNotificationSettings` drops them all, the master email switch included.
+ */
+export function applyProfileUpdate(me: MeDTO, input: ProfileUpdateInput): MeDTO {
+  const { notificationSettings: edit, resetNotificationSettings, ...rest } = input;
+  const next: MeDTO = { ...me, ...rest };
+  if (resetNotificationSettings) {
+    next.notificationOverrides = {};
+    next.notificationSettings = { ...me.notificationTemplate };
+    next.emailNotifications = true;
+  }
+  if (edit) {
+    const overrides: Record<string, unknown> = { ...next.notificationOverrides };
+    const effective: Record<string, unknown> = { ...next.notificationSettings };
+    for (const [key, value] of Object.entries(edit)) {
+      if (value === undefined) continue;
+      if (value === null) {
+        delete overrides[key];
+        effective[key] = (me.notificationTemplate as unknown as Record<string, unknown>)[key];
+      } else {
+        overrides[key] = value;
+        effective[key] = value;
+      }
+    }
+    next.notificationOverrides = overrides as MeDTO["notificationOverrides"];
+    next.notificationSettings = effective as unknown as MeDTO["notificationSettings"];
+  }
+  return next;
+}
+
 export function useUpdateProfile() {
   const qc = useQueryClient();
   return useMutation({
@@ -66,9 +98,7 @@ export function useUpdateProfile() {
     onMutate: (input) => {
       const previous = qc.getQueryData(meQuery.queryKey);
       if (previous) {
-        const { notificationSettings, ...rest } = input;
-        const next: MeDTO = { ...previous, ...rest, notificationSettings: { ...previous.notificationSettings, ...notificationSettings } };
-        qc.setQueryData(meQuery.queryKey, next);
+        qc.setQueryData(meQuery.queryKey, applyProfileUpdate(previous, input));
       }
       return { previous };
     },
@@ -99,5 +129,39 @@ export function useChangePassword() {
   return useMutation({
     mutationFn: (input: PasswordChangeInput) => endpoints.changePassword(input),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["me"] }),
+  });
+}
+
+/** Starts (or replaces) the pending email change; the account keeps its address until the link is used. */
+export function useRequestEmailChange() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { newEmail: string; currentPassword?: string }) => endpoints.requestEmailChange(input),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: meQuery.queryKey }),
+  });
+}
+
+export function useResendEmailChange() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => endpoints.resendEmailChange(),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: meQuery.queryKey }),
+  });
+}
+
+export function useCancelEmailChange() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => endpoints.cancelEmailChange(),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: meQuery.queryKey }),
+  });
+}
+
+/** Redeems the emailed link: the address is swapped and the fresh account replaces the cached one. */
+export function useConfirmEmailChange() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (token: string) => endpoints.confirmEmailChange(token),
+    onSuccess: (me) => qc.setQueryData(meQuery.queryKey, me),
   });
 }

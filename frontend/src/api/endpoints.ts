@@ -21,6 +21,9 @@ import type {
   ImageUploadDTO,
   LoginInput,
   MailTestResultDTO,
+  EmailChangePendingDTO,
+  NotificationTemplateDTO,
+  NotificationSettingsEdit,
   MemberAddInput,
   MeDTO,
   MemberDTO,
@@ -187,7 +190,20 @@ export const endpoints = {
   revokeInvitation: (id: number) => api<void>(`/api/invitations/${id}`, { method: "DELETE" }),
 
   // Mail setup check: admin-only, refused while mail is off.
-  sendTestEmail: () => api<MailTestResultDTO>("/api/mail/test", { method: "POST" }),
+  // `to` defaults to the admin's own address.
+  sendTestEmail: (body: { to?: string } = {}) => api<MailTestResultDTO>("/api/mail/test", { method: "POST", body }),
+
+  // Email change (Profile page) and its confirmation link
+  requestEmailChange: (body: { newEmail: string; currentPassword?: string }) =>
+    api<EmailChangePendingDTO>("/api/auth/me/email", { method: "POST", body }),
+  resendEmailChange: () => api<EmailChangePendingDTO>("/api/auth/me/email/resend", { method: "POST" }),
+  cancelEmailChange: () => api<void>("/api/auth/me/email", { method: "DELETE" }),
+  confirmEmailChange: (token: string) => api<MeDTO>("/api/auth/me/email/confirm", { method: "POST", body: { token } }),
+
+  // Workspace notification template (system admins)
+  notificationTemplate: () => api<NotificationTemplateDTO>("/api/notifications/template"),
+  updateNotificationTemplate: (body: NotificationSettingsEdit) =>
+    api<NotificationTemplateDTO>("/api/notifications/template", { method: "PATCH", body }),
 
   // Projects
   projects: () => api<ProjectListDTO>("/api/projects"),

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { NotificationSettings } from "./types.js";
+import type { NotificationSettings, NotificationSettingsEdit, NotificationSettingsPatch } from "./types.js";
 import { isValidDate, isValidDateTime } from "./calendar.js";
 import { TASK_STATUSES } from "./phases.js";
 
@@ -79,10 +79,16 @@ export const NOTIFICATION_ROW_KEYS = [
 ] as const;
 export type NotificationRowKey = (typeof NOTIFICATION_ROW_KEYS)[number];
 export type NotificationEmailKey = `${NotificationRowKey}Email`;
+export type NotificationBrowserKey = `${NotificationRowKey}Browser`;
 
 /** The email switch of a row: "overdue" -> "overdueEmail". */
 export function notificationEmailKey(row: NotificationRowKey): NotificationEmailKey {
   return `${row}Email`;
+}
+
+/** The browser switch of a row: "overdue" -> "overdueBrowser". */
+export function notificationBrowserKey(row: NotificationRowKey): NotificationBrowserKey {
+  return `${row}Browser`;
 }
 
 /**
@@ -116,40 +122,51 @@ export const NOTIFICATION_SETTING_DEFAULTS = {
   /** Tell me shortly before a task of mine (or one I follow) is due. */
   dueSoon: true,
   dueSoonEmail: true,
+  dueSoonBrowser: true,
   /** How long before the reminder, in hours (both channels). */
   dueSoonHours: 24,
   /** Tell me when a task reaches its reminder time. */
   due: true,
   dueEmail: true,
+  dueBrowser: true,
   /** Tell me when a task is still not done some time after its reminder (or a phase I manage is past its end). */
   overdue: true,
   overdueEmail: true,
+  overdueBrowser: true,
   /** How long after the reminder, in hours (both channels). */
   overdueAfterHours: 24,
   /** Tell me when a task is given to me. */
   assigned: true,
   assignedEmail: true,
+  assignedBrowser: true,
   /** Tell me when I'm added as a subscriber of a task. */
   subscribed: true,
   subscribedEmail: true,
+  subscribedBrowser: true,
   /** Someone mentioned me in a task's comment. */
   commentMention: true,
   commentMentionEmail: true,
+  commentMentionBrowser: true,
   /** A project I follow has started. */
   projectStarted: true,
   projectStartedEmail: true,
+  projectStartedBrowser: true,
   /** A project I follow is complete. */
   projectCompleted: true,
   projectCompletedEmail: true,
+  projectCompletedBrowser: true,
   /** A project I follow was pushed back by auto-shift. */
   projectDelayed: true,
   projectDelayedEmail: true,
+  projectDelayedBrowser: true,
   /** A phase I have work in can start. */
   phaseUnblocked: true,
   phaseUnblockedEmail: true,
+  phaseUnblockedBrowser: true,
   /** A project I follow has a schedule conflict. */
   scheduleConflict: true,
   scheduleConflictEmail: true,
+  scheduleConflictBrowser: true,
 } as const satisfies NotificationSettings;
 
 /** The lead and delay choices the settings offer, in hours. */
@@ -157,35 +174,57 @@ export const NOTIFICATION_HOUR_CHOICES = [1, 2, 4, 8, 24, 48, 72, 168] as const;
 
 const hourChoice = z.number().int().min(1).max(720);
 
-export const notificationSettingsPatchSchema = z
-  .object({
+const notificationSettingsShape = z.object({
     dueSoon: z.boolean(),
     dueSoonEmail: z.boolean(),
+    dueSoonBrowser: z.boolean(),
     dueSoonHours: hourChoice,
     due: z.boolean(),
     dueEmail: z.boolean(),
+    dueBrowser: z.boolean(),
     overdue: z.boolean(),
     overdueEmail: z.boolean(),
+    overdueBrowser: z.boolean(),
     overdueAfterHours: hourChoice,
     assigned: z.boolean(),
     assignedEmail: z.boolean(),
+    assignedBrowser: z.boolean(),
     subscribed: z.boolean(),
     subscribedEmail: z.boolean(),
+    subscribedBrowser: z.boolean(),
     commentMention: z.boolean(),
     commentMentionEmail: z.boolean(),
+    commentMentionBrowser: z.boolean(),
     projectStarted: z.boolean(),
     projectStartedEmail: z.boolean(),
+    projectStartedBrowser: z.boolean(),
     projectCompleted: z.boolean(),
     projectCompletedEmail: z.boolean(),
+    projectCompletedBrowser: z.boolean(),
     projectDelayed: z.boolean(),
     projectDelayedEmail: z.boolean(),
+    projectDelayedBrowser: z.boolean(),
     phaseUnblocked: z.boolean(),
     phaseUnblockedEmail: z.boolean(),
+    phaseUnblockedBrowser: z.boolean(),
     scheduleConflict: z.boolean(),
     scheduleConflictEmail: z.boolean(),
-  })
-  .strict()
-  .partial();
+    scheduleConflictBrowser: z.boolean(),
+});
+
+export const notificationSettingsPatchSchema = notificationSettingsShape.strict().partial();
+
+/**
+ * An edit of a template or of a user's overrides: a value sets the key, `null` clears it (on a
+ * user it falls back to the template, on the template to the built-in default).
+ */
+export const notificationSettingsEditSchema = z
+  .object(
+    Object.fromEntries(Object.entries(notificationSettingsShape.shape).map(([key, schema]) => [key, schema.nullable().optional()])) as {
+      [K in keyof typeof notificationSettingsShape.shape]: z.ZodOptional<z.ZodNullable<(typeof notificationSettingsShape.shape)[K]>>;
+    },
+  )
+  .strict();
 
 /** Settings > General (system admins only). */
 export const workspaceSettingsUpdateSchema = z.object({ workingWeekends: z.boolean() }).partial().strict();
@@ -197,7 +236,10 @@ export const profileUpdateSchema = z
     themePreference,
     /** The colour of the user's profile avatar (the Profile page); a `#rrggbb` hex. */
     accentColor: colorTag,
-    notificationSettings: notificationSettingsPatchSchema,
+    /** Sets (or with `null` clears) the user's own overrides of the workspace template. */
+    notificationSettings: notificationSettingsEditSchema,
+    /** Clears every override, the master email switch included: the user follows the template again. */
+    resetNotificationSettings: z.literal(true),
     /** The master email switch (the Profile page): off sends no notification email at all. */
     emailNotifications: z.boolean(),
   })
@@ -464,18 +506,50 @@ export type SubscriberSetInput = z.input<typeof subscriberSetSchema>;
 export type TaskSubscriberSetInput = z.input<typeof taskSubscriberSetSchema>;
 
 /**
- * Stored settings (possibly empty or partial, from an older build) with the defaults filled in.
- * Each key is read on its own, so one bad or unknown key never discards the others.
+ * Stored settings (possibly empty or partial, from an older build) layered over `base` (the
+ * built-in defaults; the workspace template when resolving a user's overrides). Each key is read
+ * on its own, so one bad or unknown key never discards the others. This is the one resolver:
+ * template = `resolveNotificationSettings(storedTemplate)`, a user's effective settings =
+ * `resolveNotificationSettings(storedOverrides, template)`.
  */
-export function resolveNotificationSettings(stored: unknown): NotificationSettings {
-  const resolved: Record<string, unknown> = { ...NOTIFICATION_SETTING_DEFAULTS };
+export function resolveNotificationSettings(stored: unknown, base: NotificationSettings = NOTIFICATION_SETTING_DEFAULTS): NotificationSettings {
+  const resolved: Record<string, unknown> = { ...base };
+  const valid = validNotificationOverrides(stored);
+  for (const [key, value] of Object.entries(valid)) resolved[key] = value;
+  return resolved as unknown as NotificationSettings;
+}
+
+/** The recognised, well-typed keys of a stored settings object; everything else is dropped. */
+export function validNotificationOverrides(stored: unknown): NotificationSettingsPatch {
+  const out: Record<string, unknown> = {};
   if (stored !== null && typeof stored === "object" && !Array.isArray(stored)) {
     const shape = notificationSettingsPatchSchema.shape;
     for (const [key, value] of Object.entries(stored)) {
       if (!(key in shape)) continue;
       const parsed = shape[key as keyof typeof shape].safeParse(value);
-      if (parsed.success && parsed.data !== undefined) resolved[key] = parsed.data;
+      if (parsed.success && parsed.data !== undefined) out[key] = parsed.data;
     }
   }
-  return resolved as unknown as NotificationSettings;
+  return out as NotificationSettingsPatch;
 }
+
+/** Applies an edit to stored overrides: values set keys, `null` removes them. */
+export function applyNotificationEdit(stored: unknown, edit: NotificationSettingsEdit): NotificationSettingsPatch {
+  const out: Record<string, unknown> = { ...validNotificationOverrides(stored) };
+  for (const [key, value] of Object.entries(edit)) {
+    if (value === null) delete out[key];
+    else if (value !== undefined) out[key] = value;
+  }
+  return out as NotificationSettingsPatch;
+}
+
+/** The shape of an email change request: the new address, and the password unless the account has none. */
+export const emailChangeRequestSchema = z.object({
+  newEmail: email,
+  currentPassword: z.string().max(200).optional(),
+});
+
+export const emailChangeConfirmSchema = z.object({ token: z.string().min(1).max(200) });
+
+/** POST /api/mail/test: an optional recipient, defaulting to the signed-in admin's address. */
+export const mailTestSchema = z.object({ to: email.optional() }).strict();

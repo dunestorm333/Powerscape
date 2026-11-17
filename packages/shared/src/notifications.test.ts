@@ -4,6 +4,8 @@ import {
   NOTIFICATION_ROW_KEYS,
   NOTIFICATION_SETTING_DEFAULTS,
   NOTIFICATION_TYPE_ROW,
+  applyNotificationEdit,
+  notificationBrowserKey,
   notificationEmailKey,
   notificationSettingsPatchSchema,
   notificationType,
@@ -15,6 +17,7 @@ describe("notification settings", () => {
     for (const row of NOTIFICATION_ROW_KEYS) {
       expect(NOTIFICATION_SETTING_DEFAULTS[row]).toBe(true);
       expect(NOTIFICATION_SETTING_DEFAULTS[notificationEmailKey(row)]).toBe(true);
+      expect(NOTIFICATION_SETTING_DEFAULTS[notificationBrowserKey(row)]).toBe(true);
     }
     expect(resolveNotificationSettings({})).toEqual(NOTIFICATION_SETTING_DEFAULTS);
     expect(resolveNotificationSettings(null)).toEqual(NOTIFICATION_SETTING_DEFAULTS);
@@ -23,6 +26,12 @@ describe("notification settings", () => {
   it("resolve missing keys to on and keep the stored ones, even beside a bad key", () => {
     const resolved = resolveNotificationSettings({ due: false, overdueEmail: false, dueSoonHours: 4, stale: 1, assigned: "yes" });
     expect(resolved).toEqual({ ...NOTIFICATION_SETTING_DEFAULTS, due: false, overdueEmail: false, dueSoonHours: 4 });
+  });
+
+  it("layer a user's overrides over a template, and apply edits where null clears a key", () => {
+    const template = resolveNotificationSettings({ due: false, dueSoonHours: 4 });
+    expect(resolveNotificationSettings({ dueEmail: false }, template)).toEqual({ ...template, dueEmail: false });
+    expect(applyNotificationEdit({ due: true, bogus: 1 }, { due: null, assigned: false })).toEqual({ assigned: false });
   });
 
   it("accept a change to any switch, and nothing unknown", () => {

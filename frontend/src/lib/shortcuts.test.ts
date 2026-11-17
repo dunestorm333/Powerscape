@@ -34,7 +34,7 @@ describe("shortcut matcher", () => {
   });
 
   it("resolves Gmail-style chords", () => {
-    const m = createShortcutMatcher();
+    const m = createShortcutMatcher({ isAdmin: () => true });
     expect(act(m, "g")).toBe(null);
     expect(act(m, "r")).toBe("roadmap");
     expect(act(m, "g")).toBe(null);
@@ -47,6 +47,16 @@ describe("shortcut matcher", () => {
     expect(act(m, "a")).toBe("archived");
     expect(act(m, "g")).toBe(null);
     expect(act(m, "s")).toBe("settings");
+  });
+
+  it("ignores the Settings chord for members, leaving the other chords alone", () => {
+    const m = createShortcutMatcher({ isAdmin: () => false });
+    expect(act(m, "g")).toBe(null);
+    expect(act(m, "s")).toBe(null);
+    expect(act(m, "g")).toBe(null);
+    expect(act(m, "t")).toBe("team");
+    // Without a role at all, the admin page stays closed too.
+    expect(act(createShortcutMatcher(), "g")).toBe(null);
   });
 
   it("reports a pending (go mode) chord", () => {

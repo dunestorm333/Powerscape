@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { PASSWORD_MIN_LENGTH } from "@powerscape/shared";
 import { motion } from "motion/react";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -9,7 +9,7 @@ import { useLogin, useRegister, useRequestPasswordReset, useResetPassword } from
 import { useMailEnabled } from "../../queries/useAppConfig";
 import { Button, ErrorText, Field } from "../shared/ui";
 
-function AuthLayout({ title, subtitle, children }: { title: string; subtitle: ReactNode; children: ReactNode }) {
+export function AuthLayout({ title, subtitle, children }: { title: string; subtitle: ReactNode; children: ReactNode }) {
   return (
     <div className="flex min-h-full items-center justify-center bg-[radial-gradient(ellipse_at_top,_var(--color-indigo-900)_0%,_transparent_55%)] p-4">
       <motion.div
@@ -32,16 +32,17 @@ function AuthLayout({ title, subtitle, children }: { title: string; subtitle: Re
   );
 }
 
-export function LoginPage({ justReset }: { justReset?: boolean }) {
+export function LoginPage({ justReset, next }: { justReset?: boolean; next?: string }) {
   const login = useLogin();
   const navigate = useNavigate();
+  const router = useRouter();
   const mailEnabled = useMailEnabled();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    login.mutate({ email, password }, { onSuccess: () => void navigate({ to: "/" }) });
+    login.mutate({ email, password }, { onSuccess: () => (next ? router.history.push(next) : void navigate({ to: "/" })) });
   }
 
   return (
