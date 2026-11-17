@@ -601,7 +601,7 @@ startup (`schema_migrations`, one transaction per file, under an advisory lock).
 | **Team Overview** | Per-user workload view (open tasks assigned, tasks per project). |
 | **Archived** | Archived projects and tasks, to restore or delete permanently. |
 | **Settings** | Account, notifications, tags, SSO configuration, team management. |
-| **Profile** | The user's own preferences, opened by clicking the user's badge in the header (not a sidebar page) and closed by a ✕ that goes back: profile accent colour, appearance (theme), the email master switch and password. |
+| **Profile** | The user's own account and preferences, opened by clicking the user's badge in the header (not a sidebar page) and closed by a ✕ that goes back: display name, profile accent colour, appearance (theme), the email master switch and password. |
 
 ### 5.2 Interaction Design
 

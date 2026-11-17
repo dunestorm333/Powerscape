@@ -10,14 +10,14 @@ afterEach(cleanup);
 describe("the sidebar's version label", () => {
   it("shows the version as text in the expanded sidebar", () => {
     const { container } = render(<AppVersion collapsed={false} />);
-    expect(APP_VERSION).toBe("0.9.0.2");
-    expect(container.querySelector("[data-app-version]")!.textContent).toBe("v0.9.0.2");
+    expect(APP_VERSION).toBe("0.9.1.0");
+    expect(container.querySelector("[data-app-version]")!.textContent).toBe("v0.9.1.0");
   });
 
   it("shows no text on the collapsed rail, only a tooltip", () => {
     const { container } = render(<AppVersion collapsed />);
     const strip = container.querySelector("[data-app-version]")!;
     expect(strip.textContent).toBe("");
-    expect(strip.getAttribute("title")).toBe("Powerscape v0.9.0.2");
+    expect(strip.getAttribute("title")).toBe("Powerscape v0.9.1.0");
   });
 });

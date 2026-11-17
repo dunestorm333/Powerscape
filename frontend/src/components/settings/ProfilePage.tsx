@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { DEFAULT_ACCENT_COLOR, PASSWORD_MIN_LENGTH, type ThemePreference } from "@powerscape/shared";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { Monitor, Moon, Sun, X } from "lucide-react";
@@ -7,14 +7,15 @@ import { errorMessage } from "../../api/client";
 import { barSpring } from "../../lib/animations";
 import { useChangePassword, useMe, useUpdateProfile } from "../../queries/useAuth";
 import { useUiStore } from "../../stores/uiStore";
+import { ESC_LOCAL } from "../shared/Menu";
 import { SwatchPicker } from "../tags/TagPicker";
 import { ApiKeysSection } from "./ApiKeysSection";
 import { Button, ErrorText, Field, Switch } from "../shared/ui";
 
 /**
  * The personal settings page opened by clicking the user's
- * badge in the header: the profile accent colour, which tints the user's avatar here and in the
- * header, the theme (Appearance), and the master switch for notification emails. Changes save straight to
+ * badge in the header: the display name, the profile accent colour, which tints the user's avatar here and
+ * in the header, the theme (Appearance), and the master switch for notification emails. Changes save straight to
  * the account, like the theme. Below them, the user's API keys for the MCP server.
  */
 export function ProfilePage() {
@@ -60,11 +61,12 @@ export function ProfilePage() {
           <X size={18} />
         </button>
       </div>
+      <NameSection />
       <section className="card space-y-4">
         <div>
           <h2 className="font-semibold">Profile colour</h2>
           <p className="text-xs text-zinc-500">
-            Saved to your account. Your avatar — here, in the header and wherever else it shows — takes this colour.
+            Your avatar — here, in the header and wherever else it shows — takes this colour.
           </p>
         </div>
         <div className="flex items-start gap-4">
@@ -95,6 +97,73 @@ export function ProfilePage() {
   );
 }
 
+/**
+ * The user's display name: what shows on their avatar and beside their identity in the app.
+ * Unlike the one-tap accent colour and theme, changing it is an explicit save, since a half-typed
+ * or empty name would read oddly in every mention, picker and activity line at once. The draft
+ * tracks the account, and a successful save updates both through the profile's optimistic write.
+ */
+export function NameSection() {
+  const me = useMe();
+  const update = useUpdateProfile();
+  const toast = useUiStore((s) => s.toast);
+  const [name, setName] = useState(me.displayName);
+  // Keep the draft in step with the saved name, including after the optimistic write lands.
+  useEffect(() => setName(me.displayName), [me.displayName]);
+
+  const trimmed = name.trim();
+  const invalid = trimmed.length === 0;
+  const dirty = trimmed !== me.displayName;
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (invalid) return;
+    update.mutate(
+      { displayName: trimmed },
+      {
+        onSuccess: () => toast({ message: "Name saved." }),
+        onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
+      },
+    );
+  }
+
+  // Escape cancels the edit, like the app's inline fields, instead of closing the whole page.
+  function onKeyDown(e: ReactKeyboardEvent<HTMLFormElement>) {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    setName(me.displayName);
+  }
+
+  return (
+    <section className="card space-y-4">
+      <div>
+        <h2 className="font-semibold">Name</h2>
+        <p className="text-xs text-zinc-500">
+          Shows on your avatar and next to your name across the app.
+        </p>
+      </div>
+      <form onSubmit={submit} onKeyDown={onKeyDown} {...ESC_LOCAL} className="space-y-4">
+        <Field label="Display name">
+          <input
+            className="input"
+            autoComplete="name"
+            required
+            maxLength={100}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            aria-invalid={invalid}
+          />
+        </Field>
+        {invalid && <p className="text-xs text-rose-300">The name can't be empty.</p>}
+        <ErrorText error={update.error} />
+        <Button type="submit" variant="primary" disabled={!dirty || invalid || update.isPending}>
+          {update.isPending ? "Saving…" : "Save"}
+        </Button>
+      </form>
+    </section>
+  );
+}
+
 const THEME_OPTIONS: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
   { value: "light", label: "Light", icon: Sun },
   { value: "dark", label: "Dark", icon: Moon },
@@ -111,7 +180,7 @@ function AppearanceSection() {
       <div>
         <h2 className="font-semibold">Appearance</h2>
         <p className="text-xs text-zinc-500">
-          Saved to your account. Device follows your operating system's light or dark setting.
+          Device follows your operating system's light or dark setting.
         </p>
       </div>
       <div role="radiogroup" aria-label="Theme" className="inline-flex rounded-lg border border-zinc-800 bg-zinc-900 p-1">
@@ -158,7 +227,7 @@ export function EmailNotificationsSection() {
       <div>
         <h2 className="font-semibold">Email notifications</h2>
         <p className="text-xs text-zinc-500">
-          Saved to your account. When on, notifications are also emailed to {me.email} as you choose in{" "}
+          When on, notifications are also emailed to {me.email} as you choose in{" "}
           <Link to="/settings" hash="notifications" className="text-indigo-300 hover:text-indigo-200 hover:underline">
             Settings &gt; Notifications
           </Link>
