@@ -25,6 +25,9 @@ const base: MeDTO = {
   accentColor: "#6366f1",
   hasPassword: true,
   notificationSettings: { ...NOTIFICATION_SETTING_DEFAULTS },
+  notificationOverrides: {},
+  notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
+  pendingEmailChange: null,
   emailNotifications: true,
   mailConfigured: true,
 };
