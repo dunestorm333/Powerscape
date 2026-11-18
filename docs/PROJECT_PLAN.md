@@ -1288,6 +1288,99 @@ list are taken, so a new intermediate phase uses the next free decimal.
 - Phase 6.23: OAuth sign-in for the mail server
 - Phase 6.24: Email changes, admin-only Settings and notification preferences
 
+### Phase 6.25: Automated backups and page titles (short, between Phases 6.24 and 7)
+
+The app takes its own backups on a schedule: a zipped database dump and a separately zipped copy
+of the attachments, written to a backup volume and pruned to the newest N runs. Admins can see the
+backups and start one from Settings. Restoring stays a manual `pg_restore` and unzip. The
+browser tab's title also shows where the user is in the app.
+
+- [ ] Configuration: backups are set in the environment and passed through both Compose files:
+      `BACKUPS_ENABLED` (default `false`, so existing deployments change nothing until they opt
+      in), `BACKUP_KEEP_N_VERSIONS` (default 7, at least 1), `BACKUP_SCHEDULE` (a five-field cron
+      expression, default `0 2 * * *`, in the container's time zone, which is UTC unless `TZ` is
+      set) and `BACKUP_DIR` (default `/app/backups`). An invalid count or schedule stops the app at
+      startup with a message saying why, the same way a half-set mail configuration does. With
+      backups off, the other three values are not checked
+- [ ] Backup volume: `docker-compose.yml` mounts a named `app-backups` volume at `/app/backups`,
+      owned by the non-root app user, and `docker-compose.prod.yml` keeps it. The production image
+      adds the Postgres client (`pg_dump`) at the same major version as the Compose Postgres
+      (18), so a dump never comes from an older client than the server
+- [ ] Backup run: each run takes one UTC timestamp and writes two files to `BACKUP_DIR`:
+      `powerscape-db-<timestamp>.zip`, which holds a custom-format `pg_dump` of `DATABASE_URL`
+      (`powerscape.dump`, restorable with `pg_restore`), and `powerscape-attachments-<timestamp>.zip`,
+      which holds the uploaded attachment files from `STORAGE_DIR` with their paths kept. An empty
+      attachments folder still produces an empty archive, so every run is a pair. Files are written
+      under a temporary name and renamed when complete, so a crashed or failed run never leaves a
+      file that looks like a finished backup. A failed run deletes its partial files and keeps
+      every earlier backup
+- [ ] Scheduling: the job runs inside the app server. With several replicas, one instance runs
+      each scheduled backup (a Postgres advisory lock, like the reminder job), and a run that starts
+      while another is still going is skipped and logged, not queued. The replicas must share
+      the backup volume, as they already share the attachments volume
+- [ ] Retention: after a successful run, the newest `BACKUP_KEEP_N_VERSIONS` runs are kept and older
+      pairs are deleted together (the database zip and the attachments zip with the same
+      timestamp). Pruning only touches files that match the backup naming pattern, so other files
+      in the volume are left alone. A failed run prunes nothing
+- [ ] Backups in Settings: the admin-only Settings page gets a Backups section showing whether
+      backups are enabled, the schedule, the number kept, the next scheduled run, the last run's
+      result (time, duration and, on failure, the error), and the kept backups newest first with
+      the size of each file. A "Back up now" button starts a run (refused while one is running,
+      and also available while scheduled backups are off, as long as the backup volume is
+      writable). The new run counts toward retention. The section only reads the backup volume:
+      it does not offer restoring, downloading or deleting backups. The endpoints refuse
+      members. Default: a failed run is shown in the section and the server log, and sends no
+      email or notification
+- [ ] Restore documentation: the README explains how to restore from a pair (unzip, `pg_restore
+      --clean --if-exists` into the database, unzip the attachments into the `app-images` volume),
+      and the Phase 7 backup/restore drill uses these files
+- [ ] Page titles: the browser tab title shows the user's location, most specific first, joined
+      by ` < ` and ending in ` – Powerscape` (an en dash). A page alone is `Roadmap – Powerscape`,
+      `My board – Powerscape`, `Shared Backlog – Powerscape`, `Team – Powerscape`, `Archived –
+      Powerscape`, `Settings – Powerscape` or `Profile – Powerscape`, using the sidebar's labels.
+      A project's focus view is `Project Y < Roadmap – Powerscape`. An open task sheet puts the
+      task first and names the view it was opened from: `Task X < Project Y – Powerscape` in a
+      project, `Task Z < My board – Powerscape` on My board and `Task Z < Shared Backlog –
+      Powerscape` on the backlog. A sub-task's sheet is `Sub-task < Task X < Project Y –
+      Powerscape`. The sign-in, forgot-password, reset, invitation and email-confirmation pages
+      have their own titles (`Sign in – Powerscape` and so on). The title follows renames
+      (including live updates from other viewers) and changes as soon as a sheet opens or closes.
+      Until the project or task has loaded, or when it is not found or not visible to the user,
+      the title shows only the part above it, so no ID or stale name appears. Names are shown in
+      full, and the browser shortens them. `index.html` keeps `Powerscape` as the title before the
+      app loads. One hook sets the title from the current route and open sheet, so a new page gets
+      its title in one place
+- [ ] Tests: the config is parsed with its defaults, and an invalid count or cron expression
+      stops startup, but only while backups are on; a run writes a database zip whose dump
+      `pg_restore --list` accepts and an attachments zip holding every stored file, both with the
+      same timestamp; an empty attachments folder still makes an archive; a failing `pg_dump`
+      leaves no partial file and deletes no earlier backup; retention keeps the newest N pairs,
+      deletes older pairs together and ignores unrelated files; two instances starting together
+      run one backup; a run is skipped while another is in progress; the Settings section lists
+      backups and the last result, "Back up now" works and is refused during a run, and members
+      are refused by the endpoints and never see the section; with backups off no scheduled run
+      happens; each sidebar page and auth page sets its title; a project's focus view and a task
+      sheet opened from a project, My board and the backlog give the expected chain, as does a
+      sub-task's sheet; renaming the task or project updates the title; closing a sheet restores
+      the view's title; a loading, missing or inaccessible task or project shows no ID or stale
+      name
+
+**Decisions (2026-11-18).** Agreed with the user: backups run daily at 02:00 by default, set by a
+`BACKUP_SCHEDULE` cron variable. The job runs inside the app, not in a separate Compose service.
+Admins get status and a "Back up now" button in Settings, but no in-app restore. A run's two zips
+share one timestamp, and `BACKUP_KEEP_N_VERSIONS` counts runs, not files. Chosen on the user's
+behalf: backups are off by default, the backup folder is `/app/backups` on an `app-backups`
+volume, and failures are reported only in Settings and the log. Page titles: asked for by the
+user in the form `Task X < Project Y – Powerscape`. Chosen on the user's behalf: pages use the
+sidebar's labels (so `My board`, not `My Board`), a task's title names the view it was opened from
+rather than always its project, a sub-task adds its parent task, and names are never truncated by
+the app. This plan has no §14 Decisions section, so the entry is recorded here.
+
+**Deliverable**: Setting `BACKUPS_ENABLED=true` in Compose gives a daily zipped database dump and
+a separately zipped attachments archive on a backup volume, kept to the newest
+`BACKUP_KEEP_N_VERSIONS` runs, and admins can see the backups and start one from Settings. The
+browser tab's title names the open task, project or page, such as `Task X < Project Y – Powerscape`.
+
 ### Phase 7: Launch Prep
 
 - [ ] E2E tests (Playwright) against the Docker image
