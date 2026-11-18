@@ -405,6 +405,50 @@ export interface MailTestResultDTO {
   error?: string;
 }
 
+/** One file of a backup run. */
+export interface BackupFileDTO {
+  name: string;
+  kind: "database" | "attachments";
+  sizeBytes: number;
+}
+
+/** One backup run on the volume: the files that share its timestamp. */
+export interface BackupEntryDTO {
+  /** The run's UTC timestamp as an ISO string. */
+  createdAt: string;
+  files: BackupFileDTO[];
+}
+
+/** How the last backup run ended. */
+export interface BackupRunResultDTO {
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
+  ok: boolean;
+  /** Why it failed; null when it succeeded. */
+  error: string | null;
+  trigger: "scheduled" | "manual";
+}
+
+/** GET /api/backups and POST /api/backups/run: the Settings > Backups section's data. */
+export interface BackupStatusDTO {
+  enabled: boolean;
+  schedule: string;
+  /** The time zone the schedule is read in. */
+  timeZone: string;
+  keep: number;
+  directory: string;
+  /** Whether the backup volume exists (or can be created) and can be written to. */
+  writable: boolean;
+  /** The next scheduled run; null while scheduled backups are off. */
+  nextRun: string | null;
+  /** True while a run started by this instance is under way. */
+  running: boolean;
+  lastRun: BackupRunResultDTO | null;
+  /** The kept backups, newest first. */
+  backups: BackupEntryDTO[];
+}
+
 export interface AuditEntryDTO {
   id: number;
   userId: number;

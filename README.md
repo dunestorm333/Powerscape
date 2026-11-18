@@ -290,8 +290,9 @@ be healthy. The app listens on port 8080. Look for the first-admin sign-up link 
   (one host, or shared storage). The reminder job and the expired-session purge (which also
   clears used and expired password-reset links) run on one
   instance at a time (a Postgres advisory lock). Login rate limits are counted per instance.
-- Back up the database with `pg_dump`, or use your provider's managed backups, and back up the
-  `app-images` volume alongside it (the database rows reference the files by name):
+- The app can back itself up (see [Backups](#backups)). To do it by hand instead, or to use your
+  provider's managed backups, dump the database with `pg_dump` and back up the `app-images` volume
+  alongside it (the database rows reference the files by name):
 
   ```bash
   docker compose exec -T postgres pg_dump -U powerscape -Fc powerscape > powerscape.dump
@@ -302,6 +303,63 @@ be healthy. The app listens on port 8080. Look for the first-admin sign-up link 
   used for invitation links and cross-origin request checks. Sessions use `Secure` cookies
   when it starts with `https://`.
 - Behind a reverse proxy, set `TRUST_PROXY=1` so rate limiting sees client IPs.
+
+### Backups
+
+The app can take its own backups on a schedule. They are off until you set `BACKUPS_ENABLED=true`,
+so existing deployments change nothing until they opt in:
+
+```bash
+BACKUPS_ENABLED=true docker compose up -d
+```
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `BACKUPS_ENABLED` | `false` | Turns the schedule on. An admin can still press **Back up now** with it off. |
+| `BACKUP_SCHEDULE` | `0 2 * * *` | Five-field cron expression, read in the container's time zone (UTC unless `TZ` is set). |
+| `BACKUP_KEEP_N_VERSIONS` | `7` | How many runs to keep (at least 1); older ones are deleted. |
+| `BACKUP_DIR` | `/app/backups` | Where the files are written: the `app-backups` volume. |
+
+With backups on, an invalid count or schedule stops the app at startup with a message saying why.
+
+Each run writes two files to `BACKUP_DIR`, named with one UTC timestamp:
+
+- `powerscape-db-<timestamp>.zip` holds `powerscape.dump`, a custom-format `pg_dump` of the database.
+- `powerscape-attachments-<timestamp>.zip` holds the uploaded attachment files, with their paths.
+  An instance without attachments still gets an (empty) archive, so every run is a pair.
+
+Files are written under a temporary name and renamed when complete, so a failed run leaves no
+file that looks like a backup and never touches earlier ones. After a successful run only the
+newest `BACKUP_KEEP_N_VERSIONS` pairs are kept; other files in the folder are left alone. The job
+runs inside the app server; with several replicas one of them runs each backup, so they must share
+the `app-backups` volume (as they share `app-images`). The image contains `pg_dump` at Postgres
+version 18, the same as the Compose database. Admins see the schedule, the kept backups and the
+last result, and can start a run, under **Settings > Backups**. A failed run is shown there and in
+the server log; nobody is emailed. The volume is not itself an off-site backup: copy it elsewhere
+as well.
+
+**Restoring** is manual and replaces the current data. Pick a pair (the same `<timestamp>`), stop
+the app, restore the database and the attachments, and start it again. The commands run in the app
+image, which has `pg_restore` and `unzip`, and see the backup volume at `/app/backups`:
+
+```bash
+docker compose stop app
+
+# 1. Unzip the dump and load it into the database (drops and recreates what it contains).
+docker compose run --rm --no-deps app sh -c \
+  'unzip -p /app/backups/powerscape-db-<timestamp>.zip powerscape.dump > /tmp/powerscape.dump &&
+   pg_restore --clean --if-exists -d "$DATABASE_URL" /tmp/powerscape.dump'
+
+# 2. Unzip the attachments into the images volume.
+docker compose run --rm --no-deps app unzip -o /app/backups/powerscape-attachments-<timestamp>.zip -d /app/data/images
+
+docker compose up -d app
+```
+
+Add `-f docker-compose.yml -f docker-compose.prod.yml` to each command on a production deployment.
+Anywhere else, unzip the two files and run `pg_restore --clean --if-exists -d <database url>
+powerscape.dump`, then unzip the attachments into `STORAGE_DIR`. Files already in `STORAGE_DIR`
+that are not in the archive stay; empty it first for an exact copy.
 
 ### Email (invitations and password resets)
 

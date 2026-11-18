@@ -101,6 +101,7 @@ export async function migrate(sql: Sql): Promise<void> {
 const MIGRATION_LOCK = 7_301_001;
 export const REMINDER_JOB_LOCK = 7_301_002;
 export const SESSION_PURGE_LOCK = 7_301_003;
+export const BACKUP_JOB_LOCK = 7_301_004;
 
 const isTransaction = (db: DB): db is Tx => "savepoint" in db;
 

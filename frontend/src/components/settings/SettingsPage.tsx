@@ -18,6 +18,7 @@ import {
 } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { useUpdateWorkspaceSettings, useWorkspaceSettings } from "../../queries/useWorkspaceSettings";
+import { BackupsSection } from "./BackupsSection";
 import { NotificationPreferences } from "./NotificationPreferences";
 import { Badge, Button, ConfirmDialog, ErrorText, Field, formatDate, Switch } from "../shared/ui";
 
@@ -51,6 +52,7 @@ export function SettingsPage() {
       <GeneralSection />
       {mailEnabled && <MailSection />}
       <NotificationPreferences mode="template" />
+      <BackupsSection />
       <InvitationsSection />
       <UsersSection />
     </div>

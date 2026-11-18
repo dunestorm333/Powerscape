@@ -5,12 +5,14 @@ import { Button } from "./components/shared/ui";
 import { AcceptInvitePage, ForgotPasswordPage, LoginPage, ResetPasswordPage } from "./components/auth/AuthPages";
 import { ConfirmEmailPage } from "./components/auth/ConfirmEmailPage";
 import { AppShell } from "./components/layout/AppShell";
+import { usePageTitle } from "./hooks/usePageTitle";
 import { useThemeSync } from "./lib/theme";
 import { meQuery } from "./queries/useAuth";
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: function Root() {
     useThemeSync();
+    usePageTitle();
     return <Outlet />;
   },
   errorComponent: function RootError({ error, reset }) {

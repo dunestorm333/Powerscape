@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { crossFade, pageIn, pageOut } from "../../lib/animations";
 import { contrastText } from "../../lib/color";
-import { pageTab } from "../../lib/pageTab";
+import { PAGE_LABEL, pageTab } from "../../lib/pageTab";
 import { useMe, useLogout } from "../../queries/useAuth";
 import { useAppEnv } from "../../queries/useAppConfig";
 import { usePinnedTasks } from "../../queries/usePhases";
@@ -147,16 +147,6 @@ function UserBadge() {
     </div>
   );
 }
-
-const PAGE_LABEL: Record<ReturnType<typeof pageTab>, string> = {
-  roadmap: "Roadmap",
-  board: "My board",
-  backlog: "Shared Backlog",
-  team: "Team",
-  archived: "Archived",
-  settings: "Settings",
-  profile: "Profile",
-};
 
 /** Where the user is: the page, then the open project's name when a project focus view is up. */
 function Breadcrumb() {

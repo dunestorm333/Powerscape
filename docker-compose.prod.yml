@@ -1,7 +1,9 @@
 # Production overrides: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 # The app's only state is the database and the uploaded images (the app-images volume), so it can
 # run as several replicas behind a load balancer when they share that volume (one host, or shared
-# storage). Back up the database with pg_dump (see README), or use your provider's managed backups.
+# storage). With BACKUPS_ENABLED=true the app backs both up to the app-backups volume (the base
+# file's volume, kept here), which replicas share too; see the README, or use your provider's
+# managed backups.
 services:
   postgres:
     environment:
@@ -45,6 +47,11 @@ services:
       - SMTP_OAUTH_TOKEN_URL=${SMTP_OAUTH_TOKEN_URL:-}
       - SMTP_OAUTH_SCOPE=${SMTP_OAUTH_SCOPE:-}
       - SMTP_OAUTH_REFRESH_TOKEN=${SMTP_OAUTH_REFRESH_TOKEN:-}
+      # Automated backups (see the README): off unless BACKUPS_ENABLED=true.
+      - BACKUPS_ENABLED=${BACKUPS_ENABLED:-}
+      - BACKUP_KEEP_N_VERSIONS=${BACKUP_KEEP_N_VERSIONS:-}
+      - BACKUP_SCHEDULE=${BACKUP_SCHEDULE:-}
+      - BACKUP_DIR=${BACKUP_DIR:-}
     deploy:
       resources:
         limits:

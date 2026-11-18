@@ -30,8 +30,13 @@ ENV NODE_ENV=production
 # Non-root user for security
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
-# Uploaded description images land in STORAGE_DIR; the non-root user must be able to write there.
-RUN mkdir -p /app/data/images && chown -R appuser:appgroup /app/data
+# pg_dump for the app's own backups, at the same major version as the Postgres in the Compose
+# files (18): a dump must never come from an older client than the server it reads.
+RUN apk add --no-cache postgresql18-client
+
+# Uploaded description images land in STORAGE_DIR and backups in BACKUP_DIR; the non-root user must
+# be able to write to both (a new named volume copies the folder's owner).
+RUN mkdir -p /app/data/images /app/backups && chown -R appuser:appgroup /app/data /app/backups
 
 COPY --from=deps  /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./

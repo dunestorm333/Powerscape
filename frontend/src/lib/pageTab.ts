@@ -11,3 +11,14 @@ export function pageTab(pathname: string): PageTab {
   if (first === "board" || first === "backlog" || first === "team" || first === "archived" || first === "settings" || first === "profile") return first;
   return "roadmap";
 }
+
+/** Each page's name, as the sidebar and the header breadcrumb show it. */
+export const PAGE_LABEL: Record<PageTab, string> = {
+  roadmap: "Roadmap",
+  board: "My board",
+  backlog: "Shared Backlog",
+  team: "Team",
+  archived: "Archived",
+  settings: "Settings",
+  profile: "Profile",
+};

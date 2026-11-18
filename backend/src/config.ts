@@ -1,4 +1,5 @@
 import type { AppEnv } from "@powerscape/shared";
+import { parseCron } from "./services/cron.js";
 
 /** How the app signs in to the SMTP server (SMTP_AUTH). */
 export type SmtpAuthMethod = "password" | "oauth2";
@@ -36,6 +37,20 @@ export interface MailSettings {
   from: string;
 }
 
+/** Scheduled and on-demand backups (BACKUPS_ENABLED and the BACKUP_* settings). */
+export interface BackupSettings {
+  /** BACKUPS_ENABLED: whether the schedule runs. "Back up now" works either way. */
+  enabled: boolean;
+  /** BACKUP_KEEP_N_VERSIONS: how many runs (a database zip plus an attachments zip each) are kept. */
+  keep: number;
+  /** BACKUP_SCHEDULE: a five-field cron expression in the container's time zone. */
+  schedule: string;
+  /** BACKUP_DIR: where the zips are written. */
+  dir: string;
+}
+
+export const DEFAULT_BACKUP_SCHEDULE = "0 2 * * *";
+
 export interface Config {
   isProduction: boolean;
   /** Which environment this instance runs as (APP_ENV); shown in the UI when it isn't production. */
@@ -59,6 +74,7 @@ export interface Config {
   storageDir: string;
   /** Outbound mail; null when SMTP_HOST and MAIL_FROM are both unset, which keeps mail off. */
   mail: MailSettings | null;
+  backups: BackupSettings;
 }
 
 /** The database `npm run dev` uses: the one docker-compose.yml starts. */
@@ -144,6 +160,30 @@ function loadSmtpOAuthSettings(env: NodeJS.ProcessEnv, user: string | null, pass
   };
 }
 
+/**
+ * Reads the backup settings. With backups off the count and schedule are not checked, so a
+ * deployment that never opted in can't be stopped by them; with backups on, an invalid one
+ * refuses to start with a message saying why.
+ */
+export function loadBackupSettings(env: NodeJS.ProcessEnv): BackupSettings {
+  const enabled = isTruthyFlag(env.BACKUPS_ENABLED);
+  const schedule = env.BACKUP_SCHEDULE?.trim() || DEFAULT_BACKUP_SCHEDULE;
+  const rawKeep = env.BACKUP_KEEP_N_VERSIONS?.trim();
+  const keep = rawKeep ? Number(rawKeep) : 7;
+  const dir = env.BACKUP_DIR?.trim() || "/app/backups";
+  if (enabled) {
+    if (!Number.isInteger(keep) || keep < 1) {
+      throw new Error(`BACKUP_KEEP_N_VERSIONS must be a whole number of at least 1 (got "${rawKeep}")`);
+    }
+    try {
+      parseCron(schedule);
+    } catch (err) {
+      throw new Error(`BACKUP_SCHEDULE is not a valid cron expression: ${(err as Error).message}`, { cause: err });
+    }
+  }
+  return { enabled, keep: Number.isInteger(keep) && keep >= 1 ? keep : 7, schedule, dir };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const isProduction = env.NODE_ENV === "production";
   const appEnv = (env.APP_ENV?.trim().toLowerCase() || (isProduction ? "production" : "development")) as AppEnv;
@@ -179,5 +219,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     workspaceTimezone: env.WORKSPACE_TIMEZONE?.trim() || "UTC",
     storageDir: env.STORAGE_DIR?.trim() || "data/images",
     mail: loadMailSettings(env),
+    backups: loadBackupSettings(env),
   };
 }

@@ -1,4 +1,5 @@
 import type {
+  BackupStatusDTO,
   WorkspaceSettingsDTO,
   ActivityPageDTO,
   CommentReadResultDTO,
@@ -154,6 +155,10 @@ export const endpoints = {
   workspaceSettings: () => api<WorkspaceSettingsDTO>("/api/workspace/settings"),
   updateWorkspaceSettings: (body: Partial<WorkspaceSettingsDTO>) =>
     api<WorkspaceSettingsDTO>("/api/workspace/settings", { method: "PATCH", body }),
+
+  // Backups (Settings > Backups): admin-only
+  backups: () => api<BackupStatusDTO>("/api/backups"),
+  runBackup: () => api<BackupStatusDTO>("/api/backups/run", { method: "POST" }),
 
   // Auth
   me: () => api<MeDTO>("/api/auth/me"),

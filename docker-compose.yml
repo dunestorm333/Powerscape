@@ -46,12 +46,18 @@ services:
       - SMTP_OAUTH_TOKEN_URL=${SMTP_OAUTH_TOKEN_URL:-}
       - SMTP_OAUTH_SCOPE=${SMTP_OAUTH_SCOPE:-}
       - SMTP_OAUTH_REFRESH_TOKEN=${SMTP_OAUTH_REFRESH_TOKEN:-}
+      # Automated backups (see the README): off unless BACKUPS_ENABLED=true.
+      - BACKUPS_ENABLED=${BACKUPS_ENABLED:-}
+      - BACKUP_KEEP_N_VERSIONS=${BACKUP_KEEP_N_VERSIONS:-}
+      - BACKUP_SCHEDULE=${BACKUP_SCHEDULE:-}
+      - BACKUP_DIR=${BACKUP_DIR:-}
     depends_on:
       postgres:
         condition: service_healthy
-    # Uploaded description images, kept across container rebuilds.
+    # Uploaded description images and the backups, kept across container rebuilds.
     volumes:
       - app-images:/app/data/images
+      - app-backups:/app/backups
     restart: unless-stopped
     healthcheck:
       # 127.0.0.1, not localhost: BusyBox wget tries ::1 first, which the IPv4-only server refuses.
@@ -64,3 +70,4 @@ services:
 volumes:
   postgres-data:
   app-images:
+  app-backups:

@@ -2,6 +2,7 @@ import { buildApp } from "./app.js";
 import { loadConfig, type Config } from "./config.js";
 import { openDatabase, redact, SESSION_PURGE_LOCK, withJobLock, type Sql } from "./db/postgres.js";
 import { bootstrapAdminInvitation, countUsers, purgeExpiredSessions } from "./services/authService.js";
+import { createBackupService, startBackupSchedule } from "./services/backupService.js";
 import { attachReminderJob } from "./services/reminderJob.js";
 
 // Refuse to start, with a readable message, when the configuration or the database isn't usable.
@@ -20,9 +21,21 @@ try {
   console.error(`Check DATABASE_URL (${redact(config.databaseUrl)}) and that Postgres is running and accepts connections.`);
   process.exit(1);
 }
-const app = await buildApp(config, db, {
-  level: process.env.LOG_LEVEL ?? "info",
+const backups = createBackupService(config, {
+  log: {
+    info: (m) => app.log.info(m),
+    warn: (m) => app.log.warn(m),
+    error: (d, m) => app.log.error(d, m),
+  },
 });
+const app = await buildApp(
+  config,
+  db,
+  {
+    level: process.env.LOG_LEVEL ?? "info",
+  },
+  { backups },
+);
 
 // Say up front whether links will be emailed or handed out to copy. Host and sender
 // are configuration, not secrets; the links themselves are never logged.
@@ -53,6 +66,14 @@ if (bootstrapToken) {
 
 // Task reminders; stopped when the server closes.
 attachReminderJob(app, db);
+
+// Scheduled backups; one instance runs each, and nothing runs while backups are off.
+if (config.backups.enabled) {
+  app.log.info(`Backups enabled: schedule "${config.backups.schedule}", keeping ${config.backups.keep}, in ${config.backups.dir}`);
+} else {
+  app.log.info("Backups disabled (set BACKUPS_ENABLED=true to enable)");
+}
+app.stopOnClose.push(startBackupSchedule(config, backups, { onError: (err) => app.log.error({ err }, "Backup run failed") }));
 
 async function shutdown(signal: string) {
   app.log.info(`${signal} received, shutting down`);

@@ -16,6 +16,7 @@ import { activityRoutes } from "./routes/activity.js";
 import { archiveRoutes } from "./routes/archive.js";
 import { commentRoutes } from "./routes/comments.js";
 import { backlogRoutes } from "./routes/backlog.js";
+import { backupRoutes } from "./routes/backups.js";
 import { imageRoutes } from "./routes/images.js";
 import { mailRoutes } from "./routes/mail.js";
 import { notificationRoutes } from "./routes/notifications.js";
@@ -28,6 +29,7 @@ import { subscriberRoutes } from "./routes/subscribers.js";
 import { tagRoutes } from "./routes/tags.js";
 import { teamRoutes } from "./routes/team.js";
 import { workspaceRoutes } from "./routes/workspace.js";
+import { createBackupService, type BackupService } from "./services/backupService.js";
 import { createMailService, type MailService } from "./services/mailService.js";
 import { notificationMailSettled, setNotificationMailer } from "./services/notificationService.js";
 import { ResetMailThrottle } from "./services/resetThrottle.js";
@@ -47,11 +49,16 @@ export async function buildApp(
   db: Sql,
   logger: FastifyServerOptions["logger"] = false,
   /** A `mail` override is how tests and development swap in the recording transport. */
-  deps: { mail?: MailService } = {},
+  deps: { mail?: MailService; backups?: BackupService } = {},
 ): Promise<FastifyInstance> {
   setWorkspaceTimezone(config.workspaceTimezone);
   const app = Fastify({ logger, trustProxy: process.env.TRUST_PROXY === "1" });
   const mail = deps.mail ?? createMailService(config);
+  const backups =
+    deps.backups ??
+    createBackupService(config, {
+      log: { info: (m) => app.log.info(m), warn: (m) => app.log.warn(m), error: (d, m) => app.log.error(d, m) },
+    });
   // Shared between the user-facing reset request and the admin's "Send password reset", so one
   // address is mailed at most once per window whoever asks.
   const resetThrottle = new ResetMailThrottle();
@@ -131,6 +138,7 @@ export async function buildApp(
   notificationRoutes(app, { db });
   tagRoutes(app, { db });
   workspaceRoutes(app, { db });
+  backupRoutes(app, { backups });
   personalBoardRoutes(app, { db });
   archiveRoutes(app, { db });
   backlogRoutes(app, { db });

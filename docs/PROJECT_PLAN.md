@@ -1295,18 +1295,18 @@ of the attachments, written to a backup volume and pruned to the newest N runs. 
 backups and start one from Settings. Restoring stays a manual `pg_restore` and unzip. The
 browser tab's title also shows where the user is in the app.
 
-- [ ] Configuration: backups are set in the environment and passed through both Compose files:
+- [x] Configuration: backups are set in the environment and passed through both Compose files:
       `BACKUPS_ENABLED` (default `false`, so existing deployments change nothing until they opt
       in), `BACKUP_KEEP_N_VERSIONS` (default 7, at least 1), `BACKUP_SCHEDULE` (a five-field cron
       expression, default `0 2 * * *`, in the container's time zone, which is UTC unless `TZ` is
       set) and `BACKUP_DIR` (default `/app/backups`). An invalid count or schedule stops the app at
       startup with a message saying why, the same way a half-set mail configuration does. With
       backups off, the other three values are not checked
-- [ ] Backup volume: `docker-compose.yml` mounts a named `app-backups` volume at `/app/backups`,
+- [x] Backup volume: `docker-compose.yml` mounts a named `app-backups` volume at `/app/backups`,
       owned by the non-root app user, and `docker-compose.prod.yml` keeps it. The production image
       adds the Postgres client (`pg_dump`) at the same major version as the Compose Postgres
       (18), so a dump never comes from an older client than the server
-- [ ] Backup run: each run takes one UTC timestamp and writes two files to `BACKUP_DIR`:
+- [x] Backup run: each run takes one UTC timestamp and writes two files to `BACKUP_DIR`:
       `powerscape-db-<timestamp>.zip`, which holds a custom-format `pg_dump` of `DATABASE_URL`
       (`powerscape.dump`, restorable with `pg_restore`), and `powerscape-attachments-<timestamp>.zip`,
       which holds the uploaded attachment files from `STORAGE_DIR` with their paths kept. An empty
@@ -1314,15 +1314,15 @@ browser tab's title also shows where the user is in the app.
       under a temporary name and renamed when complete, so a crashed or failed run never leaves a
       file that looks like a finished backup. A failed run deletes its partial files and keeps
       every earlier backup
-- [ ] Scheduling: the job runs inside the app server. With several replicas, one instance runs
+- [x] Scheduling: the job runs inside the app server. With several replicas, one instance runs
       each scheduled backup (a Postgres advisory lock, like the reminder job), and a run that starts
       while another is still going is skipped and logged, not queued. The replicas must share
       the backup volume, as they already share the attachments volume
-- [ ] Retention: after a successful run, the newest `BACKUP_KEEP_N_VERSIONS` runs are kept and older
+- [x] Retention: after a successful run, the newest `BACKUP_KEEP_N_VERSIONS` runs are kept and older
       pairs are deleted together (the database zip and the attachments zip with the same
       timestamp). Pruning only touches files that match the backup naming pattern, so other files
       in the volume are left alone. A failed run prunes nothing
-- [ ] Backups in Settings: the admin-only Settings page gets a Backups section showing whether
+- [x] Backups in Settings: the admin-only Settings page gets a Backups section showing whether
       backups are enabled, the schedule, the number kept, the next scheduled run, the last run's
       result (time, duration and, on failure, the error), and the kept backups newest first with
       the size of each file. A "Back up now" button starts a run (refused while one is running,
@@ -1331,10 +1331,10 @@ browser tab's title also shows where the user is in the app.
       it does not offer restoring, downloading or deleting backups. The endpoints refuse
       members. Default: a failed run is shown in the section and the server log, and sends no
       email or notification
-- [ ] Restore documentation: the README explains how to restore from a pair (unzip, `pg_restore
+- [x] Restore documentation: the README explains how to restore from a pair (unzip, `pg_restore
       --clean --if-exists` into the database, unzip the attachments into the `app-images` volume),
       and the Phase 7 backup/restore drill uses these files
-- [ ] Page titles: the browser tab title shows the user's location, most specific first, joined
+- [x] Page titles: the browser tab title shows the user's location, most specific first, joined
       by ` < ` and ending in ` – Powerscape` (an en dash). A page alone is `Roadmap – Powerscape`,
       `My board – Powerscape`, `Shared Backlog – Powerscape`, `Team – Powerscape`, `Archived –
       Powerscape`, `Settings – Powerscape` or `Profile – Powerscape`, using the sidebar's labels.
