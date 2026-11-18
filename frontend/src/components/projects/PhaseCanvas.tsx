@@ -444,7 +444,7 @@ export function PhaseCanvas({
     eliminate: (task, opts) => {
       const children = tasks.filter((t) => t.parentId === task.id).length;
       const sub = children > 0 ? ` and its ${children} sub-task${children === 1 ? "" : "s"}` : "";
-      if (!window.confirm(`Eliminate “${task.title}”${sub}? You can undo this afterwards.`)) return;
+      if (opts?.confirm !== false && !window.confirm(`Eliminate “${task.title}”${sub}? You can undo this afterwards.`)) return;
       deleteTask.mutate(task.id, {
         onSuccess: (result) => {
           writeToast(`Eliminated “${task.title}”${sub}`, result);

@@ -200,7 +200,9 @@ actions are in the card's "..." menu and in the task sheet:
 - **My board** and **Roadmap** move the task to the signed-in user's personal board (reassigning
   it to them) or into a project and phase picked in a dialog. Each is offered where the task
   isn't already there.
-- **Eliminate** deletes the task after a confirmation, with the usual Undo.
+- **Archive** moves a top-level task (and its sub-tasks) off the board, with the usual Undo. While
+  Alt/Option is held the dock shows **Eliminate** in its place, which deletes the task after a
+  confirmation (dropping a card on it with Alt held deletes it without one), with the usual Undo.
 
 #### Due status
 

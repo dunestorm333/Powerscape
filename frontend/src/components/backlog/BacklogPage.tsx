@@ -197,7 +197,7 @@ function Backlog() {
         .finally(() => void invalidateBacklog(qc));
     },
     eliminate: (target, opts) => {
-      if (!window.confirm(`Eliminate “${target.title}”? You can undo this afterwards.`)) return;
+      if (opts?.confirm !== false && !window.confirm(`Eliminate “${target.title}”? You can undo this afterwards.`)) return;
       void remove(target, `Eliminated “${target.title}”`).then(() => opts?.onDeleted?.());
     },
     moveToBoard: setBoarding,

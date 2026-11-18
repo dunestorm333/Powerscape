@@ -139,7 +139,8 @@ export function TaskRow({
         // `dragstart` event to the DOM when `draggable` is set; recover the real event here.
         const ev = e as unknown as DragEvent<HTMLLIElement>;
         ev.stopPropagation();
-        ev.dataTransfer.effectAllowed = "move";
+        // Copy is allowed so holding Alt/Option mid-drag (the dock's Eliminate) still drops.
+        ev.dataTransfer.effectAllowed = "copyMove";
         ev.dataTransfer.setData(TASK_DRAG_TYPE, String(task.id));
         ev.dataTransfer.setData("text/plain", task.title);
         c.setDrag({ kind: "task", taskId: task.id, phaseId: task.phaseId });
@@ -680,7 +681,7 @@ function SubtaskRow({
       onDragStart={(e) => {
         // Its own drag, not the card's: the card (the outer draggable) must not start one too.
         e.stopPropagation();
-        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.effectAllowed = "copyMove";
         e.dataTransfer.setData(SUBTASK_DRAG_TYPE, String(task.id));
         e.dataTransfer.setData("text/plain", task.title);
         c.setDrag({ kind: "subtask", taskId: task.id, parentId: task.parentId!, phaseId: task.phaseId });

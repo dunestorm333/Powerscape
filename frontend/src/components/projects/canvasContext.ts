@@ -82,8 +82,8 @@ export interface CanvasApi {
   delegate: (task: TaskDTO, opts?: { linked?: boolean }) => void;
   /** Opens the "Move to the backlog?" confirmation for a task. */
   moveToBacklog: (task: TaskDTO) => void;
-  /** Deletes the task after a confirmation naming its sub-tasks (Eliminate), with an Undo toast. */
-  eliminate: (task: TaskDTO, opts?: { onDeleted?: () => void }) => void;
+  /** Deletes the task after a confirmation naming its sub-tasks (Eliminate; `confirm: false` skips the prompt), with an Undo toast. */
+  eliminate: (task: TaskDTO, opts?: { onDeleted?: () => void; confirm?: boolean }) => void;
   /** Archives a top-level task (and its sub-tasks) off the board, with an Undo toast; the Archived page restores it. */
   archive: (task: TaskDTO, opts?: { onArchived?: () => void }) => void;
   /** Opens the "Move to your board?" confirmation for a task. */
