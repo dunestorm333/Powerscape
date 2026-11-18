@@ -33,9 +33,13 @@ import { ThemeButton } from "./ThemeButton";
 import { WorkspaceSwitcher } from "../workspaces/WorkspaceSwitcher";
 import { projectColor } from "../../lib/projectColor";
 
-const navLink =
-  "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100";
+const navLinkBase = "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-zinc-400 transition-colors hover:text-zinc-100";
+const navLink = `${navLinkBase} hover:bg-zinc-900`;
 const navActive = "bg-zinc-900 text-zinc-100";
+/** An active link tinted with `--nav-accent` (the user's profile colour), like the header avatar. */
+const navAccentActive = "bg-[color-mix(in_oklab,var(--nav-accent)_20%,transparent)] text-zinc-100";
+/** Its hover while not active: a fainter tint of the same colour. */
+const navAccentHover = "hover:bg-[color-mix(in_oklab,var(--nav-accent)_10%,transparent)]";
 
 /**
  * The page each tab renders. The roadmap tab covers project focus URLs too, and is keyed once for
@@ -506,19 +510,24 @@ function Sidebar() {
   const outside = items.filter((item) => !GROUPED.has(item.to) && item.to !== "/board");
   const board = items.filter((item) => item.to === "/board");
   const current = useCurrentWorkspace();
+  const me = useMe();
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
 
   const renderLink = (item: (typeof items)[number]) => {
     const { to, label, icon: Icon } = item;
+    // My board is the user's own page, so its highlight wears their profile colour.
+    const personal = to === "/board";
     return (
       <Link
         key={to}
         to={to}
         aria-label={collapsed ? label : undefined}
         title={collapsed ? label : undefined}
-        className={`${navLink} ${collapsed ? "justify-center px-0" : ""}`}
-        activeProps={{ className: navActive }}
+        className={`${personal ? navLinkBase : navLink} ${collapsed ? "justify-center px-0" : ""}`}
+        style={personal ? ({ "--nav-accent": me.accentColor } as React.CSSProperties) : undefined}
+        activeProps={{ className: personal ? navAccentActive : navActive }}
+        inactiveProps={personal ? { className: navAccentHover } : undefined}
         activeOptions={"exact" in item ? { exact: true } : undefined}
       >
         <Icon size={16} className="shrink-0" />
@@ -557,8 +566,11 @@ function Sidebar() {
           )}
           {grouped.map(renderLink)}
         </div>
-        {outside.map(renderLink)}
-        {board.map(renderLink)}
+        {/* mt-1.5 matches the separator's gap, so the group, these links and the rule are evenly spaced. */}
+        <div className="mt-1.5 space-y-0.5">
+          {outside.map(renderLink)}
+          {board.map(renderLink)}
+        </div>
         <div role="separator" className="mx-1 my-1.5 border-t border-zinc-800" />
         <button
           type="button"
