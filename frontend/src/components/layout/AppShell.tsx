@@ -11,8 +11,9 @@ import { useMe, useLogout } from "../../queries/useAuth";
 import { useAppEnv } from "../../queries/useAppConfig";
 import { usePinnedTasks } from "../../queries/usePhases";
 import { useProjects } from "../../queries/useProjects";
-import { useIsWorkspaceAdmin, useWorkspaces } from "../../queries/useWorkspaces";
+import { useCurrentWorkspace, useIsWorkspaceAdmin, useWorkspaces } from "../../queries/useWorkspaces";
 import { useOpenInWorkspace } from "../../hooks/useWorkspaceNavigation";
+import { workspaceInitials } from "../workspaces/WorkspaceSwitcher";
 import { NotificationBell } from "../notifications/NotificationBell";
 import { PersonalBoardPage } from "../board/PersonalBoardPage";
 import { BacklogPage } from "../backlog/BacklogPage";
@@ -499,8 +500,32 @@ function Sidebar() {
   ] as const;
   // Settings is an admin page: members don't see its link.
   const items = allItems.filter((item) => canOpenSettings || !("adminOnly" in item));
+  // The workspace's pages sit in a group under its badge; My board is outside it, at the bottom.
+  const GROUPED = new Set<string>(["/", "/backlog", "/team", "/archived"]);
+  const grouped = items.filter((item) => GROUPED.has(item.to));
+  const outside = items.filter((item) => !GROUPED.has(item.to) && item.to !== "/board");
+  const board = items.filter((item) => item.to === "/board");
+  const current = useCurrentWorkspace();
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
+
+  const renderLink = (item: (typeof items)[number]) => {
+    const { to, label, icon: Icon } = item;
+    return (
+      <Link
+        key={to}
+        to={to}
+        aria-label={collapsed ? label : undefined}
+        title={collapsed ? label : undefined}
+        className={`${navLink} ${collapsed ? "justify-center px-0" : ""}`}
+        activeProps={{ className: navActive }}
+        activeOptions={"exact" in item ? { exact: true } : undefined}
+      >
+        <Icon size={16} className="shrink-0" />
+        {!collapsed && label}
+      </Link>
+    );
+  };
 
   return (
     <nav
@@ -509,20 +534,31 @@ function Sidebar() {
       className={`relative z-[36] flex shrink-0 flex-col border-r border-zinc-800 bg-zinc-950 transition-[width] duration-200 ${collapsed ? "w-14" : "w-60"}`}
     >
       <div className="space-y-0.5 px-2 pt-3">
-        {items.map(({ to, label, icon: Icon, ...rest }) => (
-          <Link
-            key={to}
-            to={to}
-            aria-label={collapsed ? label : undefined}
-            title={collapsed ? label : undefined}
-            className={`${navLink} ${collapsed ? "justify-center px-0" : ""}`}
-            activeProps={{ className: navActive }}
-            activeOptions={"exact" in rest ? { exact: true } : undefined}
-          >
-            <Icon size={16} className="shrink-0" />
-            {!collapsed && label}
-          </Link>
-        ))}
+        <div
+          role="group"
+          aria-label={current ? `${current.name} pages` : "Pages"}
+          data-workspace-group
+          className={`relative mt-1.5 space-y-0.5 rounded-lg border border-zinc-800 ${collapsed ? "p-0.5 pt-3" : "p-1 pt-3.5"}`}
+        >
+          {/* The badge is a tab on the group's top edge; its full name is in the tooltip and the group's label. */}
+          {current && (
+            // Straddles the top border; the opaque backing hides the border under the badge's tint.
+            <span
+              title={current.name}
+              aria-hidden
+              data-workspace-badge
+              className={`absolute -top-2.5 rounded-md bg-zinc-950 ${collapsed ? "left-1/2 -translate-x-1/2" : "left-2"}`}
+            >
+              {/* The header badge's colours: a tint and border of the text colour. */}
+              <span className="flex h-5 min-w-6 items-center justify-center rounded-md border border-current/30 bg-current/10 px-1 text-[11px] leading-none font-bold tracking-wide text-zinc-100">
+                {workspaceInitials(current.name)}
+              </span>
+            </span>
+          )}
+          {grouped.map(renderLink)}
+        </div>
+        {outside.map(renderLink)}
+        {board.map(renderLink)}
         <div role="separator" className="mx-1 my-1.5 border-t border-zinc-800" />
         <button
           type="button"
