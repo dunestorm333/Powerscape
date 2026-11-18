@@ -1240,7 +1240,7 @@ fixed schedule.
 
 ### Completed phases
 
-Phases 2 to 6.24 are built, with every item ticked. Their full criteria, tests, deliverables and
+Phases 2 to 6.26 are built, with every item ticked. Their full criteria, tests, deliverables and
 the decisions recorded while building them are in
 [PROJECT_PLAN_ARCHIVE.md](PROJECT_PLAN_ARCHIVE.md), under the same `### Phase N` headings. Read a
 phase there only when its detail is needed; the feature sections (§2 to §8) describe the app as
@@ -1287,239 +1287,183 @@ list are taken, so a new intermediate phase uses the next free decimal.
   search box
 - Phase 6.23: OAuth sign-in for the mail server
 - Phase 6.24: Email changes, admin-only Settings and notification preferences
+- Phase 6.25: Automated backups and page titles
+- Phase 6.26: Project tags, roadmap members and workspace roles
 
-### Phase 6.25: Automated backups and page titles (short, between Phases 6.24 and 7)
+### Phase 6.27: Multiple workspaces (between Phases 6.26 and 7)
 
-The app takes its own backups on a schedule: a zipped database dump and a separately zipped copy
-of the attachments, written to a backup volume and pruned to the newest N runs. Admins can see the
-backups and start one from Settings. Restoring stays a manual `pg_restore` and unzip. The
-browser tab's title also shows where the user is in the app.
+The app holds several workspaces, each with its own roadmap, shared backlog, tags, members and
+working calendar. A dropdown at the start of the header's breadcrumb switches between the user's
+workspaces, and the Global Admin creates new ones there. My board belongs to the user, not to a
+workspace, and is the way a task moves from one workspace to another.
 
-- [x] Configuration: backups are set in the environment and passed through both Compose files:
-      `BACKUPS_ENABLED` (default `false`, so existing deployments change nothing until they opt
-      in), `BACKUP_KEEP_N_VERSIONS` (default 7, at least 1), `BACKUP_SCHEDULE` (a five-field cron
-      expression, default `0 2 * * *`, in the container's time zone, which is UTC unless `TZ` is
-      set) and `BACKUP_DIR` (default `/app/backups`). An invalid count or schedule stops the app at
-      startup with a message saying why, the same way a half-set mail configuration does. With
-      backups off, the other three values are not checked
-- [x] Backup volume: `docker-compose.yml` mounts a named `app-backups` volume at `/app/backups`,
-      owned by the non-root app user, and `docker-compose.prod.yml` keeps it. The production image
-      adds the Postgres client (`pg_dump`) at the same major version as the Compose Postgres
-      (18), so a dump never comes from an older client than the server
-- [x] Backup run: each run takes one UTC timestamp and writes two files to `BACKUP_DIR`:
-      `powerscape-db-<timestamp>.zip`, which holds a custom-format `pg_dump` of `DATABASE_URL`
-      (`powerscape.dump`, restorable with `pg_restore`), and `powerscape-attachments-<timestamp>.zip`,
-      which holds the uploaded attachment files from `STORAGE_DIR` with their paths kept. An empty
-      attachments folder still produces an empty archive, so every run is a pair. Files are written
-      under a temporary name and renamed when complete, so a crashed or failed run never leaves a
-      file that looks like a finished backup. A failed run deletes its partial files and keeps
-      every earlier backup
-- [x] Scheduling: the job runs inside the app server. With several replicas, one instance runs
-      each scheduled backup (a Postgres advisory lock, like the reminder job), and a run that starts
-      while another is still going is skipped and logged, not queued. The replicas must share
-      the backup volume, as they already share the attachments volume
-- [x] Retention: after a successful run, the newest `BACKUP_KEEP_N_VERSIONS` runs are kept and older
-      pairs are deleted together (the database zip and the attachments zip with the same
-      timestamp). Pruning only touches files that match the backup naming pattern, so other files
-      in the volume are left alone. A failed run prunes nothing
-- [x] Backups in Settings: the admin-only Settings page gets a Backups section showing whether
-      backups are enabled, the schedule, the number kept, the next scheduled run, the last run's
-      result (time, duration and, on failure, the error), and the kept backups newest first with
-      the size of each file. A "Back up now" button starts a run (refused while one is running,
-      and also available while scheduled backups are off, as long as the backup volume is
-      writable). The new run counts toward retention. The section only reads the backup volume:
-      it does not offer restoring, downloading or deleting backups. The endpoints refuse
-      members. Default: a failed run is shown in the section and the server log, and sends no
-      email or notification
-- [x] Restore documentation: the README explains how to restore from a pair (unzip, `pg_restore
-      --clean --if-exists` into the database, unzip the attachments into the `app-images` volume),
-      and the Phase 7 backup/restore drill uses these files
-- [x] Page titles: the browser tab title shows the user's location, most specific first, joined
-      by ` < ` and ending in ` – Powerscape` (an en dash). A page alone is `Roadmap – Powerscape`,
-      `My board – Powerscape`, `Shared Backlog – Powerscape`, `Team – Powerscape`, `Archived –
-      Powerscape`, `Settings – Powerscape` or `Profile – Powerscape`, using the sidebar's labels.
-      A project's focus view is `Project Y < Roadmap – Powerscape`. An open task sheet puts the
-      task first and names the view it was opened from: `Task X < Project Y – Powerscape` in a
-      project, `Task Z < My board – Powerscape` on My board and `Task Z < Shared Backlog –
-      Powerscape` on the backlog. A sub-task's sheet is `Sub-task < Task X < Project Y –
-      Powerscape`. The sign-in, forgot-password, reset, invitation and email-confirmation pages
-      have their own titles (`Sign in – Powerscape` and so on). The title follows renames
-      (including live updates from other viewers) and changes as soon as a sheet opens or closes.
-      Until the project or task has loaded, or when it is not found or not visible to the user,
-      the title shows only the part above it, so no ID or stale name appears. Names are shown in
-      full, and the browser shortens them. `index.html` keeps `Powerscape` as the title before the
-      app loads. One hook sets the title from the current route and open sheet, so a new page gets
-      its title in one place
-- [ ] Tests: the config is parsed with its defaults, and an invalid count or cron expression
-      stops startup, but only while backups are on; a run writes a database zip whose dump
-      `pg_restore --list` accepts and an attachments zip holding every stored file, both with the
-      same timestamp; an empty attachments folder still makes an archive; a failing `pg_dump`
-      leaves no partial file and deletes no earlier backup; retention keeps the newest N pairs,
-      deletes older pairs together and ignores unrelated files; two instances starting together
-      run one backup; a run is skipped while another is in progress; the Settings section lists
-      backups and the last result, "Back up now" works and is refused during a run, and members
-      are refused by the endpoints and never see the section; with backups off no scheduled run
-      happens; each sidebar page and auth page sets its title; a project's focus view and a task
-      sheet opened from a project, My board and the backlog give the expected chain, as does a
-      sub-task's sheet; renaming the task or project updates the title; closing a sheet restores
-      the view's title; a loading, missing or inaccessible task or project shows no ID or stale
-      name
+- [ ] Workspaces: a `workspaces` table (name unique regardless of case, created by, when created)
+      and `workspace_members` (workspace, user, role `admin` or `member`, when added). Projects,
+      shared backlog tasks and their saved order, task tags and project tags each belong to one
+      workspace (`workspace_id`, not null). My board tasks belong to no workspace. Mail, backups,
+      SSO, the version and the notification template stay app-wide
+- [ ] Existing data: a new migration creates a workspace named "Default", moves every project,
+      backlog task and tag into it and makes every current user a member of it. Users with the
+      `workspace_admin` system role become `admin` members of it, and the system role CHECK on
+      `users` and `invitations` narrows to (`global_admin`, `member`), the migration rewriting
+      any remaining `workspace_admin` rows (pending invitations included) to `member` plus an
+      admin membership of "Default". Where several users are Global Admins, the earliest created
+      keeps the role and the others become `member` plus an admin membership of "Default"; the
+      same applies to pending Global Admin invitations. The working calendar and time zone move
+      from the app-wide settings onto "Default". Safe on a fresh install, which gets one empty
+      "Default" workspace
+- [ ] Workspace switcher: the first item in the header's breadcrumb, before the page label, shows
+      the current workspace's name with a chevron (truncated with an ellipsis and a `title` when
+      long), separated from the page by the breadcrumb's chevron. It opens a dropdown listing the
+      user's workspaces alphabetically with a tick on the current one, then "New workspace…" (the
+      Global Admin only) and "Manage members…" (the Global Admin and that workspace's admins). It is
+      fully keyboard operable (arrow keys, Enter, Escape) and the list scrolls when long. It shows
+      on every page, My board included, where it picks the workspace that tasks moved off the board
+      land in. On the project-coloured header it takes the header's text colour
+- [ ] Current workspace: switching changes the roadmap, backlog, Team Overview, Archived and
+      search to that workspace, closes an open project focus view and goes to the same page in
+      the new workspace. The choice is remembered per user on the server
+      (`users.current_workspace_id`), so it follows them across devices and sessions. URLs don't
+      carry the workspace: opening a link to a project, task or backlog item in another of the
+      user's workspaces switches to it first; one the user can't see shows the usual not-found
+      state
+- [ ] One Global Admin: there is exactly one Global Admin at any time, enforced in the database (a
+      unique partial index on `users` where `system_role = 'global_admin'`). The bootstrap
+      account (`INITIAL_ADMIN_EMAIL`) is the first Global Admin. No one can be invited as Global
+      Admin or given the role through the team list, and the Global Admin's account can't be
+      deactivated or deleted while it holds the role
+- [ ] Transferring Global Admin: the Global Admin can hand the role to another active user from
+      Settings > Team ("Transfer Global Admin…" on that user's row). A confirmation names the
+      user and asks for the Global Admin's password; one transaction makes the new user Global
+      Admin and the old one `member`, keeping admin memberships of every workspace so they don't
+      lose access (the new Global Admin can remove them). The new Global Admin is notified in-app
+      and by email, the transfer is written to an activity log, and the old Global Admin's
+      Settings page closes. No one else can start a transfer
+- [ ] Creating workspaces: only the Global Admin. "New workspace…" opens a dialog asking for a
+      name (unique, case-insensitive) and switches to the new, empty workspace with its creator as
+      an `admin` member. Settings gains a Workspaces section (the Global Admin) to create, rename
+      and delete workspaces. A workspace can be deleted only when it has no projects (archived ones
+      included) and no backlog tasks, and never the last one; deleting removes its tags and
+      memberships after a confirmation
+- [ ] Workspace membership: a user sees a workspace only if they are a member of it; the Global
+      Admin sees and can enter every workspace without being a member. "Manage members…" opens a
+      dialog listing the workspace's members with their role, an add field picking from existing
+      users, and remove buttons. The Global Admin and the workspace's admins can add and remove
+      members and make a member a workspace admin; only the Global Admin can take the admin role
+      away or remove another workspace admin, and no one can change their own role. Removing a
+      member removes their project memberships and subscriptions in that workspace; tasks they own
+      keep their owner. Project member and owner pickers, mentions and Delegate offer only the
+      workspace's members
+- [ ] Workspace Admins per workspace: the Workspace Admin is now a role on a workspace, not a
+      system role. A user can be admin of several workspaces and a plain member of others. In a
+      workspace they administer they keep every power the Workspace Admin role has today (admin
+      on every project, the roadmap, Archived, Team Overview and search show every project, tag
+      moderation); in others they are an ordinary member. They still get no Settings page. The
+      team list shows each user's workspaces and their role in each, and marks the Global Admin;
+      it has no system role picker, since the only system role change is a transfer
+- [ ] Invitations: the Global Admin invites someone into one or more workspaces, each as member or
+      admin. A workspace admin can invite someone into the workspaces they administer, as a member
+      or as another workspace admin, from an "Invite by email" field in "Manage members…", and can
+      also add the invitation to projects in those workspaces with a project role (viewer, editor or
+      admin), from the same dialog or from a project's Members card, where entering an email that
+      has no account offers to invite it. The invitation stores its workspaces and projects, and
+      sign-up adds those memberships; an invitation to an existing account's email instead adds the
+      memberships directly. An invited workspace admin is admin on every project in that workspace,
+      so a project's Members card stores them as `admin` whatever role was picked. Workspace admins
+      can't invite anyone as Global Admin or into a workspace they don't administer, and can see and
+      revoke only the pending invitations they sent; the Global Admin sees all of them in Settings.
+      A user with no workspaces (all memberships removed) sees an empty state on the roadmap and
+      backlog asking them to contact an admin; My board and the Profile page still work
+- [ ] Per-workspace settings: Working weekends and the time zone move to the workspace; Settings >
+      General edits the current workspace's values. Each workspace's phases, project dates,
+      auto-shift, due status and reminder notifications use its own calendar and time zone.
+      Reminders on My board tasks use the time zone of the user's current workspace
+- [ ] Per-workspace pages: the roadmap, shared backlog, Team Overview (the workspace's members and
+      their tasks in it) and Archived (the workspace's archived projects and tasks, plus the
+      user's own archived My board tasks) show only the current workspace. Search returns the
+      current workspace and the user's My board. Project dependencies, phase dependencies and
+      subscribers never cross workspaces, since a project lives in exactly one; moving a project
+      to another workspace is not part of this phase
+- [ ] My board outside workspaces: My board is tied to the user and shows the same tasks whatever
+      workspace is selected. "My board" (dock, "..." menu, task sheet) moves a task from any
+      workspace onto it as today. "Backlog" and "Roadmap" on a My board task move it into the
+      current workspace's backlog, or a project and phase in it, so switching workspace and then
+      moving the task is how a task goes from one workspace to another. Its sub-tasks, comments,
+      attachments and activity log go with it; subscribers who aren't members of the destination
+      workspace are dropped; links to tasks the viewer can't see show as "In another workspace"
+- [ ] Tags follow the task: each user has a personal task tag list for My board, managed on the
+      Profile page next to the workspace's task tags. A task moved onto My board has each of its
+      workspace tags replaced by the user's personal tag of the same name (matched regardless of
+      case, created with the same colour when missing); a task moved into a workspace has each
+      personal tag replaced by that workspace's tag of the same name, created when missing. My
+      board's filter bar and a My board task's Tags picker use the personal tags; everywhere else
+      uses the current workspace's tags. The Kanban filter bar, chip drags and Members section
+      stay the same in all three Kanban views
+- [ ] Across workspaces: the sidebar's Pinned group shows the user's pins from every workspace and
+      My board, each labelled with its workspace when not the current one; notifications come
+      from every workspace the user belongs to, labelled the same way. Opening a pin or
+      notification from another workspace switches to it
+- [ ] API, live updates and MCP: `GET/POST/PATCH/DELETE /api/workspaces`,
+      `GET/POST/PATCH/DELETE /api/workspaces/:id/members`, `PUT /api/me/workspace`; project,
+      backlog, tag, Team Overview, Archived and search endpoints act on the current workspace (or
+      an explicit `workspaceId`) and refuse workspaces the user isn't in. Live updates reach only
+      the workspace's members (My board updates only their owner). The MCP tools act across the
+      key owner's workspaces: project and task payloads carry `workspaceId`, list tools take an
+      optional `workspaceId`, and creating a project or backlog task uses the current workspace
+      unless one is given. Workspace and membership changes are written to an activity log
+- [ ] Version: `APP_VERSION` (`packages/shared/src/version.ts`) goes from `0.9.4.1` to `0.9.5.0`,
+      shown in the sidebar, with the places that assert it updated
+- [ ] Tests: the migration from the previous schema (added to the expected list in
+      `backend/tests/postgres.test.ts`) puts every project, backlog task and tag in "Default", makes
+      every user a member, turns `workspace_admin` users and pending invitations into admins of
+      "Default", narrows the role CHECK and moves the calendar and time zone, and the app still
+      loads, and with several Global Admins keeps only the earliest; a second Global Admin is
+      refused by the database, the invite form and the team list; a transfer needs the password,
+      swaps the roles in one step, keeps the old Global Admin's workspace access, notifies the new
+      one, and can't be started by anyone else; the Global Admin can't be deactivated or deleted;
+      only the Global Admin creates, renames and deletes workspaces, and a workspace with projects
+      or the last one can't be deleted; a non-member can't read a workspace's projects, backlog,
+      tags or search results through the API or MCP; workspace admins add and remove members and
+      make members admins, but can't demote or remove another admin, and are admins only in their
+      own workspaces; removing a member drops their project memberships; invitations add workspace
+      memberships; a workspace admin invites into their own workspaces and their projects as member
+      or workspace admin, sign-up adds the workspace and project memberships (an invited admin as
+      project `admin`), an invitation into a workspace they don't administer or as Global Admin is
+      refused, and they see and revoke only their own invitations; inviting an existing account's
+      email adds the memberships directly; switching changes the roadmap, backlog, Team Overview,
+      Archived and search, is remembered across sessions, and a link into another workspace switches
+      to it; each workspace uses its own calendar and time zone; My board shows the same tasks in
+      every workspace; a task moved onto My board and back out lands in the current workspace with
+      its sub-tasks, and its tags are mapped by name to personal tags and to the destination's tags
+      (created when missing); pins and notifications from other workspaces show and switch; the
+      switcher truncates long names, scrolls with many workspaces, and is keyboard operable
 
-**Decisions (2026-11-18).** Agreed with the user: backups run daily at 02:00 by default, set by a
-`BACKUP_SCHEDULE` cron variable. The job runs inside the app, not in a separate Compose service.
-Admins get status and a "Back up now" button in Settings, but no in-app restore. A run's two zips
-share one timestamp, and `BACKUP_KEEP_N_VERSIONS` counts runs, not files. Chosen on the user's
-behalf: backups are off by default, the backup folder is `/app/backups` on an `app-backups`
-volume, and failures are reported only in Settings and the log. Page titles: asked for by the
-user in the form `Task X < Project Y – Powerscape`. Chosen on the user's behalf: pages use the
-sidebar's labels (so `My board`, not `My Board`), a task's title names the view it was opened from
-rather than always its project, a sub-task adds its parent task, and names are never truncated by
-the app. This plan has no §14 Decisions section, so the entry is recorded here.
+Asked for by the user: workspaces live in a dropdown as the first breadcrumb item; only Global
+Admins create workspaces; workspace admins are assigned to workspaces; the roadmap and shared
+backlog belong to a workspace while My board is tied to the user and is how a task moves between
+workspaces; users see only workspaces they are members of; project tags, task tags, Team
+Overview, Archived, the working calendar and the time zone are per workspace; a task's tags are
+copied by name between the workspace and the user's personal tags; pins span all workspaces;
+existing data goes into a workspace named "Default"; workspace admins can invite users, members
+or other workspace admins, to their own workspaces and projects; there is a single Global Admin,
+who can transfer the role to someone else; the version becomes 0.9.5. Chosen on the user's
+behalf: the Workspace Admin system role becomes a per-workspace role, so a user can be admin of
+one workspace and a member of
+another; workspace admins can also promote existing members to admin, but only the Global Admin
+demotes or removes a workspace admin; a transfer asks for the password
+and leaves the old Global Admin as admin of every workspace; on upgrade the earliest-created
+Global Admin keeps the role and the others become admins of "Default"; inviting an existing
+account adds the memberships directly; the current workspace is stored per user rather than in
+the URL; mail, backups, SSO and the notification template stay app-wide; a workspace can be
+deleted only when empty; moving a project between workspaces is out of scope; My board reminders
+use the current workspace's time zone.
 
-**Deliverable**: Setting `BACKUPS_ENABLED=true` in Compose gives a daily zipped database dump and
-a separately zipped attachments archive on a backup volume, kept to the newest
-`BACKUP_KEEP_N_VERSIONS` runs, and admins can see the backups and start one from Settings. The
-browser tab's title names the open task, project or page, such as `Task X < Project Y – Powerscape`.
-
-### Phase 6.26: Project tags, roadmap members and workspace roles (short, between Phases 6.25 and 7)
-
-Projects get their own tags, separate from task tags, and take their colour from their primary
-tag. The roadmap gains a filter bar of project tag and member chips, built from the Kanban filter
-components, whose chips filter the roadmap and can be dragged onto a project to tag it or add a
-member. A new Workspace Admin role can read and modify every project, and the existing admin role
-becomes Global Admin.
-
-- [x] Project tags: a tag list of their own (`project_tags`: name unique regardless of case,
-      colour, creator), separate from task tags, so a project tag never appears on a task, in the
-      Kanban filters or in a task's Tags picker, and a task tag never appears on a project. The
-      same name may exist in both lists. A project carries any number of project tags
-      (`project_tag_links`: project, tag, when added). Anyone can add a project tag; changing or
-      deleting one is for its creator or an admin, as for task tags. Deleting a tag removes it
-      from every project
-- [x] Managing project tags: the Profile page's tag list gains a "Project tags" section next to
-      the existing one (renamed "Task tags"), using the same `TagsSection` rows, `TagChip` and
-      swatch picker
-- [x] Primary tag: a project's first tag becomes its primary tag, stored as
-      `projects.primary_tag_id`. The project's tag picker can mark another of its tags as
-      primary; the primary tag is marked with the same crown icon the members list uses for
-      "Make owner". Removing or deleting the primary tag promotes the project's earliest-added
-      remaining tag; a project with no tags has no primary tag
-- [x] Colour from the primary tag: a project is drawn in its primary tag's colour wherever its
-      colour shows today (the roadmap bar and its phase sub-bars, the label's colour dot, the
-      dependency chains, the focus view's zoom, header band and tinted surface, and the done
-      confetti). Recolouring a tag recolours its projects live for every viewer. A project with
-      no primary tag is drawn in a neutral grey with a dotted outline on its bar and label dot,
-      and its focus view uses the neutral grey header
-- [x] The per-project colour goes: the colour picker leaves the create-project dialog and the
-      project details, and a new migration drops `projects.color_tag`. Existing projects become
-      neutral until tagged (chosen on the user's behalf; no colour is carried over into a tag)
-- [x] Roadmap filter bar: a bar to the right of the zoom pill in the roadmap's header band, made
-      from the `KanbanFilters` chip sections (overflow button, selected backdrop, add buttons from
-      `FilterAdders`), with a "Project tags" section and a "Members" section. It has no
-      Completion toggle. It stays in the header band (`border-b border-zinc-800`) and stays
-      visible while the roadmap scrolls. The Kanban views' filter bars are unchanged
-- [x] Filtering the roadmap: selected chips hide projects that don't match, with the same
-      matching as the Kanban filters (any selected tag within Project tags; any selected member,
-      owner included, within Members; both sections must match when both are set). Dependency
-      arrows to hidden projects are hidden; filtering never changes dates or the auto-shift
-      engine. "Expand all" and keyboard navigation act on the shown projects only. Selections
-      persist for the session, like the Kanban filters
-- [x] Dragging a project tag onto a project: dropping a Project tags chip on a project's label or
-      bar adds the tag (becoming primary if the project had none); dropping a tag it already has
-      does nothing. Needs the project `admin` role (as do all changes to a project's tags: the API,
-      the focus view picker and the roadmap); for anyone else the drop target never highlights.
-      Dragging a chip never starts a project move, and move lock has no effect on it
-- [x] Dragging a member onto a project: dropping a Members chip on a project's label or bar adds
-      that user as a project member with the `editor` role; dropping a current member, or the
-      owner, does nothing and keeps their role. Needs project `admin`; the owner is unchanged
-- [x] Roadmap label: an expanded project's label shows its tags on a line under the members
-      (primary first with a crown, two shown, the rest behind a "+n" button that lists every tag;
-      "No tags" when empty). Project admins get an x on each tag chip and on each member chip
-      (not the owner) to remove it. With
-      remove buttons a label shows two member chips, not six, so nothing is cut off; the rest sit
-      behind a "+n" button, like the filters' overflow, that opens a list of every member with the
-      same remove buttons. The expanded summary is three lines tall
-- [x] Removing a member who owns tasks: from the roadmap label or the focus view's Members card,
-      removing a member who owns tasks in the project (sub-tasks included) opens a prompt. Roadmap
-      tasks always have an owner, so there is no unassigned state: the choice is to reassign their
-      tasks to another member of the project (a picker, the project owner by default) or to leave
-      them assigned to the member being removed. Reassigning goes through the normal task update,
-      so each new owner is notified and the change is logged. A member with no tasks is removed
-      without a prompt. `DELETE /api/projects/:id/members/:userId?reassignTo=<userId>` does it in
-      one transaction; the target must be another member or the owner, and without `reassignTo`
-      tasks stay as they are
-- [x] Keyboard fallback in the focus view: the project's details gain a Project tags picker (add,
-      remove, mark primary), and the existing members section stays the way to add, remove or
-      change the role of a member, so nothing needs a drag
-- [x] API, live updates and history: `GET/POST/PATCH/DELETE /api/project-tags`,
-      `PUT /api/projects/:id/tags` (`{tagIds, primaryTagId}`); the project list and project DTOs
-      carry `tagIds` and `primaryTagId` and drop `colorTag`. Tag and member changes reach other
-      viewers through live updates and are written to the project's activity log. The MCP
-      project tools return a project's tags and can set them, and no longer take a colour
-- [x] Workspace Admin role: a third system role, `workspace_admin`, between Global Admin and
-      Member (a new migration widens the `system_role` CHECK on `users` and `invitations`). A
-      Workspace Admin can read and modify every project as if they were its project `admin`
-      (edit, phases, tasks, members, subscribers, project dependencies, archive and delete),
-      without being added to `project_members`; their `myRole` on every project is `admin`.
-      Everywhere a Global Admin sees all projects (the roadmap, the Archived page, Team Overview,
-      search, the MCP tools), a Workspace Admin does too. They can also change or delete any task
-      or project tag. They get no Settings page, invitations, team management, mail, backups or
-      SSO configuration, and are not subscribed to or notified about projects they aren't part of
-- [x] Admins are always project admins: a Global or Workspace Admin's project membership is
-      never below `admin`. Adding one to a project (the members form, a dropped member chip, the
-      API or MCP) stores `admin` whatever role was asked for; the Members card shows their role
-      locked to Admin and the form's role picker locks to Admin once one is chosen; the member
-      list carries each member's `systemRole`. Promoting a user to either admin role raises any
-      lower membership they already hold, and a new migration (`017_admin_project_roles.sql`)
-      raises existing ones
-- [x] Global Admin: the existing `admin` system role is shown as "Global Admin" everywhere it is
-      named (the team list's and invitation form's role pickers, the invitation sign-up page, the
-      user guide), and its stored value becomes `global_admin`. The same migration that adds
-      `workspace_admin` rewrites every `users` and `invitations` row from `admin` to
-      `global_admin` and replaces both `system_role` CHECKs with (`global_admin`,
-      `workspace_admin`, `member`), so an existing database keeps its admins and its pending admin
-      invitations, and a fresh install gets the new values. The API, the MCP tools' user shape and
-      every role check in the backend and frontend use `global_admin`; nothing accepts `admin` as a
-      system role afterwards. Project roles keep the value and name `admin`: only the system role
-      is renamed. Only a Global Admin can give or take the Workspace Admin or Global Admin role,
-      and can invite someone as either; no one can change their own role, as today
-- [x] Tests: project tags and task tags stay separate (name collision, neither appears in the
-      other's picker or filters), primary tag set on first add, changed, and promoted on removal
-      and on tag delete, projects drawn in the primary tag's colour and neutral with a dotted
-      outline when untagged, the migration from a database with `color_tag` loads (added to the
-      expected list in `backend/tests/postgres.test.ts`), roadmap filtering by tag, by member
-      and by both, hidden projects' dependency arrows hidden, tag drop and member drop add once
-      and are refused without the needed role, a chip drag never moves a project, the focus view
-      picker can do everything the drags do, and live updates and activity entries for both; a
-      Workspace Admin reads and edits a project they aren't a member of, manages its members and
-      archives it, sees every project on the roadmap, Archived page, Team Overview and search, is
-      refused Settings, invitations and role changes, and is invited and promoted by a Global
-      Admin only; admins added as viewer or editor are stored as admin, promotion raises existing
-      memberships, and the migration raises them on an existing database; a test rebuilds the
-      previous schema with an `admin` user and a pending `admin` invitation, runs `migrate`, and
-      checks both become `global_admin`, the user still reaches Settings and the invitation still
-      signs up a Global Admin, and the CHECK refuses `admin`;
-      "Global Admin" labels the system role while project roles still read "Admin"
-
-Chosen with the user: the filter bar sits on the roadmap next to the zoom pill and both filters
-and accepts drags; the first tag is primary and another can be chosen; untagged projects are
-neutral with a dotted outline; a dropped member is added, not made owner. Chosen on the user's
-behalf: the dropped member's role is `editor`; project tags are managed on the Profile page next to
-task tags; the per-project colour and its column are dropped rather than kept as a fallback, so
-existing projects lose their colour until tagged; project tags are not searchable from the search
-bar in this phase. Roles: asked for by the user, a Workspace Admin who can read and modify all
-projects, and the admin role renamed "Global Admin". Chosen on the user's behalf: a Workspace
-Admin acts as project `admin` everywhere (so can also manage members, archive and delete) and can
-moderate tags, but has none of the Global Admin's workspace settings; only a Global Admin assigns
-system roles. Asked for by the user: the rename also changes the stored value to `global_admin`,
-with a migration converting existing users and invitations. This plan has no §14
-Decisions section, so the entry is recorded here.
-
-**Deliverable**: Projects carry their own tags, separate from task tags, and are coloured by their
-primary tag (neutral with a dotted outline when untagged). The roadmap has a filter bar of
-project tag and member chips that filters the projects shown, and dragging a chip onto a project
-tags it or adds the member. A Workspace Admin can read and modify every project, and the admin
-role is shown as Global Admin.
+**Deliverable**: The Global Admin creates workspaces from a dropdown at the start of the header's
+breadcrumb, and every user switches between the workspaces they belong to there. Each workspace
+has its own roadmap, shared backlog, tags, members, admins and working calendar, while My board
+follows the user across workspaces and carries tasks, with their tags, from one workspace to
+another. There is one Global Admin, who can transfer the role to another user. The app reports
+version 0.9.5.
 
 ### Phase 7: Launch Prep
 
