@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { tagCreateSchema, tagSetSchema, tagUpdateSchema, type TagDTO, type TaskDTO } from "@powerscape/shared";
 import { transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, forbidden, notFound } from "../errors.js";
-import { requireProjectRole } from "./accessService.js";
+import { requireProjectRole, seesEveryProject } from "./accessService.js";
 import { writeAudit, type AuditRow } from "./auditService.js";
 import { announceChange } from "./changeStream.js";
 import type { UserRow } from "./authService.js";
@@ -25,7 +25,7 @@ async function getTagRow(db: DB, id: number): Promise<TagRow> {
 
 /** Only the creator or an admin may change or delete a tag. */
 function requireTagOwner(user: UserRow, tag: TagRow): void {
-  if (user.system_role !== "admin" && tag.created_by !== user.id) {
+  if (!seesEveryProject(user) && tag.created_by !== user.id) {
     throw forbidden("Only the person who created this tag or an admin can change it");
   }
 }

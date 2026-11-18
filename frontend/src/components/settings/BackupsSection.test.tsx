@@ -20,7 +20,7 @@ const me: MeDTO = {
   id: 1,
   email: "admin@example.com",
   displayName: "Ada Admin",
-  systemRole: "admin",
+  systemRole: "global_admin",
   isActive: true,
   avatarUrl: null,
   themePreference: "dark",
@@ -65,7 +65,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function show(role: MeDTO["systemRole"] = "admin") {
+async function show(role: MeDTO["systemRole"] = "global_admin") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   qc.setQueryData(meQuery.queryKey, { ...me, systemRole: role } as MeDTO);
   qc.setQueryData(appConfigQuery.queryKey, { env: "development", mailEnabled: false });
@@ -75,7 +75,7 @@ async function show(role: MeDTO["systemRole"] = "admin") {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  if (role === "admin") await screen.findByRole("heading", { name: "Backups" });
+  if (role === "global_admin") await screen.findByRole("heading", { name: "Backups" });
   else await waitFor(() => expect(document.body.textContent).toBe(""));
 }
 

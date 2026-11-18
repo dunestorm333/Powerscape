@@ -246,6 +246,6 @@ export async function bootstrapAdminInvitation(db: DB, email: string | null): Pr
   return transaction(db, async (tx) => {
     if ((await countUsers(tx)) > 0) return null;
     await tx`DELETE FROM invitations WHERE invited_by IS NULL AND accepted_at IS NULL`;
-    return (await createInvitation(tx, email, "admin", null)).token;
+    return (await createInvitation(tx, email, "global_admin", null)).token;
   });
 }

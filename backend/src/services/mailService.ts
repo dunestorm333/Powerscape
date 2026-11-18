@@ -1,5 +1,5 @@
 import { createTransport } from "nodemailer";
-import type { SystemRole } from "@powerscape/shared";
+import { SYSTEM_ROLE_LABELS, type SystemRole } from "@powerscape/shared";
 import type { Config, MailSettings } from "../config.js";
 import { isAuthRejection, MailOAuthTokens } from "./mailOAuth.js";
 
@@ -119,7 +119,7 @@ function invitationBodies(mail: InvitationMail): { subject: string; text: string
   const subject = `${APP_NAME} — you're invited`;
   const text = [
     mail.invitedBy ? `${mail.invitedBy} has invited you to ${APP_NAME}.` : `You've been invited to ${APP_NAME}.`,
-    `Your account will be an ${mail.systemRole}.`,
+    `Your account will be ${SYSTEM_ROLE_LABELS[mail.systemRole]}.`,
     `Accept the invitation: ${mail.inviteUrl}`,
     `The link expires on ${expiresOn(mail.expiresAt)}.`,
     "If you weren't expecting this, you can ignore it.",
@@ -127,7 +127,7 @@ function invitationBodies(mail: InvitationMail): { subject: string; text: string
   const html = htmlBody(
     [
       `${who} to <strong>${APP_NAME}</strong>.`,
-      `Your account will be <strong>${mail.systemRole}</strong>.`,
+      `Your account will be <strong>${SYSTEM_ROLE_LABELS[mail.systemRole]}</strong>.`,
       `The link expires on ${expiresOn(mail.expiresAt)}.`,
     ],
     { label: "Accept the invitation", url: mail.inviteUrl },

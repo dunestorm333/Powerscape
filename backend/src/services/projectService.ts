@@ -16,10 +16,11 @@ import {
 } from "@powerscape/shared";
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, notFound } from "../errors.js";
-import { rejectPersonalProject, requireProjectRole } from "./accessService.js";
+import { rejectPersonalProject, requireProjectRole, seesEveryProject } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { notifyProjectStatusChange } from "./notificationService.js";
+import { loadProjectTagInfo, NO_TAGS, type ProjectTagInfo } from "./projectTagService.js";
 import { loadCalendar, requireWorkingDates } from "./workspaceSettingsService.js";
 
 export interface ProjectRow {
@@ -27,7 +28,7 @@ export interface ProjectRow {
   owner_id: number;
   name: string;
   description: string;
-  color_tag: string;
+  primary_tag_id: number | null;
   status: ProjectStatus;
   start_date: string;
   predicted_end_date: string;
@@ -47,13 +48,15 @@ export interface DependencyRow {
   lag_days: number;
 }
 
-export function toProjectDTO(row: ProjectRow, myRole: ProjectRole): ProjectDTO {
+export function toProjectDTO(row: ProjectRow, myRole: ProjectRole, tags: ProjectTagInfo = NO_TAGS): ProjectDTO {
   return {
     id: row.id,
     ownerId: row.owner_id,
     name: row.name,
     description: row.description,
-    colorTag: row.color_tag,
+    color: tags.color,
+    tagIds: tags.tagIds,
+    primaryTagId: row.primary_tag_id,
     status: row.status,
     startDate: row.start_date,
     predictedEndDate: row.predicted_end_date,
@@ -63,6 +66,11 @@ export function toProjectDTO(row: ProjectRow, myRole: ProjectRole): ProjectDTO {
     updatedAt: row.updated_at,
     myRole,
   };
+}
+
+/** A project row as its DTO, with its tags and primary colour loaded. */
+export async function loadProjectDTO(db: DB, row: ProjectRow, myRole: ProjectRole): Promise<ProjectDTO> {
+  return toProjectDTO(row, myRole, (await loadProjectTagInfo(db, [row])).get(row.id));
 }
 
 export function toDependencyDTO(row: DependencyRow): DependencyDTO {
@@ -82,7 +90,7 @@ export async function getProjectRow(db: DB, id: number): Promise<ProjectRow> {
 }
 
 export async function listProjects(db: DB, user: UserRow, includeArchived: boolean): Promise<ProjectListDTO> {
-  const isAdmin = user.system_role === "admin";
+  const isAdmin = seesEveryProject(user);
   return readTransaction(db, async (db) => {
     const rows = await db<(ProjectRow & { my_role: ProjectRole })[]>`
       SELECT p.*,
@@ -108,18 +116,12 @@ export async function listProjects(db: DB, user: UserRow, includeArchived: boole
           SELECT project_id, COUNT(*) AS total, COUNT(*) FILTER (WHERE status = 'done') AS done FROM tasks WHERE archived_at IS NULL GROUP BY project_id`
       ).map((c) => [c.project_id, { ...c }]),
     );
-    // Tags in use on each project's tasks, so the roadmap can filter its project list by tag.
-    const tagsByProject = new Map<number, number[]>();
-    for (const r of await db<{ project_id: number; tag_id: number }[]>`
-      SELECT DISTINCT t.project_id, tt.tag_id FROM task_tags tt JOIN tasks t ON t.id = tt.task_id WHERE t.archived_at IS NULL ORDER BY tt.tag_id`) {
-      tagsByProject.set(r.project_id, [...(tagsByProject.get(r.project_id) ?? []), r.tag_id]);
-    }
+    const tagInfo = await loadProjectTagInfo(db, rows);
     const projects: ProjectListItemDTO[] = rows.map(({ my_role, ...r }) => {
       const c = counts.get(r.id);
       return {
-        ...toProjectDTO(r, my_role),
+        ...toProjectDTO(r, my_role, tagInfo.get(r.id)),
         progress: progressOf(c?.done ?? 0, c?.total ?? 0),
-        tagIds: tagsByProject.get(r.id) ?? [],
       };
     });
     return { projects, dependencies };
@@ -138,7 +140,7 @@ export async function listMembers(db: DB, projectId: number): Promise<MemberDTO[
 export async function getProjectDetail(db: DB, user: UserRow, projectId: number): Promise<ProjectDetailDTO> {
   const role = await requireProjectRole(db, user, projectId, "viewer");
   return {
-    project: toProjectDTO(await getProjectRow(db, projectId), role),
+    project: await loadProjectDTO(db, await getProjectRow(db, projectId), role),
     dependencies: await listProjectDependencies(db, projectId),
     members: await listMembers(db, projectId),
   };
@@ -201,8 +203,8 @@ export async function createProject(db: DB, user: UserRow, input: ProjectCreateI
     await requireActiveUser(tx, ownerId);
     requireWorkingDates(await loadCalendar(tx), "Projects", data.startDate, data.predictedEndDate);
     const [created] = await tx<{ id: number }[]>`
-      INSERT INTO projects (owner_id, name, description, color_tag, status, start_date, predicted_end_date, is_pinned)
-      VALUES (${ownerId}, ${data.name}, ${data.description}, ${data.colorTag}, ${data.status}, ${data.startDate},
+      INSERT INTO projects (owner_id, name, description, status, start_date, predicted_end_date, is_pinned)
+      VALUES (${ownerId}, ${data.name}, ${data.description}, ${data.status}, ${data.startDate},
               ${data.predictedEndDate}, ${data.isPinned ?? false})
       RETURNING id`;
     const id = created!.id;
@@ -211,14 +213,13 @@ export async function createProject(db: DB, user: UserRow, input: ProjectCreateI
     if (user.id !== ownerId) await upsertMember(tx, id, user.id, "admin");
     const row = await getProjectRow(tx, id);
     await writeAudit(tx, user.id, randomUUID(), "project_created", "project", id, null, toProjectDTO(row, "admin"));
-    return toProjectDTO(row, await requireProjectRole(tx, user, id, "viewer"));
+    return loadProjectDTO(tx, row, await requireProjectRole(tx, user, id, "viewer"));
   });
 }
 
 const PROJECT_COLUMNS = {
   name: "name",
   description: "description",
-  colorTag: "color_tag",
   status: "status",
   ownerId: "owner_id",
   isPinned: "is_pinned",
@@ -256,7 +257,7 @@ export async function updateProject(db: DB, user: UserRow, projectId: number, in
     const after = await getProjectRow(tx, projectId);
     await writeAudit(tx, user.id, batchId, "project_updated", "project", projectId, toProjectDTO(before, role), toProjectDTO(after, role));
     await notifyProjectStatusChange(tx, user.id, before, after);
-    return toProjectDTO(after, await requireProjectRole(tx, user, projectId, "viewer"));
+    return loadProjectDTO(tx, after, await requireProjectRole(tx, user, projectId, "viewer"));
   });
 }
 
@@ -266,12 +267,15 @@ export async function addMember(
   projectId: number,
   userId: number,
   role: ProjectRole,
+  keepExisting = false,
 ): Promise<MemberDTO[]> {
   return transaction(db, async (tx) => {
     await requireProjectRole(tx, user, projectId, "admin");
     const [exists] = await tx`SELECT 1 FROM users WHERE id = ${userId} AND is_active`;
     if (!exists) throw badRequest("User not found or inactive");
     const project = await getProjectRow(tx, projectId);
+    // A drop of a member chip adds people; it never changes the role of someone already on the project.
+    if (keepExisting && (project.owner_id === userId || (await memberSnapshot(tx, projectId, userId)))) return listMembers(tx, projectId);
     if (project.owner_id === userId && role !== "admin") throw conflict("The owner is always a project admin");
     await upsertMemberAudited(tx, user.id, randomUUID(), projectId, userId, role);
     return listMembers(tx, projectId);

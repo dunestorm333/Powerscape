@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { errorMessage } from "../../api/client";
 import { TAG_NAME_MAX, TAG_SWATCHES } from "../../lib/tags";
 import { useAddMember } from "../../queries/useProjects";
+import { useCreateProjectTag, useProjectTags } from "../../queries/useProjectTags";
 import { useCreateTag, useTags } from "../../queries/useTags";
 import { useUsers } from "../../queries/useTeam";
 import { Button, ErrorText } from "../shared/ui";
@@ -59,10 +60,29 @@ function AddPopover({ label, align = "left", children }: { label: string; align?
   );
 }
 
-/** Creates a tag in line: a name and a colour. */
+/** Creates a task tag in line: a name and a colour. */
 export function AddTagButton() {
   const { data: tags = [] } = useTags();
   const create = useCreateTag();
+  return <NewTagForm label="New tag" tags={tags} create={create} />;
+}
+
+/** Creates a project tag in line (the roadmap filter bar's add button). */
+export function AddProjectTagButton() {
+  const { data: tags = [] } = useProjectTags();
+  const create = useCreateProjectTag();
+  return <NewTagForm label="New project tag" tags={tags} create={create} />;
+}
+
+function NewTagForm({
+  label,
+  tags,
+  create,
+}: {
+  label: string;
+  tags: { name: string }[];
+  create: { isPending: boolean; mutate: (input: { name: string; color: string }, options: { onSuccess: () => void; onError: (err: unknown) => void }) => void };
+}) {
   const [name, setName] = useState("");
   const [color, setColor] = useState<string>(TAG_SWATCHES[0]);
   const [error, setError] = useState<string | null>(null);
@@ -70,7 +90,7 @@ export function AddTagButton() {
   const taken = tags.some((t) => t.name.trim().toLowerCase() === trimmed.toLowerCase());
 
   return (
-    <AddPopover label="New tag">
+    <AddPopover label={label}>
       {(close) => (
         <form
           className="space-y-2"

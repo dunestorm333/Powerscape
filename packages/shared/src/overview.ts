@@ -9,7 +9,7 @@ export interface TeamOverviewUserDTO {
   doneTasks: number;
   overdueTasks: number;
   /** Open tasks per project, largest first. */
-  openByProject: { projectId: number; projectName: string; colorTag: string; openTasks: number }[];
+  openByProject: { projectId: number; projectName: string; color: string | null; openTasks: number }[];
 }
 
 export interface TeamOverviewDTO {
@@ -42,7 +42,7 @@ export interface BacklogDTO {
 export interface SearchProjectHit {
   id: number;
   name: string;
-  colorTag: string;
+  color: string | null;
   status: string;
 }
 

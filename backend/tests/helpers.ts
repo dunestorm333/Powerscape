@@ -87,11 +87,11 @@ export function as(ctx: TestContext, cookie: string, options: InjectOptions) {
   return ctx.app.inject({ ...options, headers: { ...options.headers, cookie } });
 }
 
-/** Invites a user as admin and registers them; returns their session cookie and id. */
+/** Invites a user with the given system role and registers them; returns their session cookie and id. */
 export async function createUser(
   ctx: TestContext,
   email: string,
-  systemRole: "admin" | "member" = "member",
+  systemRole: "global_admin" | "workspace_admin" | "member" = "member",
 ): Promise<{ cookie: string; id: number }> {
   const invite = await as(ctx, ctx.admin, { method: "POST", url: "/api/invitations", payload: { email, systemRole } });
   const token = (invite.json() as { inviteUrl: string }).inviteUrl.split("/invite/")[1];

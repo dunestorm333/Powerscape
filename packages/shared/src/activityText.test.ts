@@ -206,7 +206,12 @@ describe("project changes", () => {
     expect(project([{ type: "project_created" }])).toBe("Sam created the project");
     expect(project([{ type: "project_renamed", from: "Site", to: "Website" }])).toBe("Sam renamed the project from Site to Website");
     expect(project([{ type: "project_described" }])).toBe("Sam edited the project description");
-    expect(project([{ type: "project_color", from: "#000", to: "#fff" }])).toBe("Sam changed the project colour");
+    const bug = { id: 1, name: "Bug", color: "#f00" };
+    const ui = { id: 2, name: "UI", color: "#0f0" };
+    expect(project([{ type: "project_tags", added: [bug, ui], removed: [] }])).toBe("Sam tagged the project Bug and UI");
+    expect(project([{ type: "project_tags", added: [], removed: [bug] }])).toBe("Sam removed tag Bug from the project");
+    expect(project([{ type: "project_primary_tag", from: bug, to: ui }])).toBe("Sam made UI the project's primary tag");
+    expect(project([{ type: "project_primary_tag", from: ui, to: null }])).toBe("Sam cleared the project's primary tag");
     expect(project([{ type: "project_status", from: "planning", to: "active" }])).toBe(
       "Sam changed the project status from Planning to Active",
     );

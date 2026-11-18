@@ -33,8 +33,8 @@ export async function ensureBacklogProject(db: DB, user?: UserRow): Promise<numb
     if (!owner) throw badRequest("The backlog needs at least one user");
     // Two first uses at once: the unique index lets one insert win and the other read it.
     const [created] = await tx<{ id: number }[]>`
-      INSERT INTO projects (owner_id, name, description, color_tag, status, start_date, predicted_end_date, is_backlog)
-      VALUES (${owner.id}, 'Backlog', '', '#52525b', 'active', '2000-01-01', '2099-12-31', true)
+      INSERT INTO projects (owner_id, name, description, status, start_date, predicted_end_date, is_backlog)
+      VALUES (${owner.id}, 'Backlog', '', 'active', '2000-01-01', '2099-12-31', true)
       ON CONFLICT (is_backlog) WHERE is_backlog DO NOTHING
       RETURNING id`;
     if (!created) return (await backlogProjectId(tx))!;

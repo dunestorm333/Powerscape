@@ -68,7 +68,9 @@ export type ActivityChange =
   | { type: "project_created" }
   | { type: "project_renamed"; from: string; to: string }
   | { type: "project_described" }
-  | { type: "project_color"; from: string; to: string }
+  | { type: "project_tags"; added: ActivityTagRef[]; removed: ActivityTagRef[] }
+  /** The tag the project takes its colour from changed; null means none (untagged). */
+  | { type: "project_primary_tag"; from: ActivityTagRef | null; to: ActivityTagRef | null }
   | { type: "project_status"; from: ProjectStatus; to: ProjectStatus }
   | { type: "project_dates"; from: ActivityDates; to: ActivityDates }
   /** An auto-shift (or a dragged move) of the project; `projectsMoved` counts every project the action moved. */

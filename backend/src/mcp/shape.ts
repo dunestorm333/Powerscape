@@ -44,6 +44,7 @@ export interface NameIds {
   projects?: Iterable<number>;
   phases?: Iterable<number>;
   tags?: Iterable<number>;
+  projectTags?: Iterable<number>;
 }
 
 export interface Names {
@@ -51,6 +52,7 @@ export interface Names {
   project(id: number): Ref;
   phase(id: number): Ref;
   tag(id: number): Ref;
+  projectTag(id: number): Ref;
 }
 
 const ids = (values: Iterable<number | null> | undefined) => [...new Set([...(values ?? [])].filter((v): v is number => v !== null))];
@@ -64,6 +66,7 @@ export async function loadNames(db: DB, wanted: NameIds): Promise<Names> {
   const projectIds = ids(wanted.projects);
   const phaseIds = ids(wanted.phases);
   const tagIds = ids(wanted.tags);
+  const projectTagIds = ids(wanted.projectTags);
   const users = new Map(
     userIds.length === 0
       ? []
@@ -85,12 +88,18 @@ export async function loadNames(db: DB, wanted: NameIds): Promise<Names> {
   const tags = new Map(
     tagIds.length === 0 ? [] : (await db<{ id: number; name: string }[]>`SELECT id, name::text AS name FROM tags WHERE id = ANY(${tagIds}::int[])`).map((r) => [r.id, r.name]),
   );
+  const projectTags = new Map(
+    projectTagIds.length === 0
+      ? []
+      : (await db<{ id: number; name: string }[]>`SELECT id, name::text AS name FROM project_tags WHERE id = ANY(${projectTagIds}::int[])`).map((r) => [r.id, r.name]),
+  );
   const ref = (map: Map<number, string>, id: number, fallback: string): Ref => ({ id, name: map.get(id) ?? fallback });
   return {
     user: (id) => (id === null ? null : ref(users, id, "Former member")),
     project: (id) => ref(projects, id, ""),
     phase: (id) => ref(phases, id, ""),
     tag: (id) => ref(tags, id, ""),
+    projectTag: (id) => ref(projectTags, id, ""),
   };
 }
 

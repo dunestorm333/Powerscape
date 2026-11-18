@@ -12,7 +12,7 @@ import {
 } from "@powerscape/shared";
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, forbidden, notFound } from "../errors.js";
-import { rejectPersonalProject, requireProjectRole } from "./accessService.js";
+import { rejectPersonalProject, requireProjectRole, seesEveryProject } from "./accessService.js";
 import { markUndo, writeAudit, type AuditRow } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { carryProjectContents, countCarried } from "./projectCarry.js";
@@ -155,7 +155,7 @@ export async function undoBatch(db: DB, user: UserRow, batchId: string): Promise
   return transaction(db, async (tx) => {
     const rows = await tx<AuditRow[]>`SELECT * FROM audit_log WHERE batch_id = ${batchId} ORDER BY id DESC`;
     if (rows.length === 0) throw notFound("Nothing to undo");
-    if (rows[0]!.user_id !== user.id && user.system_role !== "admin") throw forbidden("You can only undo your own changes");
+    if (rows[0]!.user_id !== user.id && !seesEveryProject(user)) throw forbidden("You can only undo your own changes");
     if (rows.some((r) => !UNDOABLE.has(r.action))) throw badRequest("This change can't be undone");
 
     const undoBatchId = randomUUID();

@@ -180,7 +180,7 @@ const settingsRoute = createRoute({
   path: "/settings",
   beforeLoad: async ({ context }) => {
     const me = await context.queryClient.ensureQueryData(meQuery);
-    if (me?.systemRole !== "admin") throw redirect({ to: "/" });
+    if (me?.systemRole !== "global_admin") throw redirect({ to: "/" });
   },
 });
 

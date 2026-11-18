@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ArchiveDTO, ArchivedProjectDTO, ArchivedTaskDTO, ProjectRole } from "@powerscape/shared";
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict } from "../errors.js";
-import { requireProjectRole } from "./accessService.js";
+import { requireProjectRole, seesEveryProject } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite, type PhaseScheduleResult } from "./phaseSchedule.js";
@@ -99,15 +99,16 @@ export async function deleteArchivedProject(db: DB, user: UserRow, projectId: nu
 
 /** Everything archived that the user can see: roadmap projects, and tasks anywhere they can see. */
 export async function listArchive(db: DB, user: UserRow): Promise<ArchiveDTO> {
-  const isAdmin = user.system_role === "admin";
+  const isAdmin = seesEveryProject(user);
   return readTransaction(db, async (db) => {
     const projectRows = await db<
-      { id: number; name: string; color_tag: string; updated_at: string; task_count: number; my_role: ProjectRole }[]
+      { id: number; name: string; color: string | null; updated_at: string; task_count: number; my_role: ProjectRole }[]
     >`
-      SELECT p.id, p.name, p.color_tag, p.updated_at,
+      SELECT p.id, p.name, pt.color, p.updated_at,
              (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id)::int AS task_count,
              CASE WHEN ${isAdmin}::boolean THEN 'admin' ELSE COALESCE(m.role, 'viewer') END AS my_role
       FROM projects p
+      LEFT JOIN project_tags pt ON pt.id = p.primary_tag_id
       LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = ${user.id}
       LEFT JOIN subscribers s ON s.project_id = p.id AND s.user_id = ${user.id}
       WHERE p.status = 'archived' AND p.personal_owner_id IS NULL AND NOT p.is_backlog
@@ -116,7 +117,7 @@ export async function listArchive(db: DB, user: UserRow): Promise<ArchiveDTO> {
     const projects: ArchivedProjectDTO[] = projectRows.map((r) => ({
       id: r.id,
       name: r.name,
-      colorTag: r.color_tag,
+      color: r.color,
       archivedAt: r.updated_at,
       taskCount: r.task_count,
       myRole: r.my_role,

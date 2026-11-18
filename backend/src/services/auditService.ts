@@ -27,6 +27,7 @@ export type AuditAction =
   | "task_tags_updated"
   // Recorded for the activity log only; never undoable, so written in batches of their own
   // or alongside other non-undoable rows.
+  | "project_tags_updated"
   | "member_added"
   | "member_updated"
   | "member_removed"

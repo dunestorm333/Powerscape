@@ -92,3 +92,21 @@ describe("catchUpLive", () => {
     expect(keys).toContain("activity");
   });
 });
+
+describe("project tag kinds", () => {
+  it("refreshes the project tag list and the project views for a project_tag change", () => {
+    const { qc, keys } = recorder();
+    applyChangeKinds(qc, ["project_tag"]);
+    expect(keys).toContain("project-tags");
+    expect(keys).toContain("projects");
+    expect(keys).not.toContain("tags");
+  });
+
+  it("refreshes the project views for a project_tags change", () => {
+    const { qc, keys } = recorder();
+    applyChangeKinds(qc, ["project_tags"]);
+    expect(keys).toContain("projects");
+    expect(keys).toContain("activity");
+    expect(keys).not.toContain("tags");
+  });
+});

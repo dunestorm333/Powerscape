@@ -27,7 +27,7 @@ describe("config", () => {
 describe("bootstrap and invitations", () => {
   it("makes the bootstrap user a system admin", async () => {
     const res = await as(ctx, ctx.admin, { method: "GET", url: "/api/auth/me" });
-    expect(res.json()).toMatchObject({ email: "admin@example.com", systemRole: "admin" });
+    expect(res.json()).toMatchObject({ email: "admin@example.com", systemRole: "global_admin" });
   });
 
   it("defaults to the device theme and saves each user's own preference", async () => {

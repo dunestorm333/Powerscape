@@ -20,6 +20,7 @@ import { markAllNotificationsRead, markNotification } from "../services/notifica
 import { addPhaseDependency, movePhase, previewPhaseShift, removePhaseDependency } from "../services/phaseDependencyService.js";
 import { createPhase, getPhaseRow, reorderPhases, updatePhase } from "../services/phaseService.js";
 import { createProject, getProjectDetail, updateProject } from "../services/projectService.js";
+import { setProjectTags } from "../services/projectTagService.js";
 import { removeProjectSubscriber, setProjectSubscriber } from "../services/subscriberService.js";
 import { requireDatePermission } from "./dateRules.js";
 import { guarded } from "./guard.js";
@@ -40,7 +41,7 @@ const projectId = id.describe("Project id (from list_projects or search)");
 const phaseId = id.describe("Phase id (from list_phases)");
 
 async function projectResult(db: DB, user: UserRow, project: ProjectDTO) {
-  const names = await loadNames(db, { users: [project.ownerId] });
+  const names = await loadNames(db, { users: [project.ownerId], projectTags: project.tagIds });
   return { project: shapeProject(project, names) };
 }
 
@@ -67,7 +68,7 @@ const createProjectTool = defineTool({
 const updateProjectTool = defineTool({
   name: "update_project",
   description: describe(
-    "Updates a project's name, description, colour, status, owner (project admins), pin or actual end date. Start and end dates change through preview_project_move and apply_project_move.",
+    "Updates a project's name, description, status, owner (project admins), pin or actual end date. Start and end dates change through preview_project_move and apply_project_move.",
     { dates: true },
   ),
   input: z.object({ projectId, ...projectUpdateSchema.shape }).strict(),
@@ -83,6 +84,35 @@ const updateProjectTool = defineTool({
           // The actual end date is a project end date too.
           if (patch.actualEndDate !== undefined) await requireDatePermission(tx, ctx.user, [pid]);
           return updateProject(tx, ctx.user, pid, patch);
+        },
+      }),
+      (p) => projectResult(ctx.db, ctx.user, p),
+    ),
+});
+
+const setProjectTagsTool = defineTool({
+  name: "set_project_tags",
+  description: describe(
+    "Replaces a project's tags with the given project tag ids (project editors; an empty list removes them all); list_project_tags gives the ids. The first tag becomes the primary tag, which sets the project's colour; primaryTagId picks another of the given tags.",
+  ),
+  input: z
+    .object({
+      projectId,
+      tagIds: z.array(id).max(20).describe("The project's whole tag set"),
+      primaryTagId: id.nullable().optional().describe("One of tagIds; omitted keeps the current primary tag"),
+    })
+    .strict(),
+  readOnly: false,
+  handler: async (ctx, { projectId: pid, ...body }) =>
+    shaped(
+      await guarded({
+        ctx,
+        tool: "set_project_tags",
+        input: { projectId: pid, ...body },
+        change: body.tagIds.length === 0 ? `Remove every tag from project ${pid}.` : `Set the tags of project ${pid}.`,
+        run: async (tx) => {
+          await setProjectTags(tx, ctx.user, pid, body);
+          return (await getProjectDetail(tx, ctx.user, pid)).project;
         },
       }),
       (p) => projectResult(ctx.db, ctx.user, p),
@@ -453,6 +483,7 @@ const markNotificationsRead = defineTool({
 export const writeTools: readonly Tool[] = [
   createProjectTool,
   updateProjectTool,
+  setProjectTagsTool,
   archiveProjectTool,
   restoreProjectTool,
   previewProjectMoveTool,

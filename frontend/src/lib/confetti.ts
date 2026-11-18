@@ -46,9 +46,10 @@ export function burstSize(width: number): number {
 
 /**
  * Pieces for one burst, spread across the top edge and already moving down. `rand` is injectable
- * so tests can make the burst deterministic.
+ * so tests can make the burst deterministic. Every piece takes `color` when given, else a colour
+ * from the shared palette.
  */
-export function makeParticles(width: number, height: number, count: number, rand: () => number = Math.random): ConfettiParticle[] {
+export function makeParticles(width: number, height: number, count: number, rand: () => number = Math.random, color?: string): ConfettiParticle[] {
   const scale = width < 640 ? 0.7 : 1;
   return Array.from({ length: count }, () => {
     const w = 7 + rand() * 7;
@@ -61,7 +62,7 @@ export function makeParticles(width: number, height: number, count: number, rand
       h: w * (0.5 + rand() * 1.2),
       rot: rand() * Math.PI * 2,
       spin: (rand() - 0.5) * 14,
-      color: PROJECT_COLORS[Math.floor(rand() * PROJECT_COLORS.length)] ?? PROJECT_COLORS[0]!,
+      color: color ?? PROJECT_COLORS[Math.floor(rand() * PROJECT_COLORS.length)] ?? PROJECT_COLORS[0]!,
       kind: rand() < 0.75 ? "ribbon" : "dot",
       age: 0,
       phase: rand() * Math.PI * 2,
@@ -148,9 +149,10 @@ function frame(burst: Burst, now: number): void {
 
 /**
  * Plays a burst from the top of the screen. Safe to call from any completion path; it is a no-op
- * with reduced motion, and repeated calls join the burst already in flight.
+ * with reduced motion, and repeated calls join the burst already in flight. `color` (a project's
+ * colour) tints the whole burst; without it the pieces take the shared palette.
  */
-export function celebrate(count?: number): void {
+export function celebrate(count?: number, color?: string): void {
   if (!shouldCelebrate() || typeof document === "undefined" || !document.body) return;
   const width = window.innerWidth;
   const height = window.innerHeight;
@@ -172,7 +174,7 @@ export function celebrate(count?: number): void {
     sizeCanvas(active);
   }
 
-  active.particles.push(...makeParticles(width, height, pieces));
+  active.particles.push(...makeParticles(width, height, pieces, Math.random, color));
   if (active.raf === 0) {
     active.last = performance.now();
     const burst = active;

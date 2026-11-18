@@ -291,7 +291,12 @@ export interface ProjectDTO {
   ownerId: number;
   name: string;
   description: string;
-  colorTag: string;
+  /** The primary project tag's colour (hex), or null while the project has no tags (drawn neutral). */
+  color: string | null;
+  /** Ids of the project's tags in the order they were added. */
+  tagIds: number[];
+  /** The tag the project takes its colour from; null exactly when it has no tags. */
+  primaryTagId: number | null;
   status: ProjectStatus;
   startDate: ISODate;
   predictedEndDate: ISODate;
@@ -323,8 +328,6 @@ export interface MemberDTO {
 /** A roadmap row: the project plus its task roll-up (done ÷ all tasks across its phases). */
 export interface ProjectListItemDTO extends ProjectDTO {
   progress: Progress;
-  /** Ids of the tags in use on the project's tasks (the roadmap's tag filter). */
-  tagIds: number[];
 }
 
 export interface ProjectListDTO {

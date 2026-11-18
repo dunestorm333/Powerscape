@@ -32,7 +32,13 @@ export const email = z
   .max(254)
   .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Must be a valid email address");
 
-export const systemRole = z.enum(["admin", "member"]);
+export const systemRole = z.enum(["global_admin", "workspace_admin", "member"]);
+/** How a system role reads in the UI and in mail. */
+export const SYSTEM_ROLE_LABELS: Record<z.infer<typeof systemRole>, string> = {
+  global_admin: "Global Admin",
+  workspace_admin: "Workspace Admin",
+  member: "Member",
+};
 export const themePreference = z.enum(["system", "light", "dark"]);
 export const projectRole = z.enum(["viewer", "editor", "admin"]);
 export const projectStatus = z.enum([
@@ -280,7 +286,6 @@ export const projectCreateSchema = z
   .object({
     name: z.string().trim().min(1).max(200),
     description: z.string().max(10_000).default(""),
-    colorTag: colorTag.default(DEFAULT_ACCENT_COLOR),
     status: projectStatus.exclude(["archived"]).default("planning"),
     startDate: isoDate,
     predictedEndDate: isoDate,
@@ -294,7 +299,6 @@ export const projectUpdateSchema = z
   .object({
     name: z.string().trim().min(1).max(200),
     description: z.string().max(10_000),
-    colorTag,
     status: projectStatus,
     ownerId: z.number().int().positive(),
     isPinned: z.boolean(),
@@ -320,6 +324,8 @@ export const memberAddSchema = z
   .object({
     userId: z.number().int().positive(),
     role: projectRole,
+    /** Leave a current member (or the owner) as they are instead of changing their role. */
+    keepExisting: z.boolean().optional(),
   })
   .strict();
 

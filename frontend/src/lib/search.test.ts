@@ -9,7 +9,7 @@ const results: SearchResultsDTO = {
     { id: 3, title: "Shared idea", status: "todo", reminderAt: null, projectId: 50, projectName: "Backlog", phaseId: 51, phaseName: "Backlog", isPersonal: false, isBacklog: true },
   ],
   tags: [],
-  projects: [{ id: 7, name: "Alpha", colorTag: "#fff", status: "active" }],
+  projects: [{ id: 7, name: "Alpha", color: "#fff", status: "active" }],
   phases: [{ id: 3, name: "Design", projectId: 7, projectName: "Alpha" }],
   members: [{ id: 4, displayName: "Carol Chen" }],
 };

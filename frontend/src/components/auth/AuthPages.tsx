@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { PASSWORD_MIN_LENGTH } from "@powerscape/shared";
+import { PASSWORD_MIN_LENGTH, SYSTEM_ROLE_LABELS } from "@powerscape/shared";
 import { motion } from "motion/react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { endpoints } from "../../api/endpoints";
@@ -212,7 +212,7 @@ export function AcceptInvitePage({ token }: { token: string }) {
       subtitle={
         <>
           You've been invited as <span className="text-zinc-200">{invitation.data.email}</span>
-          {invitation.data.systemRole === "admin" && " (admin)"}.
+          {invitation.data.systemRole !== "member" && ` (${SYSTEM_ROLE_LABELS[invitation.data.systemRole]})`}.
         </>
       }
     >

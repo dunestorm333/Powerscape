@@ -1,8 +1,9 @@
 import type { ProjectListItemDTO } from "@powerscape/shared";
 import { ChevronRight, CircleCheck, Lock, Pin, Users } from "lucide-react";
 import { motion, type Transition } from "motion/react";
-import { memo, type KeyboardEvent, type PointerEvent } from "react";
+import { memo, type DragEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { instant, shiftTransition } from "../../lib/animations";
+import { isNeutralProject, NEUTRAL_DOT_CLASS, projectColor } from "../../lib/projectColor";
 import type { TaskMember } from "../../lib/taskMembers";
 import { fillWidth, progressText, type ScheduleStatus } from "../../lib/timelineProgress";
 import { BAR_H, PHASE_ROW_H, ROW_H } from "../../lib/timelineRows";
@@ -26,6 +27,17 @@ export interface BarHandlers {
   onBlur: () => void;
 }
 
+/** Drag events a project's label and bar listen to, to take a chip dropped from the roadmap's filter bar. */
+export interface DropHandlers {
+  onDragEnter: (e: DragEvent<Element>) => void;
+  onDragOver: (e: DragEvent<Element>) => void;
+  onDragLeave: (e: DragEvent<Element>) => void;
+  onDrop: (e: DragEvent<Element>) => void;
+}
+
+/** "target": a chip is held and this project accepts it; "over": the chip is above it. "none" for a project that can't take it. */
+export type DropState = "none" | "target" | "over";
+
 export const canEdit = (p: { myRole: string; status: string }) => p.myRole !== "viewer" && p.status !== "archived";
 
 /**
@@ -40,6 +52,8 @@ export const ProjectLabel = memo(function ProjectLabel({
   members,
   membersState,
   active,
+  drop,
+  dropState = "none",
   transition,
   onToggle,
   onOpen,
@@ -50,18 +64,27 @@ export const ProjectLabel = memo(function ProjectLabel({
   members: TaskMember[] | undefined;
   membersState: "loading" | "error" | "ready";
   active: boolean;
+  drop?: DropHandlers;
+  dropState?: DropState;
   transition: Transition;
   onToggle: (projectId: number) => void;
   onOpen: (projectId: number) => void;
 }) {
   const summaryId = `timeline-summary-${p.id}`;
+  const color = projectColor(p);
+  const neutral = isNeutralProject(p);
   return (
     <motion.div
       layout="position"
       initial={false}
       animate={{ height }}
       transition={transition}
-      className={`overflow-hidden border-b border-zinc-800/70 ${active ? "bg-zinc-900" : ""}`}
+      data-project-label={p.id}
+      data-drop={dropState === "none" ? undefined : dropState}
+      {...drop}
+      className={`overflow-hidden border-b border-zinc-800/70 ${active ? "bg-zinc-900" : ""} ${
+        dropState === "over" ? "bg-indigo-500/20 ring-1 ring-indigo-400 ring-inset" : dropState === "target" ? "bg-indigo-500/5 ring-1 ring-indigo-400/30 ring-inset" : ""
+      }`}
     >
       <div className="flex" style={{ height: ROW_H }}>
         <button
@@ -83,7 +106,11 @@ export const ProjectLabel = memo(function ProjectLabel({
           className="flex min-w-0 flex-1 flex-col justify-center gap-1 pr-4 text-left hover:bg-zinc-900"
         >
           <span className="flex min-w-0 items-center gap-2">
-            <span className="size-2.5 shrink-0 rounded-full" style={{ background: p.colorTag }} />
+            <span
+              className={`size-2.5 shrink-0 rounded-full ${neutral ? NEUTRAL_DOT_CLASS : ""}`}
+              data-neutral={neutral || undefined}
+              style={{ background: color }}
+            />
             <span className={`truncate font-medium ${p.status === "completed" ? "text-zinc-500" : ""}`}>{p.name}</span>
             {p.isPinned && <Pin size={12} className="shrink-0 text-zinc-500" aria-label="Pinned" />}
             {!canEdit(p) && <Lock size={12} className="shrink-0 text-zinc-600" aria-label="Read only" />}
@@ -172,6 +199,8 @@ export const ProjectBar = memo(function ProjectBar({
   blockHeight,
   status,
   handlers,
+  drop,
+  dropState = "none",
 }: {
   project: ProjectListItemDTO;
   y: number;
@@ -193,9 +222,13 @@ export const ProjectBar = memo(function ProjectBar({
   blockHeight: number;
   status: ScheduleStatus;
   handlers: BarHandlers;
+  drop?: DropHandlers;
+  dropState?: DropState;
 }) {
   const transition = following || reduced ? instant : shiftTransition(shiftOrder);
   const labelInside = width > 90;
+  const color = projectColor(p);
+  const neutral = isNeutralProject(p);
   const filled = fillWidth(width, p.progress);
   const done = p.status === "completed";
   const showPercent = p.progress.percent !== null && width > 150;
@@ -220,7 +253,7 @@ export const ProjectBar = memo(function ProjectBar({
           height={blockHeight}
           rx={7}
           fill="none"
-          stroke={p.colorTag}
+          stroke={color}
           strokeOpacity={0.5}
           strokeDasharray="4 3"
         />
@@ -235,7 +268,9 @@ export const ProjectBar = memo(function ProjectBar({
         transition={transition}
         className={`outline-none ${movable ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-pointer"}`}
         style={{ touchAction: "none" }}
+        data-drop={dropState === "none" ? undefined : dropState}
         {...handlers}
+        {...drop}
       >
         <title>{label}</title>
         <motion.g
@@ -254,11 +289,12 @@ export const ProjectBar = memo(function ProjectBar({
           {/* The whole bar (the focus view zooms out of this rect): the unfilled part. */}
           <motion.rect
             data-project-bar={p.id}
+            data-neutral={neutral || undefined}
             initial={false}
             animate={{ width, height: blockHeight }}
             transition={transition}
             rx={7}
-            fill={p.colorTag}
+            fill={color}
             fillOpacity={done ? 0.2 : 0.42}
           />
           {/* Done share, solid: on the title strip only, so expanded phases stay readable below it. */}
@@ -268,7 +304,7 @@ export const ProjectBar = memo(function ProjectBar({
             transition={reduced ? instant : transition}
             height={BAR_H}
             clipPath={`url(#${clipId})`}
-            fill={p.colorTag}
+            fill={color}
             fillOpacity={done ? 0.45 : 0.95}
             pointerEvents="none"
           />
@@ -280,11 +316,11 @@ export const ProjectBar = memo(function ProjectBar({
             fill="none"
             // Every block gets a border in its own colour; pinned blocks swap it for a dashed
             // light one, and a conflict for a heavier red one.
-            stroke={p.colorTag}
+            stroke={color}
             className={conflict ? "stroke-rose-400" : p.isPinned ? "stroke-zinc-50" : undefined}
             strokeOpacity={conflict ? 1 : p.isPinned ? 0.5 : done ? 0.5 : 0.9}
             strokeWidth={conflict ? 2 : 1.5}
-            strokeDasharray={p.isPinned && !conflict ? "3 2" : undefined}
+            strokeDasharray={p.isPinned && !conflict ? "3 2" : neutral && !conflict ? "2 3" : undefined}
             pointerEvents="none"
           />
         </motion.g>
@@ -302,6 +338,19 @@ export const ProjectBar = memo(function ProjectBar({
             {p.name}
             {p.progress.percent !== null ? ` · ${p.progress.percent}%` : ""}
           </text>
+        )}
+        {dropState !== "none" && (
+          <rect
+            width={width}
+            height={blockHeight}
+            rx={7}
+            fill="none"
+            className="stroke-indigo-400"
+            strokeWidth={dropState === "over" ? 3 : 1.5}
+            strokeOpacity={dropState === "over" ? 1 : 0.5}
+            strokeDasharray={dropState === "over" ? undefined : "4 3"}
+            pointerEvents="none"
+          />
         )}
         {status.behind && <BehindBadge x={width - 4} y={-4} reason={status.reason} />}
       </motion.g>

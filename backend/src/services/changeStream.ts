@@ -15,7 +15,8 @@ export const CHANGE_CHANNEL = "powerscape_changes";
  * What changed. The audited entity types (`task`, `phase`, `project`, `dependency`,
  * `phase_dependency`, `subscriber`, `task_subscriber`, `project_member`, `task_tags`,
  * `attachment`) plus the un-audited writes announced at their service or route: `comment`,
- * `tag`, `team` (a user's role or status, or an invitation) and `workspace` (the settings).
+ * `tag` and `project_tag` (a tag created, renamed, recoloured or deleted: every project list refreshes),
+ * `team` (a user's role or status, or an invitation) and `workspace` (the settings).
  * `unknown` is the fallback for a kind this version doesn't know (an older or newer instance
  * sharing the database).
  */
@@ -32,6 +33,8 @@ export type ChangeKind =
   | "attachment"
   | "comment"
   | "tag"
+  | "project_tags"
+  | "project_tag"
   | "team"
   | "workspace"
   | "unknown";

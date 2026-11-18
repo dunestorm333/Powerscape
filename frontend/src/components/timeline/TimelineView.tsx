@@ -1,4 +1,5 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
+import { projectColor } from "../../lib/projectColor";
 import {
   moveRange,
   previewMove,
@@ -12,6 +13,9 @@ import { CalendarDays, ChevronsDownUp, ChevronsUpDown, Lock, LockOpen, Plus } fr
 import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { useMoveProject } from "../../hooks/useMoveProject";
+import { hasRoadmapFilters, matchesRoadmapFilters, NO_ROADMAP_FILTERS, type RoadmapFilterState } from "../../lib/roadmapFilters";
+import { useAddProjectTag, useProjectTags } from "../../queries/useProjectTags";
+import { useRoadmapFilters } from "../../stores/roadmapFilterStore";
 import { barSpring, instant } from "../../lib/animations";
 import { canMoveBar } from "../../lib/moveLock";
 import { scheduleStatus, type ScheduleStatus } from "../../lib/timelineProgress";
@@ -23,7 +27,9 @@ import { useMe } from "../../queries/useAuth";
 import { usePhaseLists, type PhaseListState } from "../../queries/usePhases";
 import { useUsers } from "../../queries/useTeam";
 import { taskMembers } from "../../lib/taskMembers";
-import { useLinkProjects, useProjectOwnerIds, useProjects, useUndo, useUnlinkProjects } from "../../queries/useProjects";
+import { useAddProjectMember, useLinkProjects, useProjectMemberIds, useProjectOwnerIds, useProjects, useUndo, useUnlinkProjects } from "../../queries/useProjects";
+import { useQueryClient } from "@tanstack/react-query";
+import { projectKeys } from "../../queries/useProjects";
 import { errorMessage } from "../../api/client";
 import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
 import { useUiStore } from "../../stores/uiStore";
@@ -34,7 +40,10 @@ import { curveFor, DependencyChain } from "./DependencyChain";
 import { ChainLinkGlyph, ProjectChainHandle, ProjectChainTarget } from "./ProjectChains";
 import { BlockedHatch, PhaseSubBars } from "./PhaseSubBars";
 import { canEdit, ProjectBar, ProjectLabel, type BarHandlers } from "./ProjectRow";
+import { canDropOnProject, chipFromEvent, type ChipDrag } from "./chipDrag";
+import { RoadmapFilters } from "./RoadmapFilters";
 import { ZoomPill } from "./ZoomPill";
+import type { DropHandlers, DropState } from "./ProjectRow";
 
 export const HEADER_H = 56;
 const HEADER_ROW = 28;
@@ -82,6 +91,19 @@ export function TimelineView() {
 
   const projects = useMemo(() => data?.projects ?? [], [data]);
   const dependencies = useMemo(() => data?.dependencies ?? [], [data]);
+  const filters = useRoadmapFilters((s) => s.filters);
+  const setFilters = useRoadmapFilters((s) => s.setFilters);
+  const [chipDrag, setChipDrag] = useState<ChipDrag | null>(null);
+  // Members of every project are only fetched while a Members chip is selected; the owner always counts.
+  const memberLists = useProjectMemberIds(
+    useMemo(() => projects.map((p) => p.id), [projects]),
+    filters.memberIds.length > 0,
+  );
+  // Filtering only hides rows: dates, the shift engine and the scale still see every project.
+  const shown = useMemo(
+    () => (hasRoadmapFilters(filters) ? projects.filter((p, i) => matchesRoadmapFilters(p, filters, memberLists[i] ?? [])) : projects),
+    [projects, filters, memberLists],
+  );
   const range = useMemo(
     () => computeRange(projects.flatMap((p) => [p.startDate, p.predictedEndDate]), today),
     [projects, today],
@@ -102,7 +124,13 @@ export function TimelineView() {
       <TimelineControls
         onToday={() => scrollRef.current?.scrollTo({ left: Math.max(0, scale.x(today) - 160), behavior: "smooth" })}
         onCreate={() => setCreateOpen(true)}
-        projectIds={projects.map((p) => p.id)}
+        projectIds={shown.map((p) => p.id)}
+        filters={filters}
+        onFiltersChange={setFilters}
+        canDragTags={projects.some((p) => canDropOnProject(p, "tag"))}
+        canDragMembers={projects.some((p) => canDropOnProject(p, "member"))}
+        chipDragging={chipDrag !== null}
+        onChipDrag={setChipDrag}
       />
       {projects.length === 0 ? (
         <div className="flex flex-1 items-center justify-center p-8">
@@ -115,10 +143,22 @@ export function TimelineView() {
             </Button>
           </div>
         </div>
+      ) : shown.length === 0 ? (
+        <div className="flex flex-1 items-center justify-center p-8">
+          <div className="card max-w-sm text-center">
+            <p className="mb-4 text-zinc-400">No projects match the filters.</p>
+            <Button variant="primary" onClick={() => setFilters(NO_ROADMAP_FILTERS)}>
+              Clear filters
+            </Button>
+          </div>
+        </div>
       ) : (
         <TimelineCanvas
           scrollRef={scrollRef}
-          projects={projects}
+          projects={shown}
+          allProjects={projects}
+          chipDrag={chipDrag}
+          onChipDrag={setChipDrag}
           dependencies={dependencies}
           scale={scale}
           zoom={zoom}
@@ -131,19 +171,52 @@ export function TimelineView() {
   );
 }
 
-function TimelineControls({ onToday, onCreate, projectIds }: { onToday: () => void; onCreate: () => void; projectIds: readonly number[] }) {
+function TimelineControls({
+  onToday,
+  onCreate,
+  projectIds,
+  filters,
+  onFiltersChange,
+  canDragTags,
+  canDragMembers,
+  chipDragging,
+  onChipDrag,
+}: {
+  onToday: () => void;
+  onCreate: () => void;
+  /** The projects shown (those the filters let through). */
+  projectIds: readonly number[];
+  filters: RoadmapFilterState;
+  onFiltersChange: (next: RoadmapFilterState) => void;
+  canDragTags: boolean;
+  canDragMembers: boolean;
+  chipDragging: boolean;
+  onChipDrag: (drag: ChipDrag | null) => void;
+}) {
   const locked = useUiStore((s) => s.moveLocked);
   const toggleMoveLock = useUiStore((s) => s.toggleMoveLock);
   const expanded = useUiStore((s) => s.expandedProjects);
   const setExpandedProjects = useUiStore((s) => s.setExpandedProjects);
-  // Collapse all while any project shows its phases, otherwise expand all.
+  // Collapse all while any shown project shows its phases, otherwise expand all; hidden projects keep their state.
   const anyExpanded = projectIds.some((id) => expanded.has(id));
+  const toggleAll = () => {
+    const rest = [...expanded].filter((id) => !projectIds.includes(id));
+    setExpandedProjects(anyExpanded ? rest : [...rest, ...projectIds]);
+  };
   return (
     <div className="flex flex-wrap items-center gap-3 border-b border-zinc-800 px-6 py-3">
-      {/* The zoom pill sits on the left and the actions pill on the right; justify-between keeps them apart, and they wrap together when the view is narrow. */}
-      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3">
+      {/* The zoom pill sits on the left, the filter bar beside it and the actions pill on the right; they wrap onto their own rows when the view is narrow. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
         <ZoomPill />
-        <div className={`flex shrink-0 ${PILL_GROUP}`}>
+        <RoadmapFilters
+          value={filters}
+          onChange={onFiltersChange}
+          canDragTags={canDragTags}
+          canDragMembers={canDragMembers}
+          dragging={chipDragging}
+          onDragChange={onChipDrag}
+        />
+        <div className={`ml-auto flex shrink-0 ${PILL_GROUP}`}>
         <button
           type="button"
           aria-pressed={locked}
@@ -157,7 +230,7 @@ function TimelineControls({ onToday, onCreate, projectIds }: { onToday: () => vo
         <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
         <button
           type="button"
-          onClick={() => setExpandedProjects(anyExpanded ? [] : projectIds)}
+          onClick={toggleAll}
           disabled={projectIds.length === 0}
           className={`${PILL_ITEM} text-zinc-500 hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-50`}
         >
@@ -191,6 +264,9 @@ function loadState(s: PhaseListState | undefined): "loading" | "error" | "ready"
 function TimelineCanvas({
   scrollRef,
   projects,
+  allProjects,
+  chipDrag,
+  onChipDrag,
   dependencies,
   scale,
   zoom,
@@ -198,7 +274,13 @@ function TimelineCanvas({
   move,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
+  /** The projects shown (rows, bars and links are drawn for these). */
   projects: ProjectListItemDTO[];
+  /** Every project, shown or not: dates, the shift preview and chaining always see all of them. */
+  allProjects: ProjectListItemDTO[];
+  /** The filter-bar chip being dragged, if any. */
+  chipDrag: ChipDrag | null;
+  onChipDrag: (drag: ChipDrag | null) => void;
   dependencies: DependencyDTO[];
   scale: Scale;
   zoom: Zoom;
@@ -244,7 +326,7 @@ function TimelineCanvas({
     if (hoverLeave.current) clearTimeout(hoverLeave.current);
   }, []);
 
-  const byId = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  const byId = useMemo(() => new Map(allProjects.map((p) => [p.id, p])), [allProjects]);
 
   // Phases load only for expanded projects (one cached query each, shared with the focus view).
   const expandedIds = useMemo(() => projects.filter((p) => expanded.has(p.id)).map((p) => p.id), [projects, expanded]);
@@ -278,20 +360,20 @@ function TimelineCanvas({
   const statuses = useMemo(
     () =>
       new Map(
-        projects.map((p) => [
+        allProjects.map((p) => [
           p.id,
           p.status === "completed" || p.status === "archived"
             ? NOT_BEHIND
             : scheduleStatus({ startDate: p.startDate, endDate: p.predictedEndDate }, p.progress, today, cal),
         ]),
       ),
-    [projects, today, cal],
+    [allProjects, today, cal],
   );
 
   const schedule = useMemo(
     () =>
       new Map(
-        projects.map((p) => [
+        allProjects.map((p) => [
           p.id,
           {
             id: p.id,
@@ -301,7 +383,7 @@ function TimelineCanvas({
           },
         ]),
       ),
-    [projects],
+    [allProjects],
   );
   const scheduleDeps = useMemo(
     () =>
@@ -340,8 +422,8 @@ function TimelineCanvas({
 
   const chainSourceId = chain?.sourceId ?? null;
   const chainTargets = useMemo(
-    () => (chainSourceId === null ? null : projectChainTargets(chainSourceId, projects, dependencies)),
-    [chainSourceId, projects, dependencies],
+    () => (chainSourceId === null ? null : projectChainTargets(chainSourceId, allProjects, dependencies)),
+    [chainSourceId, allProjects, dependencies],
   );
   const chainTargeting: ChainTargeting = {
     anchor: () => (chainRun ? centreOf(`[data-project-chain-handle="${chainRun.sourceId}"]`) : null),
@@ -398,7 +480,7 @@ function TimelineCanvas({
   for (const d of dependencies) {
     const pred = byId.get(d.sourceProjectId);
     const succ = byId.get(d.targetProjectId);
-    if (!pred || !succ) continue;
+    if (!pred || !succ || !layout.byId.has(pred.id) || !layout.byId.has(succ.id)) continue;
     const a = scale.bar(display(pred).start, display(pred).end);
     const b = scale.bar(display(succ).start, display(succ).end);
     const curve = curveFor(d.type, {
@@ -430,10 +512,88 @@ function TimelineCanvas({
     drawnCurves.current = curves;
   });
 
+  // Dropping a filter-bar chip on a project's label or bar: a Project tags chip tags it, a Members
+  // chip adds that person as an editor. Neither looks at the move lock or starts a move.
+  const projectTags = useProjectTags();
+  const qc = useQueryClient();
+  const addTag = useAddProjectTag();
+  const addMember = useAddProjectMember();
+  const [dropOver, setDropOver] = useState<number | null>(null);
+
+  function applyChip(p: ProjectListItemDTO, chip: ChipDrag) {
+    if (!canDropOnProject(p, chip.what)) return;
+    if (chip.what === "tag") {
+      const tag = projectTags.data?.find((t) => t.id === chip.id);
+      if (!tag) return;
+      if (p.tagIds.includes(tag.id)) {
+        toast({ message: `${p.name} already has the tag ${tag.name}` });
+        return;
+      }
+      addTag.mutate(
+        { projectId: p.id, tagId: tag.id },
+        {
+          onSuccess: () => toast({ message: `Tagged ${p.name} with ${tag.name}` }),
+          onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
+        },
+      );
+      return;
+    }
+    const name = users.data?.find((u) => u.id === chip.id)?.displayName ?? "That person";
+    const known = qc.getQueryData<{ userId: number }[]>(projectKeys.members(p.id));
+    if (chip.id === p.ownerId || known?.some((m) => m.userId === chip.id)) {
+      toast({ message: `${name} is already on ${p.name}` });
+      return;
+    }
+    addMember.mutate(
+      { projectId: p.id, userId: chip.id },
+      {
+        onSuccess: () => toast({ message: `Added ${name} to ${p.name} as an editor` }),
+        onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
+      },
+    );
+  }
+
   // Handlers are created once per project and read the latest state through a ref, so memoised
   // rows don't re-render on every hover or pointer move.
-  const latest = useRef({ drag, scale, move, byId, navigate, locked, isMobile, cal });
-  latest.current = { drag, scale, move, byId, navigate, locked, isMobile, cal };
+  const latest = useRef({ drag, scale, move, byId, navigate, locked, isMobile, cal, chipDrag, applyChip });
+  latest.current = { drag, scale, move, byId, navigate, locked, isMobile, cal, chipDrag, applyChip };
+
+  const dropCache = useRef(new Map<number, DropHandlers>());
+  const dropFor = (id: number): DropHandlers => {
+    let h = dropCache.current.get(id);
+    if (h) return h;
+    const accepts = (e: { dataTransfer: DataTransfer | null }) => {
+      const chip = latest.current.chipDrag ?? chipFromEvent(e);
+      const p = latest.current.byId.get(id);
+      return chip && p && canDropOnProject(p, chip.what) ? { chip, p } : null;
+    };
+    const over = (e: React.DragEvent) => {
+      if (!accepts(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      setDropOver(id);
+    };
+    h = {
+      onDragEnter: over,
+      onDragOver: over,
+      onDragLeave: (e) => {
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+        setDropOver((o) => (o === id ? null : o));
+      },
+      onDrop: (e) => {
+        const hit = accepts(e);
+        setDropOver(null);
+        if (!hit) return;
+        e.preventDefault();
+        onChipDrag(null);
+        latest.current.applyChip(hit.p, hit.chip);
+      },
+    };
+    dropCache.current.set(id, h);
+    return h;
+  };
+  const dropState = (p: ProjectListItemDTO): DropState =>
+    !chipDrag || !canDropOnProject(p, chipDrag.what) ? "none" : dropOver === p.id ? "over" : "target";
 
   const openProject = useCallback((projectId: number) => {
     void latest.current.navigate({ to: "/projects/$projectId", params: { projectId: String(projectId) } });
@@ -589,7 +749,7 @@ function TimelineCanvas({
                   width={active.width}
                   height={HEADER_H - HEADER_ROW - 8}
                   rx={4}
-                  fill={active.project.colorTag}
+                  fill={projectColor(active.project)}
                 />
                 <text
                   x={active.x + active.width / 2}
@@ -621,6 +781,8 @@ function TimelineCanvas({
                   members={members.get(p.id)}
                   membersState={users.isError ? "error" : users.data ? loadState(state) : "loading"}
                   active={active?.project.id === p.id}
+                  drop={dropFor(p.id)}
+                  dropState={dropState(p)}
                   transition={rowTransition}
                   onToggle={toggleExpanded}
                   onOpen={openProject}
@@ -679,7 +841,7 @@ function TimelineCanvas({
                   x2={x}
                   y1={0}
                   y2={bodyHeight}
-                  stroke={active.project.colorTag}
+                  stroke={projectColor(active.project)}
                   strokeOpacity={0.7}
                   strokeDasharray="3 3"
                   pointerEvents="none"
@@ -689,7 +851,7 @@ function TimelineCanvas({
             {dependencies.map((d) => {
               const pred = byId.get(d.sourceProjectId);
               const succ = byId.get(d.targetProjectId);
-              if (!pred || !succ) return null;
+              if (!pred || !succ || !layout.byId.has(pred.id) || !layout.byId.has(succ.id)) return null;
               const a = scale.bar(display(pred).start, display(pred).end);
               const b = scale.bar(display(succ).start, display(succ).end);
               return (
@@ -734,11 +896,13 @@ function TimelineCanvas({
                     blockHeight={blockHeight(row)}
                     status={statuses.get(p.id)!}
                     handlers={handlersFor(p.id)}
+                    drop={dropFor(p.id)}
+                    dropState={dropState(p)}
                   />
                   {expanded.has(p.id) && (
                     <PhaseSubBars
                       projectName={p.name}
-                      color={p.colorTag}
+                      color={projectColor(p)}
                       phases={state?.data && phasesWithDates(state.data.phases)}
                       state={loadState(state)}
                       row={row}

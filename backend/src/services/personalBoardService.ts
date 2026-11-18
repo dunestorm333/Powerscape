@@ -11,7 +11,7 @@ import { isBacklogProject, isPersonalProject, requireProjectRole } from "./acces
 import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite, requireUnblocked } from "./phaseSchedule.js";
 import { PERSONAL_PHASE_START, getPhaseRow, getTaskRow, taskDTO, type TaskRow } from "./phaseService.js";
-import { getProjectRow, toProjectDTO } from "./projectService.js";
+import { getProjectRow, loadProjectDTO } from "./projectService.js";
 import { auditTaskSubscribersRemoved } from "./subscriberService.js";
 import { applySiblingOrder, leaveLinked, ownerOk, planOrder, saveTask } from "./taskCore.js";
 
@@ -27,8 +27,8 @@ export async function ensurePersonalProject(db: DB, user: UserRow): Promise<numb
     transaction(db, async (tx) => {
       // Two first uses at once: the unique index lets one insert win and the other read it.
       const [created] = await tx<{ id: number }[]>`
-        INSERT INTO projects (owner_id, name, color_tag, status, start_date, predicted_end_date, personal_owner_id)
-        VALUES (${user.id}, 'My board', '#6366f1', 'active', ${PERSONAL_START}, ${PERSONAL_END}, ${user.id})
+        INSERT INTO projects (owner_id, name, status, start_date, predicted_end_date, personal_owner_id)
+        VALUES (${user.id}, 'My board', 'active', ${PERSONAL_START}, ${PERSONAL_END}, ${user.id})
         ON CONFLICT (personal_owner_id) WHERE personal_owner_id IS NOT NULL DO NOTHING
         RETURNING id`;
       if (!created) {
@@ -47,7 +47,7 @@ export async function ensurePersonalProject(db: DB, user: UserRow): Promise<numb
 export async function getPersonalProject(db: DB, user: UserRow): Promise<ProjectDetailDTO> {
   const id = await ensurePersonalProject(db, user);
   return {
-    project: toProjectDTO(await getProjectRow(db, id), await requireProjectRole(db, user, id, "viewer")),
+    project: await loadProjectDTO(db, await getProjectRow(db, id), await requireProjectRole(db, user, id, "viewer")),
     dependencies: [],
     members: [],
   };

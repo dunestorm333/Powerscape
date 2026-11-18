@@ -15,6 +15,21 @@ export interface TagPickerProps {
   label?: string;
 }
 
+/** Where a picker reads its tags from and creates new ones (task tags or project tags). */
+export interface TagPickerBaseProps extends TagPickerProps {
+  tags: readonly TagDTO[];
+  create: {
+    mutate: (input: { name: string; color: string }, options: { onSuccess: (tag: TagDTO) => void; onError: (err: unknown) => void }) => void;
+    isPending: boolean;
+  };
+  /** Project tags only: the primary tag, marked on its chip. */
+  primaryId?: number | null;
+  /** Project tags only: shows a "make primary" star on each chip. */
+  onMakePrimary?: (tagId: number) => void;
+  /** Shows the chips without the remove, edit or make-primary controls. */
+  readOnly?: boolean;
+}
+
 /** Colour choice for a new tag: a radio group of swatches. */
 export function SwatchPicker({ value, onChange, label }: { value: string; onChange: (color: string) => void; label: string }) {
   return (
@@ -39,9 +54,14 @@ export function SwatchPicker({ value, onChange, label }: { value: string; onChan
  * Pick (and create) tags: the selected tags as removable chips, and a popover combobox with a
  * type-to-filter list of checkable tags. Arrow keys move, Enter/Space toggles, Esc closes.
  */
-export function TagPicker({ value, onChange, label = "Tags" }: TagPickerProps): React.ReactElement {
+export function TagPicker(props: TagPickerProps): React.ReactElement {
   const { data: tags = [] } = useTags();
   const create = useCreateTag();
+  return <TagPickerBase {...props} tags={tags} create={create} />;
+}
+
+/** The picker behind both the task and the project tag pickers; the caller supplies the tag source. */
+export function TagPickerBase({ value, onChange, label = "Tags", tags, create, primaryId, onMakePrimary, readOnly }: TagPickerBaseProps): React.ReactElement {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -125,9 +145,16 @@ export function TagPicker({ value, onChange, label = "Tags" }: TagPickerProps): 
     <div ref={rootRef} className="relative" {...ESC_LOCAL}>
       <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={label}>
         {selected.map((tag) => (
-          <TagChip key={tag.id} tag={tag} onRemove={() => onChange(value.filter((id) => id !== tag.id))} />
+          <TagChip
+            key={tag.id}
+            tag={tag}
+            primary={primaryId === undefined ? undefined : tag.id === primaryId}
+            onMakePrimary={!readOnly && onMakePrimary && selected.length > 1 ? () => onMakePrimary(tag.id) : undefined}
+            onRemove={readOnly ? undefined : () => onChange(value.filter((id) => id !== tag.id))}
+          />
         ))}
-        <button
+        {readOnly && selected.length === 0 && <span className="text-xs text-zinc-500">None</span>}
+        {!readOnly && <button
           ref={triggerRef}
           type="button"
           aria-haspopup="listbox"
@@ -137,10 +164,10 @@ export function TagPicker({ value, onChange, label = "Tags" }: TagPickerProps): 
         >
           <Plus size={12} aria-hidden /> {selected.length === 0 ? `Add ${label.toLowerCase()}` : "Edit"}
           <span className="sr-only"> ({label})</span>
-        </button>
+        </button>}
       </div>
 
-      {open && (
+      {open && !readOnly && (
         <div
           onKeyDown={onKeyDown}
           className="absolute left-0 z-30 mt-1 w-64 max-w-[calc(100vw-2rem)] space-y-2 rounded-lg border border-zinc-700 bg-zinc-900 p-2 shadow-xl"

@@ -21,7 +21,7 @@ const base: MeDTO = {
   id: 1,
   email: "admin@example.com",
   displayName: "Ada Admin",
-  systemRole: "admin",
+  systemRole: "global_admin",
   isActive: true,
   avatarUrl: null,
   themePreference: "dark",

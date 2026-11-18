@@ -49,6 +49,11 @@ import type {
   SearchResultsDTO,
   SearchKind,
   SearchScope,
+  ProjectTagAddInput,
+  ProjectTagCreateInput,
+  ProjectTagDTO,
+  ProjectTagSetInput,
+  ProjectTagUpdateInput,
   TagCreateInput,
   TagDTO,
   TagUpdateInput,
@@ -145,6 +150,12 @@ export async function uploadTaskImage(taskId: number, file: File): Promise<Image
     throw new ApiError(res.status, err?.error ?? res.statusText);
   }
   return data as ImageUploadDTO;
+}
+
+/** A project's tag set after a change. */
+export interface ProjectTagsResult {
+  tagIds: number[];
+  primaryTagId: number | null;
 }
 
 export const endpoints = {
@@ -271,6 +282,14 @@ export const endpoints = {
   createTag: (body: TagCreateInput) => api<TagDTO>("/api/tags", { method: "POST", body }),
   updateTag: (id: number, body: TagUpdateInput) => api<TagDTO>(`/api/tags/${id}`, { method: "PATCH", body }),
   deleteTag: (id: number) => api<void>(`/api/tags/${id}`, { method: "DELETE" }),
+  projectTags: () => api<ProjectTagDTO[]>("/api/project-tags"),
+  createProjectTag: (body: ProjectTagCreateInput) => api<ProjectTagDTO>("/api/project-tags", { method: "POST", body }),
+  updateProjectTag: (id: number, body: ProjectTagUpdateInput) => api<ProjectTagDTO>(`/api/project-tags/${id}`, { method: "PATCH", body }),
+  deleteProjectTag: (id: number) => api<void>(`/api/project-tags/${id}`, { method: "DELETE" }),
+  setProjectTags: (projectId: number, body: ProjectTagSetInput) =>
+    api<ProjectTagsResult>(`/api/projects/${projectId}/tags`, { method: "PUT", body }),
+  addProjectTag: (projectId: number, body: ProjectTagAddInput) =>
+    api<ProjectTagsResult>(`/api/projects/${projectId}/tags`, { method: "POST", body }),
   setTaskTags: (taskId: number, tagIds: number[]) => api<TaskDTO & { batchId: string | null }>(`/api/tasks/${taskId}/tags`, { method: "PUT", body: { tagIds } }),
   personalProject: () => api<ProjectDetailDTO>("/api/personal-project"),
   // ---- The shared backlog ----

@@ -25,7 +25,7 @@ export function visibleSinceSql(db: DB, userId: number, projectIds: readonly num
       CASE
         WHEN p.personal_owner_id IS NOT NULL THEN CASE WHEN p.personal_owner_id = ${userId} THEN '-infinity'::timestamptz END
         WHEN p.is_backlog THEN u.created_at
-        ELSE LEAST(m.created_at, s.created_at, CASE WHEN u.system_role = 'admin' THEN u.created_at END)
+        ELSE LEAST(m.created_at, s.created_at, CASE WHEN u.system_role IN ('global_admin', 'workspace_admin') THEN u.created_at END)
       END AS since
     FROM projects p
     CROSS JOIN (SELECT created_at, system_role FROM users WHERE id = ${userId}) u

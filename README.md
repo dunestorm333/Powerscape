@@ -97,7 +97,8 @@ The design and the decisions behind it are in [docs/PROJECT_PLAN.md](docs/PROJEC
 
 - Invite-only local accounts (email and password) with server-side sessions
 - Invitations and password resets by email, or as links to copy when no mail server is set up
-- Admin settings for invitations, roles and deactivating users
+- Three system roles: Global Admin (Settings, invitations, roles, deactivating users, and every
+  project), Workspace Admin (reads and modifies every project, but no Settings) and Member
 - A Profile page for the accent colour, the light, dark or device theme, changing your password
   and the master email switch
 - Full editing on desktop and tablet; read-only views on mobile
@@ -166,7 +167,7 @@ undo. On top of the app's own permissions, MCP adds these rules:
   conflicts, and the tasks whose reminders shift (other users' grouped by owner) without changing
   anything; the `apply_*` tool is refused while the preview's conflicts remain, as in the app.
 - **Project and phase dates only for owners and admins.** Through MCP only a project's owner, a
-  project admin or a system admin can change a project's or phase's start or end date, directly or
+  project admin, a Global Admin or a Workspace Admin can change a project's or phase's start or end date, directly or
   through auto-shift: moves, creating a phase, a dependency that shifts dates, the actual end date.
   Editors can still call the previews (which say who can apply), and keep date edits in the app.
   Task reminders are not covered: anyone can set or clear the reminder on their own tasks.

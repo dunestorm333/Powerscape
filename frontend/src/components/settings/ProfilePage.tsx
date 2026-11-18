@@ -18,7 +18,7 @@ import { ESC_LOCAL } from "../shared/Menu";
 import { SwatchPicker } from "../tags/TagPicker";
 import { ApiKeysSection } from "./ApiKeysSection";
 import { NotificationPreferences } from "./NotificationPreferences";
-import { TagsSection } from "./TagsSection";
+import { ProjectTagsSection, TagsSection } from "./TagsSection";
 import { Button, ErrorText, Field } from "../shared/ui";
 
 /**
@@ -104,6 +104,7 @@ export function ProfilePage() {
       <NotificationPreferences mode="user" />
       {me.hasPassword && <ChangePasswordSection />}
       <TagsSection />
+      <ProjectTagsSection />
       <ApiKeysSection />
     </div>
   );

@@ -282,13 +282,12 @@ describe("task activity", () => {
 
 describe("project activity", () => {
   it("logs project details, members, subscribers and dependencies", async () => {
-    await ok(req("PATCH", `/api/projects/${pid}`, { name: "Beta", description: "x", colorTag: "#ef4444", isPinned: true }));
+    await ok(req("PATCH", `/api/projects/${pid}`, { name: "Beta", description: "x", isPinned: true }));
     const entry = (await projectLog(pid)).entries[0]!;
     expect(entry.subject).toEqual({ type: "project", id: pid, name: "Beta" });
     expect(entry.changes).toEqual([
       { type: "project_renamed", from: "Alpha", to: "Beta" },
       { type: "project_described" },
-      { type: "project_color", from: expect.any(String), to: "#ef4444" },
       { type: "project_pinned", pinned: true },
     ]);
     await ok(req("PATCH", `/api/projects/${pid}`, { status: "active" }));

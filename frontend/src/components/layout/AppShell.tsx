@@ -26,6 +26,7 @@ import { Toaster } from "../shared/ui";
 import { UnreadDot } from "../projects/UnreadDot";
 import { useUiStore } from "../../stores/uiStore";
 import { KeyboardShortcuts } from "./KeyboardShortcuts";
+import { projectColor } from "../../lib/projectColor";
 
 const navLink =
   "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100";
@@ -59,7 +60,7 @@ function useFocusColor(): string | null {
   // The same source as the focus view: the list entry, kept in step when the colour is edited
   // while the view is open (useProjects).
   const project = list?.projects.find((p) => p.id === id);
-  return project?.colorTag ?? null;
+  return project ? projectColor(project) : null;
 }
 
 /** Background is the project colour, text is whatever contrasts, the border a darker mix of it. */
@@ -397,7 +398,7 @@ export function AppVersion({ collapsed }: { collapsed: boolean }) {
 function Sidebar() {
   const collapsed = useUiStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
-  const isAdmin = useMe().systemRole === "admin";
+  const isAdmin = useMe().systemRole === "global_admin";
   const allItems = [
     { to: "/", label: "Roadmap", icon: GanttChart, exact: true },
     { to: "/board", label: "My board", icon: KanbanSquare },

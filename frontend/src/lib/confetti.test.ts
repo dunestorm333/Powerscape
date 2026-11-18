@@ -86,3 +86,15 @@ describe("advanceParticle", () => {
     expect(advanceParticle(p, 0.05, 1200, 800)).toBe(false);
   });
 });
+
+describe("confetti colour", () => {
+  it("draws every piece in the given colour", () => {
+    const pieces = makeParticles(800, 600, 40, Math.random, "#123456");
+    expect(pieces.every((p) => p.color === "#123456")).toBe(true);
+  });
+
+  it("falls back to the shared palette without one", () => {
+    const pieces = makeParticles(800, 600, 200);
+    expect(new Set(pieces.map((p) => p.color)).size).toBeGreaterThan(1);
+  });
+});

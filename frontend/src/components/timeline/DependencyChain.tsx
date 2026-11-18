@@ -92,7 +92,7 @@ export const DependencyChain = memo(function DependencyChain({
   const lag = d.lagDays ? ` ${d.lagDays > 0 ? "+" : ""}${d.lagDays}d` : "";
 
   return (
-    <g onPointerEnter={() => onHover?.(true)} onPointerLeave={() => onHover?.(false)}>
+    <g data-dependency={d.id} onPointerEnter={() => onHover?.(true)} onPointerLeave={() => onHover?.(false)}>
       {/* A wide invisible stroke along the chain, so hovering near it reveals the glyph. */}
       <path d={`M${curve.p0.x},${curve.p0.y} C${curve.c1.x},${curve.c1.y} ${curve.c2.x},${curve.c2.y} ${curve.p3.x},${curve.p3.y}`} fill="none" stroke="transparent" strokeWidth={14} />
       <title>{`${d.type}${lag}`}</title>

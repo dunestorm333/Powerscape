@@ -1,0 +1,311 @@
+// @vitest-environment jsdom
+/*
+ * The roadmap's filter bar and chip drops, through the real TimelineView. jsdom has no layout, so
+ * ResizeObserver and matchMedia are stand-ins; the API is the real `endpoints` object with each
+ * call spied, so the view's own React Query hooks run unchanged.
+ */
+import {
+  NOTIFICATION_SETTING_DEFAULTS,
+  type DependencyDTO,
+  type MemberDTO,
+  type MeDTO,
+  type ProjectListItemDTO,
+  type UserDTO,
+} from "@powerscape/shared";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { endpoints } from "../../api/endpoints";
+import { NO_ROADMAP_FILTERS } from "../../lib/roadmapFilters";
+import { useRoadmapFilters } from "../../stores/roadmapFilterStore";
+import { useUiStore } from "../../stores/uiStore";
+import { TimelineView } from "./TimelineView";
+
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  useParams: () => ({}),
+  useSearch: () => ({}),
+  useNavigate: () => () => Promise.resolve(),
+}));
+
+const me: MeDTO = {
+  id: 1,
+  email: "me@example.com",
+  displayName: "Me",
+  systemRole: "global_admin",
+  isActive: true,
+  avatarUrl: null,
+  themePreference: "dark",
+  accentColor: "#6366f1",
+  hasPassword: true,
+  notificationSettings: { ...NOTIFICATION_SETTING_DEFAULTS, overdueAfterHours: 0 },
+  notificationOverrides: {},
+  notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
+  pendingEmailChange: null,
+  mailConfigured: false,
+};
+const user = (id: number, displayName: string): UserDTO => ({ ...me, id, displayName, email: `${displayName}@example.com` });
+const USERS = [me, user(2, "Bea"), user(3, "Cy")];
+const TAGS = [
+  { id: 1, name: "Web", color: "#ef4444" },
+  { id: 2, name: "Mobile", color: "#22c55e" },
+];
+
+function project(id: number, name: string, over: Partial<ProjectListItemDTO> = {}): ProjectListItemDTO {
+  return {
+    id,
+    ownerId: 1,
+    name,
+    description: "",
+    color: null,
+    tagIds: [],
+    primaryTagId: null,
+    status: "active",
+    startDate: "2030-01-07",
+    predictedEndDate: "2030-03-29",
+    actualEndDate: null,
+    isPinned: false,
+    createdAt: "2030-01-01T00:00:00Z",
+    updatedAt: "2030-01-01T00:00:00Z",
+    myRole: "admin",
+    progress: { done: 0, total: 0, percent: null },
+    ...over,
+  };
+}
+
+let projects: ProjectListItemDTO[];
+let dependencies: DependencyDTO[];
+let members: Record<number, MemberDTO[]>;
+let addTag: MockInstance<typeof endpoints.addProjectTag>;
+let addMember: MockInstance<typeof endpoints.addMember>;
+let move: MockInstance<typeof endpoints.move>;
+let previewMove: MockInstance<typeof endpoints.previewMove>;
+
+function mockApi() {
+  const all = endpoints as unknown as Record<string, (...args: unknown[]) => unknown>;
+  for (const key of Object.keys(all)) {
+    if (typeof all[key] === "function") vi.spyOn(all, key).mockImplementation(() => new Promise(() => {}));
+  }
+  vi.spyOn(endpoints, "me").mockResolvedValue(me);
+  vi.spyOn(endpoints, "users").mockResolvedValue(USERS);
+  vi.spyOn(endpoints, "projectTags").mockResolvedValue(TAGS);
+  vi.spyOn(endpoints, "projects").mockImplementation(async () => ({ projects, dependencies }));
+  vi.spyOn(endpoints, "members").mockImplementation(async (id) => members[id] ?? []);
+  addTag = vi.spyOn(endpoints, "addProjectTag").mockResolvedValue({ tagIds: [1], primaryTagId: 1 });
+  addMember = vi.spyOn(endpoints, "addMember").mockResolvedValue([]);
+  move = vi.spyOn(endpoints, "move");
+  previewMove = vi.spyOn(endpoints, "previewMove");
+}
+
+function renderRoadmap() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } });
+  qc.setQueryData(["me"], me);
+  return render(
+    <QueryClientProvider client={qc}>
+      <TimelineView />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  window.matchMedia = ((query: string) =>
+    ({ matches: false, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false }) as MediaQueryList) as typeof window.matchMedia;
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  Element.prototype.scrollTo = () => {};
+  mockApi();
+  projects = [project(1, "Alpha", { tagIds: [1] }), project(2, "Beta", { tagIds: [2] }), project(3, "Gamma", { ownerId: 2 })];
+  dependencies = [{ id: 1, sourceProjectId: 1, targetProjectId: 2, type: "FS", lagDays: 0 }];
+  members = {
+    1: [{ userId: 1, role: "admin", isOwner: true, displayName: "Me", email: "" }],
+    2: [
+      { userId: 1, role: "admin", isOwner: true, displayName: "Me", email: "" },
+      { userId: 3, role: "editor", isOwner: false, displayName: "Cy", email: "" },
+    ],
+    3: [{ userId: 2, role: "admin", isOwner: true, displayName: "Bea", email: "" }],
+  };
+  useRoadmapFilters.setState({ filters: NO_ROADMAP_FILTERS });
+  useUiStore.setState({ toasts: [], moveLocked: false, expandedProjects: new Set() });
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const label = (id: number) => document.querySelector<HTMLElement>(`[data-project-label="${id}"]`);
+const bar = (id: number) => document.querySelector<SVGGElement>(`[data-project-target="${id}"]`);
+const chip = (key: string) => document.querySelector<HTMLElement>(`[data-chip="${key}"]`)!;
+const toasts = () => useUiStore.getState().toasts.map((t) => t.message);
+
+/** A drag-and-drop data store, like the browser's DataTransfer. */
+function dataTransfer() {
+  const data: Record<string, string> = {};
+  return { data, setData: (k: string, v: string) => (data[k] = v), getData: (k: string) => data[k] ?? "", effectAllowed: "", dropEffect: "" };
+}
+
+async function ready() {
+  renderRoadmap();
+  await waitFor(() => expect(label(1)).toBeTruthy());
+  await waitFor(() => expect(chip("tag-1")).toBeTruthy());
+}
+
+describe("roadmap filter bar", () => {
+  it("sits in the header band beside the zoom pill, with Project tags and Members and no Completion toggle", async () => {
+    await ready();
+    const bandEl = screen.getByRole("search", { name: "Filter projects" }).closest("div.border-b");
+    expect(bandEl?.className).toContain("border-zinc-800");
+    expect(within(bandEl as HTMLElement).getByRole("radiogroup")).toBeTruthy(); // the zoom pill
+    expect(screen.getByRole("group", { name: "Project tags" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Members" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Completion" })).toBeNull();
+    expect(chip("tag-1").textContent).toContain("Web");
+    expect(chip("member-2").textContent).toContain("Bea");
+  });
+
+  it("hides projects that don't match a tag, and their dependency arrows", async () => {
+    await ready();
+    expect(document.querySelector('[data-dependency="1"]')).toBeTruthy();
+    fireEvent.click(chip("tag-1"));
+    expect(label(1)).toBeTruthy();
+    expect(label(2)).toBeNull();
+    expect(label(3)).toBeNull();
+    expect(bar(2)).toBeNull();
+    // Alpha's link to Beta, which is hidden, is not drawn.
+    expect(document.querySelector('[data-dependency="1"]')).toBeNull();
+    fireEvent.click(chip("tag-1"));
+    expect(label(2)).toBeTruthy();
+    expect(document.querySelector('[data-dependency="1"]')).toBeTruthy();
+  });
+
+  it("filters by member, owner or project member, and needs both sections when both are set", async () => {
+    await ready();
+    fireEvent.click(chip("member-3"));
+    await waitFor(() => expect(label(2)).toBeTruthy()); // Cy is a member of Beta, once the member lists load
+    expect(label(1)).toBeNull();
+    expect(label(3)).toBeNull();
+    fireEvent.click(chip("member-3"));
+    fireEvent.click(chip("member-2"));
+    expect(label(3)).toBeTruthy(); // Bea owns Gamma
+    expect(label(1)).toBeNull();
+    fireEvent.click(chip("tag-1")); // Web and Bea: nothing has both
+    expect(screen.getByText("No projects match the filters.")).toBeTruthy();
+  });
+
+  it("shows an empty state with a button that clears the filters", async () => {
+    await ready();
+    fireEvent.click(chip("tag-1"));
+    fireEvent.click(chip("member-3"));
+    await screen.findByText("No projects match the filters.");
+    fireEvent.click(within(screen.getByText("No projects match the filters.").parentElement!).getByRole("button", { name: "Clear filters" }));
+    expect(useRoadmapFilters.getState().filters).toEqual(NO_ROADMAP_FILTERS);
+    expect(label(1)).toBeTruthy();
+    expect(label(3)).toBeTruthy();
+  });
+
+  it("keeps the selections in the session store", async () => {
+    await ready();
+    fireEvent.click(chip("tag-2"));
+    expect(useRoadmapFilters.getState().filters.tagIds).toEqual([2]);
+  });
+
+  it("Expand all only touches the shown projects", async () => {
+    await ready();
+    fireEvent.click(chip("tag-1"));
+    fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+    expect([...useUiStore.getState().expandedProjects]).toEqual([1]);
+  });
+});
+
+describe("dropping a chip on a project", () => {
+  function drag(key: string) {
+    const dt = dataTransfer();
+    fireEvent.dragStart(chip(key), { dataTransfer: dt });
+    return dt;
+  }
+
+  it("makes chips draggable and adds a dropped project tag once", async () => {
+    await ready();
+    expect(chip("tag-2").getAttribute("draggable")).toBe("true");
+    const dt = drag("tag-2");
+    // Both the label and the bar highlight as targets while the chip is held.
+    await waitFor(() => expect(label(1)!.getAttribute("data-drop")).toBe("target"));
+    fireEvent.dragOver(label(1)!, { dataTransfer: dt });
+    expect(label(1)!.getAttribute("data-drop")).toBe("over");
+    fireEvent.drop(label(1)!, { dataTransfer: dt });
+    await waitFor(() => expect(addTag).toHaveBeenCalledTimes(1));
+    expect(addTag).toHaveBeenCalledWith(1, { tagId: 2 });
+    await waitFor(() => expect(toasts()).toContain("Tagged Alpha with Mobile"));
+  });
+
+  it("takes a tag dropped on the bar, and ignores one the project already has", async () => {
+    await ready();
+    let dt = drag("tag-2");
+    fireEvent.dragOver(bar(1)!, { dataTransfer: dt });
+    fireEvent.drop(bar(1)!, { dataTransfer: dt });
+    await waitFor(() => expect(addTag).toHaveBeenCalledTimes(1));
+    dt = drag("tag-1");
+    fireEvent.drop(label(1)!, { dataTransfer: dt }); // Alpha already has Web
+    expect(addTag).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not highlight or accept a tag drop on a project the user can only view", async () => {
+    projects = [project(1, "Alpha", { myRole: "viewer" }), project(2, "Beta")];
+    await ready();
+    const dt = drag("tag-1");
+    await waitFor(() => expect(label(2)!.getAttribute("data-drop")).toBe("target"));
+    expect(label(1)!.getAttribute("data-drop")).toBeNull();
+    const over = fireEvent.dragOver(label(1)!, { dataTransfer: dt });
+    expect(over).toBe(true); // not default-prevented: no drop allowed
+    fireEvent.drop(label(1)!, { dataTransfer: dt });
+    expect(addTag).not.toHaveBeenCalled();
+  });
+
+  it("adds a dropped member as an editor and keeps an existing one", async () => {
+    await ready();
+    const dt = drag("member-3");
+    fireEvent.dragOver(label(1)!, { dataTransfer: dt });
+    fireEvent.drop(label(1)!, { dataTransfer: dt });
+    await waitFor(() => expect(addMember).toHaveBeenCalledTimes(1));
+    expect(addMember).toHaveBeenCalledWith(1, { userId: 3, role: "editor", keepExisting: true });
+    // The owner is left alone without a request.
+    const own = drag("member-1");
+    fireEvent.drop(label(1)!, { dataTransfer: own });
+    expect(addMember).toHaveBeenCalledTimes(1);
+    expect(toasts()).toContain("Me is already on Alpha");
+  });
+
+  it("refuses a member drop without the admin role", async () => {
+    projects = [project(1, "Alpha", { myRole: "editor" }), project(2, "Beta")];
+    await ready();
+    const dt = drag("member-3");
+    await waitFor(() => expect(label(2)!.getAttribute("data-drop")).toBe("target"));
+    expect(label(1)!.getAttribute("data-drop")).toBeNull();
+    fireEvent.drop(label(1)!, { dataTransfer: dt });
+    fireEvent.drop(bar(1)!, { dataTransfer: dt });
+    expect(addMember).not.toHaveBeenCalled();
+  });
+
+  it("is not draggable when no project can take the chip", async () => {
+    projects = [project(1, "Alpha", { myRole: "viewer" })];
+    await ready();
+    expect(chip("tag-1").getAttribute("draggable")).toBeNull();
+    expect(chip("member-2").getAttribute("draggable")).toBeNull();
+  });
+
+  it("never starts a project move, and the move lock changes nothing", async () => {
+    useUiStore.setState({ moveLocked: true });
+    await ready();
+    const dt = drag("tag-2");
+    await act(async () => {
+      fireEvent.dragOver(bar(1)!, { dataTransfer: dt });
+      fireEvent.drop(bar(1)!, { dataTransfer: dt });
+    });
+    await waitFor(() => expect(addTag).toHaveBeenCalledTimes(1));
+    expect(move).not.toHaveBeenCalled();
+    expect(previewMove).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});

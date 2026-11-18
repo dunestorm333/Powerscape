@@ -50,7 +50,7 @@ const goAriaLabel = (destinations: Destination[]) => `Go mode: press ${destinati
  */
 export function KeyboardShortcuts() {
   const navigate = useNavigate();
-  const isAdmin = useMe().systemRole === "admin";
+  const isAdmin = useMe().systemRole === "global_admin";
   const destinations = destinationsFor(isAdmin);
   const isAdminRef = useRef(isAdmin);
   isAdminRef.current = isAdmin;

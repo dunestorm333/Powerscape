@@ -1,6 +1,5 @@
 import { addDays, todayISO, toWorkingRange } from "@powerscape/shared";
 import { useState, type FormEvent } from "react";
-import { PROJECT_COLORS } from "../../lib/animations";
 import { useMe } from "../../queries/useAuth";
 import { useCreateProject } from "../../queries/useProjects";
 import { useUsers } from "../../queries/useTeam";
@@ -8,25 +7,6 @@ import { useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText, Field, Modal } from "../shared/ui";
 import { ProjectDatesField } from "./ScheduleCalendar";
 import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
-
-export function ColorPicker({ value, onChange }: { value: string; onChange: (color: string) => void }) {
-  return (
-    <div role="radiogroup" aria-label="Colour" className="flex flex-wrap gap-2">
-      {PROJECT_COLORS.map((c) => (
-        <button
-          key={c}
-          type="button"
-          role="radio"
-          aria-checked={value === c}
-          aria-label={c}
-          onClick={() => onChange(c)}
-          className={`size-6 rounded-full transition-transform hover:scale-110 ${value === c ? "ring-2 ring-zinc-50 ring-offset-2 ring-offset-zinc-900" : ""}`}
-          style={{ background: c }}
-        />
-      ))}
-    </div>
-  );
-}
 
 export function CreateProjectDialog() {
   const open = useUiStore((s) => s.createProjectOpen);
@@ -52,7 +32,6 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
     description: "",
     startDate: defaults.start,
     predictedEndDate: defaults.end,
-    colorTag: PROJECT_COLORS[Math.floor(Math.random() * PROJECT_COLORS.length)]!,
     ownerId: me.id,
     isPinned: false,
   });
@@ -88,10 +67,6 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
               ))}
             </select>
           </Field>
-          <div>
-            <span className="label">Colour</span>
-            <ColorPicker value={form.colorTag} onChange={(c) => set("colorTag", c)} />
-          </div>
           <label className="flex items-center gap-2 text-zinc-300">
             <input type="checkbox" checked={form.isPinned} onChange={(e) => set("isPinned", e.target.checked)} />
             Pinned — auto-shift never moves this project

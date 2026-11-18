@@ -5,7 +5,8 @@ import type { TaskStatus } from "./phases.js";
 export interface ArchivedProjectDTO {
   id: number;
   name: string;
-  colorTag: string;
+  /** The project's primary tag colour, or null when untagged. */
+  color: string | null;
   /** When the project was last changed, which is when it was archived. */
   archivedAt: string;
   taskCount: number;

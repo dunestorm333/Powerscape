@@ -112,6 +112,8 @@ describe("the 1.0 schema", () => {
       "012_workspace_settings.sql",
       "013_email_change_notification_template.sql",
       "014_workspace_email_notifications.sql",
+      "015_workspace_admin_role.sql",
+      "016_project_tags.sql",
     ]);
   });
 
@@ -130,6 +132,45 @@ describe("the 1.0 schema", () => {
     expect(await columns("users")).not.toContain("email_notifications");
     expect((await req("GET", `/api/projects/${pid}/phases`)).statusCode).toBe(200);
     expect((await req("GET", "/api/workspace/settings")).json()).toMatchObject({ emailNotifications: true });
+  });
+
+  it("upgrades a database whose admins held the role 'admin', keeping them and their invitations", async () => {
+    await ctx.db`ALTER TABLE users DROP CONSTRAINT users_system_role_check`;
+    await ctx.db`ALTER TABLE invitations DROP CONSTRAINT invitations_system_role_check`;
+    await ctx.db`UPDATE users SET system_role = 'admin'`;
+    await ctx.db`UPDATE invitations SET system_role = 'admin' WHERE system_role = 'global_admin'`;
+    await ctx.db`ALTER TABLE users ADD CONSTRAINT users_system_role_check CHECK (system_role IN ('admin', 'member'))`;
+    await ctx.db`ALTER TABLE invitations ADD CONSTRAINT invitations_system_role_check CHECK (system_role IN ('admin', 'member'))`;
+    await ctx.db`INSERT INTO invitations (email, token_hash, system_role, expires_at)
+      VALUES ('pending@example.com', 'hash-admin', 'admin', now() + interval '1 day'),
+             ('plain@example.com', 'hash-member', 'member', now() + interval '1 day')`;
+    await ctx.db`DELETE FROM schema_migrations WHERE name >= '015'`;
+
+    await migrate(ctx.db);
+
+    expect(await column(ctx.db`SELECT DISTINCT system_role FROM users`)).toEqual(["global_admin"]);
+    expect(await column(ctx.db`SELECT system_role FROM invitations WHERE email IN ('pending@example.com', 'plain@example.com') ORDER BY email`)).toEqual(["global_admin", "member"]);
+    expect((await rejection(ctx.db`UPDATE users SET system_role = 'admin'`)).code).toBe("23514");
+    expect((await rejection(ctx.db`UPDATE invitations SET system_role = 'admin'`)).code).toBe("23514");
+    await ctx.db`UPDATE invitations SET system_role = 'workspace_admin' WHERE email = 'plain@example.com'`;
+    expect((await req("GET", `/api/projects/${pid}/phases`)).statusCode).toBe(200);
+  });
+
+  it("upgrades a database whose projects had a colour, which goes while projects load untagged", async () => {
+    await ctx.db`ALTER TABLE projects DROP COLUMN primary_tag_id`;
+    await ctx.db`DROP TABLE project_tag_links`;
+    await ctx.db`DROP TABLE project_tags`;
+    await ctx.db`ALTER TABLE projects ADD COLUMN color_tag text NOT NULL DEFAULT '#ef4444'`;
+    await ctx.db`DELETE FROM schema_migrations WHERE name >= '016'`;
+
+    await migrate(ctx.db);
+
+    const columns = await column(ctx.db`SELECT column_name FROM information_schema.columns WHERE table_name = 'projects'`);
+    expect(columns).not.toContain("color_tag");
+    expect(columns).toContain("primary_tag_id");
+    const list = (await req("GET", "/api/projects")).json() as { projects: { id: number; color: string | null; tagIds: number[]; primaryTagId: number | null }[] };
+    expect(list.projects.find((p) => p.id === pid)).toMatchObject({ color: null, tagIds: [], primaryTagId: null });
+    expect((await req("POST", "/api/project-tags", { name: "Web", color: "#112233" })).statusCode).toBe(201);
   });
 
   it("uses native types", async () => {

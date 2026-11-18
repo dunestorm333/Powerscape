@@ -1389,57 +1389,57 @@ components, whose chips filter the roadmap and can be dragged onto a project to 
 member. A new Workspace Admin role can read and modify every project, and the existing admin role
 becomes Global Admin.
 
-- [ ] Project tags: a tag list of their own (`project_tags`: name unique regardless of case,
+- [x] Project tags: a tag list of their own (`project_tags`: name unique regardless of case,
       colour, creator), separate from task tags, so a project tag never appears on a task, in the
       Kanban filters or in a task's Tags picker, and a task tag never appears on a project. The
       same name may exist in both lists. A project carries any number of project tags
       (`project_tag_links`: project, tag, when added). Anyone can add a project tag; changing or
       deleting one is for its creator or an admin, as for task tags. Deleting a tag removes it
       from every project
-- [ ] Managing project tags: the Profile page's tag list gains a "Project tags" section next to
+- [x] Managing project tags: the Profile page's tag list gains a "Project tags" section next to
       the existing one (renamed "Task tags"), using the same `TagsSection` rows, `TagChip` and
       swatch picker
-- [ ] Primary tag: a project's first tag becomes its primary tag, stored as
+- [x] Primary tag: a project's first tag becomes its primary tag, stored as
       `projects.primary_tag_id`. The project's tag picker can mark another of its tags as
       primary. Removing or deleting the primary tag promotes the project's earliest-added
       remaining tag; a project with no tags has no primary tag
-- [ ] Colour from the primary tag: a project is drawn in its primary tag's colour wherever its
+- [x] Colour from the primary tag: a project is drawn in its primary tag's colour wherever its
       colour shows today (the roadmap bar and its phase sub-bars, the label's colour dot, the
       dependency chains, the focus view's zoom, header band and tinted surface, and the done
       confetti). Recolouring a tag recolours its projects live for every viewer. A project with
       no primary tag is drawn in a neutral grey with a dotted outline on its bar and label dot,
       and its focus view uses the neutral grey header
-- [ ] The per-project colour goes: the colour picker leaves the create-project dialog and the
+- [x] The per-project colour goes: the colour picker leaves the create-project dialog and the
       project details, and a new migration drops `projects.color_tag`. Existing projects become
       neutral until tagged (chosen on the user's behalf; no colour is carried over into a tag)
-- [ ] Roadmap filter bar: a bar to the right of the zoom pill in the roadmap's header band, made
+- [x] Roadmap filter bar: a bar to the right of the zoom pill in the roadmap's header band, made
       from the `KanbanFilters` chip sections (overflow button, selected backdrop, add buttons from
       `FilterAdders`), with a "Project tags" section and a "Members" section. It has no
       Completion toggle. It stays in the header band (`border-b border-zinc-800`) and stays
       visible while the roadmap scrolls. The Kanban views' filter bars are unchanged
-- [ ] Filtering the roadmap: selected chips hide projects that don't match, with the same
+- [x] Filtering the roadmap: selected chips hide projects that don't match, with the same
       matching as the Kanban filters (any selected tag within Project tags; any selected member,
       owner included, within Members; both sections must match when both are set). Dependency
       arrows to hidden projects are hidden; filtering never changes dates or the auto-shift
       engine. "Expand all" and keyboard navigation act on the shown projects only. Selections
       persist for the session, like the Kanban filters
-- [ ] Dragging a project tag onto a project: dropping a Project tags chip on a project's label or
+- [x] Dragging a project tag onto a project: dropping a Project tags chip on a project's label or
       bar adds the tag (becoming primary if the project had none); dropping a tag it already has
       does nothing. Needs edit rights on the project (`editor` or above); for a viewer the drop
       target never highlights. Dragging a chip never starts a project move, and move lock has no
       effect on it
-- [ ] Dragging a member onto a project: dropping a Members chip on a project's label or bar adds
+- [x] Dragging a member onto a project: dropping a Members chip on a project's label or bar adds
       that user as a project member with the `editor` role; dropping a current member, or the
       owner, does nothing and keeps their role. Needs project `admin`; the owner is unchanged
-- [ ] Keyboard fallback in the focus view: the project's details gain a Project tags picker (add,
+- [x] Keyboard fallback in the focus view: the project's details gain a Project tags picker (add,
       remove, mark primary), and the existing members section stays the way to add, remove or
       change the role of a member, so nothing needs a drag
-- [ ] API, live updates and history: `GET/POST/PATCH/DELETE /api/project-tags`,
+- [x] API, live updates and history: `GET/POST/PATCH/DELETE /api/project-tags`,
       `PUT /api/projects/:id/tags` (`{tagIds, primaryTagId}`); the project list and project DTOs
       carry `tagIds` and `primaryTagId` and drop `colorTag`. Tag and member changes reach other
       viewers through live updates and are written to the project's activity log. The MCP
       project tools return a project's tags and can set them, and no longer take a colour
-- [ ] Workspace Admin role: a third system role, `workspace_admin`, between Global Admin and
+- [x] Workspace Admin role: a third system role, `workspace_admin`, between Global Admin and
       Member (a new migration widens the `system_role` CHECK on `users` and `invitations`). A
       Workspace Admin can read and modify every project as if they were its project `admin`
       (edit, phases, tasks, members, subscribers, project dependencies, archive and delete),
@@ -1448,7 +1448,7 @@ becomes Global Admin.
       search, the MCP tools), a Workspace Admin does too. They can also change or delete any task
       or project tag. They get no Settings page, invitations, team management, mail, backups or
       SSO configuration, and are not subscribed to or notified about projects they aren't part of
-- [ ] Global Admin: the existing `admin` system role is shown as "Global Admin" everywhere it is
+- [x] Global Admin: the existing `admin` system role is shown as "Global Admin" everywhere it is
       named (the team list's and invitation form's role pickers, the invitation sign-up page, the
       user guide), and its stored value becomes `global_admin`. The same migration that adds
       `workspace_admin` rewrites every `users` and `invitations` row from `admin` to
@@ -1459,7 +1459,7 @@ becomes Global Admin.
       system role afterwards. Project roles keep the value and name `admin`: only the system role
       is renamed. Only a Global Admin can give or take the Workspace Admin or Global Admin role,
       and can invite someone as either; no one can change their own role, as today
-- [ ] Tests: project tags and task tags stay separate (name collision, neither appears in the
+- [x] Tests: project tags and task tags stay separate (name collision, neither appears in the
       other's picker or filters), primary tag set on first add, changed, and promoted on removal
       and on tag delete, projects drawn in the primary tag's colour and neutral with a dotted
       outline when untagged, the migration from a database with `color_tag` loads (added to the

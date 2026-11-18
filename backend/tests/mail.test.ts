@@ -34,7 +34,7 @@ describe("emailed invitations", () => {
     expect(mail!.html).toContain(body.inviteUrl);
     // The mail says who invited, the role, and when the link expires.
     expect(mail!.text).toContain("Ada Admin has invited you");
-    expect(mail!.text).toContain("member");
+    expect(mail!.text).toContain("Member");
     expect(mail!.text).toMatch(/expires on \d{1,2} \w+ \d{4}/);
   });
 

@@ -23,7 +23,7 @@ import {
 } from "@powerscape/shared";
 import { nowISO, single, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, forbidden, HttpError, notFound } from "../errors.js";
-import { projectRoleFor } from "./accessService.js";
+import { projectRoleFor, seesEveryProject } from "./accessService.js";
 import type { UserRow } from "./authService.js";
 import { announceChange } from "./changeStream.js";
 import { loadCommentSummaries } from "./commentSummary.js";
@@ -94,7 +94,7 @@ async function taskAccess(db: DB, user: UserRow, taskId: number): Promise<TaskAc
   const role = await projectRoleFor(db, user, task.project_id);
   if (!role) throw notFound("Project not found");
   // The backlog makes everyone an editor, so a system admin is told apart by their own role.
-  return { task, isAdmin: role === "admin" || user.system_role === "admin", archived: task.archived_at !== null };
+  return { task, isAdmin: role === "admin" || seesEveryProject(user), archived: task.archived_at !== null };
 }
 
 /**

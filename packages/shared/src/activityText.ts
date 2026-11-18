@@ -262,8 +262,17 @@ function clause(change: ActivityChange, s: Subject): Seg[] {
       return [t("renamed "), ...s.obj(), t(" from "), em(change.from), t(" to "), em(change.to)];
     case "project_described":
       return [t("edited "), ...s.the("description")];
-    case "project_color":
-      return [t("changed "), ...s.the("colour")];
+    case "project_tags": {
+      const parts: Seg[][] = [];
+      if (change.added.length > 0) parts.push([t("tagged "), ...s.obj(), t(" "), ...tagList(change.added)]);
+      if (change.removed.length > 0) {
+        parts.push([t(change.removed.length === 1 ? "removed tag " : "removed tags "), ...tagList(change.removed), t(" from "), ...s.obj()]);
+      }
+      return parts.length > 0 ? list(parts) : [t("changed "), ...s.poss("tags")];
+    }
+    case "project_primary_tag":
+      if (!change.to) return [t("cleared "), ...s.poss("primary tag")];
+      return [t("made "), em(change.to.name), t(" "), ...s.poss("primary tag")];
     case "project_status":
       return [
         t("changed "),

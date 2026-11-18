@@ -6,6 +6,7 @@ import { personalProjectKey } from "./usePersonalBoard";
 import { phaseKeys } from "./usePhases";
 import { projectKeys } from "./useProjects";
 import { taskSubscriberKeys } from "./useSubscribers";
+import { projectTagKeys } from "./useProjectTags";
 import { tagKeys } from "./useTags";
 import { workspaceSettingsKey } from "./useWorkspaceSettings";
 
@@ -31,6 +32,8 @@ export type ChangeKind =
   | "attachment"
   | "comment"
   | "tag"
+  | "project_tag"
+  | "project_tags"
   | "team"
   | "workspace"
   | "unknown";
@@ -65,6 +68,7 @@ const ALL_LIVE: readonly (readonly unknown[])[] = [
   ...PICKERS,
   invitationsKey,
   tagKeys.all,
+  projectTagKeys.all,
   commentsKey,
   workspaceSettingsKey,
 ];
@@ -79,6 +83,8 @@ const BY_KIND: Record<ChangeKind, readonly (readonly unknown[])[]> = {
   attachment: [...EVERYWHERE, commentsKey],
   comment: [...EVERYWHERE, commentsKey],
   tag: [...EVERYWHERE, tagKeys.all, commentsKey],
+  project_tag: [...EVERYWHERE, projectTagKeys.all],
+  project_tags: EVERYWHERE,
   subscriber: [...EVERYWHERE, ...PICKERS],
   task_subscriber: [...EVERYWHERE, ...PICKERS],
   project_member: [...EVERYWHERE, ...PICKERS],

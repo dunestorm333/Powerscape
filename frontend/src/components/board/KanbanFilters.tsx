@@ -29,12 +29,12 @@ function SelectedBackdrop() {
   return <motion.span aria-hidden initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={barSpring} className="absolute inset-0 rounded-full bg-zinc-800" />;
 }
 
-const NONE: ReadonlySet<string> = new Set();
+export const NONE: ReadonlySet<string> = new Set();
 
 /** Width reserved for a section's overflow button ("+3 ▾"). */
 const OVERFLOW_BUTTON = 52;
 
-interface Chip {
+export interface Chip {
   /** Unique across sections, e.g. "tag-3". */
   key: string;
   id: number;
@@ -60,14 +60,29 @@ function ChipButton({ chip, draggable }: { chip: Chip; draggable: boolean }) {
 }
 
 /** A labelled run of chips; the `hidden` ones (those that don't fit the bar) sit in a list behind a small arrow button. */
-function ChipSection({ label, chips, hidden, draggable, action }: { label: string; chips: Chip[]; hidden: ReadonlySet<string>; draggable: boolean; action?: ReactNode }) {
+export function ChipSection({
+  label,
+  chips,
+  hidden,
+  draggable,
+  action,
+  dragging: draggingOverride,
+}: {
+  label: string;
+  chips: Chip[];
+  hidden: ReadonlySet<string>;
+  draggable: boolean;
+  action?: ReactNode;
+  /** A chip is being dragged (the canvas knows by itself); the overflow list hides so what is beneath it can take the drop. */
+  dragging?: boolean;
+}) {
   const canvas = useContext(CanvasContext);
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const shown = chips.filter((c) => !hidden.has(c.key));
   const rest = chips.filter((c) => hidden.has(c.key));
   // While a chip from the list is dragged, the list is hidden (not unmounted, which would end the drag) so tasks beneath it can be dropped on.
-  const dragging = canvas?.drag?.kind === "assign";
+  const dragging = draggingOverride ?? canvas?.drag?.kind === "assign";
 
   useEffect(() => {
     if (!open) return;
@@ -127,6 +142,67 @@ function ChipSection({ label, chips, hidden, draggable, action }: { label: strin
 }
 
 /**
+ * Chips that don't fit the bar's width move into each section's overflow list (selected ones never
+ * do). The bar is one row: the pill gets what the `leading` element (a toggle beside it) and the
+ * clear button leave. Returns the hidden chip keys and the ref of an invisible copy of the pill
+ * with every chip, which is measured.
+ */
+export function useChipOverflow(sectionChips: Chip[][], active: boolean) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const leadingRef = useRef<HTMLDivElement>(null);
+  const measureRef = useRef<HTMLDivElement>(null);
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(NONE);
+  const layoutKey = `${active}|` + sectionChips.flat().map((c) => `${c.key}:${c.name}:${c.on ? 1 : 0}`).join("|");
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const measure = measureRef.current;
+    const leading = leadingRef.current;
+    if (!root || !measure) return;
+    const fit = () => {
+      const pill = measure.firstElementChild as HTMLElement | null;
+      if (!pill) return;
+      const gap = parseFloat(getComputedStyle(root).columnGap) || 0;
+      const clear = root.querySelector<HTMLElement>("[data-clear-filters]");
+      const avail = root.clientWidth - (leading ? leading.offsetWidth + gap : 0) - (clear ? clear.offsetWidth + gap : 0);
+      const widths = new Map<string, number>();
+      measure.querySelectorAll<HTMLElement>("[data-chip]").forEach((el) => widths.set(el.dataset.chip!, el.offsetWidth + 4));
+      const sections = sectionChips.map((chips) => chips.map((c) => c.key));
+      const on = new Set(sectionChips.flat().filter((c) => c.on).map((c) => c.key));
+      const cost = (shown: string[][]) =>
+        pill.offsetWidth -
+        [...widths.values()].reduce((a, b) => a + b, 0) +
+        shown.flat().reduce((a, k) => a + (widths.get(k) ?? 0), 0) +
+        shown.filter((k, i) => k.length < sections[i]!.length).length * OVERFLOW_BUTTON;
+      // Drops chips from the end of the section with the most that can go, until the pill fits `room`.
+      const reduce = (room: number) => {
+        const shown = sections.map((keys) => [...keys]);
+        while (cost(shown) > room) {
+          const removable = shown.map((keys) => keys.filter((k) => !on.has(k)));
+          const i = removable.reduce((best, r, j) => (r.length > removable[best]!.length ? j : best), 0);
+          const last = removable[i]!.at(-1);
+          if (last === undefined) break;
+          shown[i] = shown[i]!.filter((k) => k !== last);
+        }
+        return { shown, fits: cost(shown) <= room };
+      };
+      // Beside the leading toggle if it can; on a row of its own (the whole bar's width) only when even the emptiest pill won't fit there.
+      const beside = reduce(avail);
+      const { shown } = beside.fits ? beside : reduce(root.clientWidth - (clear ? clear.offsetWidth + gap : 0));
+      const keep = new Set(shown.flat());
+      const next = new Set(sections.flat().filter((k) => !keep.has(k)));
+      setHidden((prev) => (prev.size === next.size && [...next].every((k) => prev.has(k)) ? prev : next));
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(root);
+    if (leading) observer.observe(leading);
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layoutKey]);
+  return { rootRef, leadingRef, measureRef, hidden };
+}
+
+/**
  * Filter bar for Kanban boards: Tags (any of the selected), Completion status and, when `members`
  * is given, Members. The personal board omits `members`.
  */
@@ -180,59 +256,7 @@ export function KanbanFilters({
     drag: dragProps("member", m.id, m.name),
   }));
 
-  // Chips that don't fit the bar's width move into each section's overflow list (selected ones never do).
-  const rootRef = useRef<HTMLDivElement>(null);
-  const completionRef = useRef<HTMLDivElement>(null);
-  const measureRef = useRef<HTMLDivElement>(null);
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(NONE);
-  const layoutKey = `${hasActiveFilters(value)}|` + [...tagChips, ...memberChips].map((c) => `${c.key}:${c.name}:${c.on ? 1 : 0}`).join("|");
-  useLayoutEffect(() => {
-    const root = rootRef.current;
-    const measure = measureRef.current;
-    const completion = completionRef.current;
-    if (!root || !measure || !completion) return;
-    const fit = () => {
-      const pill = measure.firstElementChild as HTMLElement | null;
-      if (!pill) return;
-      // The bar is one row: the pill gets what the completion toggle and the clear button leave.
-      const gap = parseFloat(getComputedStyle(root).columnGap) || 0;
-      const clear = root.querySelector<HTMLElement>("[data-clear-filters]");
-      const avail = root.clientWidth - completion.offsetWidth - gap - (clear ? clear.offsetWidth + gap : 0);
-      const widths = new Map<string, number>();
-      measure.querySelectorAll<HTMLElement>("[data-chip]").forEach((el) => widths.set(el.dataset.chip!, el.offsetWidth + 4));
-      const sections = [tagChips, memberChips].map((chips) => chips.map((c) => c.key));
-      const on = new Set([...tagChips, ...memberChips].filter((c) => c.on).map((c) => c.key));
-      const cost = (shown: string[][]) =>
-        pill.offsetWidth -
-        [...widths.values()].reduce((a, b) => a + b, 0) +
-        shown.flat().reduce((a, k) => a + (widths.get(k) ?? 0), 0) +
-        shown.filter((k, i) => k.length < sections[i]!.length).length * OVERFLOW_BUTTON;
-      // Drops chips from the end of the section with the most that can go, until the pill fits `room`.
-      const reduce = (room: number) => {
-        const shown = sections.map((keys) => [...keys]);
-        while (cost(shown) > room) {
-          const removable = shown.map((keys) => keys.filter((k) => !on.has(k)));
-          const i = removable.reduce((best, r, j) => (r.length > removable[best]!.length ? j : best), 0);
-          const last = removable[i]!.at(-1);
-          if (last === undefined) break;
-          shown[i] = shown[i]!.filter((k) => k !== last);
-        }
-        return { shown, fits: cost(shown) <= room };
-      };
-      // Beside the completion toggle if it can; on a row of its own (the whole bar's width) only when even the emptiest pill won't fit there.
-      const beside = reduce(avail);
-      const { shown } = beside.fits ? beside : reduce(root.clientWidth - (clear ? clear.offsetWidth + gap : 0));
-      const keep = new Set(shown.flat());
-      const next = new Set(sections.flat().filter((k) => !keep.has(k)));
-      setHidden((prev) => (prev.size === next.size && [...next].every((k) => prev.has(k)) ? prev : next));
-    };
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(root);
-    observer.observe(completion);
-    return () => observer.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layoutKey]);
+  const { rootRef, leadingRef: completionRef, measureRef, hidden } = useChipOverflow([tagChips, memberChips], hasActiveFilters(value));
 
   const pillContent = (hide: ReadonlySet<string>) => (
     <>

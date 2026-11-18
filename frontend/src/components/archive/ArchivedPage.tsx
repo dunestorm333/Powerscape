@@ -1,4 +1,5 @@
 import type { ArchivedProjectDTO, ArchivedTaskDTO } from "@powerscape/shared";
+import { projectColor } from "../../lib/projectColor";
 import { ArchiveRestore, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { errorMessage } from "../../api/client";
@@ -124,7 +125,7 @@ export function ArchivedPage() {
                       }
                     >
                       <div className="flex items-center gap-2">
-                        <span className="size-2.5 shrink-0 rounded-full" style={{ background: p.colorTag }} aria-hidden />
+                        <span className="size-2.5 shrink-0 rounded-full" style={{ background: projectColor(p) }} aria-hidden />
                         <span className="truncate font-medium text-zinc-100">{p.name}</span>
                       </div>
                       <div className="mt-0.5 text-xs text-zinc-500">

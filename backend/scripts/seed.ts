@@ -44,6 +44,7 @@ import { createPhase } from "../src/services/phaseService.js";
 import { addMember, createProject, updateProject } from "../src/services/projectService.js";
 import { runReminderCheck } from "../src/services/reminderJob.js";
 import { setProjectSubscriber, setTaskSubscriber } from "../src/services/subscriberService.js";
+import { createProjectTag, setProjectTags } from "../src/services/projectTagService.js";
 import { createTag, setTaskTags } from "../src/services/tagService.js";
 import { createTask, updateTask } from "../src/services/taskService.js";
 
@@ -97,12 +98,12 @@ const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.le
 interface Person {
   email: string;
   name: string;
-  role: "admin" | "member";
+  role: "global_admin" | "workspace_admin" | "member";
 }
 type PersonKey = "ada" | "bob" | "carol" | "dave" | "erin" | "frank" | "grace" | "hank";
 
 const people: Record<PersonKey, Person> = {
-  ada: { email: "admin@example.com", name: "Ada Admin", role: "admin" },
+  ada: { email: "admin@example.com", name: "Ada Admin", role: "global_admin" },
   bob: { email: "bob@example.com", name: "Bob Builder", role: "member" },
   carol: { email: "carol@example.com", name: "Carol Chen", role: "member" },
   dave: { email: "dave@example.com", name: "Dave Diaz", role: "member" },
@@ -146,6 +147,17 @@ const TAGS = [
   { key: "tech-debt", name: "tech debt", color: "#71717a" },
 ] as const;
 type TagKey = (typeof TAGS)[number]["key"];
+
+const PROJECT_TAGS = [
+  { name: "Product", color: "#6366f1" },
+  { name: "Platform", color: "#10b981" },
+  { name: "Growth", color: "#f59e0b" },
+  { name: "Design", color: "#8b5cf6" },
+  { name: "Internal", color: "#94a3b8" },
+  { name: "Operations", color: "#78716c" },
+] as const;
+const projectTagIds = new Map<string, number>();
+for (const tag of PROJECT_TAGS) projectTagIds.set(tag.name, (await createProjectTag(sql, admin, tag)).id);
 const tagIds = new Map<TagKey, number>();
 for (const tag of TAGS) tagIds.set(tag.key, (await createTag(sql, admin, { name: tag.name, color: tag.color })).id);
 const extraTags = ["bug", "docs", "tech-debt", "performance", "security"] as const;
@@ -193,7 +205,8 @@ interface ProjectSpec {
   key: string;
   name: string;
   description: string;
-  color: string;
+  /** Project tag names; the first is the primary tag. */
+  tags: string[];
   status: "planning" | "active" | "completed" | "archived";
   start: number;
   end: number;
@@ -209,7 +222,7 @@ const projects: ProjectSpec[] = [
     key: "apollo",
     name: "Apollo website relaunch",
     description: "Redesign and relaunch of the marketing website, from discovery through launch.",
-    color: "#6366f1",
+    tags: ["Product"],
     status: "active",
     start: -30,
     end: 45,
@@ -357,7 +370,7 @@ const projects: ProjectSpec[] = [
     key: "beacon",
     name: "Beacon mobile app",
     description: "First public release of the customer mobile app, including beta and store launch.",
-    color: "#10b981",
+    tags: ["Platform", "Product"],
     status: "active",
     start: -18,
     end: 60,
@@ -496,7 +509,7 @@ const projects: ProjectSpec[] = [
     key: "helios",
     name: "Helios data platform",
     description: "Consolidate reporting into one warehouse, one semantic layer and a small set of dashboards.",
-    color: "#f59e0b",
+    tags: ["Growth"],
     status: "planning",
     start: 10,
     end: 85,
@@ -580,7 +593,7 @@ const projects: ProjectSpec[] = [
     key: "orbit",
     name: "Orbit design system",
     description: "A shared component library and token set for every product.",
-    color: "#8b5cf6",
+    tags: ["Design", "Product"],
     status: "active",
     start: -40,
     end: 20,
@@ -671,7 +684,7 @@ const projects: ProjectSpec[] = [
     key: "intranet",
     name: "Intranet clean-up",
     description: "Finished last quarter: stale pages removed, content migrated and the old site retired.",
-    color: "#94a3b8",
+    tags: ["Internal"],
     status: "completed",
     start: -100,
     end: -40,
@@ -745,7 +758,7 @@ const projects: ProjectSpec[] = [
     key: "harbor",
     name: "Harbor office move",
     description: "Archived: lease signed, equipment moved and the old office handed back.",
-    color: "#78716c",
+    tags: ["Operations", "Internal"],
     status: "archived",
     start: -200,
     end: -150,
@@ -853,12 +866,12 @@ async function build(spec: ProjectSpec): Promise<BuiltProject> {
   const created = await createProject(sql, admin, {
     name: spec.name,
     description: spec.description,
-    colorTag: spec.color,
     status: "planning",
     startDate: day(spec.start),
     predictedEndDate: day(spec.end),
     ownerId: owner.id,
   });
+  await setProjectTags(sql, admin, created.id, { tagIds: spec.tags.map((name) => projectTagIds.get(name)!) });
   for (const m of spec.members) await addMember(sql, admin, created.id, person(m.person).id, m.role);
   for (const s of spec.subscribers) {
     await setProjectSubscriber(sql, admin, created.id, { userId: person(s.person).id, role: s.role });
@@ -1114,7 +1127,7 @@ for (const key of peopleKeys) {
 
 const invitations = [
   { email: "ivy@example.com", role: "member" as const },
-  { email: "jules@example.com", role: "admin" as const },
+  { email: "jules@example.com", role: "workspace_admin" as const },
   { email: "kai@example.com", role: "member" as const },
 ];
 const invitationRows = [];

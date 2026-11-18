@@ -5,8 +5,13 @@ import type { UserRow } from "./authService.js";
 
 const RANK: Record<ProjectRole, number> = { viewer: 1, editor: 2, admin: 3 };
 
+/** Global and Workspace Admins see, and act as the project admin of, every roadmap project. */
+export function seesEveryProject(user: Pick<UserRow, "system_role">): boolean {
+  return user.system_role === "global_admin" || user.system_role === "workspace_admin";
+}
+
 /**
- * Effective project role (access rules): system admins are project
+ * Effective project role (access rules): Global and Workspace Admins are project
  * admins everywhere; members have their stored role (owners are stored as admins);
  * subscribers can read. A personal project belongs to its owner alone.
  */
@@ -19,7 +24,7 @@ export async function projectRoleFor(db: DB, user: UserRow, projectId: number): 
   if (project.personal_owner_id != null) return project.personal_owner_id === user.id ? "editor" : null;
   // The shared backlog is visible to, and editable by, every signed-in user.
   if (project.is_backlog) return "editor";
-  if (user.system_role === "admin") return "admin";
+  if (seesEveryProject(user)) return "admin";
   const [member] = await db<{ role: ProjectRole }[]>`
     SELECT role FROM project_members WHERE project_id = ${projectId} AND user_id = ${user.id}`;
   if (member) return member.role;
@@ -42,8 +47,9 @@ export async function requireProjectRole(db: DB, user: UserRow, projectId: numbe
   return role;
 }
 
+/** Settings, team, mail, backups and SSO: Global Admins only. */
 export function requireSystemAdmin(user: UserRow): void {
-  if (user.system_role !== "admin") throw forbidden();
+  if (user.system_role !== "global_admin") throw forbidden();
 }
 
 export async function isPersonalProject(db: DB, projectId: number): Promise<boolean> {

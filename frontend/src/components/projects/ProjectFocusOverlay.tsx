@@ -18,6 +18,7 @@ import { ErrorText, formatDate, STATUS_LABEL } from "../shared/ui";
 import { PhaseCanvas } from "./PhaseCanvas";
 import { HEADER_H, LABEL_W } from "../timeline/TimelineView";
 import { ArchiveButton, ProjectSections } from "./ProjectDetail";
+import { NEUTRAL_PROJECT_COLOR, projectColor } from "../../lib/projectColor";
 
 /*
  * Project focus view: the project's bar zooms out into a view that fills
@@ -26,7 +27,7 @@ import { ArchiveButton, ProjectSections } from "./ProjectDetail";
  * change) plays the zoom in reverse back into the bar.
  */
 
-const FALLBACK_COLOR = "#6366f1";
+const FALLBACK_COLOR = NEUTRAL_PROJECT_COLOR;
 
 interface Rect {
   left: number;
@@ -161,7 +162,7 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
   }, []);
 
   const project = detail?.project ?? list?.projects.find((p) => p.id === projectId);
-  const color = project?.colorTag ?? FALLBACK_COLOR;
+  const color = project ? projectColor(project) : FALLBACK_COLOR;
   const onColor = contrastText(color);
   const owner = users.find((u) => u.id === project?.ownerId);
   const close = () => void navigate({ to: "/" });

@@ -1,4 +1,4 @@
-import type { SystemRole } from "@powerscape/shared";
+import { SYSTEM_ROLE_LABELS, type SystemRole } from "@powerscape/shared";
 import { Check, Copy, KeyRound, MailPlus, RotateCw, Send, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
@@ -28,7 +28,7 @@ import { Badge, Button, ConfirmDialog, ErrorText, Field, formatDate, Switch } fr
  */
 export function SettingsPage() {
   const me = useMe();
-  const isAdmin = me.systemRole === "admin";
+  const isAdmin = me.systemRole === "global_admin";
   const mailEnabled = useMailEnabled();
   if (!isAdmin) return null;
   return (
@@ -45,7 +45,7 @@ export function SettingsPage() {
           <dd className="min-w-0 break-anywhere">{me.email}</dd>
           <dt className="text-zinc-500">Role</dt>
           <dd>
-            <Badge tone={isAdmin ? "indigo" : "zinc"}>{me.systemRole}</Badge>
+            <Badge tone={isAdmin ? "indigo" : "zinc"}>{SYSTEM_ROLE_LABELS[me.systemRole]}</Badge>
           </dd>
         </dl>
       </section>
@@ -62,7 +62,7 @@ export function SettingsPage() {
 /** Settings > General: workspace-wide settings. */
 export function GeneralSection() {
   const me = useMe();
-  const isAdmin = me.systemRole === "admin";
+  const isAdmin = me.systemRole === "global_admin";
   const { data: settings } = useWorkspaceSettings();
   const update = useUpdateWorkspaceSettings();
   const toast = useUiStore((s) => s.toast);
@@ -257,7 +257,8 @@ function InvitationsSection() {
         <Field label="Role">
           <select className="input" value={role} onChange={(e) => setRole(e.target.value as SystemRole)}>
             <option value="member">Member</option>
-            <option value="admin">Admin</option>
+            <option value="workspace_admin">Workspace Admin</option>
+            <option value="global_admin">Global Admin</option>
           </select>
         </Field>
         <Button type="submit" variant="primary" className="py-2" disabled={create.isPending}>
@@ -282,7 +283,7 @@ function InvitationsSection() {
               <li key={inv.id} className="flex items-center justify-between gap-2 py-2">
                 <span className="flex min-w-0 flex-1 items-center gap-2">
                   <span className="truncate" title={inv.email}>{inv.email}</span>
-                  <span className="shrink-0"><Badge>{inv.systemRole}</Badge></span>
+                  <span className="shrink-0"><Badge>{SYSTEM_ROLE_LABELS[inv.systemRole]}</Badge></span>
                   <span className="shrink-0 text-xs text-zinc-500">expires {formatDate(inv.expiresAt.slice(0, 10))}</span>
                 </span>
                 <div className="flex shrink-0 items-center gap-1">
@@ -405,7 +406,8 @@ function UsersSection() {
                   onChange={(e) => update.mutate({ id: u.id, systemRole: e.target.value as SystemRole }, { onError })}
                 >
                   <option value="member">Member</option>
-                  <option value="admin">Admin</option>
+                  <option value="workspace_admin">Workspace Admin</option>
+                  <option value="global_admin">Global Admin</option>
                 </select>
                 <Button onClick={() => update.mutate({ id: u.id, isActive: !u.isActive }, { onError })}>
                   {u.isActive ? "Deactivate" : "Reactivate"}

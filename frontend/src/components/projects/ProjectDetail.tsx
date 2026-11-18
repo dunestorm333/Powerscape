@@ -21,7 +21,7 @@ import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { ProjectActivity } from "../shared/ActivitySection";
 import { Badge, Button, ConfirmDialog, ErrorText, Field, STATUS_LABEL } from "../shared/ui";
-import { ColorPicker } from "./CreateProjectDialog";
+import { ProjectTagPicker } from "../tags/ProjectTagPicker";
 import { ProjectDatesField } from "./ScheduleCalendar";
 import { ProjectSubscribersCard } from "./Subscribers";
 
@@ -103,7 +103,6 @@ function DetailsCard({ project, canEdit, isAdmin }: { project: ProjectDTO; canEd
   const [form, setForm] = useState({
     name: project.name,
     description: project.description,
-    colorTag: project.colorTag,
     status: project.status,
     ownerId: project.ownerId,
     isPinned: project.isPinned,
@@ -112,7 +111,6 @@ function DetailsCard({ project, canEdit, isAdmin }: { project: ProjectDTO; canEd
   const dirty =
     form.name !== project.name ||
     form.description !== project.description ||
-    form.colorTag !== project.colorTag ||
     form.status !== project.status ||
     form.ownerId !== project.ownerId ||
     form.isPinned !== project.isPinned;
@@ -163,8 +161,9 @@ function DetailsCard({ project, canEdit, isAdmin }: { project: ProjectDTO; canEd
           </Field>
         </div>
         <div>
-          <span className="label">Colour</span>
-          <ColorPicker value={form.colorTag} onChange={(c) => set("colorTag", c)} />
+          <span className="label">Project tags</span>
+          <p className="mb-1 text-xs text-zinc-500">The primary tag (star) sets the project's colour. Without tags the project is grey.</p>
+          <ProjectTagPicker project={project} canEdit={canEdit} />
         </div>
         <label className="flex items-center gap-2 text-zinc-300">
           <input type="checkbox" checked={form.isPinned} onChange={(e) => set("isPinned", e.target.checked)} />

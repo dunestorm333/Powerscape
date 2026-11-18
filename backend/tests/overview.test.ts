@@ -66,8 +66,8 @@ describe("team overview", () => {
     const a = users.find((u) => u.userId === ann.id)!;
     expect(a).toMatchObject({ displayName: "ann", openTasks: 5, doneTasks: 1, overdueTasks: 1 });
     expect(a.openByProject).toEqual([
-      { projectId: alpha, projectName: "Alpha", colorTag: expect.any(String), openTasks: 4 },
-      { projectId: beta, projectName: "Beta", colorTag: expect.any(String), openTasks: 1 },
+      { projectId: alpha, projectName: "Alpha", color: null, openTasks: 4 },
+      { projectId: beta, projectName: "Beta", color: null, openTasks: 1 },
     ]);
     expect(users.find((u) => u.userId === cy.id)).toMatchObject({ openTasks: 0, doneTasks: 0, openByProject: [] });
     // ordered by open tasks desc, then name

@@ -24,6 +24,7 @@ import { getPersonalProject } from "../services/personalBoardService.js";
 import { getPhaseRow, listPhases } from "../services/phaseService.js";
 import { getProjectDetail, listProjectMembers, listProjects } from "../services/projectService.js";
 import { listProjectSubscribers, listTaskSubscribers } from "../services/subscriberService.js";
+import { listProjectTags } from "../services/projectTagService.js";
 import { listTags } from "../services/tagService.js";
 import { getTask, listPinnedTasks, listProjectTasks, listTasks } from "../services/taskService.js";
 import { defineTool, type Tool } from "./registry.js";
@@ -51,7 +52,9 @@ export function shapeProject(p: ProjectDTO, names: Names) {
     startDate: p.startDate,
     predictedEndDate: p.predictedEndDate,
     actualEndDate: p.actualEndDate,
-    colorTag: p.colorTag,
+    color: p.color,
+    tags: p.tagIds.map((t) => names.projectTag(t)),
+    primaryTag: p.primaryTagId === null ? null : names.projectTag(p.primaryTagId),
     isPinned: p.isPinned,
     myRole: p.myRole,
   };
@@ -170,7 +173,7 @@ const listProjectsTool = defineTool({
       query: z.string().trim().max(200).optional().describe("Only projects whose name contains this (case-insensitive)"),
       status: z.array(projectStatus).optional().describe("Only projects with one of these statuses"),
       includeArchived: z.boolean().default(false).describe("Also list archived projects"),
-      tagIds: z.array(id).optional().describe("Only projects with a task carrying any of these tags"),
+      tagIds: z.array(id).optional().describe("Only projects carrying any of these project tags (list_project_tags gives the ids)"),
       ownerId: id.optional().describe("Only projects this user owns"),
       pinned: z.boolean().optional().describe("Only pinned (true) or unpinned (false) projects"),
       ...pageInput,
@@ -190,11 +193,11 @@ const listProjectsTool = defineTool({
         (input.pinned === undefined || p.isPinned === input.pinned),
     );
     const { items, total, nextOffset } = paginate(matching, input);
-    const names = await loadNames(db, { users: items.map((p) => p.ownerId), tags: items.flatMap((p) => p.tagIds) });
+    const names = await loadNames(db, { users: items.map((p) => p.ownerId), projectTags: items.flatMap((p) => p.tagIds) });
     const listed = new Set(items.map((p) => p.id));
     const projectName = new Map(list.projects.map((p) => [p.id, p.name]));
     return {
-      projects: items.map((p) => ({ ...shapeProject(p, names), progress: p.progress, tags: p.tagIds.map((t) => names.tag(t)) })),
+      projects: items.map((p) => ({ ...shapeProject(p, names), progress: p.progress })),
       total,
       nextOffset,
       // Links touching a listed project, between projects the user can see.
@@ -218,7 +221,7 @@ const getProject = defineTool({
   readOnly: true,
   handler: async ({ db, user }, { projectId }) => {
     const detail = await getProjectDetail(db, user, projectId);
-    const names = await loadNames(db, { users: [detail.project.ownerId] });
+    const names = await loadNames(db, { users: [detail.project.ownerId], projectTags: detail.project.tagIds });
     return {
       project: shapeProject(detail.project, names),
       dependencies: await shapeDependencies(db, user, detail.dependencies),
@@ -429,6 +432,18 @@ const listTagsTool = defineTool({
   },
 });
 
+const listProjectTagsTool = defineTool({
+  name: "list_project_tags",
+  description: "The workspace's project tags (id, name, colour), a separate list from task tags; paged. A project takes its colour from its primary tag.",
+  input: z.object({ query: z.string().trim().max(40).optional().describe("Only tags whose name contains this"), ...pageInput }).strict(),
+  readOnly: true,
+  handler: async ({ db }, input) => {
+    const q = input.query?.toLowerCase();
+    const { items, total, nextOffset } = paginate((await listProjectTags(db)).filter((t) => !q || t.name.toLowerCase().includes(q)), input);
+    return { tags: items, total, nextOffset };
+  },
+});
+
 const listMembersTool = defineTool({
   name: "list_project_members",
   description: "A project's members with their roles (viewer, editor, admin) and which are owners.",
@@ -534,6 +549,7 @@ export const readTools: readonly Tool[] = [
   listSchedule,
   searchTool,
   listTagsTool,
+  listProjectTagsTool,
   listMembersTool,
   listProjectSubscribersTool,
   listTaskSubscribersTool,

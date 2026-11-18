@@ -64,6 +64,7 @@ import { TaskSheet } from "./TaskSheet";
 import { centreOf, ChainDrag, ChainLinks, idUnder, type ChainTargeting } from "./chain";
 import type { ReactNode } from "react";
 import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
+import { projectColor } from "../../lib/projectColor";
 
 /**
  * The layout switch's leaving subtree keeps reading the canvas context while it fades out, so it
@@ -274,10 +275,13 @@ export function PhaseCanvas({
     );
   }
 
+  // The done burst wears the project's colour; My board has no project, so it keeps the shared palette.
+  const burstColor = personal ? undefined : projectColor(project);
+
   /** Saves a task from its sheet (one undoable batch); a failure is shown in the sheet. */
   function saveTask(task: TaskDTO, changes: TaskUpdateInput) {
     return updateTask.mutateAsync({ id: task.id, input: changes }).then((result) => {
-      if (completesPhase(tasks, task, changes)) celebrate();
+      if (completesPhase(tasks, task, changes)) celebrate(undefined, burstColor);
       writeToast(`Saved “${result.task.title}”`, result);
     });
   }
@@ -287,7 +291,7 @@ export function PhaseCanvas({
       { id: task.id, input },
       {
         onSuccess: (result) => {
-          if (completesPhase(tasks, task, input)) celebrate();
+          if (completesPhase(tasks, task, input)) celebrate(undefined, burstColor);
           if (message || result.phaseChanges.length > 0 || result.exceedsProjectEnd || result.projectStartChange) writeToast(message ?? "Saved", result);
         },
         onError: fail,
@@ -341,7 +345,7 @@ export function PhaseCanvas({
     personal,
     backlog: false,
     // My board is the user's own, not a team project: the card headers wear their profile colour.
-    projectColor: personal ? me.accentColor : project.colorTag,
+    projectColor: personal ? me.accentColor : projectColor(project),
     layout,
     hiddenCount: (phaseId) => shown.hidden.get(phaseId) ?? 0,
     phases,

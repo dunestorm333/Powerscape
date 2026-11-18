@@ -52,11 +52,11 @@ afterEach(() => {
 
 describe("go-to shortcuts by role", () => {
   it("lists Settings in the help dialog and go-mode hint for admins", async () => {
-    await show("admin");
+    await show("global_admin");
     fireEvent.keyDown(document, { key: "?" });
     expect(await screen.findByText("Settings")).toBeTruthy();
     cleanup();
-    await show("admin");
+    await show("global_admin");
     fireEvent.keyDown(document, { key: "g" });
     const hint = await screen.findByRole("status");
     expect(hint.getAttribute("aria-label")).toContain("s for Settings");

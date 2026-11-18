@@ -57,7 +57,7 @@ export function teamRoutes(
     const user = requireUser(req);
     // Members see active users (for owner/member pickers); admins also see deactivated ones.
     const rows = await db<UserRow[]>`
-      SELECT * FROM users ${user.system_role === "admin" ? db`` : db`WHERE is_active`} ORDER BY display_name`;
+      SELECT * FROM users ${user.system_role === "global_admin" ? db`` : db`WHERE is_active`} ORDER BY display_name`;
     return rows.map(toUserDTO);
   });
 

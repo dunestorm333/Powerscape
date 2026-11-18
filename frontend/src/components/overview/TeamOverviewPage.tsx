@@ -1,4 +1,5 @@
 import type { TeamOverviewUserDTO } from "@powerscape/shared";
+import { projectColor } from "../../lib/projectColor";
 import { useTeamOverview } from "../../queries/useOverview";
 import { ErrorText } from "../shared/ui";
 
@@ -58,7 +59,7 @@ function UserCard({ user }: { user: TeamOverviewUserDTO }) {
                 role="img"
                 aria-label={`${p.projectName}: ${p.openTasks} open ${p.openTasks === 1 ? "task" : "tasks"}`}
               >
-                <div className="h-full rounded-sm" style={{ width: `${(p.openTasks / max) * 100}%`, backgroundColor: p.colorTag }} />
+                <div className="h-full rounded-sm" style={{ width: `${(p.openTasks / max) * 100}%`, backgroundColor: projectColor(p) }} />
               </div>
             </li>
           ))}

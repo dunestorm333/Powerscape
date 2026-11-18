@@ -1,4 +1,5 @@
 import type { SearchKind, SearchResultsDTO, SearchScope } from "@powerscape/shared";
+import { projectColor } from "./projectColor";
 
 export type SearchGroupKey = "tasks" | "members" | "tags" | "projects" | "phases";
 
@@ -176,7 +177,7 @@ export function groupResults(r: SearchResultsDTO | undefined): SearchGroup[] {
     {
       key: "projects",
       label: SEARCH_GROUP_LABEL.projects,
-      items: r.projects.map((p) => ({ key: `projects-${p.id}`, group: "projects", id: p.id, label: p.name, detail: p.status, color: p.colorTag, projectId: p.id })),
+      items: r.projects.map((p) => ({ key: `projects-${p.id}`, group: "projects", id: p.id, label: p.name, detail: p.status, color: projectColor(p), projectId: p.id })),
     },
     {
       key: "phases",

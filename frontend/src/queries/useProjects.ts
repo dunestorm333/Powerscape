@@ -41,6 +41,23 @@ export function useProjectOwnerIds(projectIds: readonly number[]): (number[] | u
   });
 }
 
+/** Every member's user id (owners included) of each project, from the cached member lists; fetched only while `enabled`. */
+export function useProjectMemberIds(projectIds: readonly number[], enabled: boolean): (number[] | undefined)[] {
+  return useQueries({
+    queries: projectIds.map((id) => ({
+      queryKey: projectKeys.members(id),
+      queryFn: () => endpoints.members(id),
+      staleTime: 30_000,
+      enabled,
+    })),
+    combine: combineMemberIds,
+  });
+}
+
+function combineMemberIds(results: { data?: MemberDTO[] }[]): (number[] | undefined)[] {
+  return results.map((r) => r.data?.map((m) => m.userId));
+}
+
 // Module-level so TanStack Query keeps the combined result stable until a query changes.
 function combineOwnerIds(results: { data?: MemberDTO[] }[]): (number[] | undefined)[] {
   return results.map((r) => r.data?.filter((m) => m.isOwner).map((m) => m.userId));
@@ -147,6 +164,16 @@ export function useAddMember(projectId: number) {
   const invalidate = useInvalidateProjects();
   return useMutation({
     mutationFn: (input: MemberAddInput) => endpoints.addMember(projectId, input),
+    onSuccess: invalidate,
+  });
+}
+
+/** Adds a member to any project by id (the roadmap drop path); a current member keeps their role. */
+export function useAddProjectMember() {
+  const invalidate = useInvalidateProjects();
+  return useMutation({
+    mutationFn: ({ projectId, userId }: { projectId: number; userId: number }) =>
+      endpoints.addMember(projectId, { userId, role: "editor", keepExisting: true }),
     onSuccess: invalidate,
   });
 }

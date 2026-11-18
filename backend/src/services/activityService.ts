@@ -245,6 +245,7 @@ function projectRowBelongsTo(r: LogRow, projectId: number): boolean {
     case "phase_dependency":
     case "subscriber":
     case "project_member":
+    case "project_tags":
       return values.some((v) => v.project_id === projectId);
     case "dependency":
       return values.some((v) => v.sourceProjectId === projectId || v.targetProjectId === projectId);
@@ -406,6 +407,24 @@ class Reader {
             to: { start: now.startDate, end: now.predictedEndDate ?? null },
           },
         ];
+      case "project_tags_updated": {
+        const snap = (v: any, id: number): ActivityTagRef => {
+          const t = v?.tags?.find((x: { id: number }) => x.id === id);
+          return { id, name: t?.name ?? "Deleted tag", color: t?.color ?? "#71717a" };
+        };
+        const before = new Set<number>(old?.tag_ids ?? []);
+        const after = new Set<number>(now?.tag_ids ?? []);
+        const changes: ActivityChange[] = [];
+        const added = [...after].filter((id) => !before.has(id)).map((id) => snap(now, id));
+        const removed = [...before].filter((id) => !after.has(id)).map((id) => snap(old, id));
+        if (added.length + removed.length > 0) changes.push({ type: "project_tags", added, removed });
+        const from = old?.primary_tag_id ?? null;
+        const to = now?.primary_tag_id ?? null;
+        if (from !== to) {
+          changes.push({ type: "project_primary_tag", from: from === null ? null : snap(old, from), to: to === null ? null : snap(now, to) });
+        }
+        return changes;
+      }
       case "member_added":
       case "member_updated":
       case "member_removed": {
@@ -458,7 +477,6 @@ class Reader {
     const changes: ActivityChange[] = [];
     if (old.name !== now.name) changes.push({ type: "project_renamed", from: old.name, to: now.name });
     if (r.description_changed) changes.push({ type: "project_described" });
-    if (old.colorTag !== now.colorTag) changes.push({ type: "project_color", from: old.colorTag, to: now.colorTag });
     if (old.status !== now.status) changes.push({ type: "project_status", from: old.status, to: now.status });
     if (old.startDate !== now.startDate || old.predictedEndDate !== now.predictedEndDate) {
       changes.push({
@@ -710,7 +728,7 @@ export async function projectActivity(
         SELECT DISTINCT batch_id FROM audit_log
         WHERE undoes_batch IS NULL AND (
           (entity_type = 'project' AND entity_id = ${projectId})
-          OR (entity_type IN ('phase', 'phase_dependency', 'subscriber', 'project_member')
+          OR (entity_type IN ('phase', 'phase_dependency', 'subscriber', 'project_member', 'project_tags')
               AND ((old_values ->> 'project_id')::int = ${projectId} OR (new_values ->> 'project_id')::int = ${projectId}))
           OR (entity_type = 'dependency'
               AND ((COALESCE(new_values, old_values) ->> 'sourceProjectId')::int = ${projectId}

@@ -10,7 +10,7 @@ import {
 } from "@powerscape/shared";
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
 import { badRequest } from "../errors.js";
-import { requireProjectRole } from "./accessService.js";
+import { requireProjectRole, seesEveryProject } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite, requireUnblocked, type PhaseScheduleResult } from "./phaseSchedule.js";
@@ -523,7 +523,7 @@ export interface TaskFilter {
 /** Cross-project task list: only projects the user can see (and the shared backlog). */
 export async function listTasks(db: DB, user: UserRow, filter: TaskFilter): Promise<TaskDTO[]> {
   if (filter.projectId !== undefined) await requireProjectRole(db, user, filter.projectId, "viewer");
-  const isAdmin = user.system_role === "admin";
+  const isAdmin = seesEveryProject(user);
   const project = filter.projectId ?? null;
   const owner = filter.ownerId ?? null;
   const dtos = await readTransaction(db, async (db) => {
@@ -549,7 +549,7 @@ export async function listTasks(db: DB, user: UserRow, filter: TaskFilter): Prom
  * one last). A task leaves the list when it is done, unpinned, deleted or reassigned.
  */
 export async function listPinnedTasks(db: DB, user: UserRow): Promise<PinnedTaskDTO[]> {
-  const isAdmin = user.system_role === "admin";
+  const isAdmin = seesEveryProject(user);
   return readTransaction(db, async (db) => {
     const rows = await db<(TaskRow & { project_name: string; is_personal: boolean; project_is_backlog: boolean })[]>`
       SELECT t.*, p.name AS project_name, (p.personal_owner_id IS NOT NULL) AS is_personal, p.is_backlog AS project_is_backlog

@@ -99,7 +99,7 @@ describe("the MCP endpoint", () => {
   it("returns tool results as text and structured content, and invalid arguments as tool errors", async () => {
     const res = (await mcp(ctx, token, rpc("tools/call", { name: "whoami" }))).json().result;
     expect(res.isError).toBeUndefined();
-    expect(res.structuredContent).toMatchObject({ user: { displayName: "Ada Admin", systemRole: "admin" }, key: { name: "Claude desktop", readOnly: false } });
+    expect(res.structuredContent).toMatchObject({ user: { displayName: "Ada Admin", systemRole: "global_admin" }, key: { name: "Claude desktop", readOnly: false } });
     expect(JSON.parse(res.content[0].text)).toEqual(res.structuredContent);
 
     const invalid = (await mcp(ctx, token, rpc("tools/call", { name: "get_task", arguments: { taskId: "x" } }))).json().result;
@@ -177,8 +177,8 @@ describe("key authentication", () => {
     const samKey = await createApiKey(ctx, sam.cookie);
     const role = async () => (await mcp(ctx, samKey, rpc("tools/call", { name: "whoami" }))).json().result.structuredContent.user.systemRole;
     expect(await role()).toBe("member");
-    await ctx.db`UPDATE users SET system_role = 'admin' WHERE id = ${sam.id}`;
-    expect(await role()).toBe("admin");
+    await ctx.db`UPDATE users SET system_role = 'global_admin' WHERE id = ${sam.id}`;
+    expect(await role()).toBe("global_admin");
   });
 });
 

@@ -1,16 +1,17 @@
 import type { SearchKind, SearchResultsDTO, SearchTaskHit, SearchScope, TeamOverviewDTO, TeamOverviewUserDTO } from "@powerscape/shared";
 import { readTransaction, type DB } from "../db/postgres.js";
+import { seesEveryProject } from "./accessService.js";
 import type { UserRow } from "./authService.js";
 import { workspaceNow } from "./workspaceTime.js";
 
 const SEARCH_LIMIT = 8;
 
-/** Roadmap projects the user can see (admins: all), archived, personal and backlog ones excluded. */
+/** Roadmap projects the user can see (Global and Workspace Admins: all), archived, personal and backlog ones excluded. */
 function accessibleProjects(db: DB, user: UserRow) {
   return db`
     SELECT p.id FROM projects p
     WHERE p.status <> 'archived' AND p.personal_owner_id IS NULL AND NOT p.is_backlog
-      AND (${user.system_role === "admin"}::boolean
+      AND (${seesEveryProject(user)}::boolean
            OR EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id = ${user.id})
            OR EXISTS (SELECT 1 FROM subscribers s WHERE s.project_id = p.id AND s.user_id = ${user.id}))`;
 }
@@ -22,7 +23,7 @@ function taskProjects(db: DB, user: UserRow) {
     WHERE p.status <> 'archived'
       AND (p.is_backlog
            OR (p.personal_owner_id IS NULL
-               AND (${user.system_role === "admin"}::boolean
+               AND (${seesEveryProject(user)}::boolean
                     OR EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id = ${user.id})
                     OR EXISTS (SELECT 1 FROM subscribers s WHERE s.project_id = p.id AND s.user_id = ${user.id}))))`;
 }
@@ -36,20 +37,21 @@ export async function teamOverview(db: DB, user: UserRow, now = workspaceNow()):
         owner_id: number;
         project_id: number;
         project_name: string;
-        color_tag: string;
+        color: string | null;
         open_tasks: number;
         done_tasks: number;
         overdue_tasks: number;
       }[]
     >`
-      SELECT t.owner_id, t.project_id, p.name AS project_name, p.color_tag,
+      SELECT t.owner_id, t.project_id, p.name AS project_name, pt.color,
              COUNT(*) FILTER (WHERE t.status <> 'done') AS open_tasks,
              COUNT(*) FILTER (WHERE t.status = 'done') AS done_tasks,
              COUNT(*) FILTER (WHERE t.status <> 'done' AND t.parent_id IS NULL AND t.reminder_at <= ${now}::timestamp) AS overdue_tasks
       FROM tasks t
       JOIN projects p ON p.id = t.project_id
+      LEFT JOIN project_tags pt ON pt.id = p.primary_tag_id
       WHERE t.project_id IN (${taskProjects(db, user)}) AND t.archived_at IS NULL
-      GROUP BY t.owner_id, t.project_id, p.name, p.color_tag`,
+      GROUP BY t.owner_id, t.project_id, p.name, pt.color`,
   }));
 
   const byUser = new Map<number, TeamOverviewUserDTO>(
@@ -68,7 +70,7 @@ export async function teamOverview(db: DB, user: UserRow, now = workspaceNow()):
       entry.openByProject.push({
         projectId: r.project_id,
         projectName: r.project_name,
-        colorTag: r.color_tag,
+        color: r.color,
         openTasks: r.open_tasks,
       });
     }
@@ -159,10 +161,10 @@ export async function search(db: DB, user: UserRow, rawQuery: string, searchScop
 
     const projects = !include("projects") || !roadmap
       ? []
-      : await db<{ id: number; name: string; color_tag: string; status: string }[]>`
-          SELECT id, name, color_tag, status FROM projects
-          WHERE name ILIKE ${contains} AND id IN (${accessibleProjects(db, user)})
-          ORDER BY name NOT ILIKE ${prefix}, lower(name), id LIMIT ${SEARCH_LIMIT}`;
+      : await db<{ id: number; name: string; color: string | null; status: string }[]>`
+          SELECT p.id, p.name, pt.color, p.status FROM projects p LEFT JOIN project_tags pt ON pt.id = p.primary_tag_id
+          WHERE p.name ILIKE ${contains} AND p.id IN (${accessibleProjects(db, user)})
+          ORDER BY p.name NOT ILIKE ${prefix}, lower(p.name), p.id LIMIT ${SEARCH_LIMIT}`;
 
     const phases = !include("phases") || !roadmap
       ? []
@@ -195,7 +197,7 @@ export async function search(db: DB, user: UserRow, rawQuery: string, searchScop
         isBacklog: r.is_backlog,
       })),
       tags: tags.map((t) => ({ id: t.id, name: t.name, color: t.color })),
-      projects: projects.map((r) => ({ id: r.id, name: r.name, colorTag: r.color_tag, status: r.status })),
+      projects: projects.map((r) => ({ id: r.id, name: r.name, color: r.color, status: r.status })),
       phases: phases.map((r) => ({ id: r.id, name: r.name, projectId: r.project_id, projectName: r.project_name })),
     } as SearchResultsDTO;
   });
