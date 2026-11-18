@@ -599,8 +599,8 @@ startup (`schema_migrations`, one transaction per file, under an advisory lock).
 | **Shared Backlog** | One workspace-wide grid of unscheduled tasks. |
 | **Team Overview** | Per-user workload view (open tasks assigned, tasks per project). |
 | **Archived** | Archived projects and tasks, to restore or delete permanently. |
-| **Settings** | Account, notifications, tags, SSO configuration, team management. |
-| **Profile** | The user's own account and preferences, opened by clicking the user's badge in the header (not a sidebar page) and closed by a ✕ that goes back: display name, profile accent colour, appearance (theme), notification preferences, email change and password. |
+| **Settings** | Two tabs. Global (the Global Admin only): account, workspaces, mail, the notification template, backups, invitations and team management. Workspace (the Global Admin and the current workspace's admins, who see only this tab): the workspace's working weekends and time zone. |
+| **Profile** | The user's own account and preferences, opened by clicking the user's badge in the header (not a sidebar page) and closed by a ✕ that goes back: display name, profile accent colour, notification preferences, email change and password. The theme is the header's theme button, beside the badge. |
 
 ### 5.2 Interaction Design
 
@@ -1240,7 +1240,7 @@ fixed schedule.
 
 ### Completed phases
 
-Phases 2 to 6.26 are built, with every item ticked. Their full criteria, tests, deliverables and
+Phases 2 to 6.27 are built, with every item ticked. Their full criteria, tests, deliverables and
 the decisions recorded while building them are in
 [PROJECT_PLAN_ARCHIVE.md](PROJECT_PLAN_ARCHIVE.md), under the same `### Phase N` headings. Read a
 phase there only when its detail is needed; the feature sections (§2 to §8) describe the app as
@@ -1289,188 +1289,129 @@ list are taken, so a new intermediate phase uses the next free decimal.
 - Phase 6.24: Email changes, admin-only Settings and notification preferences
 - Phase 6.25: Automated backups and page titles
 - Phase 6.26: Project tags, roadmap members and workspace roles
+- Phase 6.27: Multiple workspaces
 
-### Phase 6.27: Multiple workspaces (between Phases 6.26 and 7)
+### Phase 6.28: Compact header, theme button, workspace switching and Settings tabs (short, between Phases 6.27 and 7)
 
-The app holds several workspaces, each with its own roadmap, shared backlog, tags, members and
-working calendar. A dropdown at the start of the header's breadcrumb switches between the user's
-workspaces, and the Global Admin creates new ones there. My board belongs to the user, not to a
-workspace, and is the way a task moves from one workspace to another.
+The header's left end gets tighter: the environment label is shortened, the workspace badge moves
+next to the app's name, the search box shrinks to a short "Search" field, and the theme moves
+from the Profile page to a single button beside the user's badge. The browser tab names the
+workspace, a workspace switch animates smoothly, and Settings splits into Global and Workspace
+tabs.
 
-- [x] Workspaces: a `workspaces` table (name unique regardless of case, created by, when created)
-      and `workspace_members` (workspace, user, role `admin` or `member`, when added). Projects,
-      shared backlog tasks and their saved order, task tags and project tags each belong to one
-      workspace (`workspace_id`, not null). My board tasks belong to no workspace. Mail, backups,
-      SSO, the version and the notification template stay app-wide
-- [x] Existing data: a new migration creates a workspace named "Default", moves every project,
-      backlog task and tag into it and makes every current user a member of it. Users with the
-      `workspace_admin` system role become `admin` members of it, and the system role CHECK on
-      `users` and `invitations` narrows to (`global_admin`, `member`), the migration rewriting
-      any remaining `workspace_admin` rows (pending invitations included) to `member` plus an
-      admin membership of "Default". Where several users are Global Admins, the earliest created
-      keeps the role and the others become `member` plus an admin membership of "Default"; the
-      same applies to pending Global Admin invitations. The working calendar and time zone move
-      from the app-wide settings onto "Default". Safe on a fresh install, which gets one empty
-      "Default" workspace
-- [x] Workspace switcher: the first item in the header's breadcrumb, before the page label, shows
-      a badge with the current workspace's initials (the first letters of its first two words, as
-      "MP" for "My Project", or the first two letters of a one-word name) and a chevron, with the full
-      name as its tooltip and accessible name, separated from the page by the breadcrumb's chevron. It opens a dropdown listing the
-      user's workspaces alphabetically with a tick on the current one, then "New workspace…" (the
-      Global Admin only) and "Manage members…" (the Global Admin and that workspace's admins). It is
-      fully keyboard operable (arrow keys, Enter, Escape) and the list scrolls when long. It shows
-      on every page, My board included, where it picks the workspace that tasks moved off the board
-      land in. On the project-coloured header it takes the header's text colour
-- [x] Current workspace: switching changes the roadmap, backlog, Team Overview, Archived and
-      search to that workspace, closes an open project focus view and goes to the same page in
-      the new workspace. The choice is remembered per user on the server
-      (`users.current_workspace_id`), so it follows them across devices and sessions. URLs don't
-      carry the workspace: opening a link to a project, task or backlog item in another of the
-      user's workspaces switches to it first; one the user can't see shows the usual not-found
-      state
-- [x] One Global Admin: there is exactly one Global Admin at any time, enforced in the database (a
-      unique partial index on `users` where `system_role = 'global_admin'`). The bootstrap
-      account (`INITIAL_ADMIN_EMAIL`) is the first Global Admin. No one can be invited as Global
-      Admin or given the role through the team list, and the Global Admin's account can't be
-      deactivated or deleted while it holds the role
-- [x] Deleting users: the Global Admin can permanently delete a deactivated account from Settings >
-      Team (a red bin on its row, after a confirmation; `DELETE /api/users/:id`). Their My board
-      goes, tasks they owned become unassigned, projects they still own pass to the Global Admin,
-      and their comments and activity stay under "Former member". The Global Admin's own account
-      can't be deleted, and the deletion is written to the activity log
-- [x] Transferring Global Admin: the Global Admin can hand the role to another active user from
-      Settings > Team ("Transfer Global Admin…" on that user's row). A confirmation names the
-      user and asks for the Global Admin's password; one transaction makes the new user Global
-      Admin and the old one `member`, keeping admin memberships of every workspace so they don't
-      lose access (the new Global Admin can remove them). The new Global Admin is notified in-app
-      and by email, the transfer is written to an activity log, and the old Global Admin's
-      Settings page closes. No one else can start a transfer
-- [x] Creating workspaces: only the Global Admin. "New workspace…" opens a dialog asking for a
-      name (unique, case-insensitive) and switches to the new, empty workspace with its creator as
-      an `admin` member. Settings gains a Workspaces section (the Global Admin) to create, rename
-      and delete workspaces. A workspace can be deleted only when it has no projects (archived ones
-      included) and no backlog tasks, and never the last one; deleting removes its tags and
-      memberships after a confirmation
-- [x] Workspace membership: a user sees a workspace only if they are a member of it; the Global
-      Admin sees and can enter every workspace without being a member. "Manage members…" opens a
-      dialog listing the workspace's members with their role, an add field picking from existing
-      users, and remove buttons. The Global Admin and the workspace's admins can add and remove
-      members and make a member a workspace admin; only the Global Admin can take the admin role
-      away or remove another workspace admin, and no one can change their own role. Removing a
-      member removes their project memberships and subscriptions in that workspace; tasks they own
-      keep their owner. Project member and owner pickers, mentions and Delegate offer only the
-      workspace's members
-- [x] Workspace Admins per workspace: the Workspace Admin is now a role on a workspace, not a
-      system role. A user can be admin of several workspaces and a plain member of others. In a
-      workspace they administer they keep every power the Workspace Admin role has today (admin
-      on every project, the roadmap, Archived, Team Overview and search show every project, tag
-      moderation); in others they are an ordinary member. They still get no Settings page. The
-      team list shows each user's workspaces and their role in each, and marks the Global Admin;
-      it has no system role picker, since the only system role change is a transfer
-- [x] Invitations: the Global Admin invites someone into one or more workspaces, each as member or
-      admin. A workspace admin can invite someone into the workspaces they administer, as a member
-      or as another workspace admin, from an "Invite by email" field in "Manage members…", and can
-      also add the invitation to projects in those workspaces with a project role (viewer, editor or
-      admin), from the same dialog or from a project's Members card, where entering an email that
-      has no account offers to invite it. The invitation stores its workspaces and projects, and
-      sign-up adds those memberships; an invitation to an existing account's email instead adds the
-      memberships directly. An invited workspace admin is admin on every project in that workspace,
-      so a project's Members card stores them as `admin` whatever role was picked. Workspace admins
-      can't invite anyone as Global Admin or into a workspace they don't administer, and can see and
-      revoke only the pending invitations they sent; the Global Admin sees all of them in Settings.
-      A user with no workspaces (all memberships removed) sees an empty state on the roadmap and
-      backlog asking them to contact an admin; My board and the Profile page still work
-- [x] Per-workspace settings: Working weekends and the time zone move to the workspace; Settings >
-      General edits the current workspace's values. Each workspace's phases, project dates,
-      auto-shift, due status and reminder notifications use its own calendar and time zone.
-      Reminders on My board tasks use the time zone of the user's current workspace
-- [x] Per-workspace pages: the roadmap, shared backlog, Team Overview (the workspace's members and
-      their tasks in it) and Archived (the workspace's archived projects and tasks, plus the
-      user's own archived My board tasks) show only the current workspace. Search returns the
-      current workspace and the user's My board. Project dependencies, phase dependencies and
-      subscribers never cross workspaces, since a project lives in exactly one; moving a project
-      to another workspace is not part of this phase
-- [x] My board outside workspaces: My board is tied to the user and shows the same tasks whatever
-      workspace is selected. "My board" (dock, "..." menu, task sheet) moves a task from any
-      workspace onto it as today. "Backlog" and "Roadmap" on a My board task move it into the
-      current workspace's backlog, or a project and phase in it, so switching workspace and then
-      moving the task is how a task goes from one workspace to another. Its sub-tasks, comments,
-      attachments and activity log go with it; subscribers who aren't members of the destination
-      workspace are dropped; links to tasks the viewer can't see show as "In another workspace"
-- [x] Tags follow the task: each user has a personal task tag list for My board, managed on the
-      Profile page next to the workspace's task tags. A task moved onto My board has each of its
-      workspace tags replaced by the user's personal tag of the same name (matched regardless of
-      case, created with the same colour when missing); a task moved into a workspace has each
-      personal tag replaced by that workspace's tag of the same name, created when missing. Tasks
-      already on My board before the upgrade have their tags converted the same way. My
-      board's filter bar and a My board task's Tags picker use the personal tags; everywhere else
-      uses the current workspace's tags. The Kanban filter bar, chip drags and Members section
-      stay the same in all three Kanban views
-- [x] Across workspaces: the sidebar's Pinned group shows the user's pins from every workspace and
-      My board, each labelled with its workspace when not the current one; notifications come
-      from every workspace the user belongs to, labelled the same way. Opening a pin or
-      notification from another workspace switches to it
-- [x] API, live updates and MCP: `GET/POST/PATCH/DELETE /api/workspaces`,
-      `GET/POST/PATCH/DELETE /api/workspaces/:id/members`, `PUT /api/me/workspace`; project,
-      backlog, tag, Team Overview, Archived and search endpoints act on the current workspace (or
-      an explicit `workspaceId`) and refuse workspaces the user isn't in. Live updates reach only
-      the workspace's members (My board updates only their owner). The MCP tools act across the
-      key owner's workspaces: project and task payloads carry `workspaceId`, list tools take an
-      optional `workspaceId`, and creating a project or backlog task uses the current workspace
-      unless one is given. Workspace and membership changes are written to an activity log
-- [x] Version: `APP_VERSION` (`packages/shared/src/version.ts`) goes from `0.9.4.1` to `0.10.0.0`,
-      shown in the sidebar, with the places that assert it updated
-- [x] Tests: the migration from the previous schema (added to the expected list in
-      `backend/tests/postgres.test.ts`) puts every project, backlog task and tag in "Default", makes
-      every user a member, turns `workspace_admin` users and pending invitations into admins of
-      "Default", narrows the role CHECK and moves the calendar and time zone, and the app still
-      loads, and with several Global Admins keeps only the earliest; a second Global Admin is
-      refused by the database, the invite form and the team list; a transfer needs the password,
-      swaps the roles in one step, keeps the old Global Admin's workspace access, notifies the new
-      one, and can't be started by anyone else; the Global Admin can't be deactivated or deleted;
-      only the Global Admin creates, renames and deletes workspaces, and a workspace with projects
-      or the last one can't be deleted; a non-member can't read a workspace's projects, backlog,
-      tags or search results through the API or MCP; workspace admins add and remove members and
-      make members admins, but can't demote or remove another admin, and are admins only in their
-      own workspaces; removing a member drops their project memberships; invitations add workspace
-      memberships; a workspace admin invites into their own workspaces and their projects as member
-      or workspace admin, sign-up adds the workspace and project memberships (an invited admin as
-      project `admin`), an invitation into a workspace they don't administer or as Global Admin is
-      refused, and they see and revoke only their own invitations; inviting an existing account's
-      email adds the memberships directly; switching changes the roadmap, backlog, Team Overview,
-      Archived and search, is remembered across sessions, and a link into another workspace switches
-      to it; each workspace uses its own calendar and time zone; My board shows the same tasks in
-      every workspace; a task moved onto My board and back out lands in the current workspace with
-      its sub-tasks, and its tags are mapped by name to personal tags and to the destination's tags
-      (created when missing); pins and notifications from other workspaces show and switch; the
-      switcher shows the workspace's initials with its full name on hover, scrolls with many workspaces, and is keyboard operable
+- [x] Shorter environment label: the label under the app's name reads "DEV MODE" on a development
+      instance and "STG MODE" on staging (was "Development Mode" and "Staging Mode", shown in
+      capitals). Its colours, white pill and hover text are unchanged, and production still shows
+      no label
+- [x] Workspace badge after the divider: the divider sits between the app's name block and the
+      workspace switcher, which opens the breadcrumb with no "›" between it and the page label
+      (the switcher is a control, not a step). The switcher keeps its full-name tooltip, its
+      dropdown and keyboard operation, and it does not shrink. Its badge holds one initial per
+      unique word of the name, from one to three ("Default" → "D", "My Project" → "MP",
+      "Research and Development Team" → "RAD"; words repeated in any case count once), where it
+      was two letters before. From 1024px wide the workspace's full name shows
+      beside the badge, truncated with an ellipsis past 12rem; narrower windows show the badge
+      alone
+- [x] Tighter left end: the logo, name and label take only the width they need, with the same gap
+      between each of them and before the divider (the breadcrumb's extra left margin goes), so
+      the breadcrumb gains the space. Nothing is clipped at any width, and the
+      label is never wider than the name above it
+- [x] Small search box: the header's search box is 10rem wide (was up to 28rem) and its
+      placeholder reads just "Search" (was "Search tasks, tags, projects, phases"). The input's
+      `aria-label`, its shortcut tooltip, Ctrl+F and "/", and the filter chips are unchanged. While
+      it is open the box grows leftwards over the breadcrumb to the results panel's width (28rem,
+      at most the window less 2rem), and the panel matches it; its slot in the header stays small,
+      so nothing shifts. Below 900px it still folds into the magnifier icon
+- [x] Theme button: one icon button in the header, directly right of the user's avatar and name
+      and before the sign-out button, cycles Light → Dark → Device → Light on each click. Its icon
+      shows the current setting (sun, moon, monitor), and its tooltip and `aria-label` name the
+      current setting and the next one ("Theme: Dark. Switch to Device"). Each click saves the
+      preference to the account as the Profile page did, the page theme changes at once, and a
+      failed save shows an error toast and leaves the theme as it was. It uses the header's quiet
+      icon style, like the sign-out button, so it reads on every project colour
+- [x] The Appearance section leaves the Profile page, since the header button replaces it
+- [x] Workspace in the tab title: inside the app the browser tab's title ends with the current
+      workspace's name in place of "Powerscape" ("Task X < Project Y – Marketing"), and follows a
+      switch. Until the workspace loads, for someone in no workspace, and on the sign-in pages it
+      still ends with "Powerscape"
+- [x] Workspace switch animation: on every page, a switch from the switcher, a pin or a
+      notification first fades the page out with the old workspace's content, then switches (the
+      page area is blank meanwhile), then the page rises in with the new workspace's (a
+      cross-fade with reduced motion). The old page never shows emptied or new data while it
+      leaves. The badge's initials roll up to the new workspace's. A failed switch shows the page
+      again with an error toast. Following a link that switches workspace keeps the page as it is
+- [x] Deleting the current workspace from Settings refreshes what Settings shows in place: its data
+      refetches in the background rather than blanking
+- [x] Settings tabs: Settings has a Global and a Workspace tab, in a pill at the right of its title.
+      Global (the default) holds the admin's account, Workspaces, Mail, the notification template,
+      Backups, Invitations and Users; Workspace holds the current workspace's General settings
+      (working weekends, time zone), with the workspace's name in the tab's tooltip. The open tab
+      is in the URL (`?tab=workspace`), and the arrow keys move between the tabs. A highlight
+      slides between the tabs and the panel slides in from its tab's side (a cross-fade with
+      reduced motion). The header's breadcrumb ends with the open tab ("Settings › Workspace"),
+      which slides in as it changes
+- [x] Changing a member's role: in Manage members… each member's role is a Member/Admin picker
+      wherever the signed-in user may change it, replacing the make-admin and take-away-admin
+      icon buttons, and someone can be added straight in as an admin. Nobody grants a role above
+      their own: a workspace admin can make a member an admin but sees an admin's role as a
+      badge (only the Global Admin takes it away), and nobody changes their own role. The server
+      already enforces these rules
+- [x] Settings for workspace admins: an admin of the current workspace sees Settings in the
+      sidebar and the `g` `s` shortcut and opens it, showing only the Workspace tab's content (no
+      tab pill; the breadcrumb reads "Settings › Workspace"), and changes the workspace's working
+      weekends and time zone. The server lets the workspace's admins change its calendar and zone;
+      the app-wide email switch stays the Global Admin's. A plain member who opens /settings lands
+      on the roadmap, and so does a workspace admin who switches to a workspace they are only a
+      member of while on Settings
+- [x] Version 0.10.1.0: the app reports version 0.10.1.0 (`APP_VERSION`, shown in the sidebar),
+      and the tests that assert the version are updated
+- [x] Tests: the label text per environment and none in production; the search box shows the
+      "Search" placeholder and grows to the panel's width while open, back to small when closed;
+      the theme button names the current and next setting from each one, saves each click,
+      applies it to the page, and reverts with a toast on a failed save; the Profile page no
+      longer shows Appearance; the tab title ends with the workspace's name and follows a switch,
+      with "Powerscape" on the sign-in pages; a switch hides the page, is sent only after the
+      fade, then replays the transition and rolls the badge, on the roadmap and My board alike; a
+      pin's switch replays it and a followed link doesn't; a failed switch shows the page again;
+      the full name beside the badge; Settings opens on Global, the Workspace tab shows only
+      General and is kept in the URL, and the arrow keys switch tabs; the breadcrumb ends with the
+      open Settings tab, comes after the workspace switcher with no chevron before the page, and
+      adds nothing on other pages; the role picker shows where the user may change the role and a
+      badge elsewhere, saves the change, and adding as admin works; a workspace admin gets the
+      Settings shortcut, sees only the workspace's settings with no tabs and changes them, while
+      a member is sent to the roadmap; on the server a workspace admin changes the calendar and
+      zone of their workspace only, never the email switch; the version reads 0.10.1.0
 
-Asked for by the user: workspaces live in a dropdown as the first breadcrumb item, shown as a badge of the workspace's initials ("MP" for My Project); only Global
-Admins create workspaces; workspace admins are assigned to workspaces; the roadmap and shared
-backlog belong to a workspace while My board is tied to the user and is how a task moves between
-workspaces; users see only workspaces they are members of; project tags, task tags, Team
-Overview, Archived, the working calendar and the time zone are per workspace; a task's tags are
-copied by name between the workspace and the user's personal tags; pins span all workspaces;
-existing data goes into a workspace named "Default"; workspace admins can invite users, members
-or other workspace admins, to their own workspaces and projects; there is a single Global Admin,
-who can transfer the role to someone else; the version becomes 0.10.0.0. Chosen on the user's
-behalf: the Workspace Admin system role becomes a per-workspace role, so a user can be admin of
-one workspace and a member of
-another; workspace admins can also promote existing members to admin, but only the Global Admin
-demotes or removes a workspace admin; a transfer asks for the password
-and leaves the old Global Admin as admin of every workspace; on upgrade the earliest-created
-Global Admin keeps the role and the others become admins of "Default"; inviting an existing
-account adds the memberships directly; the current workspace is stored per user rather than in
-the URL; mail, backups, SSO and the notification template stay app-wide; a workspace can be
-deleted only when empty; moving a project between workspaces is out of scope; My board reminders
-use the current workspace's time zone.
+Asked for by the user: rename "DEVELOPMENT MODE" to "DEV MODE" and "STAGING MODE" to "STG MODE";
+use the space up to the divider better; move the workspace badge before the divider; move the
+appearance toggle (light, dark, auto) to the header, right of the user profile badge, as one
+button that cycles through the three modes; make the search bar much smaller, reading just
+"Search", growing to the search panel's size when activated; show the workspace name in the
+window tab in place of "Powerscape"; animate switching workspace on every page, without the
+glitch of the page refreshing as it leaves; show the full workspace name beside the badge unless
+the window is short of space; separate the global admin settings and the workspace settings into
+their own tabs; let the Global Admin and workspace admins change an active user's role without
+granting a higher privilege than their own; let workspace admins see and manage Settings ›
+Workspace; put the header divider between "Powerscape" and the workspace selector with no "›"
+after the workspace; make the workspace badge up to three letters, one per unique word, at least
+one; bump the version to 0.10.1.0. A per-person Workspaces dialog in Settings ›
+People was built and then removed at the user's request, as Manage members… already covers it. Chosen on the user's behalf: the cycle order is Light, Dark, Device (the "auto" mode
+keeps its current name, Device); the button sits between the profile badge and the sign-out
+button, so sign-out stays at the far right; the Profile page's Appearance section is removed
+rather than kept alongside; the theme has no keyboard shortcut; the open search box overlays the
+breadcrumb rather than pushing it aside; a followed link keeps its page without a transition; the
+name shows from the 1024px breakpoint, like the user's name in the header; Invitations stays on
+the Global tab, since an invitation can grant several workspaces; the Workspace tab holds only
+General for now (members are managed from the switcher, tags on the Profile page); workspace
+admins and the Global Admin change roles and memberships in Manage members…; a workspace admin's
+Settings has no tab pill, since it would hold a single tab.
 
-**Deliverable**: The Global Admin creates workspaces from a dropdown at the start of the header's
-breadcrumb, and every user switches between the workspaces they belong to there. Each workspace
-has its own roadmap, shared backlog, tags, members, admins and working calendar, while My board
-follows the user across workspaces and carries tasks, with their tags, from one workspace to
-another. There is one Global Admin, who can transfer the role to another user. The app reports
-version 0.10.0.0.
+**Deliverable**: The header shows "DEV MODE" or "STG MODE" under the name, the workspace badge
+beside the name before the divider with no wasted space, a small "Search" box that widens to its
+results panel while in use, and a single button right of the user's badge that cycles the theme
+through Light, Dark and Device. The workspace's name shows beside its badge and in the browser
+tab, switching workspace fades every page smoothly to the new workspace, Settings splits into
+Global and Workspace tabs, and workspace admins manage their workspace's settings and roles. The app reports version 0.10.1.0.
 
 ### Phase 7: Launch Prep
 

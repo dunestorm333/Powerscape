@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { AdminTransferInput, MeDTO, UserDTO, WorkspaceDTO, WorkspaceRole } from "@powerscape/shared";
 import { useEffect, useRef } from "react";
 import { endpoints } from "../api/endpoints";
+import { useUiStore } from "../stores/uiStore";
 import { meQuery, useMe } from "./useAuth";
 
 export const workspaceKeys = {
@@ -19,12 +20,14 @@ export function sortWorkspaces(list: readonly WorkspaceDTO[]): WorkspaceDTO[] {
 }
 
 /** The workspaces the user can enter (every one for the Global Admin), alphabetically. */
+export const workspacesQuery = queryOptions({
+  queryKey: workspaceKeys.list(),
+  queryFn: async () => sortWorkspaces((await endpoints.workspaces()).workspaces),
+  staleTime: 60_000,
+});
+
 export function useWorkspaces() {
-  return useQuery({
-    queryKey: workspaceKeys.list(),
-    queryFn: async () => sortWorkspaces((await endpoints.workspaces()).workspaces),
-    staleTime: 60_000,
-  });
+  return useQuery(workspacesQuery);
 }
 
 /** The workspace the user is in, or null while the list loads or when they belong to none. */
@@ -68,10 +71,16 @@ function keptOnSwitch(queryKey: readonly unknown[]): boolean {
 
 /**
  * Drops every cached query that belongs to a workspace, so nothing from the old workspace shows
- * while the new one loads; the ones on screen refetch at once.
+ * while the new one loads; the ones on screen refetch at once. With `keepOnScreen` the queries on
+ * screen keep their data and refetch in the background instead, so a page that stays up through
+ * the change (Settings, after deleting the current workspace) doesn't blank and reload.
  */
-export function resetWorkspaceQueries(qc: QueryClient): Promise<void> {
-  return qc.resetQueries({ predicate: (q) => !keptOnSwitch(q.queryKey) });
+export async function resetWorkspaceQueries(qc: QueryClient, { keepOnScreen = false } = {}): Promise<void> {
+  if (!keepOnScreen) return qc.resetQueries({ predicate: (q) => !keptOnSwitch(q.queryKey) });
+  await Promise.all([
+    qc.resetQueries({ predicate: (q) => !keptOnSwitch(q.queryKey) && q.getObserversCount() === 0 }),
+    qc.invalidateQueries({ predicate: (q) => !keptOnSwitch(q.queryKey) && q.getObserversCount() > 0 }),
+  ]);
 }
 
 /**
@@ -86,8 +95,12 @@ export function useSwitchWorkspace() {
       qc.setQueryData<MeDTO | null>(meQuery.queryKey, (me) => (me ? { ...me, currentWorkspaceId } : me));
       // A workspace joined since the list loaded (a notification's link) must show in the switcher.
       void qc.invalidateQueries({ queryKey: workspaceKeys.list() });
+      // A switch from the switcher, a pin or a notification has hidden the page by now.
       await resetWorkspaceQueries(qc);
+      // Here rather than in a caller's callbacks, which are lost if the caller unmounts meanwhile.
+      useUiStore.getState().endWorkspaceSwitch(true);
     },
+    onError: () => useUiStore.getState().endWorkspaceSwitch(false),
   });
 }
 

@@ -2,6 +2,7 @@ import type { WorkspaceDTO } from "@powerscape/shared";
 import { Check, ChevronDown, Plus, Users } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useSwitchFromSwitcher } from "../../hooks/useWorkspaceNavigation";
 import { useMe } from "../../queries/useAuth";
 import { canManageMembers, useCurrentWorkspace, useWorkspaces } from "../../queries/useWorkspaces";
@@ -11,24 +12,29 @@ const ITEM =
   "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-zinc-200 outline-none hover:bg-zinc-800 focus:bg-zinc-800 focus-visible:outline-none";
 
 /**
- * A workspace's badge text: the first letters of its first two words ("My Project" → "MP"), or the
- * first two letters of a one-word name ("Default" → "DE"). Punctuation is skipped.
+ * A workspace's badge text: the first letter of each of its first three unique words, so one to
+ * three letters ("Default" → "D", "My Project" → "MP", "Research and Development" → "RAD"). Words
+ * repeated in any case count once, and punctuation is skipped.
  */
 export function workspaceInitials(name: string): string {
   const words = name.match(/[\p{L}\p{N}]+/gu) ?? [];
-  if (words.length === 0) return "?";
-  const letters = words.length === 1 ? [...words[0]!].slice(0, 2) : [[...words[0]!][0], [...words[1]!][0]];
-  return letters.join("").toLocaleUpperCase();
+  const unique = [...new Map(words.map((w) => [w.toLocaleLowerCase(), w])).values()];
+  if (unique.length === 0) return "?";
+  return unique
+    .slice(0, 3)
+    .map((w) => [...w][0])
+    .join("")
+    .toLocaleUpperCase();
 }
 
 /**
- * The header breadcrumb's first item: a badge with the current workspace's initials and a chevron;
- * the full name is in its tooltip and accessible name. It opens a list
- * of the user's workspaces (alphabetical, a tick on the current one), then "New workspace…" for the
- * Global Admin and "Manage members…" for the Global Admin and the workspace's admins. Arrow keys,
- * Home and End move through it, Enter chooses, Esc or a click outside closes it. The list lives
- * in a portal, placed from the trigger, so the header's truncating breadcrumb can't clip it; the
- * workspace part of it scrolls when long.
+ * The header's workspace badge, first in the breadcrumb: the current workspace's initials, its full
+ * name on a wide enough window (truncated when long), and a chevron; the full name is always in its
+ * tooltip and accessible name. It opens a list of the user's
+ * workspaces (alphabetical, a tick on the current one), then "New workspace…" for the Global Admin
+ * and "Manage members…" for the Global Admin and the workspace's admins. Arrow keys, Home and End
+ * move through it, Enter chooses, Esc or a click outside closes it. The list lives in a portal,
+ * placed from the trigger, so the header can't clip it; the workspace part of it scrolls when long.
  */
 export function WorkspaceSwitcher() {
   const me = useMe();
@@ -39,6 +45,7 @@ export function WorkspaceSwitcher() {
   const [pos, setPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
   const [dialog, setDialog] = useState<"new" | "members" | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const reduce = useReducedMotion();
   const listRef = useRef<HTMLDivElement>(null);
 
   const isGlobalAdmin = me.systemRole === "global_admin";
@@ -134,10 +141,27 @@ export function WorkspaceSwitcher() {
         <span
           aria-hidden
           data-workspace-badge
-          className="flex h-6 min-w-6 items-center justify-center rounded-md border border-current/30 bg-current/10 px-1 text-[11px] leading-none font-bold tracking-wide"
+          className="flex h-6 min-w-6 items-center justify-center overflow-hidden rounded-md border border-current/30 bg-current/10 px-1 text-[11px] leading-none font-bold tracking-wide"
         >
-          {current ? workspaceInitials(current.name) : "–"}
+          {/* The new workspace's initials roll up into the badge as the old ones leave. */}
+          <AnimatePresence mode="popLayout" initial={false}>
+            <motion.span
+              key={current?.id ?? "none"}
+              initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduce ? { opacity: 0 } : { opacity: 0, y: -8 }}
+              transition={{ duration: 0.18, ease: "easeOut" }}
+            >
+              {current ? workspaceInitials(current.name) : "–"}
+            </motion.span>
+          </AnimatePresence>
         </span>
+        {/* The full name beside the badge on a wide window; long names truncate (the title has it all). */}
+        {current && (
+          <span data-workspace-name className="hidden max-w-48 truncate pl-0.5 text-sm lg:block">
+            {current.name}
+          </span>
+        )}
         <ChevronDown size={14} aria-hidden className="shrink-0 opacity-70" />
       </button>
       {open &&

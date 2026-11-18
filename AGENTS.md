@@ -75,3 +75,13 @@ there only when you need how a built feature was specified, and never read that 
   part that shrinks or clips. A popover inside a container that clips (`overflow-hidden`) is
   rendered in a portal and positioned from its trigger. Check a change with many items, long
   names and a narrow window before calling it done.
+
+- **Animate every change of context and every control's activation.** Switching what a view
+  shows (a page, a tab, a workspace, a panel or view mode) or activating a control (a toggle,
+  segmented control, menu, popover or dialog) always has some motion: a slide, fade or scale of
+  the content, a highlight that slides between options (`layoutId`), or a short state transition.
+  Nothing swaps instantly. Use `motion/react` with the shared transitions in
+  `frontend/src/lib/animations.ts` (`pageIn`, `pageOut`, `crossFade`, `barSpring`) rather than new
+  timings, and honour reduced motion (`useReducedMotion`): drop the travel and keep a short
+  cross-fade. Content that is leaving keeps showing its own data until it is gone, so it never
+  flickers to empty or new content mid-transition.

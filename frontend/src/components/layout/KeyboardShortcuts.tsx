@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Archive, GanttChart, Inbox, KanbanSquare, Settings, Users, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useMe } from "../../queries/useAuth";
+import { useIsWorkspaceAdmin } from "../../queries/useWorkspaces";
 import { CHORD_TIMEOUT_MS, createShortcutMatcher } from "../../lib/shortcuts";
 import { useUiStore } from "../../stores/uiStore";
 import { Modal } from "../shared/ui";
@@ -32,7 +32,7 @@ const DESTINATIONS: Destination[] = [
   { k: "s", label: "Settings", icon: Settings, adminOnly: true },
 ];
 
-/** The go-to destinations this user has; Settings is left out for members. */
+/** The go-to destinations this user has; Settings is left out for anyone but admins. */
 function destinationsFor(isAdmin: boolean): Destination[] {
   return DESTINATIONS.filter((d) => isAdmin || !d.adminOnly);
 }
@@ -50,7 +50,8 @@ const goAriaLabel = (destinations: Destination[]) => `Go mode: press ${destinati
  */
 export function KeyboardShortcuts() {
   const navigate = useNavigate();
-  const isAdmin = useMe().systemRole === "global_admin";
+  // Settings opens for the Global Admin and the current workspace's admins.
+  const isAdmin = useIsWorkspaceAdmin();
   const destinations = destinationsFor(isAdmin);
   const isAdminRef = useRef(isAdmin);
   isAdminRef.current = isAdmin;

@@ -1,8 +1,10 @@
 import { SYSTEM_ROLE_LABELS, type TeamUserDTO, type WorkspaceDTO } from "@powerscape/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { Crown, KeyRound, Pencil, RotateCw, Send, Trash2 } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { AnimatePresence, motion, useReducedMotion, type Variants } from "motion/react";
+import { barSpring, crossFade, instant, pageIn, pageOut } from "../../lib/animations";
 import { errorMessage } from "../../api/client";
 import { passwordResetSendView } from "../../lib/mailForms";
 import { useMailEnabled } from "../../queries/useAppConfig";
@@ -23,6 +25,7 @@ import {
   useCreateWorkspace,
   useCurrentWorkspace,
   useDeleteWorkspace,
+  useIsWorkspaceAdmin,
   useRenameWorkspace,
   useTeamList,
   useTransferGlobalAdmin,
@@ -33,22 +36,142 @@ import { useUpdateWorkspaceSettings, useWorkspaceSettings } from "../../queries/
 import { BackupsSection } from "./BackupsSection";
 import { NotificationPreferences } from "./NotificationPreferences";
 import { ActorAvatar } from "../shared/ActivitySection";
-import { Badge, Button, ConfirmDialog, ErrorText, Field, formatDate, Modal, Switch } from "../shared/ui";
+import { Badge, Button, ConfirmDialog, ErrorText, Field, formatDate, Modal, PILL_GROUP, PILL_ITEM, Switch } from "../shared/ui";
 import { InviteForm, InviteOutcomeNotice, inviteOutcome, type InviteOutcome, LinkCopyBox } from "../workspaces/InviteForm";
 
+/** Settings' two tabs: what applies to the whole app, and what applies to the current workspace. */
+export type SettingsTab = "global" | "workspace";
+export const SETTINGS_TABS: { value: SettingsTab; label: string }[] = [
+  { value: "global", label: "Global" },
+  { value: "workspace", label: "Workspace" },
+];
+
+/** The Settings tab the URL asks for, from its `tab` (Global when absent or unknown). */
+export function settingsTab(search: unknown): SettingsTab {
+  return (search as { tab?: unknown } | undefined)?.tab === "workspace" ? "workspace" : "global";
+}
+
 /**
- * Settings, for the Global Admin only (the route sends everyone else to the roadmap, workspace
- * admins included). What members use lives on the Profile page: their notification preferences,
- * email change and tags.
+ * The Settings tabs this user has and the one that is open: the Global Admin has both and the URL
+ * picks one; a workspace admin has only Workspace. Empty for anyone else.
+ */
+export function useSettingsTabs(): { tabs: SettingsTab[]; tab: SettingsTab } {
+  const me = useMe();
+  const isWorkspaceAdmin = useIsWorkspaceAdmin();
+  const asked = useRouterState({ select: (s) => settingsTab(s.location.search) });
+  if (me.systemRole === "global_admin") return { tabs: ["global", "workspace"], tab: asked };
+  return { tabs: isWorkspaceAdmin ? ["workspace"] : [], tab: "workspace" };
+}
+
+/**
+ * A tab's panel slides in from the side its tab is on (Workspace from the right, Global from the
+ * left) while the other leaves the opposite way; with reduced motion it only cross-fades.
+ */
+const panelVariants: Variants = {
+  enter: (dir: number) => ({ opacity: 0, x: 24 * dir }),
+  shown: { opacity: 1, x: 0, transition: pageIn },
+  leave: (dir: number) => ({ opacity: 0, x: -24 * dir, transition: pageOut }),
+};
+const fadeVariants: Variants = {
+  enter: { opacity: 0 },
+  shown: { opacity: 1, transition: crossFade },
+  leave: { opacity: 0, transition: crossFade },
+};
+
+/**
+ * Settings, for the Global Admin and the current workspace's admins (the route sends everyone else
+ * to the roadmap). The Global tab holds the app-wide settings and is the Global Admin's alone; the
+ * Workspace tab holds the current workspace's, and is all a workspace admin sees. The open tab is
+ * the URL's `tab` (Global when absent). What members use lives on the Profile page: their
+ * notification preferences, email change and tags.
  */
 export function SettingsPage() {
+  const navigate = useNavigate();
+  const { tabs, tab } = useSettingsTabs();
+  const current = useCurrentWorkspace();
+  const reduced = useReducedMotion() ?? false;
+  const allowed = tabs.length > 0;
+  const loaded = useWorkspaces().data !== undefined;
+  // A workspace admin who switches to a workspace they only belong to leaves Settings.
+  useEffect(() => {
+    if (loaded && !allowed) void navigate({ to: "/" });
+  }, [loaded, allowed, navigate]);
+  if (!allowed) return null;
+  const dir = tab === "workspace" ? 1 : -1;
+  const choose = (next: SettingsTab) =>
+    void navigate({ to: ".", search: next === "global" ? {} : { tab: next }, replace: true } as never);
+  return (
+    // overflow-x-clip: a panel sliding in from the side never shows a horizontal scrollbar.
+    <div className="mx-auto max-w-3xl space-y-6 overflow-x-clip p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-lg font-semibold">Settings</h1>
+        {tabs.length > 1 && (
+          <div role="tablist" aria-label="Settings" className={`${PILL_GROUP} inline-flex`}>
+            {SETTINGS_TABS.filter((t) => tabs.includes(t.value)).map(({ value, label }) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                id={`settings-tab-${value}`}
+                aria-selected={tab === value}
+                aria-controls="settings-panel"
+                tabIndex={tab === value ? 0 : -1}
+                title={value === "workspace" && current ? `Settings for ${current.name}` : undefined}
+                onClick={() => choose(value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                  e.preventDefault();
+                  const other = value === "global" ? "workspace" : "global";
+                  choose(other);
+                  document.getElementById(`settings-tab-${other}`)?.focus();
+                }}
+                className={`${PILL_ITEM} relative ${tab === value ? "text-zinc-100" : "text-zinc-400 hover:text-zinc-200"}`}
+              >
+                {/* One highlight that slides between the tabs. */}
+                {tab === value && (
+                  <motion.span
+                    layoutId="settings-tab-pill"
+                    aria-hidden
+                    className="absolute inset-0 rounded-full bg-zinc-800"
+                    transition={reduced ? instant : barSpring}
+                  />
+                )}
+                <span className="relative">{label}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <AnimatePresence mode="wait" initial={false} custom={dir}>
+        <motion.div
+          key={tab}
+          id="settings-panel"
+          role={tabs.length > 1 ? "tabpanel" : undefined}
+          aria-labelledby={tabs.length > 1 ? `settings-tab-${tab}` : undefined}
+          className="space-y-6"
+          custom={dir}
+          variants={reduced ? fadeVariants : panelVariants}
+          initial="enter"
+          animate="shown"
+          exit="leave"
+        >
+          {tab === "global" ? <GlobalSettings /> : <GeneralSection />}
+        </motion.div>
+      </AnimatePresence>
+    </div>
+  );
+}
+
+/**
+ * The Global tab: the admin's account, the workspaces, mail, the notification template, backups,
+ * invitations and users.
+ */
+function GlobalSettings() {
   const me = useMe();
   const isAdmin = me.systemRole === "global_admin";
   const mailEnabled = useMailEnabled();
-  if (!isAdmin) return null;
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-6">
-      <h1 className="text-lg font-semibold">Settings</h1>
+    <>
       <section className="card">
         <h2 className="mb-3 font-semibold">Your account</h2>
         <dl className="grid grid-cols-[120px_1fr] gap-y-2">
@@ -64,14 +187,13 @@ export function SettingsPage() {
           </dd>
         </dl>
       </section>
-      <GeneralSection />
       <WorkspacesSection />
       {mailEnabled && <MailSection />}
       <NotificationPreferences mode="template" />
       <BackupsSection />
       <InvitationsSection />
       <UsersSection />
-    </div>
+    </>
   );
 }
 
@@ -86,8 +208,8 @@ function timeZoneOptions(current: string | undefined): string[] {
 
 /** Settings > General: the current workspace's working calendar and time zone. */
 export function GeneralSection() {
-  const me = useMe();
-  const isAdmin = me.systemRole === "global_admin";
+  // The Global Admin and the workspace's admins change these.
+  const isAdmin = useIsWorkspaceAdmin();
   const current = useCurrentWorkspace();
   const { data: settings } = useWorkspaceSettings();
   const update = useUpdateWorkspaceSettings();
@@ -187,8 +309,8 @@ export function WorkspacesSection() {
       onSuccess: () => {
         setDeleting(null);
         toast({ message: `Deleted ${target.name}.` });
-        // Deleting the current workspace moves the user to another one: show that one's data.
-        if (target.id === me.currentWorkspaceId) void resetWorkspaceQueries(qc);
+        // Deleting the current workspace moves the user to another one: refresh in place to its data.
+        if (target.id === me.currentWorkspaceId) void resetWorkspaceQueries(qc, { keepOnScreen: true });
       },
       onError: (err) => {
         setDeleting(null);

@@ -111,14 +111,18 @@ describe("ManageMembersDialog", () => {
     const boRow = bo.closest("li")!;
     expect(within(boRow).getByText("Member")).toBeTruthy();
     const adaRow = screen.getByText("Ada").closest("li")!;
+    // An admin's role is a badge for a workspace admin: only the Global Admin takes it away.
     expect(within(adaRow).getByText("Admin")).toBeTruthy();
-    expect(within(adaRow).queryByRole("button", { name: /Make Ada a member/ })).toBeNull();
+    expect(within(adaRow).queryByRole("combobox")).toBeNull();
     expect(within(adaRow).queryByRole("button", { name: /Remove Ada/ })).toBeNull();
     // Their own row has no controls.
     const meRow = screen.getByText("You").closest("li")!;
     expect(within(meRow).queryAllByRole("button")).toHaveLength(0);
+    expect(within(meRow).queryByRole("combobox")).toBeNull();
 
-    fireEvent.click(within(boRow).getByRole("button", { name: "Make Bo an admin" }));
+    const role = within(boRow).getByRole("combobox", { name: "Role of Bo" }) as HTMLSelectElement;
+    expect(role.value).toBe("member");
+    fireEvent.change(role, { target: { value: "admin" } });
     await waitFor(() => expect(update).toHaveBeenCalledWith(7, 3, "admin"));
   });
 
@@ -127,7 +131,7 @@ describe("ManageMembersDialog", () => {
     const remove = vi.spyOn(endpoints, "removeWorkspaceMember").mockResolvedValue(undefined);
     showMembers("global_admin");
     const adaRow = (await screen.findByText("Ada")).closest("li")!;
-    fireEvent.click(within(adaRow).getByRole("button", { name: "Make Ada a member" }));
+    fireEvent.change(within(adaRow).getByRole("combobox", { name: "Role of Ada" }), { target: { value: "member" } });
     await waitFor(() => expect(update).toHaveBeenCalledWith(7, 2, "member"));
     fireEvent.click(within(adaRow).getByRole("button", { name: "Remove Ada from Design" }));
     await waitFor(() => expect(remove).toHaveBeenCalledWith(7, 2));
@@ -142,6 +146,18 @@ describe("ManageMembersDialog", () => {
     fireEvent.change(picker, { target: { value: "4" } });
     fireEvent.click(screen.getByRole("button", { name: "Add member" }));
     await waitFor(() => expect(add).toHaveBeenCalledWith(7, 4, "member"));
+  });
+
+  it("adds someone straight in as an admin when that role is picked", async () => {
+    const add = vi.spyOn(endpoints, "addWorkspaceMember").mockResolvedValue({});
+    showMembers("member");
+    await screen.findByText("Bo");
+    const picker = (await screen.findByRole("combobox", { name: "Add someone" })) as HTMLSelectElement;
+    await waitFor(() => expect(within(picker).getAllByRole("option")).toHaveLength(2));
+    fireEvent.change(picker, { target: { value: "4" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Role of the person added" }), { target: { value: "admin" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add member" }));
+    await waitFor(() => expect(add).toHaveBeenCalledWith(7, 4, "admin"));
   });
 
   it("invites by email into the workspace with a role, and into its projects", async () => {

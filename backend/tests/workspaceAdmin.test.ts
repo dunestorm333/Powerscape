@@ -75,7 +75,21 @@ describe("the Workspace Admin role", () => {
     expect((await call(wa.cookie, "DELETE", `/api/tags/${tag.id}`)).statusCode).toBeLessThan(300);
   });
 
-  it("gets no Settings, invitations, team management or API access to them", async () => {
+  it("changes their workspace's calendar and time zone, but not the app-wide email switch", async () => {
+    const set = await call(wa.cookie, "PATCH", "/api/workspace/settings", { workingWeekends: true, timeZone: "Europe/Berlin" });
+    expect(set.statusCode).toBe(200);
+    expect(set.json()).toMatchObject({ workingWeekends: true, timeZone: "Europe/Berlin" });
+    expect((await call(wa.cookie, "PATCH", "/api/workspace/settings", { emailNotifications: false })).statusCode).toBe(403);
+    // A plain member of the workspace changes nothing.
+    expect((await call(member.cookie, "PATCH", "/api/workspace/settings", { workingWeekends: false })).statusCode).toBe(403);
+    // Nor does an admin elsewhere, in a workspace where they are only a member.
+    const elsewhere = (await call(ctx.admin, "POST", "/api/workspaces", { name: "Elsewhere" })).json() as { id: number };
+    await call(ctx.admin, "POST", `/api/workspaces/${elsewhere.id}/members`, { userId: wa.id, role: "member" });
+    await call(wa.cookie, "PUT", "/api/me/workspace", { workspaceId: elsewhere.id });
+    expect((await call(wa.cookie, "PATCH", "/api/workspace/settings", { timeZone: "UTC" })).statusCode).toBe(403);
+  });
+
+  it("gets no global Settings, invitations, team management or API access to them", async () => {
     expect((await call(wa.cookie, "PATCH", "/api/workspace/settings", { emailNotifications: false })).statusCode).toBe(403);
     // Invitations: only into workspaces they administer, and they see only their own.
     const elsewhere = (await call(ctx.admin, "POST", "/api/workspaces", { name: "Elsewhere" })).json() as { id: number };

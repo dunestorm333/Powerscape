@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { endpoints } from "../../api/endpoints";
 import { meQuery } from "../../queries/useAuth";
 import { workspaceKeys } from "../../queries/useWorkspaces";
+import { useUiStore } from "../../stores/uiStore";
 import { WorkspaceSwitcher, workspaceInitials } from "./WorkspaceSwitcher";
 
 const LONG = "The quite remarkably long name of a workspace that will never fit in the header";
@@ -90,16 +91,27 @@ describe("WorkspaceSwitcher", () => {
   it("shows the current workspace's initials as a badge, with the full name as its title and label", async () => {
     const { trigger } = await show();
     await waitFor(() => expect(trigger.getAttribute("title")).toBe(LONG));
-    expect(trigger.querySelector("[data-workspace-badge]")!.textContent).toBe("TQ");
+    // The loading dash rolls out as the initials roll in.
+    await waitFor(() => expect(trigger.querySelector("[data-workspace-badge]")!.textContent).toBe("TQR"));
     expect(trigger.getAttribute("aria-label")).toBe(`Workspace: ${LONG}. Switch workspace`);
-    expect(trigger.textContent).not.toContain(LONG);
+    // The full name sits beside the badge on a wide window only, truncating when long.
+    const name = trigger.querySelector("[data-workspace-name]")!;
+    expect(name.textContent).toBe(LONG);
+    expect(name.className).toContain("hidden");
+    expect(name.className).toContain("lg:block");
+    expect(name.className).toContain("truncate");
   });
 
-  it("makes initials from the first two words, or the first two letters of one word", () => {
+  it("makes one initial per unique word, at least one and at most three", () => {
+    // One letter per unique word, from one up to three.
+    expect(workspaceInitials("Default")).toBe("D");
     expect(workspaceInitials("My Project")).toBe("MP");
     expect(workspaceInitials("project alpha")).toBe("PA");
-    expect(workspaceInitials("Default")).toBe("DE");
-    expect(workspaceInitials("R&D — Labs")).toBe("RD");
+    expect(workspaceInitials("Research and Development")).toBe("RAD");
+    expect(workspaceInitials("Research and Development Team")).toBe("RAD");
+    expect(workspaceInitials("Team team TEAM")).toBe("T");
+    expect(workspaceInitials("Sales and sales Ops")).toBe("SAO");
+    expect(workspaceInitials("R&D — Labs")).toBe("RDL");
     expect(workspaceInitials("élan vital")).toBe("ÉV");
     expect(workspaceInitials("x")).toBe("X");
     expect(workspaceInitials("!!!")).toBe("?");
@@ -200,6 +212,43 @@ describe("WorkspaceSwitcher", () => {
     fireEvent.click(within(openMenu(second.trigger)).getByRole("menuitemradio", { name: "Alpha" }));
     await waitFor(() => expect(second.qc.getQueryData<MeDTO>(meQuery.queryKey)?.currentWorkspaceId).toBe(3));
     expect(second.router.state.location.pathname).toBe("/board");
+  });
+
+  it("hides the page, switches once it has faded, then replays the page transition", async () => {
+    const switchWorkspace = vi.spyOn(endpoints, "switchWorkspace").mockResolvedValue({ currentWorkspaceId: 3 });
+    const before = useUiStore.getState().workspaceSwitch;
+    const { trigger } = await show({ path: "/" });
+    await waitFor(() => expect(trigger.getAttribute("title")).toBe(LONG));
+    fireEvent.click(within(openMenu(trigger)).getByRole("menuitemradio", { name: "Alpha" }));
+    // The old page fades out before the switch is sent.
+    expect(useUiStore.getState().workspaceSwitching).toBe(true);
+    expect(switchWorkspace).not.toHaveBeenCalled();
+    await waitFor(() => expect(switchWorkspace).toHaveBeenCalledWith(3));
+    await waitFor(() => expect(useUiStore.getState().workspaceSwitch).toBe(before + 1));
+    expect(useUiStore.getState().workspaceSwitching).toBe(false);
+    await waitFor(() => expect(trigger.querySelector("[data-workspace-badge]")!.textContent).toBe("A"));
+  });
+
+  it("plays the same transition on My board and the other pages that aren't a workspace's", async () => {
+    const switchWorkspace = vi.spyOn(endpoints, "switchWorkspace").mockResolvedValue({ currentWorkspaceId: 3 });
+    const before = useUiStore.getState().workspaceSwitch;
+    const { trigger } = await show({ path: "/board" });
+    await waitFor(() => expect(trigger.getAttribute("title")).toBe(LONG));
+    fireEvent.click(within(openMenu(trigger)).getByRole("menuitemradio", { name: "Alpha" }));
+    expect(useUiStore.getState().workspaceSwitching).toBe(true);
+    await waitFor(() => expect(switchWorkspace).toHaveBeenCalledWith(3));
+    await waitFor(() => expect(useUiStore.getState().workspaceSwitch).toBe(before + 1));
+  });
+
+  it("shows the page again when the switch fails", async () => {
+    vi.spyOn(endpoints, "switchWorkspace").mockRejectedValue(new Error("Nope"));
+    const before = useUiStore.getState().workspaceSwitch;
+    const { trigger } = await show({ path: "/" });
+    await waitFor(() => expect(trigger.getAttribute("title")).toBe(LONG));
+    fireEvent.click(within(openMenu(trigger)).getByRole("menuitemradio", { name: "Alpha" }));
+    expect(useUiStore.getState().workspaceSwitching).toBe(true);
+    await waitFor(() => expect(useUiStore.getState().workspaceSwitching).toBe(false));
+    expect(useUiStore.getState().workspaceSwitch).toBe(before);
   });
 
   it("drops the old workspace's cached data on a switch but keeps the account and personal data", async () => {

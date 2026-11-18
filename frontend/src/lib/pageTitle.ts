@@ -11,9 +11,9 @@ const AUTH_TITLES: Record<string, string> = {
   "confirm-email": "Confirm email",
 };
 
-/** `a < b – Powerscape`: the most specific part first. */
-export function joinTitle(parts: readonly string[]): string {
-  return `${parts.join(" < ")} – ${APP_TITLE}`;
+/** `a < b – Workspace`: the most specific part first, ending with the workspace (or the app's name). */
+export function joinTitle(parts: readonly string[], suffix: string = APP_TITLE): string {
+  return `${parts.join(" < ")} – ${suffix}`;
 }
 
 /** What the current URL points at, before any names are looked up. */
@@ -55,15 +55,20 @@ export interface TitleTask {
  * The tab title. Names that haven't loaded, or that the user can't see, are left out, so the
  * title falls back to the part above them and never shows an id.
  */
-export function buildTitle(target: TitleTarget, names: { projectName?: string; tasks?: readonly TitleTask[] }): string {
+export function buildTitle(
+  target: TitleTarget,
+  names: { projectName?: string; tasks?: readonly TitleTask[]; workspaceName?: string },
+): string {
   if (target.auth) return joinTitle([target.auth]);
+  // Inside the app the current workspace's name takes the place of the app's.
+  const suffix = names.workspaceName || APP_TITLE;
   const page = PAGE_LABEL[target.tab];
   const projectName = target.projectId === null ? undefined : names.projectName;
   const view = projectName ? [projectName, page] : [page];
   const task = target.taskId === null ? undefined : names.tasks?.find((t) => t.id === target.taskId);
-  if (!task) return joinTitle(view);
+  if (!task) return joinTitle(view, suffix);
   const parent = task.parentId === null ? undefined : names.tasks?.find((t) => t.id === task.parentId);
   const chain = parent ? [task.title, parent.title] : [task.title];
   // In a project the chain ends at the project; elsewhere at the page.
-  return joinTitle([...chain, ...(projectName ? [projectName] : [page])]);
+  return joinTitle([...chain, ...(projectName ? [projectName] : [page])], suffix);
 }

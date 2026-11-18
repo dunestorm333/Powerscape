@@ -6,8 +6,8 @@ import {
   type WorkspaceSettingsDTO,
 } from "@powerscape/shared";
 import { nowISO, transaction, type DB } from "../db/postgres.js";
-import { badRequest, notFound } from "../errors.js";
-import { requireSystemAdmin } from "./accessService.js";
+import { badRequest, forbidden, notFound } from "../errors.js";
+import { administersWorkspace, requireSystemAdmin } from "./accessService.js";
 import { announceChange } from "./changeStream.js";
 import type { UserRow } from "./authService.js";
 
@@ -36,10 +36,14 @@ export async function getEmailNotifications(db: DB): Promise<boolean> {
   return row?.email_notifications ?? true;
 }
 
-/** Changes the current workspace's calendar and zone, and the app-wide email switch; Global Admin only. */
+/**
+ * Changes the current workspace's calendar and zone (its admins and the Global Admin) and the
+ * app-wide email switch (the Global Admin only).
+ */
 export async function updateWorkspaceSettings(db: DB, user: UserRow, workspaceId: number, input: unknown): Promise<WorkspaceSettingsDTO> {
-  requireSystemAdmin(user);
   const data = workspaceSettingsUpdateSchema.parse(input);
+  if (data.emailNotifications !== undefined) requireSystemAdmin(user);
+  if (!(await administersWorkspace(db, user, workspaceId))) throw forbidden();
   return transaction(db, async (tx) => {
     if (data.workingWeekends !== undefined || data.timeZone !== undefined) {
       const [current] = await tx<{ working_weekends: boolean; time_zone: string }[]>`

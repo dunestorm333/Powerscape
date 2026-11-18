@@ -2,7 +2,8 @@
 /*
  * On a window too narrow for the full titlebar search box it folds into a magnifier
  * button. The button or a search hotkey unfolds and focuses it; Escape folds it, and a click
- * outside folds it only while the box is empty. Above the breakpoint the box always shows.
+ * outside folds it only while the box is empty. Above the breakpoint the box always shows: small,
+ * reading "Search", and as wide as its results panel while open.
  */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -45,6 +46,24 @@ describe("the titlebar search box", () => {
     render(<SearchHud />);
     expect(box()).not.toBeNull();
     expect(toggle()).toBeNull();
+  });
+
+  it("reads just Search, and grows to the results panel's width while open", () => {
+    atWidth(SEARCH_COLLAPSE_BREAKPOINT);
+    render(<SearchHud />);
+    expect(box()!.getAttribute("placeholder")).toBe("Search");
+    expect(box()!.getAttribute("aria-label")).toBe("Search tasks, tags, projects and phases");
+    const root = box()!.closest("[data-esc-local]")!;
+    expect(root.hasAttribute("data-search-open")).toBe(false);
+    expect(root.className).toContain("w-full");
+    fireEvent.focus(box()!);
+    expect(root.hasAttribute("data-search-open")).toBe(true);
+    expect(root.className).toContain("w-[min(28rem,calc(100vw-2rem))]");
+    // The panel matches the box rather than being wider than it.
+    expect(document.querySelector(".search-panel")!.className).toContain("w-full");
+    escape();
+    expect(root.className).toContain("w-full");
+    expect(root.hasAttribute("data-search-open")).toBe(false);
   });
 
   it("folds into a button below it, which unfolds and focuses the box; Escape folds it again", () => {

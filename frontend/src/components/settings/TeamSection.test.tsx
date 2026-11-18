@@ -76,9 +76,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function show() {
+async function show(who: MeDTO = me, ready: "People" | "General" | null = "People") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  qc.setQueryData(meQuery.queryKey, me);
+  qc.setQueryData(meQuery.queryKey, who);
   qc.setQueryData(appConfigQuery.queryKey, { env: "development", mailEnabled: false });
   const root = createRootRoute({ component: Outlet });
   const settings = createRoute({ getParentRoute: () => root, path: "/settings", component: SettingsPage });
@@ -89,7 +89,7 @@ async function show() {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  await screen.findByRole("heading", { name: "People" });
+  if (ready) await screen.findByRole("heading", { name: ready });
   return { qc, router };
 }
 
@@ -165,10 +165,57 @@ describe("Settings > Workspaces", () => {
   });
 });
 
+describe("Settings tabs", () => {
+  it("opens on Global, with the app-wide sections and not the workspace's", async () => {
+    await show();
+    const global = await screen.findByRole("tab", { name: "Global" });
+    expect(global.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "Workspace" }).getAttribute("aria-selected")).toBe("false");
+    expect(await screen.findByRole("heading", { name: "Workspaces" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "General" })).toBeNull();
+    expect(screen.queryByLabelText("Time zone")).toBeNull();
+  });
+
+  it("shows only the current workspace's settings on Workspace, kept in the URL; arrows switch tabs", async () => {
+    const { router } = await show();
+    fireEvent.click(await screen.findByRole("tab", { name: "Workspace" }));
+    expect(await screen.findByRole("heading", { name: "General" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Workspaces" })).toBeNull();
+    expect((router.state.location.search as { tab?: string }).tab).toBe("workspace");
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Workspace" }), { key: "ArrowLeft" });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Global" }).getAttribute("aria-selected")).toBe("true"));
+    expect((router.state.location.search as { tab?: string }).tab).toBeUndefined();
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Global" }));
+  });
+});
+
+describe("Settings for a workspace admin", () => {
+  const workspaceAdmin: MeDTO = { ...me, id: 2, systemRole: "member", currentWorkspaceId: 1 };
+
+  it("shows only the current workspace's settings, with no tabs, and lets them change them", async () => {
+    const update = vi.spyOn(endpoints, "updateWorkspaceSettings").mockResolvedValue({ workingWeekends: true, timeZone: "Europe/Berlin", emailNotifications: true });
+    await show(workspaceAdmin, "General");
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "People" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Workspaces" })).toBeNull();
+    const weekends = screen.getByRole("switch", { name: "Working weekends" }) as HTMLButtonElement;
+    await waitFor(() => expect(weekends.disabled).toBe(false));
+    fireEvent.click(weekends);
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ workingWeekends: true }));
+  });
+
+  it("sends a plain member of the current workspace back to the roadmap", async () => {
+    const member: MeDTO = { ...me, id: 3, systemRole: "member", currentWorkspaceId: 2 };
+    const { router } = await show(member, null);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  });
+});
+
 describe("Settings > General", () => {
   it("edits the current workspace's time zone", async () => {
     const update = vi.spyOn(endpoints, "updateWorkspaceSettings").mockResolvedValue({ workingWeekends: false, timeZone: "UTC", emailNotifications: true });
     await show();
+    fireEvent.click(await screen.findByRole("tab", { name: "Workspace" }));
     const zone = (await screen.findByLabelText("Time zone")) as HTMLSelectElement;
     await waitFor(() => expect(zone.value).toBe("Europe/Berlin"));
     fireEvent.change(zone, { target: { value: "UTC" } });

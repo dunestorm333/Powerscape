@@ -16,6 +16,7 @@ import { PinnedEntry } from "../components/layout/AppShell";
 import { meQuery } from "../queries/useAuth";
 import { useFollowWorkspace, workspaceKeys } from "../queries/useWorkspaces";
 import { useOpenInWorkspace } from "./useWorkspaceNavigation";
+import { useUiStore } from "../stores/uiStore";
 
 const me: MeDTO = {
   id: 1,
@@ -113,9 +114,12 @@ function OpenProbe({ workspaceId, go }: { workspaceId: number | null; go: () => 
 describe("opening something from another workspace", () => {
   it("switches first, then opens it", async () => {
     const go = vi.fn();
+    const before = useUiStore.getState().workspaceSwitch;
     const { switchWorkspace, qc } = show(<OpenProbe workspaceId={2} go={go} />);
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     await waitFor(() => expect(go).toHaveBeenCalled());
+    // The page transition replays for the new workspace.
+    expect(useUiStore.getState().workspaceSwitch).toBe(before + 1);
     expect(switchWorkspace).toHaveBeenCalledWith(2);
     expect(qc.getQueryData<MeDTO>(meQuery.queryKey)?.currentWorkspaceId).toBe(2);
   });
@@ -143,8 +147,11 @@ describe("a link into another workspace", () => {
   it("switches to the workspace of the project it opened", async () => {
     const { switchWorkspace } = show(<FollowProbe workspaceId={2} />);
     await screen.findByText("Linked project");
+    const before = useUiStore.getState().workspaceSwitch;
     await waitFor(() => expect(switchWorkspace).toHaveBeenCalledWith(2));
     expect(switchWorkspace).toHaveBeenCalledTimes(1);
+    // The linked page stays as it is: no page transition.
+    expect(useUiStore.getState().workspaceSwitch).toBe(before);
   });
 
   it("leaves a workspace the user isn't in alone", async () => {

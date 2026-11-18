@@ -242,7 +242,13 @@ export function SearchHud() {
           // Esc closes (or folds) the search only, never the project focus view behind it.
           data-esc-local
           data-search-unfolded={narrow ? "" : undefined}
-          className={narrow ? "absolute inset-x-4 top-1/2 z-50 -translate-y-1/2" : "relative w-full max-w-md"}
+          data-search-open={open ? "" : undefined}
+          // Open, the box takes the results panel's width; its slot in the header stays small.
+          className={
+            narrow
+              ? "absolute inset-x-4 top-1/2 z-50 -translate-y-1/2"
+              : `relative z-50 shrink-0 transition-[width] duration-150 ${open ? "w-[min(28rem,calc(100vw-2rem))]" : "w-full"}`
+          }
         >
           <div className="relative">
             <Search size={15} aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-zinc-400" />
@@ -257,7 +263,7 @@ export function SearchHud() {
               aria-autocomplete="list"
               aria-activedescendant={expanded && flat[active] ? `${uid}-opt-${flat[active]!.key}` : undefined}
               autoComplete="off"
-              placeholder="Search tasks, tags, projects, phases"
+              placeholder="Search"
               title="Ctrl+F to search this view, / to search All. Alt+0-3 to change where. Tab adds the highlighted member, tag, project or phase as a filter, ` takes the last one off. Start with @ for members, & for tags, % for projects, ! for tasks"
               value={input}
               onChange={(e) => {
@@ -276,7 +282,7 @@ export function SearchHud() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
                 transition={{ duration: reduce ? 0 : 0.12 }}
-                className="search-panel absolute top-full right-0 z-30 w-[max(100%,28rem)] max-w-[calc(100vw-2rem)] mt-1 max-h-96 overflow-y-auto p-1"
+                className="search-panel absolute top-full right-0 z-30 w-full max-w-[calc(100vw-2rem)] mt-1 max-h-96 overflow-y-auto p-1"
               >
                 <nav aria-label="Search scope (Alt+0 to 3 to change)" className="flex items-center gap-0.5 border-b border-zinc-800 px-2 py-1.5 text-xs whitespace-nowrap text-zinc-400">
                   <span className="mr-1">Search in</span>

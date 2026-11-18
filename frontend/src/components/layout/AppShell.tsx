@@ -11,14 +11,14 @@ import { useMe, useLogout } from "../../queries/useAuth";
 import { useAppEnv } from "../../queries/useAppConfig";
 import { usePinnedTasks } from "../../queries/usePhases";
 import { useProjects } from "../../queries/useProjects";
-import { useWorkspaces } from "../../queries/useWorkspaces";
+import { useIsWorkspaceAdmin, useWorkspaces } from "../../queries/useWorkspaces";
 import { useOpenInWorkspace } from "../../hooks/useWorkspaceNavigation";
 import { NotificationBell } from "../notifications/NotificationBell";
 import { PersonalBoardPage } from "../board/PersonalBoardPage";
 import { BacklogPage } from "../backlog/BacklogPage";
 import { ArchivedPage } from "../archive/ArchivedPage";
 import { TeamOverviewPage } from "../overview/TeamOverviewPage";
-import { SettingsPage } from "../settings/SettingsPage";
+import { SETTINGS_TABS, SettingsPage, useSettingsTabs } from "../settings/SettingsPage";
 import { ProfilePage } from "../settings/ProfilePage";
 import { CreateProjectDialog } from "../projects/CreateProjectDialog";
 import { DueBadge } from "../projects/TaskBadges";
@@ -28,6 +28,7 @@ import { Toaster } from "../shared/ui";
 import { UnreadDot } from "../projects/UnreadDot";
 import { useUiStore } from "../../stores/uiStore";
 import { KeyboardShortcuts } from "./KeyboardShortcuts";
+import { ThemeButton } from "./ThemeButton";
 import { WorkspaceSwitcher } from "../workspaces/WorkspaceSwitcher";
 import { projectColor } from "../../lib/projectColor";
 
@@ -78,8 +79,8 @@ function headerStyle(color: string | null): React.CSSProperties | undefined {
 
 /** The label shown under the app's name for each non-production environment. */
 const ENV_LABELS: Partial<Record<AppEnv, string>> = {
-  development: "Development Mode",
-  staging: "Staging Mode",
+  development: "Dev Mode",
+  staging: "Stg Mode",
 };
 
 /** The label's text colour per environment; development stays red. */
@@ -97,7 +98,7 @@ const ENV_TEXT: Partial<Record<AppEnv, string>> = {
  * open project's colour and a red project colour makes red text unreadable. The white
  * surface keeps the label legible on every colour, and the border keeps it distinct on a light one.
  */
-function EnvLabel() {
+export function EnvLabel() {
   const env = useAppEnv();
   const label = env ? ENV_LABELS[env] : undefined;
   if (!label) return null;
@@ -112,8 +113,8 @@ function EnvLabel() {
 }
 
 /**
- * The signed-in user and the sign-out button, at the far right of the header. The avatar and name
- * are one link: they open the personal settings (the Profile page). The avatar wears the user's
+ * The signed-in user, the theme button and the sign-out button, at the far right of the header. The
+ * avatar and name are one link: they open the personal settings (the Profile page). The avatar wears the user's
  * profile colour (see the [data-accent-avatar] rule in index.css).
  */
 function UserBadge() {
@@ -139,6 +140,7 @@ function UserBadge() {
         <span className="hidden max-w-32 truncate text-sm font-medium lg:inline">{me.displayName}</span>
         <span className="sr-only">Personal settings</span>
       </Link>
+      <ThemeButton />
       <button
         type="button"
         aria-label="Sign out"
@@ -153,26 +155,26 @@ function UserBadge() {
 }
 
 /**
- * Where the user is: the workspace (its switcher), the page, then the open project's name when a
- * project focus view is up. The workspace and project names shrink and truncate first; the page
- * label always shows in full.
+ * Where the user is, after the divider: the workspace switcher, the page (no chevron between them:
+ * the switcher is a control, not a step), then the open project's name or the open Settings tab.
+ * The project name shrinks and truncates first; the switcher and the page label always show.
  */
-function Breadcrumb() {
+export function Breadcrumb() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { projectId } = useParams({ strict: false }) as { projectId?: string };
   const { data: list } = useProjects();
   const tab = pageTab(pathname);
   const project = projectId === undefined ? undefined : list?.projects.find((p) => p.id === Number(projectId));
   const page = PAGE_LABEL[tab];
+  const reduced = useReducedMotion() ?? false;
+  // On Settings, the open tab (Global or Workspace) is the last crumb.
+  const settingsOpen = useSettingsTabs().tab;
+  const settingsLabel = tab === "settings" ? SETTINGS_TABS.find((t) => t.value === settingsOpen)!.label : undefined;
   return (
-    <nav aria-label="Breadcrumb" className="ml-2 min-w-0 border-l border-current/20 pl-4 text-sm">
+    <nav aria-label="Breadcrumb" className="min-w-0 border-l border-current/20 pl-4 text-sm">
       <ol className="flex min-w-0 items-center gap-1.5">
-        {/* The switcher is a fixed-size badge, so the project name is what shrinks. */}
-        <li className="flex min-w-0 shrink-0">
+        <li className="mr-1.5 flex shrink-0">
           <WorkspaceSwitcher />
-        </li>
-        <li aria-hidden className="shrink-0 opacity-60">
-          <ChevronRight size={14} />
         </li>
         <li className="shrink-0">
           {project ? (
@@ -180,11 +182,34 @@ function Breadcrumb() {
               {page}
             </Link>
           ) : (
-            <span aria-current="page" className="font-bold">
+            <span aria-current={settingsLabel ? undefined : "page"} className="font-bold">
               {page}
             </span>
           )}
         </li>
+        {settingsLabel && (
+          <>
+            <li aria-hidden className="shrink-0 opacity-60">
+              <ChevronRight size={14} />
+            </li>
+            <li aria-current="page" className="relative shrink-0">
+              {/* The tab's name slides in as the tab changes. */}
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.span
+                  key={settingsLabel}
+                  data-settings-crumb
+                  className="block"
+                  initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                  transition={crossFade}
+                >
+                  {settingsLabel}
+                </motion.span>
+              </AnimatePresence>
+            </li>
+          </>
+        )}
         {project && (
           <>
             <li aria-hidden className="shrink-0 opacity-60">
@@ -212,9 +237,10 @@ export function AppShell() {
         className={`relative z-40 flex shrink-0 items-center gap-4 border-b border-zinc-800 bg-zinc-950 px-4 py-2 transition-colors duration-300 ${focusColor ? "project-colour-header" : ""}`}
         style={headerStyle(focusColor)}
       >
+        {/* The app's name and its environment label, before the divider. */}
         <div className="flex shrink-0 items-center gap-2.5">
           <img src="/favicon.svg" alt="" className="size-7 shrink-0" />
-          <span className="flex flex-col justify-center gap-0.5">
+          <span className="flex flex-col items-start justify-center gap-0.5">
             <span className="text-base leading-none font-semibold tracking-tight">Powerscape</span>
             <EnvLabel />
           </span>
@@ -223,7 +249,8 @@ export function AppShell() {
         {/* The search box gives up width before the breadcrumb does, so the workspace name stays readable. */}
         <div className="ml-auto flex min-w-0 shrink-[8] items-center gap-2">
           {/* Below 900px the box folds into an icon and unfolds over the whole titlebar. */}
-          <div className="min-w-0 shrink min-[900px]:w-[min(28rem,40vw)] min-[900px]:min-w-48">
+          {/* A small box that, open, grows leftwards over the breadcrumb to the results panel's width. */}
+          <div className="flex min-w-0 shrink justify-end min-[900px]:w-40 min-[900px]:shrink-0">
             <SearchHud />
           </div>
           <NotificationBell />
@@ -245,28 +272,36 @@ export function AppShell() {
  * The tab content, with a transition between tabs: the current page fades out and the next
  * rises into place; with reduced motion it is a short cross-fade with no travel. The roadmap tab
  * also covers the project focus URLs, so they must not remount while a project is open — both key
- * on pageTab.
+ * on pageTab. A workspace switch from the switcher, a pin or a notification plays the same
+ * transition on every page; a followed link keeps the page as it is.
  */
 function MainContent() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const reduced = useReducedMotion() ?? false;
   const tab = pageTab(pathname);
   const Page = PAGES[tab];
+  const workspaceSwitch = useUiStore((s) => s.workspaceSwitch);
+  const hidden = useUiStore((s) => s.workspaceSwitching);
   return (
     <main className="min-h-0 min-w-0 flex-1">
       <AnimatePresence mode="wait" initial={false}>
-        <motion.div
-          key={tab}
-          // relative: absolutely positioned descendants (sr-only labels, popovers) are placed in
-          // this scroller rather than the document, so they can't make the window scroll too.
-          className="relative h-full overflow-y-auto"
-          initial={reduced ? { opacity: 0 } : { opacity: 0, y: 14, scale: 0.994 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={reduced ? { opacity: 0, transition: crossFade } : { opacity: 0, y: -10, scale: 0.994, transition: pageOut }}
-          transition={reduced ? crossFade : pageIn}
-        >
-          <Page />
-        </motion.div>
+        {hidden ? (
+          // Empty while a workspace switch runs: the old page has faded out, the new one follows.
+          <motion.div key="switching" className="h-full" exit={{ opacity: 0, transition: { duration: 0 } }} />
+        ) : (
+          <motion.div
+            key={`${tab}:${workspaceSwitch}`}
+            // relative: absolutely positioned descendants (sr-only labels, popovers) are placed in
+            // this scroller rather than the document, so they can't make the window scroll too.
+            className="relative h-full overflow-y-auto"
+            initial={reduced ? { opacity: 0 } : { opacity: 0, y: 14, scale: 0.994 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduced ? { opacity: 0, transition: crossFade } : { opacity: 0, y: -10, scale: 0.994, transition: pageOut }}
+            transition={reduced ? crossFade : pageIn}
+          >
+            <Page />
+          </motion.div>
+        )}
       </AnimatePresence>
     </main>
   );
@@ -452,7 +487,8 @@ export function AppVersion({ collapsed }: { collapsed: boolean }) {
 function Sidebar() {
   const collapsed = useUiStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
-  const isAdmin = useMe().systemRole === "global_admin";
+  // Settings opens for the Global Admin and the current workspace's admins.
+  const canOpenSettings = useIsWorkspaceAdmin();
   const allItems = [
     { to: "/", label: "Roadmap", icon: GanttChart, exact: true },
     { to: "/board", label: "My board", icon: KanbanSquare },
@@ -462,7 +498,7 @@ function Sidebar() {
     { to: "/settings", label: "Settings", icon: Settings, adminOnly: true },
   ] as const;
   // Settings is an admin page: members don't see its link.
-  const items = allItems.filter((item) => isAdmin || !("adminOnly" in item));
+  const items = allItems.filter((item) => canOpenSettings || !("adminOnly" in item));
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
 

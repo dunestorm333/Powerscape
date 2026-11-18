@@ -1,5 +1,5 @@
-import type { WorkspaceDTO, WorkspaceMemberDTO } from "@powerscape/shared";
-import { ShieldCheck, ShieldOff, Trash2, UserPlus } from "lucide-react";
+import type { WorkspaceDTO, WorkspaceMemberDTO, WorkspaceRole } from "@powerscape/shared";
+import { Trash2, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { useMe } from "../../queries/useAuth";
@@ -85,11 +85,55 @@ export function memberPowers(
   return { promote: true, demote: false, remove: true };
 }
 
+const ROLE_LABEL: Record<WorkspaceRole, string> = { member: "Member", admin: "Admin" };
+
+/**
+ * A member's workspace role: a Member/Admin picker when the signed-in user may change it, else a
+ * badge. Admin is never above the person granting it (workspace admins and the Global Admin both
+ * hold it), so the only limit is on taking it away: `canDemote`, the Global Admin's alone.
+ */
+function RoleSelect({
+  name,
+  role,
+  canPromote,
+  canDemote,
+  disabled,
+  onChange,
+}: {
+  name: string;
+  role: WorkspaceRole;
+  canPromote: boolean;
+  canDemote: boolean;
+  disabled?: boolean;
+  onChange: (role: WorkspaceRole) => void;
+}) {
+  if (!(role === "member" ? canPromote : canDemote)) {
+    return (
+      <span title={role === "admin" && !canDemote ? "Only the Global Admin can take the admin role away" : undefined}>
+        <Badge tone={role === "admin" ? "amber" : "zinc"}>{ROLE_LABEL[role]}</Badge>
+      </span>
+    );
+  }
+  return (
+    <select
+      aria-label={`Role of ${name}`}
+      className="input h-8 w-auto py-0 pr-7 text-xs transition-colors"
+      value={role}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.value as WorkspaceRole)}
+    >
+      <option value="member">{ROLE_LABEL.member}</option>
+      <option value="admin">{ROLE_LABEL.admin}</option>
+    </select>
+  );
+}
+
 /**
  * "Manage members…": the workspace's members with their roles, an add field picking from existing
- * users, remove buttons, making a member an admin (and, for the Global Admin only, taking it away),
- * and an "Invite by email" form into this workspace and its projects. Only the Global Admin and the
- * workspace's admins open it.
+ * users (as member or admin), remove buttons, a role picker on each row the user may change (any
+ * admin may make a member an admin; only the Global Admin takes it away), and an "Invite by email"
+ * form into this workspace and its projects. Only the Global Admin and the workspace's admins open
+ * it.
  */
 export function ManageMembersDialog({
   workspace,
@@ -129,6 +173,7 @@ function MembersBody({ workspace }: { workspace: WorkspaceDTO }) {
   const toast = useUiStore((s) => s.toast);
   const onError = (err: unknown) => toast({ message: errorMessage(err), tone: "error" });
   const [adding, setAdding] = useState<number | "">("");
+  const [addingRole, setAddingRole] = useState<WorkspaceRole>("member");
 
   const memberIds = new Set((members ?? []).map((m) => m.userId));
   const candidates = directory.filter((u) => u.isActive && !memberIds.has(u.id)).sort((a, b) => a.displayName.localeCompare(b.displayName));
@@ -167,29 +212,14 @@ function MembersBody({ workspace }: { workspace: WorkspaceDTO }) {
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     {m.isGlobalAdmin && <Badge tone="indigo">Global Admin</Badge>}
-                    <Badge tone={m.role === "admin" ? "amber" : "zinc"}>{m.role === "admin" ? "Admin" : "Member"}</Badge>
-                    {powers.promote && (
-                      <Button
-                        variant="ghost"
-                        aria-label={`Make ${m.displayName} an admin`}
-                        title="Make admin"
-                        disabled={update.isPending}
-                        onClick={() => update.mutate({ userId: m.userId, role: "admin" }, { onError })}
-                      >
-                        <ShieldCheck size={14} />
-                      </Button>
-                    )}
-                    {powers.demote && (
-                      <Button
-                        variant="ghost"
-                        aria-label={`Make ${m.displayName} a member`}
-                        title="Take away admin"
-                        disabled={update.isPending}
-                        onClick={() => update.mutate({ userId: m.userId, role: "member" }, { onError })}
-                      >
-                        <ShieldOff size={14} />
-                      </Button>
-                    )}
+                    <RoleSelect
+                      name={m.displayName}
+                      role={m.role}
+                      canPromote={powers.promote}
+                      canDemote={powers.demote}
+                      disabled={update.isPending}
+                      onChange={(role) => update.mutate({ userId: m.userId, role }, { onError })}
+                    />
                     {powers.remove && (
                       <Button
                         variant="ghost"
@@ -216,7 +246,7 @@ function MembersBody({ workspace }: { workspace: WorkspaceDTO }) {
         onSubmit={(e) => {
           e.preventDefault();
           if (adding === "") return;
-          add.mutate({ userId: adding, role: "member" }, { onSuccess: () => setAdding(""), onError });
+          add.mutate({ userId: adding, role: addingRole }, { onSuccess: () => setAdding(""), onError });
         }}
       >
         <select aria-label="Add someone" className="input min-w-0 flex-1" value={adding} onChange={(e) => setAdding(e.target.value ? Number(e.target.value) : "")}>
@@ -226,6 +256,10 @@ function MembersBody({ workspace }: { workspace: WorkspaceDTO }) {
               {u.displayName} ({u.email})
             </option>
           ))}
+        </select>
+        <select aria-label="Role of the person added" className="input w-auto" value={addingRole} onChange={(e) => setAddingRole(e.target.value as WorkspaceRole)}>
+          <option value="member">{ROLE_LABEL.member}</option>
+          <option value="admin">{ROLE_LABEL.admin}</option>
         </select>
         <Button type="submit" variant="primary" aria-label="Add member" disabled={adding === "" || add.isPending}>
           <UserPlus size={14} />

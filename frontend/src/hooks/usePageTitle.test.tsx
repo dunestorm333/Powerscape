@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
-/* The browser tab's title: the route and the open task sheet, most specific first. */
+/*
+ * The browser tab's title: the route and the open task sheet, most specific first, ending with the
+ * current workspace's name (the app's name until it loads, and on the sign-in pages).
+ */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
@@ -8,6 +11,8 @@ import { backlogKey } from "../queries/useBacklog";
 import { personalProjectKey } from "../queries/usePersonalBoard";
 import { phaseKeys } from "../queries/usePhases";
 import { projectKeys } from "../queries/useProjects";
+import { meQuery } from "../queries/useAuth";
+import { workspaceKeys } from "../queries/useWorkspaces";
 import { usePageTitle } from "./usePageTitle";
 
 vi.mock("../api/endpoints", () => ({
@@ -16,6 +21,8 @@ vi.mock("../api/endpoints", () => ({
     personalProject: () => new Promise(() => {}),
     backlog: () => new Promise(() => {}),
     phases: () => new Promise(() => {}),
+    me: () => new Promise(() => {}),
+    workspaces: () => new Promise(() => {}),
   },
 }));
 
@@ -82,6 +89,27 @@ describe("the page title", () => {
   ])("%s is %s", async (url, title) => {
     await open(url);
     expect(document.title).toBe(title);
+  });
+
+  it("ends with the current workspace's name in place of Powerscape, following a switch", async () => {
+    seed();
+    qc.setQueryData(meQuery.queryKey, { id: 1, currentWorkspaceId: 2 } as never);
+    qc.setQueryData(workspaceKeys.list(), [
+      { id: 1, name: "Default" },
+      { id: 2, name: "My Project" },
+    ] as never);
+    await open("/projects/5/tasks/9");
+    expect(document.title).toBe("Task X < Project Y – My Project");
+    act(() => {
+      qc.setQueryData(meQuery.queryKey, { id: 1, currentWorkspaceId: 1 } as never);
+    });
+    await waitFor(() => expect(document.title).toBe("Task X < Project Y – Default"));
+    cleanup();
+    await open("/board");
+    expect(document.title).toBe("My board – Default");
+    cleanup();
+    await open("/login");
+    expect(document.title).toBe("Sign in – Powerscape");
   });
 
   it("names the project in its focus view", async () => {

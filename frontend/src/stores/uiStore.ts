@@ -75,6 +75,15 @@ interface UiState {
    */
   sheetJump: number;
   bumpSheetJump: () => void;
+  /**
+   * Counts the user's workspace switches; a workspace page's transition replays when it changes.
+   * While `workspaceSwitching` is on, the workspace pages are hidden, so the old workspace's page
+   * fades out before its data changes and the new one rises in once the switch is done.
+   */
+  workspaceSwitch: number;
+  workspaceSwitching: boolean;
+  startWorkspaceSwitch: () => void;
+  endWorkspaceSwitch: (switched: boolean) => void;
   /** A phase to bring into view once its project's panel shows its phases (e.g. from a notification). */
   phaseToFocus: number | null;
   setPhaseToFocus: (phaseId: number | null) => void;
@@ -148,6 +157,12 @@ export const useUiStore = create<UiState>((set, get) => ({
   setComposeTaskId: (composeTaskId) => set({ composeTaskId }),
   sheetJump: 0,
   bumpSheetJump: () => set((s) => ({ sheetJump: s.sheetJump + 1 })),
+  workspaceSwitch: 0,
+  workspaceSwitching: false,
+  startWorkspaceSwitch: () => set({ workspaceSwitching: true }),
+  // Only a switch that started the transition replays it; a followed link keeps its page.
+  endWorkspaceSwitch: (switched) =>
+    set((s) => ({ workspaceSwitching: false, workspaceSwitch: s.workspaceSwitch + (switched && s.workspaceSwitching ? 1 : 0) })),
   phaseToFocus: null,
   setPhaseToFocus: (phaseToFocus) => set({ phaseToFocus }),
   expandedProjects: new Set(),

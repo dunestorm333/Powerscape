@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /*
  * The go-to shortcuts are listed for the people who can use them: Settings (the `g` `s` chord) is
- * an admin page, so it is missing from the help dialog and the go-mode hint, and from the hint's
- * aria-label, for members.
+ * an admin page (the Global Admin's, and the current workspace's admins'), so it is missing from
+ * the help dialog and the go-mode hint, and from the hint's aria-label, for members.
  */
 import { NOTIFICATION_SETTING_DEFAULTS, type MeDTO } from "@powerscape/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -10,6 +10,7 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { meQuery } from "../../queries/useAuth";
+import { workspaceKeys } from "../../queries/useWorkspaces";
 import { useUiStore } from "../../stores/uiStore";
 import { KeyboardShortcuts } from "./KeyboardShortcuts";
 
@@ -31,9 +32,10 @@ const me = (systemRole: MeDTO["systemRole"]): MeDTO => ({
   mailConfigured: true,
 });
 
-async function show(role: MeDTO["systemRole"]) {
-  const qc = new QueryClient();
+async function show(role: MeDTO["systemRole"], workspaceRole: "member" | "admin" = "member") {
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   qc.setQueryData(meQuery.queryKey, me(role));
+  qc.setQueryData(workspaceKeys.list(), [{ id: 1, name: "Default", myRole: workspaceRole }]);
   const router = createRouter({
     routeTree: createRootRoute({ component: KeyboardShortcuts }),
     history: createMemoryHistory({ initialEntries: ["/"] }),
@@ -62,6 +64,13 @@ describe("go-to shortcuts by role", () => {
     const hint = await screen.findByRole("status");
     expect(hint.getAttribute("aria-label")).toContain("s for Settings");
     expect(hint.textContent).toContain("Settings");
+  });
+
+  it("lists Settings for an admin of the current workspace", async () => {
+    await show("member", "admin");
+    fireEvent.keyDown(document, { key: "g" });
+    const hint = await screen.findByRole("status");
+    expect(hint.getAttribute("aria-label")).toContain("s for Settings");
   });
 
   it("leaves Settings out of both for members", async () => {

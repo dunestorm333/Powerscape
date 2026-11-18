@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { DEFAULT_ACCENT_COLOR, PASSWORD_MIN_LENGTH, type ThemePreference } from "@powerscape/shared";
+import { DEFAULT_ACCENT_COLOR, PASSWORD_MIN_LENGTH } from "@powerscape/shared";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { Monitor, Moon, Sun, X } from "lucide-react";
-import { motion } from "motion/react";
+import { X } from "lucide-react";
 import { errorMessage } from "../../api/client";
-import { barSpring } from "../../lib/animations";
 import {
   useCancelEmailChange,
   useChangePassword,
@@ -25,10 +23,10 @@ import { Button, ErrorText, Field } from "../shared/ui";
 /**
  * The personal settings page opened by clicking the user's
  * badge in the header: the display name, the profile accent colour, which tints the user's avatar
- * here and in the header, the theme (Appearance), the email address, the master switch for
- * notification emails and the user's notification preferences. Changes save straight to the account,
- * like the theme. Below them, the current workspace's tags, the user's own My board tags and their API
- * keys for the MCP server.
+ * here and in the header, the email address, the master switch for notification emails and the
+ * user's notification preferences. Changes save straight to the account, like the theme (the
+ * header's theme button). Below them, the current workspace's tags, the user's own My board tags
+ * and their API keys for the MCP server.
  */
 export function ProfilePage() {
   const me = useMe();
@@ -102,7 +100,6 @@ export function ProfilePage() {
           </div>
         </div>
       </section>
-      <AppearanceSection />
       <EmailSection />
       <NotificationPreferences mode="user" />
       {me.hasPassword && <ChangePasswordSection />}
@@ -178,55 +175,6 @@ export function NameSection() {
           {update.isPending ? "Saving…" : "Save"}
         </Button>
       </form>
-    </section>
-  );
-}
-
-const THEME_OPTIONS: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
-  { value: "light", label: "Light", icon: Sun },
-  { value: "dark", label: "Dark", icon: Moon },
-  { value: "system", label: "Device", icon: Monitor },
-];
-
-/** The theme (light, dark or follow the device), saved to the account. */
-function AppearanceSection() {
-  const me = useMe();
-  const update = useUpdateProfile();
-  const toast = useUiStore((s) => s.toast);
-  return (
-    <section className="card space-y-3">
-      <div>
-        <h2 className="font-semibold">Appearance</h2>
-        <p className="text-xs text-zinc-500">
-          Device follows your operating system's light or dark setting.
-        </p>
-      </div>
-      <div role="radiogroup" aria-label="Theme" className="inline-flex rounded-lg border border-zinc-800 bg-zinc-900 p-1">
-        {THEME_OPTIONS.map(({ value, label, icon: Icon }) => {
-          const selected = me.themePreference === value;
-          return (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              onClick={() =>
-                update.mutate(
-                  { themePreference: value },
-                  { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) },
-                )
-              }
-              className={`relative flex items-center gap-2 rounded-md px-4 py-1.5 font-medium transition-colors ${selected ? "text-zinc-50" : "text-zinc-400 hover:text-zinc-200"}`}
-            >
-              {selected && (
-                <motion.span layoutId="theme-pill" className="absolute inset-0 rounded-md bg-zinc-700/70" transition={barSpring} />
-              )}
-              <Icon size={15} className="relative" />
-              <span className="relative">{label}</span>
-            </button>
-          );
-        })}
-      </div>
     </section>
   );
 }

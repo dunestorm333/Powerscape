@@ -390,4 +390,13 @@ describe("Profile page", () => {
     expect(screen.queryByRole("heading", { name: "Email notifications" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "Email notifications" })).toBeNull();
   });
+
+  it("has no Appearance section: the theme is the header's theme button", async () => {
+    vi.spyOn(endpoints, "tags").mockResolvedValue([]);
+    vi.spyOn(endpoints, "apiKeys").mockResolvedValue([]);
+    await show(ProfilePage);
+    expect(screen.getByRole("heading", { name: "Notifications" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Appearance" })).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Theme" })).toBeNull();
+  });
 });

@@ -2436,3 +2436,185 @@ primary tag (neutral with a dotted outline when untagged). The roadmap has a fil
 project tag and member chips that filters the projects shown, and dragging a chip onto a project
 tags it or adds the member. A Workspace Admin can read and modify every project, and the admin
 role is shown as Global Admin.
+
+### Phase 6.27: Multiple workspaces (between Phases 6.26 and 7)
+
+The app holds several workspaces, each with its own roadmap, shared backlog, tags, members and
+working calendar. A dropdown at the start of the header's breadcrumb switches between the user's
+workspaces, and the Global Admin creates new ones there. My board belongs to the user, not to a
+workspace, and is the way a task moves from one workspace to another.
+
+- [x] Workspaces: a `workspaces` table (name unique regardless of case, created by, when created)
+      and `workspace_members` (workspace, user, role `admin` or `member`, when added). Projects,
+      shared backlog tasks and their saved order, task tags and project tags each belong to one
+      workspace (`workspace_id`, not null). My board tasks belong to no workspace. Mail, backups,
+      SSO, the version and the notification template stay app-wide
+- [x] Existing data: a new migration creates a workspace named "Default", moves every project,
+      backlog task and tag into it and makes every current user a member of it. Users with the
+      `workspace_admin` system role become `admin` members of it, and the system role CHECK on
+      `users` and `invitations` narrows to (`global_admin`, `member`), the migration rewriting
+      any remaining `workspace_admin` rows (pending invitations included) to `member` plus an
+      admin membership of "Default". Where several users are Global Admins, the earliest created
+      keeps the role and the others become `member` plus an admin membership of "Default"; the
+      same applies to pending Global Admin invitations. The working calendar and time zone move
+      from the app-wide settings onto "Default". Safe on a fresh install, which gets one empty
+      "Default" workspace
+- [x] Workspace switcher: the first item in the header's breadcrumb, before the page label, shows
+      a badge with the current workspace's initials (the first letters of its first two words, as
+      "MP" for "My Project", or the first two letters of a one-word name) and a chevron, with the full
+      name as its tooltip and accessible name, separated from the page by the breadcrumb's chevron. It opens a dropdown listing the
+      user's workspaces alphabetically with a tick on the current one, then "New workspace…" (the
+      Global Admin only) and "Manage members…" (the Global Admin and that workspace's admins). It is
+      fully keyboard operable (arrow keys, Enter, Escape) and the list scrolls when long. It shows
+      on every page, My board included, where it picks the workspace that tasks moved off the board
+      land in. On the project-coloured header it takes the header's text colour
+- [x] Current workspace: switching changes the roadmap, backlog, Team Overview, Archived and
+      search to that workspace, closes an open project focus view and goes to the same page in
+      the new workspace. The choice is remembered per user on the server
+      (`users.current_workspace_id`), so it follows them across devices and sessions. URLs don't
+      carry the workspace: opening a link to a project, task or backlog item in another of the
+      user's workspaces switches to it first; one the user can't see shows the usual not-found
+      state
+- [x] One Global Admin: there is exactly one Global Admin at any time, enforced in the database (a
+      unique partial index on `users` where `system_role = 'global_admin'`). The bootstrap
+      account (`INITIAL_ADMIN_EMAIL`) is the first Global Admin. No one can be invited as Global
+      Admin or given the role through the team list, and the Global Admin's account can't be
+      deactivated or deleted while it holds the role
+- [x] Deleting users: the Global Admin can permanently delete a deactivated account from Settings >
+      Team (a red bin on its row, after a confirmation; `DELETE /api/users/:id`). Their My board
+      goes, tasks they owned become unassigned, projects they still own pass to the Global Admin,
+      and their comments and activity stay under "Former member". The Global Admin's own account
+      can't be deleted, and the deletion is written to the activity log
+- [x] Transferring Global Admin: the Global Admin can hand the role to another active user from
+      Settings > Team ("Transfer Global Admin…" on that user's row). A confirmation names the
+      user and asks for the Global Admin's password; one transaction makes the new user Global
+      Admin and the old one `member`, keeping admin memberships of every workspace so they don't
+      lose access (the new Global Admin can remove them). The new Global Admin is notified in-app
+      and by email, the transfer is written to an activity log, and the old Global Admin's
+      Settings page closes. No one else can start a transfer
+- [x] Creating workspaces: only the Global Admin. "New workspace…" opens a dialog asking for a
+      name (unique, case-insensitive) and switches to the new, empty workspace with its creator as
+      an `admin` member. Settings gains a Workspaces section (the Global Admin) to create, rename
+      and delete workspaces. A workspace can be deleted only when it has no projects (archived ones
+      included) and no backlog tasks, and never the last one; deleting removes its tags and
+      memberships after a confirmation
+- [x] Workspace membership: a user sees a workspace only if they are a member of it; the Global
+      Admin sees and can enter every workspace without being a member. "Manage members…" opens a
+      dialog listing the workspace's members with their role, an add field picking from existing
+      users, and remove buttons. The Global Admin and the workspace's admins can add and remove
+      members and make a member a workspace admin; only the Global Admin can take the admin role
+      away or remove another workspace admin, and no one can change their own role. Removing a
+      member removes their project memberships and subscriptions in that workspace; tasks they own
+      keep their owner. Project member and owner pickers, mentions and Delegate offer only the
+      workspace's members
+- [x] Workspace Admins per workspace: the Workspace Admin is now a role on a workspace, not a
+      system role. A user can be admin of several workspaces and a plain member of others. In a
+      workspace they administer they keep every power the Workspace Admin role has today (admin
+      on every project, the roadmap, Archived, Team Overview and search show every project, tag
+      moderation); in others they are an ordinary member. They still get no Settings page. The
+      team list shows each user's workspaces and their role in each, and marks the Global Admin;
+      it has no system role picker, since the only system role change is a transfer
+- [x] Invitations: the Global Admin invites someone into one or more workspaces, each as member or
+      admin. A workspace admin can invite someone into the workspaces they administer, as a member
+      or as another workspace admin, from an "Invite by email" field in "Manage members…", and can
+      also add the invitation to projects in those workspaces with a project role (viewer, editor or
+      admin), from the same dialog or from a project's Members card, where entering an email that
+      has no account offers to invite it. The invitation stores its workspaces and projects, and
+      sign-up adds those memberships; an invitation to an existing account's email instead adds the
+      memberships directly. An invited workspace admin is admin on every project in that workspace,
+      so a project's Members card stores them as `admin` whatever role was picked. Workspace admins
+      can't invite anyone as Global Admin or into a workspace they don't administer, and can see and
+      revoke only the pending invitations they sent; the Global Admin sees all of them in Settings.
+      A user with no workspaces (all memberships removed) sees an empty state on the roadmap and
+      backlog asking them to contact an admin; My board and the Profile page still work
+- [x] Per-workspace settings: Working weekends and the time zone move to the workspace; Settings >
+      General edits the current workspace's values. Each workspace's phases, project dates,
+      auto-shift, due status and reminder notifications use its own calendar and time zone.
+      Reminders on My board tasks use the time zone of the user's current workspace
+- [x] Per-workspace pages: the roadmap, shared backlog, Team Overview (the workspace's members and
+      their tasks in it) and Archived (the workspace's archived projects and tasks, plus the
+      user's own archived My board tasks) show only the current workspace. Search returns the
+      current workspace and the user's My board. Project dependencies, phase dependencies and
+      subscribers never cross workspaces, since a project lives in exactly one; moving a project
+      to another workspace is not part of this phase
+- [x] My board outside workspaces: My board is tied to the user and shows the same tasks whatever
+      workspace is selected. "My board" (dock, "..." menu, task sheet) moves a task from any
+      workspace onto it as today. "Backlog" and "Roadmap" on a My board task move it into the
+      current workspace's backlog, or a project and phase in it, so switching workspace and then
+      moving the task is how a task goes from one workspace to another. Its sub-tasks, comments,
+      attachments and activity log go with it; subscribers who aren't members of the destination
+      workspace are dropped; links to tasks the viewer can't see show as "In another workspace"
+- [x] Tags follow the task: each user has a personal task tag list for My board, managed on the
+      Profile page next to the workspace's task tags. A task moved onto My board has each of its
+      workspace tags replaced by the user's personal tag of the same name (matched regardless of
+      case, created with the same colour when missing); a task moved into a workspace has each
+      personal tag replaced by that workspace's tag of the same name, created when missing. Tasks
+      already on My board before the upgrade have their tags converted the same way. My
+      board's filter bar and a My board task's Tags picker use the personal tags; everywhere else
+      uses the current workspace's tags. The Kanban filter bar, chip drags and Members section
+      stay the same in all three Kanban views
+- [x] Across workspaces: the sidebar's Pinned group shows the user's pins from every workspace and
+      My board, each labelled with its workspace when not the current one; notifications come
+      from every workspace the user belongs to, labelled the same way. Opening a pin or
+      notification from another workspace switches to it
+- [x] API, live updates and MCP: `GET/POST/PATCH/DELETE /api/workspaces`,
+      `GET/POST/PATCH/DELETE /api/workspaces/:id/members`, `PUT /api/me/workspace`; project,
+      backlog, tag, Team Overview, Archived and search endpoints act on the current workspace (or
+      an explicit `workspaceId`) and refuse workspaces the user isn't in. Live updates reach only
+      the workspace's members (My board updates only their owner). The MCP tools act across the
+      key owner's workspaces: project and task payloads carry `workspaceId`, list tools take an
+      optional `workspaceId`, and creating a project or backlog task uses the current workspace
+      unless one is given. Workspace and membership changes are written to an activity log
+- [x] Version: `APP_VERSION` (`packages/shared/src/version.ts`) goes from `0.9.4.1` to `0.10.0.0`,
+      shown in the sidebar, with the places that assert it updated
+- [x] Tests: the migration from the previous schema (added to the expected list in
+      `backend/tests/postgres.test.ts`) puts every project, backlog task and tag in "Default", makes
+      every user a member, turns `workspace_admin` users and pending invitations into admins of
+      "Default", narrows the role CHECK and moves the calendar and time zone, and the app still
+      loads, and with several Global Admins keeps only the earliest; a second Global Admin is
+      refused by the database, the invite form and the team list; a transfer needs the password,
+      swaps the roles in one step, keeps the old Global Admin's workspace access, notifies the new
+      one, and can't be started by anyone else; the Global Admin can't be deactivated or deleted;
+      only the Global Admin creates, renames and deletes workspaces, and a workspace with projects
+      or the last one can't be deleted; a non-member can't read a workspace's projects, backlog,
+      tags or search results through the API or MCP; workspace admins add and remove members and
+      make members admins, but can't demote or remove another admin, and are admins only in their
+      own workspaces; removing a member drops their project memberships; invitations add workspace
+      memberships; a workspace admin invites into their own workspaces and their projects as member
+      or workspace admin, sign-up adds the workspace and project memberships (an invited admin as
+      project `admin`), an invitation into a workspace they don't administer or as Global Admin is
+      refused, and they see and revoke only their own invitations; inviting an existing account's
+      email adds the memberships directly; switching changes the roadmap, backlog, Team Overview,
+      Archived and search, is remembered across sessions, and a link into another workspace switches
+      to it; each workspace uses its own calendar and time zone; My board shows the same tasks in
+      every workspace; a task moved onto My board and back out lands in the current workspace with
+      its sub-tasks, and its tags are mapped by name to personal tags and to the destination's tags
+      (created when missing); pins and notifications from other workspaces show and switch; the
+      switcher shows the workspace's initials with its full name on hover, scrolls with many workspaces, and is keyboard operable
+
+Asked for by the user: workspaces live in a dropdown as the first breadcrumb item, shown as a badge of the workspace's initials ("MP" for My Project); only Global
+Admins create workspaces; workspace admins are assigned to workspaces; the roadmap and shared
+backlog belong to a workspace while My board is tied to the user and is how a task moves between
+workspaces; users see only workspaces they are members of; project tags, task tags, Team
+Overview, Archived, the working calendar and the time zone are per workspace; a task's tags are
+copied by name between the workspace and the user's personal tags; pins span all workspaces;
+existing data goes into a workspace named "Default"; workspace admins can invite users, members
+or other workspace admins, to their own workspaces and projects; there is a single Global Admin,
+who can transfer the role to someone else; the version becomes 0.10.0.0. Chosen on the user's
+behalf: the Workspace Admin system role becomes a per-workspace role, so a user can be admin of
+one workspace and a member of
+another; workspace admins can also promote existing members to admin, but only the Global Admin
+demotes or removes a workspace admin; a transfer asks for the password
+and leaves the old Global Admin as admin of every workspace; on upgrade the earliest-created
+Global Admin keeps the role and the others become admins of "Default"; inviting an existing
+account adds the memberships directly; the current workspace is stored per user rather than in
+the URL; mail, backups, SSO and the notification template stay app-wide; a workspace can be
+deleted only when empty; moving a project between workspaces is out of scope; My board reminders
+use the current workspace's time zone.
+
+**Deliverable**: The Global Admin creates workspaces from a dropdown at the start of the header's
+breadcrumb, and every user switches between the workspaces they belong to there. Each workspace
+has its own roadmap, shared backlog, tags, members, admins and working calendar, while My board
+follows the user across workspaces and carries tasks, with their tags, from one workspace to
+another. There is one Global Admin, who can transfer the role to another user. The app reports
+version 0.10.0.0.

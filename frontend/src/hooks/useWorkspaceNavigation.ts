@@ -5,6 +5,35 @@ import { useMe } from "../queries/useAuth";
 import { useSwitchWorkspace } from "../queries/useWorkspaces";
 import { useUiStore } from "../stores/uiStore";
 
+/** How long the page's fade-out takes (pageOut, or the reduced-motion cross-fade), with a margin. */
+const FADE_OUT_MS = 160;
+
+/**
+ * Switches workspace with the page transition: the page fades out first, and only then does the
+ * switch run, so the old page never shows the new workspace's data (or none) while it leaves; the
+ * new page rises in once the switch is done.
+ */
+function useAnimatedSwitch() {
+  const { mutate, isPending } = useSwitchWorkspace();
+  const toast = useUiStore((s) => s.toast);
+  const start = useUiStore((s) => s.startWorkspaceSwitch);
+  const run = useCallback(
+    (workspaceId: number, onSuccess: () => void) => {
+      start();
+      setTimeout(
+        () =>
+          mutate(workspaceId, {
+            onSuccess,
+            onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
+          }),
+        FADE_OUT_MS,
+      );
+    },
+    [mutate, toast, start],
+  );
+  return { run, isPending };
+}
+
 /**
  * Switching workspace from the switcher: an open project focus view closes (the project belongs
  * to the old workspace) and an open backlog task sheet with it; every other page stays where it
@@ -13,22 +42,17 @@ import { useUiStore } from "../stores/uiStore";
 export function useSwitchFromSwitcher() {
   const router = useRouter();
   const navigate = useNavigate();
-  const switcher = useSwitchWorkspace();
-  const toast = useUiStore((s) => s.toast);
-  const { mutate } = switcher;
+  const { run, isPending } = useAnimatedSwitch();
   const switchTo = useCallback(
     (workspaceId: number, onSwitched?: () => void) => {
       const path = router.state.location.pathname;
       if (path.startsWith("/projects/")) void navigate({ to: "/" });
       else if (path === "/backlog") void navigate({ to: "/backlog", search: {} });
-      mutate(workspaceId, {
-        onSuccess: () => onSwitched?.(),
-        onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
-      });
+      run(workspaceId, () => onSwitched?.());
     },
-    [router, navigate, mutate, toast],
+    [router, navigate, run],
   );
-  return { switchTo, isPending: switcher.isPending };
+  return { switchTo, isPending };
 }
 
 /**
@@ -38,20 +62,15 @@ export function useSwitchFromSwitcher() {
  */
 export function useOpenInWorkspace() {
   const me = useMe();
-  const switcher = useSwitchWorkspace();
-  const toast = useUiStore((s) => s.toast);
-  const { mutate } = switcher;
+  const { run } = useAnimatedSwitch();
   return useCallback(
     (workspaceId: number | null | undefined, go: () => void) => {
       if (workspaceId == null || workspaceId === me.currentWorkspaceId) {
         go();
         return;
       }
-      mutate(workspaceId, {
-        onSuccess: go,
-        onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
-      });
+      run(workspaceId, go);
     },
-    [me.currentWorkspaceId, mutate, toast],
+    [me.currentWorkspaceId, run],
   );
 }
