@@ -1381,6 +1381,120 @@ a separately zipped attachments archive on a backup volume, kept to the newest
 `BACKUP_KEEP_N_VERSIONS` runs, and admins can see the backups and start one from Settings. The
 browser tab's title names the open task, project or page, such as `Task X < Project Y – Powerscape`.
 
+### Phase 6.26: Project tags, roadmap members and workspace roles (short, between Phases 6.25 and 7)
+
+Projects get their own tags, separate from task tags, and take their colour from their primary
+tag. The roadmap gains a filter bar of project tag and member chips, built from the Kanban filter
+components, whose chips filter the roadmap and can be dragged onto a project to tag it or add a
+member. A new Workspace Admin role can read and modify every project, and the existing admin role
+becomes Global Admin.
+
+- [ ] Project tags: a tag list of their own (`project_tags`: name unique regardless of case,
+      colour, creator), separate from task tags, so a project tag never appears on a task, in the
+      Kanban filters or in a task's Tags picker, and a task tag never appears on a project. The
+      same name may exist in both lists. A project carries any number of project tags
+      (`project_tag_links`: project, tag, when added). Anyone can add a project tag; changing or
+      deleting one is for its creator or an admin, as for task tags. Deleting a tag removes it
+      from every project
+- [ ] Managing project tags: the Profile page's tag list gains a "Project tags" section next to
+      the existing one (renamed "Task tags"), using the same `TagsSection` rows, `TagChip` and
+      swatch picker
+- [ ] Primary tag: a project's first tag becomes its primary tag, stored as
+      `projects.primary_tag_id`. The project's tag picker can mark another of its tags as
+      primary. Removing or deleting the primary tag promotes the project's earliest-added
+      remaining tag; a project with no tags has no primary tag
+- [ ] Colour from the primary tag: a project is drawn in its primary tag's colour wherever its
+      colour shows today (the roadmap bar and its phase sub-bars, the label's colour dot, the
+      dependency chains, the focus view's zoom, header band and tinted surface, and the done
+      confetti). Recolouring a tag recolours its projects live for every viewer. A project with
+      no primary tag is drawn in a neutral grey with a dotted outline on its bar and label dot,
+      and its focus view uses the neutral grey header
+- [ ] The per-project colour goes: the colour picker leaves the create-project dialog and the
+      project details, and a new migration drops `projects.color_tag`. Existing projects become
+      neutral until tagged (chosen on the user's behalf; no colour is carried over into a tag)
+- [ ] Roadmap filter bar: a bar to the right of the zoom pill in the roadmap's header band, made
+      from the `KanbanFilters` chip sections (overflow button, selected backdrop, add buttons from
+      `FilterAdders`), with a "Project tags" section and a "Members" section. It has no
+      Completion toggle. It stays in the header band (`border-b border-zinc-800`) and stays
+      visible while the roadmap scrolls. The Kanban views' filter bars are unchanged
+- [ ] Filtering the roadmap: selected chips hide projects that don't match, with the same
+      matching as the Kanban filters (any selected tag within Project tags; any selected member,
+      owner included, within Members; both sections must match when both are set). Dependency
+      arrows to hidden projects are hidden; filtering never changes dates or the auto-shift
+      engine. "Expand all" and keyboard navigation act on the shown projects only. Selections
+      persist for the session, like the Kanban filters
+- [ ] Dragging a project tag onto a project: dropping a Project tags chip on a project's label or
+      bar adds the tag (becoming primary if the project had none); dropping a tag it already has
+      does nothing. Needs edit rights on the project (`editor` or above); for a viewer the drop
+      target never highlights. Dragging a chip never starts a project move, and move lock has no
+      effect on it
+- [ ] Dragging a member onto a project: dropping a Members chip on a project's label or bar adds
+      that user as a project member with the `editor` role; dropping a current member, or the
+      owner, does nothing and keeps their role. Needs project `admin`; the owner is unchanged
+- [ ] Keyboard fallback in the focus view: the project's details gain a Project tags picker (add,
+      remove, mark primary), and the existing members section stays the way to add, remove or
+      change the role of a member, so nothing needs a drag
+- [ ] API, live updates and history: `GET/POST/PATCH/DELETE /api/project-tags`,
+      `PUT /api/projects/:id/tags` (`{tagIds, primaryTagId}`); the project list and project DTOs
+      carry `tagIds` and `primaryTagId` and drop `colorTag`. Tag and member changes reach other
+      viewers through live updates and are written to the project's activity log. The MCP
+      project tools return a project's tags and can set them, and no longer take a colour
+- [ ] Workspace Admin role: a third system role, `workspace_admin`, between Global Admin and
+      Member (a new migration widens the `system_role` CHECK on `users` and `invitations`). A
+      Workspace Admin can read and modify every project as if they were its project `admin`
+      (edit, phases, tasks, members, subscribers, project dependencies, archive and delete),
+      without being added to `project_members`; their `myRole` on every project is `admin`.
+      Everywhere a Global Admin sees all projects (the roadmap, the Archived page, Team Overview,
+      search, the MCP tools), a Workspace Admin does too. They can also change or delete any task
+      or project tag. They get no Settings page, invitations, team management, mail, backups or
+      SSO configuration, and are not subscribed to or notified about projects they aren't part of
+- [ ] Global Admin: the existing `admin` system role is shown as "Global Admin" everywhere it is
+      named (the team list's and invitation form's role pickers, the invitation sign-up page, the
+      user guide), and its stored value becomes `global_admin`. The same migration that adds
+      `workspace_admin` rewrites every `users` and `invitations` row from `admin` to
+      `global_admin` and replaces both `system_role` CHECKs with (`global_admin`,
+      `workspace_admin`, `member`), so an existing database keeps its admins and its pending admin
+      invitations, and a fresh install gets the new values. The API, the MCP tools' user shape and
+      every role check in the backend and frontend use `global_admin`; nothing accepts `admin` as a
+      system role afterwards. Project roles keep the value and name `admin`: only the system role
+      is renamed. Only a Global Admin can give or take the Workspace Admin or Global Admin role,
+      and can invite someone as either; no one can change their own role, as today
+- [ ] Tests: project tags and task tags stay separate (name collision, neither appears in the
+      other's picker or filters), primary tag set on first add, changed, and promoted on removal
+      and on tag delete, projects drawn in the primary tag's colour and neutral with a dotted
+      outline when untagged, the migration from a database with `color_tag` loads (added to the
+      expected list in `backend/tests/postgres.test.ts`), roadmap filtering by tag, by member
+      and by both, hidden projects' dependency arrows hidden, tag drop and member drop add once
+      and are refused without the needed role, a chip drag never moves a project, the focus view
+      picker can do everything the drags do, and live updates and activity entries for both; a
+      Workspace Admin reads and edits a project they aren't a member of, manages its members and
+      archives it, sees every project on the roadmap, Archived page, Team Overview and search, is
+      refused Settings, invitations and role changes, and is invited and promoted by a Global
+      Admin only; a test rebuilds the previous schema with an `admin` user and a pending `admin`
+      invitation, runs `migrate`, and checks both become `global_admin`, the user still reaches
+      Settings and the invitation still signs up a Global Admin, and the CHECK refuses `admin`;
+      "Global Admin" labels the system role while project roles still read "Admin"
+
+Chosen with the user: the filter bar sits on the roadmap next to the zoom pill and both filters
+and accepts drags; the first tag is primary and another can be chosen; untagged projects are
+neutral with a dotted outline; a dropped member is added, not made owner. Chosen on the user's
+behalf: the dropped member's role is `editor`; project tags are managed on the Profile page next to
+task tags; the per-project colour and its column are dropped rather than kept as a fallback, so
+existing projects lose their colour until tagged; project tags are not searchable from the search
+bar in this phase. Roles: asked for by the user, a Workspace Admin who can read and modify all
+projects, and the admin role renamed "Global Admin". Chosen on the user's behalf: a Workspace
+Admin acts as project `admin` everywhere (so can also manage members, archive and delete) and can
+moderate tags, but has none of the Global Admin's workspace settings; only a Global Admin assigns
+system roles. Asked for by the user: the rename also changes the stored value to `global_admin`,
+with a migration converting existing users and invitations. This plan has no §14
+Decisions section, so the entry is recorded here.
+
+**Deliverable**: Projects carry their own tags, separate from task tags, and are coloured by their
+primary tag (neutral with a dotted outline when untagged). The roadmap has a filter bar of
+project tag and member chips that filters the projects shown, and dragging a chip onto a project
+tags it or adds the member. A Workspace Admin can read and modify every project, and the admin
+role is shown as Global Admin.
+
 ### Phase 7: Launch Prep
 
 - [ ] E2E tests (Playwright) against the Docker image
