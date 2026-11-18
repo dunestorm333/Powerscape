@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type SystemRole,
   type DependencyDTO,
   type DependencyType,
   type MemberDTO,
@@ -15,6 +16,7 @@ import {
   projectUpdateSchema,
 } from "@powerscape/shared";
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
+import { updateTask } from "./taskService.js";
 import { badRequest, conflict, notFound } from "../errors.js";
 import { rejectPersonalProject, requireProjectRole, seesEveryProject } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
@@ -129,11 +131,11 @@ export async function listProjects(db: DB, user: UserRow, includeArchived: boole
 }
 
 export async function listMembers(db: DB, projectId: number): Promise<MemberDTO[]> {
-  const rows = await db<{ user_id: number; role: ProjectRole; is_owner: boolean; display_name: string; email: string }[]>`
-    SELECT m.user_id, m.role, (m.user_id = p.owner_id) AS is_owner, u.display_name, u.email
+  const rows = await db<{ user_id: number; role: ProjectRole; is_owner: boolean; display_name: string; email: string; system_role: SystemRole }[]>`
+    SELECT m.user_id, m.role, (m.user_id = p.owner_id) AS is_owner, u.display_name, u.email, u.system_role
     FROM project_members m JOIN users u ON u.id = m.user_id JOIN projects p ON p.id = m.project_id
     WHERE m.project_id = ${projectId} ORDER BY u.display_name, u.id`;
-  return rows.map((r) => ({ userId: r.user_id, role: r.role, isOwner: r.is_owner, displayName: r.display_name, email: r.email }));
+  return rows.map((r) => ({ userId: r.user_id, role: r.role, isOwner: r.is_owner, displayName: r.display_name, email: r.email, systemRole: r.system_role }));
 }
 
 /** GET /api/projects/:id: a project the user can read, with its links and members. */
@@ -163,8 +165,15 @@ async function requireActiveUser(db: DB, userId: number): Promise<void> {
   if (!user) throw badRequest("Owner must be an active user");
 }
 
+/** Global and Workspace Admins are project admins everywhere, so a membership is never below admin. */
+async function effectiveMemberRole(db: DB, userId: number, role: ProjectRole): Promise<ProjectRole> {
+  const [row] = await db<{ system_role: string }[]>`SELECT system_role FROM users WHERE id = ${userId}`;
+  return row && row.system_role !== "member" ? "admin" : role;
+}
+
 /** Adds a member or changes their role. */
-async function upsertMember(db: DB, projectId: number, userId: number, role: ProjectRole): Promise<void> {
+async function upsertMember(db: DB, projectId: number, userId: number, requested: ProjectRole): Promise<void> {
+  const role = await effectiveMemberRole(db, userId, requested);
   await db`
     INSERT INTO project_members (project_id, user_id, role) VALUES (${projectId}, ${userId}, ${role})
     ON CONFLICT (project_id, user_id) DO UPDATE SET role = excluded.role`;
@@ -187,7 +196,8 @@ async function memberSnapshot(db: DB, projectId: number, userId: number): Promis
  * Adds a member or changes their role, audited in `batchId` for the activity log (members aren't
  * undoable, so the batch must hold no undoable rows). Nothing is written when the role is unchanged.
  */
-async function upsertMemberAudited(db: DB, actorId: number, batchId: string, projectId: number, userId: number, role: ProjectRole): Promise<void> {
+async function upsertMemberAudited(db: DB, actorId: number, batchId: string, projectId: number, userId: number, requested: ProjectRole): Promise<void> {
+  const role = await effectiveMemberRole(db, userId, requested);
   const before = await memberSnapshot(db, projectId, userId);
   if (before?.role === role) return;
   await upsertMember(db, projectId, userId, role);
@@ -282,11 +292,26 @@ export async function addMember(
   });
 }
 
-export async function removeMember(db: DB, user: UserRow, projectId: number, userId: number): Promise<MemberDTO[]> {
+/**
+ * Removes a member from a project. With `reassignTo`, the open and finished tasks they own in the
+ * project (sub-tasks included, archived ones left alone) go to that member first, through the
+ * normal task update so the new owner is notified and the change is logged. Roadmap tasks always
+ * have an owner, so there is no unassigned state to move them to.
+ */
+export async function removeMember(db: DB, user: UserRow, projectId: number, userId: number, reassignTo?: number): Promise<MemberDTO[]> {
   return transaction(db, async (tx) => {
     await requireProjectRole(tx, user, projectId, "admin");
     const project = await getProjectRow(tx, projectId);
     if (project.owner_id === userId) throw conflict("Transfer ownership before removing the owner");
+    if (reassignTo !== undefined) {
+      if (reassignTo === userId) throw badRequest("Choose someone other than the member being removed");
+      if (project.owner_id !== reassignTo && !(await memberSnapshot(tx, projectId, reassignTo))) {
+        throw badRequest("Tasks can only be reassigned to a member of the project");
+      }
+      const owned = await tx<{ id: number }[]>`
+        SELECT id FROM tasks WHERE project_id = ${projectId} AND owner_id = ${userId} AND archived_at IS NULL ORDER BY id`;
+      for (const { id } of owned) await updateTask(tx, user, id, { ownerId: reassignTo });
+    }
     const before = await memberSnapshot(tx, projectId, userId);
     if (before) {
       await tx`DELETE FROM project_members WHERE project_id = ${projectId} AND user_id = ${userId}`;

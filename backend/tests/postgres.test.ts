@@ -114,6 +114,7 @@ describe("the 1.0 schema", () => {
       "014_workspace_email_notifications.sql",
       "015_workspace_admin_role.sql",
       "016_project_tags.sql",
+      "017_admin_project_roles.sql",
     ]);
   });
 
@@ -171,6 +172,24 @@ describe("the 1.0 schema", () => {
     const list = (await req("GET", "/api/projects")).json() as { projects: { id: number; color: string | null; tagIds: number[]; primaryTagId: number | null }[] };
     expect(list.projects.find((p) => p.id === pid)).toMatchObject({ color: null, tagIds: [], primaryTagId: null });
     expect((await req("POST", "/api/project-tags", { name: "Web", color: "#112233" })).statusCode).toBe(201);
+  });
+
+  it("upgrades admins who were project viewers or editors to project admins", async () => {
+    const [{ id: adminId }] = await ctx.db<{ id: number }[]>`SELECT id FROM users LIMIT 1`;
+    const [{ id: memberId }] = await ctx.db<{ id: number }[]>`
+      INSERT INTO users (email, display_name, system_role) VALUES ('plain@example.com', 'Plain', 'member') RETURNING id`;
+    const [{ id: workspaceId }] = await ctx.db<{ id: number }[]>`
+      INSERT INTO users (email, display_name, system_role) VALUES ('ws@example.com', 'WS', 'workspace_admin') RETURNING id`;
+    await ctx.db`INSERT INTO project_members (project_id, user_id, role)
+      VALUES (${pid}, ${memberId}, 'viewer'), (${pid}, ${workspaceId}, 'viewer')
+      ON CONFLICT (project_id, user_id) DO UPDATE SET role = excluded.role`;
+    await ctx.db`UPDATE project_members SET role = 'editor' WHERE user_id = ${adminId}`;
+    await ctx.db`DELETE FROM schema_migrations WHERE name >= '017'`;
+
+    await migrate(ctx.db);
+
+    expect(await column(ctx.db`SELECT role FROM project_members WHERE user_id IN (${adminId}, ${workspaceId}) ORDER BY user_id`)).toEqual(["admin", "admin"]);
+    expect(await column(ctx.db`SELECT role FROM project_members WHERE user_id = ${memberId}`)).toEqual(["viewer"]);
   });
 
   it("uses native types", async () => {

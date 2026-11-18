@@ -180,9 +180,14 @@ export function useAddProjectMember() {
 
 export function useRemoveMember(projectId: number) {
   const invalidate = useInvalidateProjects();
+  const qc = useQueryClient();
   return useMutation({
-    mutationFn: (userId: number) => endpoints.removeMember(projectId, userId),
-    onSuccess: invalidate,
+    mutationFn: ({ userId, reassignTo }: { userId: number; reassignTo?: number }) => endpoints.removeMember(projectId, userId, reassignTo),
+    onSuccess: () => {
+      invalidate();
+      // Reassigned tasks change owner in the phase lists and on the boards.
+      void qc.invalidateQueries({ queryKey: ["phases"] });
+    },
   });
 }
 

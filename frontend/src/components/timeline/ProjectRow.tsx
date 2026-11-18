@@ -1,16 +1,27 @@
 import type { ProjectListItemDTO } from "@powerscape/shared";
-import { ChevronRight, CircleCheck, Lock, Pin, Users } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleCheck, Lock, Pin, Tag, Users, X } from "lucide-react";
 import { motion, type Transition } from "motion/react";
-import { memo, type DragEvent, type KeyboardEvent, type PointerEvent } from "react";
+import { memo, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { instant, shiftTransition } from "../../lib/animations";
 import { isNeutralProject, NEUTRAL_DOT_CLASS, projectColor } from "../../lib/projectColor";
 import type { TaskMember } from "../../lib/taskMembers";
 import { fillWidth, progressText, type ScheduleStatus } from "../../lib/timelineProgress";
 import { BAR_H, PHASE_ROW_H, ROW_H } from "../../lib/timelineRows";
+import { errorMessage } from "../../api/client";
+import { useProjectTags, useSetProjectTags } from "../../queries/useProjectTags";
+import { useUiStore } from "../../stores/uiStore";
+import { useMemberRemoval } from "../projects/RemoveMemberDialog";
 import { Avatar } from "../projects/TaskRow";
+import { TagChip } from "../tags/TagChip";
+
+/** Tag chips shown in an expanded label; a "+n" covers the rest. */
+const MAX_TAGS = 2;
 
 /** Member chips shown in an expanded label; a "+n" beside them covers the rest. */
 const MAX_CHIPS = 6;
+/** Chips that fit the label once each carries a remove button. */
+const MAX_REMOVABLE_CHIPS = 2;
 /** Up to this many members are shown with their names; more than that shrinks to avatars so six fit the label. */
 const MAX_NAMED = 2;
 
@@ -38,11 +49,14 @@ export interface DropHandlers {
 /** "target": a chip is held and this project accepts it; "over": the chip is above it. "none" for a project that can't take it. */
 export type DropState = "none" | "target" | "over";
 
+/** Project tags and members are changed by the project's admins only. */
+export const canAdminister = (p: { myRole: string; status: string }) => p.myRole === "admin" && p.status !== "archived";
+
 export const canEdit = (p: { myRole: string; status: string }) => p.myRole !== "viewer" && p.status !== "archived";
 
 /**
  * The label block left of a project's bar: toggle to show its phases, colour dot, title,
- * progress and up to three lines of description; when expanded, a summary below: who owns its
+ * progress and up to two lines of description; when expanded, a summary below: who owns its
  * tasks and how many are done (the phases themselves are on the sub-bars).
  */
 export const ProjectLabel = memo(function ProjectLabel({
@@ -121,7 +135,7 @@ export const ProjectLabel = memo(function ProjectLabel({
             )}
           </span>
           {p.description.trim() !== "" && (
-            <span className="line-clamp-3 pl-[18px] text-xs leading-tight text-zinc-500">{p.description}</span>
+            <span className="line-clamp-2 pl-[18px] text-xs leading-tight text-zinc-500">{p.description}</span>
           )}
         </button>
       </div>
@@ -129,7 +143,11 @@ export const ProjectLabel = memo(function ProjectLabel({
         <ul id={summaryId} className="pr-4 pl-10 text-xs text-zinc-400">
           <li className="flex min-w-0 items-center gap-2" style={{ height: PHASE_ROW_H }}>
             <Users size={14} className="shrink-0 text-zinc-500" aria-label="Members" />
-            <MemberSummary members={members} state={membersState} />
+            <MemberSummary projectId={p.id} ownerId={p.ownerId} members={members} state={membersState} canRemove={canAdminister(p)} />
+          </li>
+          <li className="flex min-w-0 items-center gap-2" style={{ height: PHASE_ROW_H }}>
+            <Tag size={14} className="shrink-0 text-zinc-500" aria-label="Project tags" />
+            <ProjectTagSummary projectId={p.id} tagIds={p.tagIds} primaryTagId={p.primaryTagId} canEdit={canAdminister(p)} />
           </li>
           <li className="flex items-center gap-2" style={{ height: PHASE_ROW_H }}>
             <CircleCheck size={14} className="shrink-0 text-zinc-500" aria-hidden />
@@ -147,7 +165,51 @@ export const ProjectLabel = memo(function ProjectLabel({
   );
 });
 
-function MemberSummary({ members, state }: { members: TaskMember[] | undefined; state: "loading" | "error" | "ready" }) {
+/** The project's tags on one line, the primary first (marked with a crown); the rest sit behind a "+n" button. */
+function ProjectTagSummary({ projectId, tagIds, primaryTagId, canEdit }: { projectId: number; tagIds: number[]; primaryTagId: number | null; canEdit: boolean }) {
+  const { data: tags = [] } = useProjectTags();
+  const setTags = useSetProjectTags();
+  const toast = useUiStore((s) => s.toast);
+  const byId = new Map(tags.map((t) => [t.id, t]));
+  const ordered = [...tagIds].sort((a, b) => Number(b === primaryTagId) - Number(a === primaryTagId));
+  const known = ordered.flatMap((id) => byId.get(id) ?? []);
+  if (tagIds.length === 0) return <span className="text-zinc-500">No tags</span>;
+  const chip = (t: (typeof known)[number]) => (
+    <TagChip
+      key={t.id}
+      tag={t}
+      primary={t.id === primaryTagId}
+      onRemove={
+        canEdit
+          ? () => setTags.mutate({ projectId, tagIds: tagIds.filter((id) => id !== t.id) }, { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) })
+          : undefined
+      }
+    />
+  );
+  const shown = known.slice(0, MAX_TAGS);
+  const rest = tagIds.length - shown.length;
+  return (
+    <span className="flex min-w-0 items-center gap-1 pr-1" title={known.map((t) => t.name).join(", ")}>
+      <span className="flex min-w-0 items-center gap-1 overflow-hidden">{shown.map(chip)}</span>
+      {rest > 0 && <LabelOverflow rest={rest} noun="tags">{known.map(chip)}</LabelOverflow>}
+    </span>
+  );
+}
+
+function MemberSummary({
+  projectId,
+  ownerId,
+  members,
+  state,
+  canRemove,
+}: {
+  projectId: number;
+  ownerId: number;
+  members: TaskMember[] | undefined;
+  state: "loading" | "error" | "ready";
+  canRemove: boolean;
+}) {
+  const removal = useMemberRemoval(projectId, ownerId);
   if (state !== "ready" || !members) {
     return <span className="text-zinc-500">{state === "error" ? "Couldn't load members" : "Loading…"}</span>;
   }
@@ -155,11 +217,13 @@ function MemberSummary({ members, state }: { members: TaskMember[] | undefined; 
   const title = members
     .map((m) => `${m.name}${m.isOwner ? " (owner)" : ""}, ${m.tasks} task${m.tasks === 1 ? "" : "s"}`)
     .join("; ");
-  const rest = members.length - MAX_CHIPS;
+  const maxChips = canRemove ? MAX_REMOVABLE_CHIPS : MAX_CHIPS;
+  const rest = members.length - maxChips;
   const named = members.length <= MAX_NAMED;
   return (
-    <span className="flex min-w-0 items-center gap-1.5" title={title}>
-      {members.slice(0, MAX_CHIPS).map((m) => (
+    <span className="flex min-w-0 items-center gap-1.5 pr-1" title={title}>
+      <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+      {members.slice(0, maxChips).map((m) => (
         // Owners get a gold border around their name.
         <span
           key={m.id}
@@ -170,11 +234,120 @@ function MemberSummary({ members, state }: { members: TaskMember[] | undefined; 
         >
           <Avatar name={m.name} />
           {named ? <span className="truncate">{m.name}</span> : <span className="sr-only">{m.name}</span>}
+          {canRemove && !m.isOwner && (
+            <button
+              type="button"
+              aria-label={`Remove ${m.name} from the project`}
+              title={`Remove ${m.name} from the project`}
+              onClick={() => removal.ask({ userId: m.id, name: m.name, tasks: m.tasks })}
+              className="mr-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-700 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-400"
+            >
+              <X size={11} aria-hidden />
+            </button>
+          )}
         </span>
       ))}
-      {rest > 0 && <span className="shrink-0 text-zinc-500 tabular-nums">+{rest}</span>}
+      </span>
+      {rest > 0 && <MemberOverflow members={members} rest={rest} canRemove={canRemove} onRemove={(m) => removal.ask({ userId: m.id, name: m.name, tasks: m.tasks })} />}
       <span className="sr-only">: {title}</span>
+      {removal.dialog}
     </span>
+  );
+}
+
+/**
+ * The "+n" button of a label's chips. It opens a list of everything (in a portal, as the label
+ * clips its contents), like the filters' overflow lists.
+ */
+function LabelOverflow({ rest, noun, children }: { rest: number; noun: string; children: ReactNode }) {
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const open = at !== null;
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!listRef.current?.contains(t) && !buttonRef.current?.contains(t)) setAt(null);
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setAt(null);
+    };
+    const close = () => setAt(null);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [open]);
+
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-haspopup="true"
+        aria-expanded={open}
+        aria-label={`${rest} more ${noun}`}
+        title={`${rest} more ${noun}`}
+        onClick={() => {
+          const r = buttonRef.current?.getBoundingClientRect();
+          setAt(open || !r ? null : { left: r.left, top: r.bottom + 6 });
+        }}
+        className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-zinc-700 px-1.5 py-0.5 text-xs text-zinc-500 tabular-nums transition-colors hover:border-zinc-600 hover:text-zinc-200"
+      >
+        +{rest}
+        <ChevronDown size={12} aria-hidden className={`transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {at &&
+        createPortal(
+          <div
+            ref={listRef}
+            role="group"
+            aria-label={`All ${noun}`}
+            style={{ left: at.left, top: at.top }}
+            className="fixed z-50 flex max-h-72 w-max max-w-64 flex-col items-start gap-1 overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-900 p-1.5 text-xs text-zinc-300 shadow-xl"
+          >
+            {children}
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+
+/** The overflow list of a label's member chips: everyone, with a remove button on each non-owner. */
+function MemberOverflow({ members, rest, canRemove, onRemove }: { members: TaskMember[]; rest: number; canRemove: boolean; onRemove: (member: TaskMember) => void }) {
+  return (
+    <LabelOverflow rest={rest} noun="members">
+      {members.map((m) => (
+        <div key={m.id} className={`flex w-full items-center gap-2 rounded-full border py-px pr-2 pl-px ${m.isOwner ? "border-amber-400" : "border-zinc-700"}`}>
+          <Avatar name={m.name} />
+          <span className="min-w-0 flex-1 truncate">
+            {m.name}
+            {m.isOwner ? " (owner)" : ""}
+          </span>
+          <span className="shrink-0 text-zinc-500 tabular-nums">{m.tasks}</span>
+          {canRemove && !m.isOwner && (
+            <button
+              type="button"
+              aria-label={`Remove ${m.name} from the project`}
+              title={`Remove ${m.name} from the project`}
+              onClick={() => onRemove(m)}
+              className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-700 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-400"
+            >
+              <X size={11} aria-hidden />
+            </button>
+          )}
+        </div>
+      ))}
+    </LabelOverflow>
   );
 }
 

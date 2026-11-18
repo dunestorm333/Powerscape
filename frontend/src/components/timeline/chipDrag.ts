@@ -10,10 +10,10 @@ export const CHIP_DRAG_TYPE = "application/x-powerscape-project-assign";
 
 type DropTargetProject = { myRole: ProjectRole; status: string };
 
-/** Adding a project tag needs edit rights on the project; adding a member needs the project's admin role. Archived projects are read-only. */
-export function canDropOnProject(project: DropTargetProject, what: ChipDrag["what"]): boolean {
+/** Adding a project tag or a member needs the project's admin role. Archived projects are read-only. */
+export function canDropOnProject(project: DropTargetProject, _what?: ChipDrag["what"]): boolean {
   if (project.status === "archived") return false;
-  return what === "tag" ? project.myRole !== "viewer" : project.myRole === "admin";
+  return project.myRole === "admin";
 }
 
 /** The chip being dragged, from a drag event's data (the drag state is the source of truth while it is held). */

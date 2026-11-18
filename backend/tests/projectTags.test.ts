@@ -107,11 +107,13 @@ describe("project tags", () => {
     expect(await ctx.db`SELECT 1 FROM project_tag_links`).toHaveLength(0);
   });
 
-  it("needs a project editor to tag, and the creator or an admin to change a tag", async () => {
+  it("needs a project admin to tag, and the creator or an admin to change a tag", async () => {
     const tag = await mkTag("a", "#111111", editor.cookie);
     expect((await addTag(tag.id, viewer.cookie)).statusCode).toBe(403);
     expect((await setTags([tag.id], undefined, viewer.cookie)).statusCode).toBe(403);
-    expect((await addTag(tag.id, editor.cookie)).statusCode).toBe(200);
+    expect((await addTag(tag.id, editor.cookie)).statusCode).toBe(403);
+    expect((await setTags([tag.id], undefined, editor.cookie)).statusCode).toBe(403);
+    expect((await addTag(tag.id, ctx.admin)).statusCode).toBe(200);
     // Anyone may create a tag; only its creator or an admin changes it.
     const patch = (cookie: string, payload: object) => call(cookie, "PATCH", `/api/project-tags/${tag.id}`, payload);
     expect((await patch(viewer.cookie, { name: "no" })).statusCode).toBe(403);

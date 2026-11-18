@@ -79,8 +79,15 @@ export function projectRoutes(app: FastifyInstance, { db }: { db: DB }): void {
     return addMember(db, requireUser(req), parseId(req.params.id), userId, role, keepExisting);
   });
 
-  app.delete<{ Params: { id: string; userId: string } }>("/api/projects/:id/members/:userId", async (req) =>
-    removeMember(db, requireUser(req), parseId(req.params.id), parseId(req.params.userId)),
+  // ?reassignTo=<userId> hands the removed member's tasks in this project to another member first.
+  app.delete<{ Params: { id: string; userId: string }; Querystring: { reassignTo?: string } }>("/api/projects/:id/members/:userId", async (req) =>
+    removeMember(
+      db,
+      requireUser(req),
+      parseId(req.params.id),
+      parseId(req.params.userId),
+      req.query.reassignTo === undefined ? undefined : parseId(req.query.reassignTo),
+    ),
   );
 
   // ---- Audit / undo ----

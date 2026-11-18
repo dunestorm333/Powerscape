@@ -1,5 +1,5 @@
 import type { TagDTO } from "@powerscape/shared";
-import { Star, X } from "lucide-react";
+import { Crown, X } from "lucide-react";
 import { contrastText } from "../../lib/color";
 
 /**
@@ -14,18 +14,18 @@ export function TagChip({
 }: {
   tag: TagDTO;
   onRemove?: () => void;
-  /** Marks the chip as a project's primary tag (a filled star). */
+  /** Marks the chip as a project's primary tag (a filled crown). */
   primary?: boolean;
-  /** Shows a "make primary" star button (project tags, for someone who can edit). */
+  /** Shows a "make primary" crown button (project tags, for someone who can edit). */
   onMakePrimary?: () => void;
 }) {
   const fg = contrastText(tag.color);
   return (
     <span
-      className="inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-xs leading-snug font-medium"
+      className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs leading-snug font-medium"
       style={{ backgroundColor: tag.color, color: fg }}
     >
-      {primary && !onMakePrimary && <Star size={11} fill="currentColor" aria-label="Primary tag" role="img" className="shrink-0" />}
+      {primary && !onMakePrimary && <Crown size={11} fill="currentColor" aria-label="Primary tag" role="img" className="shrink-0" />}
       <span className="truncate">{tag.name}</span>
       {onMakePrimary && (
         <button
@@ -37,7 +37,7 @@ export function TagChip({
           onClick={onMakePrimary}
           className="inline-flex size-4 shrink-0 items-center justify-center rounded-full enabled:hover:bg-black/20 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current"
         >
-          <Star size={11} fill={primary ? "currentColor" : "none"} aria-hidden />
+          <Crown size={11} fill={primary ? "currentColor" : "none"} aria-hidden />
         </button>
       )}
       {onRemove && (

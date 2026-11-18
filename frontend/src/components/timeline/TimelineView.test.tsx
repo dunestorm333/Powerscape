@@ -120,12 +120,12 @@ beforeEach(() => {
   projects = [project(1, "Alpha", { tagIds: [1] }), project(2, "Beta", { tagIds: [2] }), project(3, "Gamma", { ownerId: 2 })];
   dependencies = [{ id: 1, sourceProjectId: 1, targetProjectId: 2, type: "FS", lagDays: 0 }];
   members = {
-    1: [{ userId: 1, role: "admin", isOwner: true, displayName: "Me", email: "" }],
+    1: [{ userId: 1, role: "admin", isOwner: true, displayName: "Me", email: "", systemRole: "member" }],
     2: [
-      { userId: 1, role: "admin", isOwner: true, displayName: "Me", email: "" },
-      { userId: 3, role: "editor", isOwner: false, displayName: "Cy", email: "" },
+      { userId: 1, role: "admin", isOwner: true, displayName: "Me", email: "", systemRole: "member" },
+      { userId: 3, role: "editor", isOwner: false, displayName: "Cy", email: "", systemRole: "member" },
     ],
-    3: [{ userId: 2, role: "admin", isOwner: true, displayName: "Bea", email: "" }],
+    3: [{ userId: 2, role: "admin", isOwner: true, displayName: "Bea", email: "", systemRole: "member" }],
   };
   useRoadmapFilters.setState({ filters: NO_ROADMAP_FILTERS });
   useUiStore.setState({ toasts: [], moveLocked: false, expandedProjects: new Set() });

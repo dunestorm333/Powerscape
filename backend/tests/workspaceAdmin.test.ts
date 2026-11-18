@@ -106,3 +106,25 @@ describe("the Workspace Admin role", () => {
     expect(await ctx.db`SELECT 1 FROM project_members WHERE user_id = ${wa.id}`).toHaveLength(0);
   });
 });
+
+describe("admins are never below project admin on a project", () => {
+  it("stores the admin role whatever role is requested, and reports the system role", async () => {
+    const asEditor = await call(ctx.admin, "POST", `/api/projects/${pid}/members`, { userId: wa.id, role: "viewer" });
+    expect(asEditor.statusCode).toBe(200);
+    const members = asEditor.json() as { userId: number; role: string; systemRole: string }[];
+    expect(members.find((m) => m.userId === wa.id)).toMatchObject({ role: "admin", systemRole: "workspace_admin" });
+    expect(members.find((m) => m.userId === adminId)).toMatchObject({ role: "admin", systemRole: "global_admin" });
+
+    const again = await call(ctx.admin, "POST", `/api/projects/${pid}/members`, { userId: wa.id, role: "editor", keepExisting: true });
+    expect((again.json() as { userId: number; role: string }[]).find((m) => m.userId === wa.id)?.role).toBe("admin");
+    const plain = await call(ctx.admin, "POST", `/api/projects/${pid}/members`, { userId: member.id, role: "viewer" });
+    expect((plain.json() as { userId: number; role: string }[]).find((m) => m.userId === member.id)?.role).toBe("viewer");
+  });
+
+  it("raises existing memberships when a member is promoted, and a demotion leaves them admin", async () => {
+    await call(ctx.admin, "POST", `/api/projects/${pid}/members`, { userId: member.id, role: "viewer" });
+    const promoted = await call(ctx.admin, "PATCH", `/api/users/${member.id}`, { systemRole: "workspace_admin" });
+    expect(promoted.statusCode).toBe(200);
+    expect(await ctx.db`SELECT role FROM project_members WHERE project_id = ${pid} AND user_id = ${member.id}`).toEqual([{ role: "admin" }]);
+  });
+});

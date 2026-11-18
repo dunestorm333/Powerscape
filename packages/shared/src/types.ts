@@ -323,6 +323,8 @@ export interface MemberDTO {
   isOwner: boolean;
   displayName: string;
   email: string;
+  /** Global and Workspace Admins are always project admins; their role can't be lowered. */
+  systemRole: SystemRole;
 }
 
 /** A roadmap row: the project plus its task roll-up (done ÷ all tasks across its phases). */

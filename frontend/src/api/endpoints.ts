@@ -238,8 +238,9 @@ export const endpoints = {
   members: (projectId: number) => api<MemberDTO[]>(`/api/projects/${projectId}/members`),
   addMember: (projectId: number, body: MemberAddInput) =>
     api<MemberDTO[]>(`/api/projects/${projectId}/members`, { method: "POST", body }),
-  removeMember: (projectId: number, userId: number) =>
-    api<MemberDTO[]>(`/api/projects/${projectId}/members/${userId}`, { method: "DELETE" }),
+  /** `reassignTo` hands the removed member's tasks in the project to another member first. */
+  removeMember: (projectId: number, userId: number, reassignTo?: number) =>
+    api<MemberDTO[]>(`/api/projects/${projectId}/members/${userId}${reassignTo === undefined ? "" : `?reassignTo=${reassignTo}`}`, { method: "DELETE" }),
 
   // Phases and tasks
   phases: (projectId: number) => api<PhaseListDTO>(`/api/projects/${projectId}/phases`),

@@ -184,7 +184,7 @@ async function applyTags(
 }
 
 async function editableProject(db: DB, user: UserRow, projectId: number): Promise<void> {
-  await requireProjectRole(db, user, projectId, "editor");
+  await requireProjectRole(db, user, projectId, "admin");
   await rejectPersonalProject(db, projectId);
   await db`SELECT id FROM projects WHERE id = ${projectId} FOR UPDATE`;
 }

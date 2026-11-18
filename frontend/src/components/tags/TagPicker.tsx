@@ -24,7 +24,7 @@ export interface TagPickerBaseProps extends TagPickerProps {
   };
   /** Project tags only: the primary tag, marked on its chip. */
   primaryId?: number | null;
-  /** Project tags only: shows a "make primary" star on each chip. */
+  /** Project tags only: shows a "make primary" crown on each chip. */
   onMakePrimary?: (tagId: number) => void;
   /** Shows the chips without the remove, edit or make-primary controls. */
   readOnly?: boolean;

@@ -18,10 +18,11 @@ const INK = "#09090b";
 
 /**
  * Lowest white-on-colour contrast at which white text is still preferred. Picking whichever of
- * white and ink has the higher ratio puts dark text on mid-dark colours such as purples, which
- * look heavy there; light text reads better down to about this ratio.
+ * white and ink has the higher ratio puts dark text on mid-tone purples and blues, which look
+ * heavy there; light text reads better down to about this ratio (the WCAG bar for large and
+ * bold text). Only clearly light colours such as sky blue, yellow and green get dark text.
  */
-const WHITE_MIN_CONTRAST = 4;
+const WHITE_MIN_CONTRAST = 3;
 
 /** White on dark and mid-dark colours, near-black on light ones. */
 export function contrastText(hex: string): string {

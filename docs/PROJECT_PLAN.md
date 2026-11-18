@@ -39,7 +39,7 @@ Q1 2026           Q2 2026           Q3 2026           Q4 2026
 
 - **Projects** have: name, description, start date, predicted end date, actual end date, status, color tag, **singular owner**.
 - **Timeline view** (primary): horizontal scrollable Gantt-style canvas.
-- **Project labels** are a block to the left of each bar: the project's colour dot, its title, and — when one is set — its description wrapping below the title over up to three lines (longer text fades with an ellipsis; the full description is in the focus panel).
+- **Project labels** are a block to the left of each bar: the project's colour dot, its title, and — when one is set — its description wrapping below the title over up to two lines (longer text fades with an ellipsis; the full description is in the focus panel). Rows are compact: a project bar is 56px tall in a 75px row and a phase bar 36px in a 44px line, so projects and phases sit close together.
 - **Drag-to-move**: grab a project bar and slide it — dependent projects follow.
 - **Pinned projects**: a project can be pinned (`is_pinned`) so auto-shift never moves it. A pinned project can't be chained to another project at either end, since the link couldn't move its dates; unpin it to add a link. A link that predates the pin stays, and a shift that would violate a pinned project's constraints is reported as a conflict instead.
 - **Zoom levels**: half-year, quarter, month, week.
@@ -1401,7 +1401,8 @@ becomes Global Admin.
       swatch picker
 - [x] Primary tag: a project's first tag becomes its primary tag, stored as
       `projects.primary_tag_id`. The project's tag picker can mark another of its tags as
-      primary. Removing or deleting the primary tag promotes the project's earliest-added
+      primary; the primary tag is marked with the same crown icon the members list uses for
+      "Make owner". Removing or deleting the primary tag promotes the project's earliest-added
       remaining tag; a project with no tags has no primary tag
 - [x] Colour from the primary tag: a project is drawn in its primary tag's colour wherever its
       colour shows today (the roadmap bar and its phase sub-bars, the label's colour dot, the
@@ -1425,12 +1426,28 @@ becomes Global Admin.
       persist for the session, like the Kanban filters
 - [x] Dragging a project tag onto a project: dropping a Project tags chip on a project's label or
       bar adds the tag (becoming primary if the project had none); dropping a tag it already has
-      does nothing. Needs edit rights on the project (`editor` or above); for a viewer the drop
-      target never highlights. Dragging a chip never starts a project move, and move lock has no
-      effect on it
+      does nothing. Needs the project `admin` role (as do all changes to a project's tags: the API,
+      the focus view picker and the roadmap); for anyone else the drop target never highlights.
+      Dragging a chip never starts a project move, and move lock has no effect on it
 - [x] Dragging a member onto a project: dropping a Members chip on a project's label or bar adds
       that user as a project member with the `editor` role; dropping a current member, or the
       owner, does nothing and keeps their role. Needs project `admin`; the owner is unchanged
+- [x] Roadmap label: an expanded project's label shows its tags on a line under the members
+      (primary first with a crown, two shown, the rest behind a "+n" button that lists every tag;
+      "No tags" when empty). Project admins get an x on each tag chip and on each member chip
+      (not the owner) to remove it. With
+      remove buttons a label shows two member chips, not six, so nothing is cut off; the rest sit
+      behind a "+n" button, like the filters' overflow, that opens a list of every member with the
+      same remove buttons. The expanded summary is three lines tall
+- [x] Removing a member who owns tasks: from the roadmap label or the focus view's Members card,
+      removing a member who owns tasks in the project (sub-tasks included) opens a prompt. Roadmap
+      tasks always have an owner, so there is no unassigned state: the choice is to reassign their
+      tasks to another member of the project (a picker, the project owner by default) or to leave
+      them assigned to the member being removed. Reassigning goes through the normal task update,
+      so each new owner is notified and the change is logged. A member with no tasks is removed
+      without a prompt. `DELETE /api/projects/:id/members/:userId?reassignTo=<userId>` does it in
+      one transaction; the target must be another member or the owner, and without `reassignTo`
+      tasks stay as they are
 - [x] Keyboard fallback in the focus view: the project's details gain a Project tags picker (add,
       remove, mark primary), and the existing members section stays the way to add, remove or
       change the role of a member, so nothing needs a drag
@@ -1448,6 +1465,13 @@ becomes Global Admin.
       search, the MCP tools), a Workspace Admin does too. They can also change or delete any task
       or project tag. They get no Settings page, invitations, team management, mail, backups or
       SSO configuration, and are not subscribed to or notified about projects they aren't part of
+- [x] Admins are always project admins: a Global or Workspace Admin's project membership is
+      never below `admin`. Adding one to a project (the members form, a dropped member chip, the
+      API or MCP) stores `admin` whatever role was asked for; the Members card shows their role
+      locked to Admin and the form's role picker locks to Admin once one is chosen; the member
+      list carries each member's `systemRole`. Promoting a user to either admin role raises any
+      lower membership they already hold, and a new migration (`017_admin_project_roles.sql`)
+      raises existing ones
 - [x] Global Admin: the existing `admin` system role is shown as "Global Admin" everywhere it is
       named (the team list's and invitation form's role pickers, the invitation sign-up page, the
       user guide), and its stored value becomes `global_admin`. The same migration that adds
@@ -1470,9 +1494,11 @@ becomes Global Admin.
       Workspace Admin reads and edits a project they aren't a member of, manages its members and
       archives it, sees every project on the roadmap, Archived page, Team Overview and search, is
       refused Settings, invitations and role changes, and is invited and promoted by a Global
-      Admin only; a test rebuilds the previous schema with an `admin` user and a pending `admin`
-      invitation, runs `migrate`, and checks both become `global_admin`, the user still reaches
-      Settings and the invitation still signs up a Global Admin, and the CHECK refuses `admin`;
+      Admin only; admins added as viewer or editor are stored as admin, promotion raises existing
+      memberships, and the migration raises them on an existing database; a test rebuilds the
+      previous schema with an `admin` user and a pending `admin` invitation, runs `migrate`, and
+      checks both become `global_admin`, the user still reaches Settings and the invitation still
+      signs up a Global Admin, and the CHECK refuses `admin`;
       "Global Admin" labels the system role while project roles still read "Admin"
 
 Chosen with the user: the filter bar sits on the roadmap next to the zoom pill and both filters

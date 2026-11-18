@@ -65,3 +65,13 @@ there only when you need how a built feature was specified, and never read that 
   test there that rebuilds the previous schema, runs `migrate` and checks the app still loads.
   The only exception is a deliberate squash of all migrations into a new baseline, which the user
   must ask for.
+
+- **Never leave UI cut off.** No text, chip, badge, button or popover may be clipped by its
+  container or the viewport, at any width or with long names or many items. Where content may not
+  fit, handle it deliberately: wrap it, truncate it with an ellipsis (and a `title` or tooltip
+  with the full text), or move the rest behind an overflow control such as a "+n" button that
+  opens a list (see the filter bars in `KanbanFilters.tsx` and the roadmap label's chips). A
+  control that must stay visible, such as an overflow button or a remove button, sits outside the
+  part that shrinks or clips. A popover inside a container that clips (`overflow-hidden`) is
+  rendered in a portal and positioned from its trigger. Check a change with many items, long
+  names and a narrow window before calling it done.

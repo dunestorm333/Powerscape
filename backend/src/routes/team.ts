@@ -80,7 +80,11 @@ export function teamRoutes(
       } else if (data.isActive === true) {
         await tx`UPDATE users SET is_active = true WHERE id = ${id}`;
       }
-      if (data.systemRole) await tx`UPDATE users SET system_role = ${data.systemRole} WHERE id = ${id}`;
+      if (data.systemRole) {
+        await tx`UPDATE users SET system_role = ${data.systemRole} WHERE id = ${id}`;
+        // An admin is a project admin everywhere: raise any lower project membership they already hold.
+        if (data.systemRole !== "member") await tx`UPDATE project_members SET role = 'admin' WHERE user_id = ${id} AND role <> 'admin'`;
+      }
       const [row] = await tx<UserRow[]>`SELECT * FROM users WHERE id = ${id}`;
       return row!;
     });

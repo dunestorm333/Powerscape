@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { DependencyType, ProjectDetailDTO, ProjectDTO, ProjectRole, ProjectStatus } from "@powerscape/shared";
+import { SYSTEM_ROLE_LABELS } from "@powerscape/shared";
+import type { DependencyType, ProjectDetailDTO, ProjectDTO, ProjectRole, ProjectStatus, SystemRole } from "@powerscape/shared";
 import { Archive, Crown, Link2, Trash2, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
@@ -13,7 +14,6 @@ import {
   useArchiveProject,
   useProjects,
   useRemoveDependency,
-  useRemoveMember,
   useUndo,
   useUpdateProject,
 } from "../../queries/useProjects";
@@ -22,6 +22,7 @@ import { useUiStore } from "../../stores/uiStore";
 import { ProjectActivity } from "../shared/ActivitySection";
 import { Badge, Button, ConfirmDialog, ErrorText, Field, STATUS_LABEL } from "../shared/ui";
 import { ProjectTagPicker } from "../tags/ProjectTagPicker";
+import { useMemberRemoval } from "./RemoveMemberDialog";
 import { ProjectDatesField } from "./ScheduleCalendar";
 import { ProjectSubscribersCard } from "./Subscribers";
 
@@ -162,8 +163,8 @@ function DetailsCard({ project, canEdit, isAdmin }: { project: ProjectDTO; canEd
         </div>
         <div>
           <span className="label">Project tags</span>
-          <p className="mb-1 text-xs text-zinc-500">The primary tag (star) sets the project's colour. Without tags the project is grey.</p>
-          <ProjectTagPicker project={project} canEdit={canEdit} />
+          <p className="mb-1 text-xs text-zinc-500">The primary tag (crown) sets the project's colour. Without tags the project is grey.</p>
+          <ProjectTagPicker project={project} canEdit={isAdmin && project.status !== "archived"} />
         </div>
         <label className="flex items-center gap-2 text-zinc-300">
           <input type="checkbox" checked={form.isPinned} onChange={(e) => set("isPinned", e.target.checked)} />
@@ -399,16 +400,23 @@ function DependenciesCard({ detail, canEdit }: { detail: ProjectDetailDTO; canEd
   );
 }
 
-function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isAdmin: boolean }) {
+/** Only an explicit admin role locks a project role; a member (or a response without the field) stays editable. */
+const isSystemAdmin = (role: SystemRole | undefined): role is "global_admin" | "workspace_admin" => role === "global_admin" || role === "workspace_admin";
+
+export function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isAdmin: boolean }) {
   const { project, members } = detail;
   const { data: users = [] } = useUsers();
   const add = useAddMember(project.id);
-  const remove = useRemoveMember(project.id);
+  const removal = useMemberRemoval(project.id, project.ownerId);
+  const { data: phaseList } = usePhaseList(project.id);
   const transfer = useUpdateProject(project.id);
   const toast = useUiStore((s) => s.toast);
   const memberIds = new Set(members.map((m) => m.userId));
   const candidates = users.filter((u) => u.isActive && !memberIds.has(u.id));
   const [newMember, setNewMember] = useState<{ userId: number | ""; role: ProjectRole }>({ userId: "", role: "editor" });
+  // Global and Workspace Admins are project admins everywhere, so the role can't be lowered for them.
+  const picked = users.find((u) => u.id === newMember.userId);
+  const pickedIsAdmin = picked !== undefined && isSystemAdmin(picked.systemRole);
 
   return (
     <div className="card space-y-4">
@@ -424,6 +432,8 @@ function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isAdmin: b
               <div className="flex shrink-0 items-center gap-1">
                 <select
                   aria-label={`Role for ${m.displayName}`}
+                  title={isSystemAdmin(m.systemRole) ? `${SYSTEM_ROLE_LABELS[m.systemRole]}s are always project admins` : undefined}
+                  disabled={isSystemAdmin(m.systemRole)}
                   className="input w-auto py-1 text-xs"
                   value={m.role}
                   onChange={(e) =>
@@ -458,7 +468,9 @@ function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isAdmin: b
                 <Button
                   variant="ghost"
                   aria-label={`Remove ${m.displayName}`}
-                  onClick={() => remove.mutate(m.userId, { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) })}
+                  onClick={() =>
+                    removal.ask({ userId: m.userId, name: m.displayName, tasks: (phaseList?.tasks ?? []).filter((t) => t.ownerId === m.userId).length })
+                  }
                 >
                   <Trash2 size={14} />
                 </Button>
@@ -476,7 +488,7 @@ function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isAdmin: b
             e.preventDefault();
             if (newMember.userId === "") return;
             add.mutate(
-              { userId: newMember.userId, role: newMember.role },
+              { userId: newMember.userId, role: pickedIsAdmin ? "admin" : newMember.role },
               { onSuccess: () => setNewMember({ userId: "", role: "editor" }) },
             );
           }}
@@ -497,7 +509,9 @@ function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isAdmin: b
           <select
             aria-label="Role"
             className="input w-24"
-            value={newMember.role}
+            value={pickedIsAdmin ? "admin" : newMember.role}
+            disabled={pickedIsAdmin}
+            title={pickedIsAdmin ? `${SYSTEM_ROLE_LABELS[picked.systemRole]}s are always project admins` : undefined}
             onChange={(e) => setNewMember((m) => ({ ...m, role: e.target.value as ProjectRole }))}
           >
             <option value="viewer">Viewer</option>
@@ -509,7 +523,8 @@ function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isAdmin: b
           </Button>
         </form>
       )}
-      <ErrorText error={add.error ?? remove.error} />
+      <ErrorText error={add.error} />
+      {removal.dialog}
     </div>
   );
 }

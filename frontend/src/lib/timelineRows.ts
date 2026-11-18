@@ -7,16 +7,16 @@ import type { ISODate } from "@powerscape/shared";
  * its bar, plus a little padding.
  */
 
-export const ROW_H = 96;
-export const BAR_H = 44;
+export const ROW_H = 75;
+export const BAR_H = 56;
 export const BAR_Y = (ROW_H - BAR_H) / 2;
-export const PHASE_ROW_H = 48;
-export const PHASE_BAR_H = 34;
+export const PHASE_ROW_H = 44;
+export const PHASE_BAR_H = 36;
 export const PHASE_BAR_Y = (PHASE_ROW_H - PHASE_BAR_H) / 2;
 /** Space below the last phase line of an expanded row. */
-export const PHASES_PAD = 10;
-/** Lines the label column needs for an expanded project's summary (subscribers, tasks). */
-export const SUMMARY_LINES = 2;
+export const PHASES_PAD = 4;
+/** Lines the label column needs for an expanded project's summary (members, tags, tasks). */
+export const SUMMARY_LINES = 3;
 
 export interface RowLayout {
   projectId: number;

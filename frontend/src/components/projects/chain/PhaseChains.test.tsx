@@ -131,7 +131,7 @@ function detail(myRole: "admin" | "editor" | "viewer" = "editor"): ProjectDetail
       myRole,
     },
     dependencies: [],
-    members: [{ userId: 1, role: "admin", isOwner: true, displayName: "Me", email: "me@example.com" }],
+    members: [{ userId: 1, role: "admin", isOwner: true, displayName: "Me", email: "me@example.com", systemRole: "member" }],
   };
 }
 
