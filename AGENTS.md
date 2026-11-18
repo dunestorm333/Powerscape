@@ -52,3 +52,16 @@ there only when you need how a built feature was specified, and never read that 
   background, so it stays anchored to the top of the view. When you add, remove, move or restyle a
   header control in one view, make the same change in the others in the same change, using those
   shared classes rather than restyling by hand.
+
+- **Never edit a migration that has shipped; change the schema with a new migration.** Migrations
+  are the numbered `NNN_name.sql` files in `backend/src/db/migrations/`. The runner records each
+  file's name in `schema_migrations` and skips it from then on, so an edit to a file that a
+  deployed database has already run never reaches that database, and the code then queries a
+  column or table it doesn't have. Any migration in a commit on `main` or in a released version
+  counts as shipped. To change the schema, add the next numbered file that takes an existing
+  database from the old shape to the new one, and make it safe on a fresh install too
+  (`IF NOT EXISTS`, `IF EXISTS`). Add the file to the expected list in
+  `backend/tests/postgres.test.ts`, and when a change moves or renames a column or table, add a
+  test there that rebuilds the previous schema, runs `migrate` and checks the app still loads.
+  The only exception is a deliberate squash of all migrations into a new baseline, which the user
+  must ask for.

@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PhaseListDTO, ProjectDTO, ProjectListDTO, TaskDTO } from "@powerscape/shared";
 import { loadConfig } from "../src/config.js";
-import { openDatabase, REMINDER_JOB_LOCK, type Sql } from "../src/db/postgres.js";
+import { migrate, openDatabase, REMINDER_JOB_LOCK, type Sql } from "../src/db/postgres.js";
 import { getTaskRow } from "../src/services/phaseService.js";
 import { runReminderCheck } from "../src/services/reminderJob.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
@@ -111,7 +111,25 @@ describe("the 1.0 schema", () => {
       "011_task_comments.sql",
       "012_workspace_settings.sql",
       "013_email_change_notification_template.sql",
+      "014_workspace_email_notifications.sql",
     ]);
+  });
+
+  it("upgrades a 0.9.1.0 database, whose email switch was on users, so phases still load", async () => {
+    await ctx.db`ALTER TABLE workspace_settings DROP COLUMN email_notifications`;
+    await ctx.db`ALTER TABLE users ADD COLUMN email_notifications boolean NOT NULL DEFAULT true`;
+    await ctx.db`DELETE FROM schema_migrations WHERE name >= '013'`;
+    await ctx.db`DROP TABLE email_changes`;
+    await ctx.db`ALTER TABLE workspace_settings DROP COLUMN notification_template`;
+
+    await migrate(ctx.db);
+
+    const columns = (table: string) =>
+      column(ctx.db`SELECT column_name FROM information_schema.columns WHERE table_name = ${table}`);
+    expect(await columns("workspace_settings")).toContain("email_notifications");
+    expect(await columns("users")).not.toContain("email_notifications");
+    expect((await req("GET", `/api/projects/${pid}/phases`)).statusCode).toBe(200);
+    expect((await req("GET", "/api/workspace/settings")).json()).toMatchObject({ emailNotifications: true });
   });
 
   it("uses native types", async () => {
