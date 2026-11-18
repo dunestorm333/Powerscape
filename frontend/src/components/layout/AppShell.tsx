@@ -242,7 +242,9 @@ function MainContent() {
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={tab}
-          className="h-full overflow-y-auto"
+          // relative: absolutely positioned descendants (sr-only labels, popovers) are placed in
+          // this scroller rather than the document, so they can't make the window scroll too.
+          className="relative h-full overflow-y-auto"
           initial={reduced ? { opacity: 0 } : { opacity: 0, y: 14, scale: 0.994 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={reduced ? { opacity: 0, transition: crossFade } : { opacity: 0, y: -10, scale: 0.994, transition: pageOut }}
