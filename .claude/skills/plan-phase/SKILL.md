@@ -40,8 +40,7 @@ lines indented to align under the text. A good criterion:
 - Starts with a short label, then a colon when it needs detail (`Move lock: a toggle in ...`).
 - Says what the user sees or what the system does, including edge cases and the boundary of the
   change ("only guards roadmap moves, not edits in the focus view").
-- Uses the plan's current terms. Check for renames in progress (e.g. "Stakeholders" becoming
-  "Subscribers" in Phase 3.5) and use the term the plan is moving to.
+- Uses the plan's current terms. If a live phase renames something, use the new name.
 - States defaults and decisions you made on the user's behalf, so they can correct them.
 
 Mark new items `[ ]`. Only tick an item that the code already does.
@@ -70,20 +69,17 @@ One or two sentences on why the phase exists and what it covers.
   title no longer covers, and keep the intro and Deliverable consistent with it.
 - Don't renumber existing phases or change their headings. Cross-references such as "Phase 6" in
   other sections must keep pointing at the same phase.
-- Give a week range only if the phase is large enough to move the schedule. If it is, update the
-  timeline sentence at the top of §9 and record the change in §14.
 
 ## 4. Keep the rest of the plan consistent
 
 - If a criterion introduces behaviour that the feature sections describe (§2 features, §4 data
   model, §5 UI, §6.1 endpoints), tell the user which sections would need updating. Edit them only
   if the user asks.
-- If the user makes or you assume a product decision, add a dated entry at the top of **§14
-  Decisions** (newest first, `- **YYYY-MM-DD — Headline.** Explanation.`). Use today's date.
+- Record product decisions in a paragraph at the end of the phase, after the Tests item and before
+  the Deliverable: what the user asked for, then what you chose on their behalf. The plan has no
+  separate Decisions section.
 - If a criterion resolves or conflicts with something in **§13 Open Questions**, mention it.
 - Update the `*Last updated: ...*` line at the bottom to today's date.
-- If the README's "Still to come" paragraph lists the affected work, flag it; update it only when
-  the work is actually built.
 
 ## 5. Check and report
 
