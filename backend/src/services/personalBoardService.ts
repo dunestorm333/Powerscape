@@ -7,12 +7,13 @@ import {
 } from "@powerscape/shared";
 import { transaction, type DB } from "../db/postgres.js";
 import { badRequest } from "../errors.js";
-import { isBacklogProject, isPersonalProject, requireProjectRole } from "./accessService.js";
+import { isBacklogProject, isPersonalProject, projectWorkspaceId, requireProjectRole } from "./accessService.js";
 import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite, requireUnblocked } from "./phaseSchedule.js";
 import { PERSONAL_PHASE_START, getPhaseRow, getTaskRow, taskDTO, type TaskRow } from "./phaseService.js";
 import { getProjectRow, loadProjectDTO } from "./projectService.js";
-import { auditTaskSubscribersRemoved } from "./subscriberService.js";
+import { auditTaskSubscribersRemoved, dropForeignSubscribers } from "./subscriberService.js";
+import { remapTaskTags } from "./tagService.js";
 import { applySiblingOrder, leaveLinked, ownerOk, planOrder, saveTask } from "./taskCore.js";
 
 /** Dates of a personal project: so wide they never constrain or show anything. Its phases have no dates. */
@@ -56,7 +57,8 @@ export async function getPersonalProject(db: DB, user: UserRow): Promise<Project
 /**
  * Moves any task the caller can edit to the end of a phase of their personal board. The caller
  * becomes its owner; sub-tasks go along; a sub-task moved alone becomes a top-level task. The
- * task's subscriber overrides are dropped. One audit batch of task updates, so it is undoable.
+ * task's subscriber overrides are dropped, and its workspace tags are swapped for the caller's
+ * personal tags of the same name (created when missing). One audit batch, so it is undoable.
  */
 export async function moveToBoard(db: DB, user: UserRow, taskId: number, input: unknown): Promise<TaskDTO & { batchId: string }> {
   const data = taskMoveToBoardSchema.parse(input);
@@ -94,6 +96,7 @@ export async function moveToBoard(db: DB, user: UserRow, taskId: number, input: 
     for (const child of children) {
       await saveTask(tx, user.id, batchId, child, { project_id: boardId, phase_id: phaseId, owner_id: user.id });
     }
+    await remapTaskTags(tx, user.id, batchId, [card.id, ...children.map((c) => c.id)], boardId, { ownerUserId: user.id });
     // Close the gap it left behind, then let the source phase unblock its successors.
     await applySiblingOrder(tx, user.id, batchId, (await planOrder(tx, before.phase_id, null, undefined, before.parent_id)).moves);
     await completePhaseWrite(w, { touched: [before.phase_id, ...unlinked] });
@@ -120,6 +123,11 @@ export async function moveToRoadmap(db: DB, user: UserRow, taskId: number, input
     if (await isPersonalProject(tx, data.projectId)) throw badRequest("Choose a roadmap project");
     const phase = await getPhaseRow(tx, data.phaseId);
     if (phase.project_id !== data.projectId) throw badRequest("That phase belongs to a different project");
+    // A backlog task stays in its workspace; only My board carries tasks between workspaces.
+    const targetWorkspace = (await projectWorkspaceId(tx, data.projectId))!;
+    if (!fromBoard && (await projectWorkspaceId(tx, first.project_id)) !== targetWorkspace) {
+      throw badRequest("Move the task to My board first to take it to another workspace");
+    }
     // A backlog task keeps its owner, who may not be a member of the target project; a board task
     // is always the caller's own. An unowned backlog task goes to the caller, so no roadmap task
     // is left without an owner.
@@ -146,6 +154,11 @@ export async function moveToRoadmap(db: DB, user: UserRow, taskId: number, input
         phase_id: phase.id,
         ...(child.owner_id === null ? { owner_id: user.id } : {}),
       });
+    }
+    if (fromBoard) {
+      const ids = [card.id, ...kids.map((k) => k.id)];
+      await remapTaskTags(tx, user.id, batchId, ids, data.projectId, { workspaceId: targetWorkspace });
+      await dropForeignSubscribers(tx, user.id, batchId, ids, targetWorkspace);
     }
     await applySiblingOrder(tx, user.id, batchId, (await planOrder(tx, first.phase_id, null, undefined)).moves);
     await completePhaseWrite(w, { touched: [phase.id, first.phase_id, ...unlinked] });

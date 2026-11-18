@@ -32,7 +32,7 @@ import {
 } from "./phaseSchedule.js";
 import { getPhaseRow, type PhaseRow } from "./phaseService.js";
 import { getProjectRow } from "./projectService.js";
-import { changedDates, loadCalendar, requireWorkingDates } from "./workspaceSettingsService.js";
+import { changedDates, projectCalendar, requireWorkingDates } from "./workspaceSettingsService.js";
 
 export interface PhaseDependencyRow {
   id: number;
@@ -83,7 +83,7 @@ export async function movePhase(db: DB, user: UserRow, phaseId: number, input: u
     const newStart = data.startDate ?? phase.start_date;
     const newEnd = data.endDate ?? phase.end_date ?? phase.start_date;
     if (newEnd < newStart) throw badRequest("End date must be on or after the start date");
-    const cal = await loadCalendar(tx);
+    const cal = await projectCalendar(tx, phase.project_id);
     requireWorkingDates(cal, "Phases", ...changedDates([newStart, phase.start_date], [newEnd, phase.end_date ?? phase.start_date]));
     const batchId = randomUUID();
     const w = await beginPhaseWrite(tx, user.id, batchId, phase.project_id);
@@ -122,7 +122,7 @@ export async function schedulePhases(db: DB, user: UserRow, projectId: number, i
     const known = new Set(schedule.phases.map((p) => p.id));
     // Another project's phase is reported exactly like a missing one.
     if (data.phases.some((p) => !known.has(p.id))) throw notFound("Phase not found");
-    const cal = await loadCalendar(tx);
+    const cal = await projectCalendar(tx, projectId);
     const current = new Map(schedule.phases.map((p) => [p.id, p]));
     requireWorkingDates(
       cal,

@@ -12,7 +12,7 @@ import {
 } from "@powerscape/shared";
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, forbidden, notFound } from "../errors.js";
-import { rejectPersonalProject, requireProjectRole, seesEveryProject } from "./accessService.js";
+import { administersProjectWorkspace, rejectPersonalProject, requireProjectRole } from "./accessService.js";
 import { markUndo, writeAudit, type AuditRow } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { carryProjectContents, countCarried } from "./projectCarry.js";
@@ -21,7 +21,7 @@ import { beginPhaseWrite, completePhaseWrite, type PhaseWrite } from "./phaseSch
 import { undoTaskTagsRow } from "./tagService.js";
 import { undoPhaseDependencyRow, undoPhaseTaskRow } from "./phaseUndo.js";
 import { notifyProjectsDelayed } from "./notificationService.js";
-import { changedDates, loadCalendar, requireWorkingDates } from "./workspaceSettingsService.js";
+import { changedDates, projectCalendar, requireWorkingDates } from "./workspaceSettingsService.js";
 import { getProjectRow, toDependencyDTO, type DependencyRow } from "./projectService.js";
 import { SUBSCRIBER_ACTIONS, undoSubscriberRow } from "./subscriberService.js";
 
@@ -31,7 +31,7 @@ export async function previewProjectMove(db: DB, user: UserRow, projectId: numbe
     await requireProjectRole(tx, user, projectId, "editor");
     await rejectPersonalProject(tx, projectId);
     const { projects, dependencies } = await loadSchedule(tx);
-    const cal = await loadCalendar(tx);
+    const cal = await projectCalendar(tx, projectId);
     const current = projects.get(projectId);
     requireWorkingDates(cal, "Projects", ...changedDates([data.startDate, current?.startDate], [data.predictedEndDate, current?.endDate]));
     const result = previewMove(projectId, data.startDate, data.predictedEndDate, projects, dependencies, cal);
@@ -46,7 +46,7 @@ export async function moveProject(db: DB, user: UserRow, projectId: number, inpu
     await requireProjectRole(tx, user, projectId, "editor");
     await rejectPersonalProject(tx, projectId);
     const { projects, dependencies } = await loadSchedule(tx);
-    const cal = await loadCalendar(tx);
+    const cal = await projectCalendar(tx, projectId);
     const current = projects.get(projectId);
     requireWorkingDates(cal, "Projects", ...changedDates([data.startDate, current?.startDate], [data.predictedEndDate, current?.endDate]));
     const result = previewMove(projectId, data.startDate, data.predictedEndDate, projects, dependencies, cal);
@@ -71,6 +71,8 @@ export async function addDependency(db: DB, user: UserRow, successorId: number, 
     // Pinned dates never move, so a pinned project can't wait on another or be waited on.
     const predecessor = await getProjectRow(tx, data.predecessorId);
     const successor = await getProjectRow(tx, successorId);
+    // A project lives in one workspace, so links never cross them.
+    if (predecessor.workspace_id !== successor.workspace_id) throw badRequest("Projects in different workspaces can't be linked");
     if (predecessor.is_pinned || successor.is_pinned) {
       throw conflict("Projects with pinned dates can't be chained. Unpin it first");
     }
@@ -101,7 +103,7 @@ export async function addDependency(db: DB, user: UserRow, successorId: number, 
 
     // A new link may already be violated; shift everything downstream of the predecessor.
     const { projects, dependencies } = await loadSchedule(tx);
-    const result = autoShift(data.predecessorId, projects, dependencies, await loadCalendar(tx));
+    const result = autoShift(data.predecessorId, projects, dependencies, await projectCalendar(tx, data.predecessorId));
     if (result.conflicts.length > 0) throw conflictError(result);
     const changes = toChangeList(result.changes);
     await applyDateChanges(tx, user.id, batchId, changes);
@@ -124,6 +126,23 @@ export async function removeDependency(db: DB, user: UserRow, projectId: number,
     await writeAudit(tx, user.id, batchId, "dependency_removed", "dependency", dependencyId, toDependencyDTO(row), null);
     return batchId;
   });
+}
+
+/** Whether the user administers the workspace of every project an audit batch touches. */
+async function administersBatch(db: DB, user: UserRow, rows: readonly AuditRow[]): Promise<boolean> {
+  if (user.system_role === "global_admin") return true;
+  const projectIds = new Set<number>();
+  for (const row of rows) {
+    if (row.entity_type === "project") projectIds.add(row.entity_id);
+    for (const v of [row.old_values, row.new_values] as (Record<string, unknown> | null)[]) {
+      for (const key of ["project_id", "sourceProjectId", "targetProjectId"]) {
+        if (v && typeof v[key] === "number") projectIds.add(v[key] as number);
+      }
+    }
+  }
+  if (projectIds.size === 0) return false;
+  for (const id of projectIds) if (!(await administersProjectWorkspace(db, user, id))) return false;
+  return true;
 }
 
 const UNDOABLE = new Set([
@@ -155,7 +174,7 @@ export async function undoBatch(db: DB, user: UserRow, batchId: string): Promise
   return transaction(db, async (tx) => {
     const rows = await tx<AuditRow[]>`SELECT * FROM audit_log WHERE batch_id = ${batchId} ORDER BY id DESC`;
     if (rows.length === 0) throw notFound("Nothing to undo");
-    if (rows[0]!.user_id !== user.id && !seesEveryProject(user)) throw forbidden("You can only undo your own changes");
+    if (rows[0]!.user_id !== user.id && !(await administersBatch(tx, user, rows))) throw forbidden("You can only undo your own changes");
     if (rows.some((r) => !UNDOABLE.has(r.action))) throw badRequest("This change can't be undone");
 
     const undoBatchId = randomUUID();

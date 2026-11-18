@@ -11,7 +11,8 @@ import {
 } from "@powerscape/shared";
 import { transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, notFound } from "../errors.js";
-import { projectRoleFor, requireProjectRole } from "./accessService.js";
+import { projectRoleFor, projectWorkspaceId, requireProjectRole } from "./accessService.js";
+import { requireWorkspaceUser } from "./workspaceService.js";
 import { writeAudit, type AuditAction, type AuditRow } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { getTaskRow, type TaskRow } from "./phaseService.js";
@@ -140,6 +141,7 @@ export async function setProjectSubscriber(db: DB, user: UserRow, projectId: num
   return transaction(db, async (tx) => {
     await requireProjectRole(tx, user, projectId, "admin");
     await requireActiveUser(tx, data.userId);
+    await requireWorkspaceUser(tx, data.userId, await projectWorkspaceId(tx, projectId), "The subscriber");
     if ((await getProjectRow(tx, projectId)).owner_id === data.userId) {
       throw badRequest("The project owner can't also be one of its subscribers");
     }
@@ -195,6 +197,7 @@ export async function setTaskSubscriber(db: DB, user: UserRow, taskId: number, i
     const task = await getTaskRow(tx, taskId);
     await requireProjectRole(tx, user, task.project_id, "editor");
     const target = await requireActiveUser(tx, data.userId);
+    await requireWorkspaceUser(tx, data.userId, await projectWorkspaceId(tx, task.project_id), "The subscriber");
     const role = data.isExcluded ? null : data.role;
     if (data.isExcluded) {
       if (!(await projectRow(tx, task.project_id, data.userId))) {
@@ -282,6 +285,23 @@ export async function removeTaskSubscriber(db: DB, user: UserRow, taskId: number
 export async function auditTaskSubscribersRemoved(db: DB, userId: number, batchId: string, task: Pick<TaskRow, "id" | "project_id">): Promise<void> {
   for (const row of await taskRows(db, task.id)) {
     await writeAudit(db, userId, batchId, "task_subscriber_removed", "task_subscriber", row.id, taskSnapshot(row, task.project_id), null);
+  }
+}
+
+/**
+ * Drops the task-level subscribers of `taskIds` who aren't members of `workspaceId` (a task that
+ * just moved into it), audited in the move's batch so its undo restores them.
+ */
+export async function dropForeignSubscribers(db: DB, userId: number, batchId: string, taskIds: readonly number[], workspaceId: number): Promise<void> {
+  if (taskIds.length === 0) return;
+  const rows = await db<(TaskSubscriberRow & { project_id: number })[]>`
+    SELECT ts.*, t.project_id FROM task_subscribers ts JOIN tasks t ON t.id = ts.task_id
+    JOIN users u ON u.id = ts.user_id
+    WHERE ts.task_id = ANY(${taskIds as number[]}::int[]) AND u.system_role <> 'global_admin'
+      AND NOT EXISTS (SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = ${workspaceId} AND wm.user_id = ts.user_id)`;
+  for (const { project_id, ...row } of rows) {
+    await writeAudit(db, userId, batchId, "task_subscriber_removed", "task_subscriber", row.id, taskSnapshot(row, project_id), null);
+    await db`DELETE FROM task_subscribers WHERE id = ${row.id}`;
   }
 }
 

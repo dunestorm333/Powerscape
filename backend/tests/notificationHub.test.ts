@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { NotificationHub } from "../src/services/notificationStream.js";
+import { NotificationHub, routeChanges } from "../src/services/notificationStream.js";
 
 /*
  * The SSE hub's delivery rules, without a database: notifications go only to the
@@ -89,5 +89,25 @@ describe("NotificationHub", () => {
     hub.publish(1, event(9));
     hub.broadcast("changed", "{}");
     expect(out).toEqual([]);
+  });
+});
+
+describe("routing changes to their audience", () => {
+  it("reaches a workspace's members and the Global Admin, a board's owner, or everyone; never the actor", () => {
+    const members = new Map([[10, new Set([1, 2])]]);
+    const routed = routeChanges(
+      [
+        { kind: "task", actor: 1, audience: "w:10" },
+        { kind: "tag", actor: 2, audience: "u:2" },
+        { kind: "team", actor: 9, audience: null },
+      ],
+      [1, 2, 3, 4],
+      members,
+      new Set([4]),
+    );
+    expect(routed.get(1)).toEqual(["team"]);
+    expect(routed.get(2)).toEqual(["task", "team"]);
+    expect(routed.get(3)).toEqual(["team"]);
+    expect(routed.get(4)).toEqual(["task", "team"]);
   });
 });

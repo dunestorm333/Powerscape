@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
 import type { TagDTO } from "@powerscape/shared";
 import { filterTags } from "../../lib/tags";
-import { useMe } from "../../queries/useAuth";
+import { useCurrentWorkspace, useIsWorkspaceAdmin } from "../../queries/useWorkspaces";
 import { useCreateProjectTag, useDeleteProjectTag, useProjectTags, useUpdateProjectTag } from "../../queries/useProjectTags";
 import { useCreateTag, useDeleteTag, useTags, useUpdateTag } from "../../queries/useTags";
 import { useUiStore } from "../../stores/uiStore";
@@ -12,18 +12,27 @@ import { TagChip } from "../tags/TagChip";
 import { SwatchPicker } from "../tags/TagPicker";
 
 interface TagListProps {
-  /** "task" or "project": names the section and what deleting a tag removes it from. */
-  kind: "task" | "project";
+  /**
+   * "task" or "project" (the current workspace's lists), or "personal" (the user's own task tags
+   * for My board): names the section and what deleting a tag removes it from.
+   */
+  kind: "task" | "project" | "personal";
   tags: TagDTO[];
   create: { mutate: (input: { name: string; color: string }, options: { onSuccess: () => void; onError: (err: unknown) => void }) => void; isPending: boolean };
   update: { mutate: (input: { id: number; name: string; color: string }, options: { onSuccess: () => void; onError: (err: unknown) => void }) => void; isPending: boolean };
   remove: { mutate: (id: number, options: { onSuccess: () => void; onError: (err: unknown) => void }) => void; isPending: boolean };
 }
 
-/** The shared task tag list: everyone adds tags; changing one is for its creator or an admin. Lives on the Profile page. */
+/** The current workspace's task tag list: everyone adds tags; changing one is for its creator or an admin. Lives on the Profile page. */
 export function TagsSection() {
-  const { data: tags = [] } = useTags();
-  return <TagList kind="task" tags={tags} create={useCreateTag()} update={useUpdateTag()} remove={useDeleteTag()} />;
+  const { data: tags = [] } = useTags("workspace");
+  return <TagList kind="task" tags={tags} create={useCreateTag("workspace")} update={useUpdateTag()} remove={useDeleteTag()} />;
+}
+
+/** The user's personal task tags, which My board's tasks and filters use. */
+export function PersonalTagsSection() {
+  const { data: tags = [] } = useTags("personal");
+  return <TagList kind="personal" tags={tags} create={useCreateTag("personal")} update={useUpdateTag()} remove={useDeleteTag()} />;
 }
 
 /** The same list for project tags, which a project takes its colour from. */
@@ -32,10 +41,13 @@ export function ProjectTagsSection() {
   return <TagList kind="project" tags={tags} create={useCreateProjectTag()} update={useUpdateProjectTag()} remove={useDeleteProjectTag()} />;
 }
 
+const SECTION_TITLE: Record<TagListProps["kind"], string> = { task: "Task tags", project: "Project tags", personal: "My board tags" };
+
 function TagList({ kind, tags, create, update, remove }: TagListProps) {
-  const me = useMe();
-  const noun = kind === "task" ? "Task" : "Project";
-  const lower = noun.toLowerCase();
+  const isWorkspaceAdmin = useIsWorkspaceAdmin();
+  const current = useCurrentWorkspace();
+  const title = SECTION_TITLE[kind];
+  const lower = kind === "project" ? "project" : "task";
   const toast = useUiStore((s) => s.toast);
   const onError = (err: unknown) => toast({ message: errorMessage(err), tone: "error" });
   const [newName, setNewName] = useState("");
@@ -55,12 +67,22 @@ function TagList({ kind, tags, create, update, remove }: TagListProps) {
   }
 
   return (
-    <section className="card space-y-3" aria-label={`${noun} tags`}>
-      <div>
-        <h2 className="font-semibold">{noun} tags</h2>
-        <p className="text-xs text-zinc-500">
-          Shared by everyone. Only the person who created a tag, or an admin, can change or delete it. Deleting a tag removes it from every {lower}.
-          {kind === "project" && " A project takes its colour from its primary tag."}
+    <section className="card space-y-3" aria-label={title}>
+      <div className="min-w-0">
+        <h2 className="font-semibold">{title}</h2>
+        <p className="text-xs wrap-anywhere text-zinc-500">
+          {kind === "personal" ? (
+            <>
+              Your own task tags, used by the tasks on My board. Only you see them. A task moved onto My board takes the personal tag of the same
+              name as each of its tags, and one moved into a workspace takes that workspace's tag of the same name.
+            </>
+          ) : (
+            <>
+              Shared by everyone in {current ? current.name : "the current workspace"}. Only the person who created a tag, or an admin, can change or
+              delete it. Deleting a tag removes it from every {lower}.
+              {kind === "project" && " A project takes its colour from its primary tag."}
+            </>
+          )}
         </p>
       </div>
       <form onSubmit={add} className="flex flex-wrap items-end gap-3">
@@ -138,7 +160,7 @@ function TagList({ kind, tags, create, update, remove }: TagListProps) {
           ))}
         </ul>
       )}
-      {me.systemRole === "member" && tags.length > 0 && (
+      {kind !== "personal" && !isWorkspaceAdmin && tags.length > 0 && (
         <p className="text-xs text-zinc-500">Members can only change or delete {lower} tags they created.</p>
       )}
     </section>

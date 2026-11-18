@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { EmailChangePendingDTO, MeDTO } from "@powerscape/shared";
 import { hashToken } from "../src/services/authService.js";
 import { as, createUser, PASSWORD, sessionCookie, setup, testApp, type TestContext } from "./helpers.js";
+import { memberOf } from "./helpers.js";
 
 /**
  * Changing one's own email address: a request mails a single-use link to the new address and
@@ -68,7 +69,7 @@ describe("requesting a change", () => {
     const dup = await request(sam.cookie, "ADMIN@example.com");
     expect(dup.statusCode).toBe(409);
     expect((dup.json() as { code: string }).code).toBe("email_in_use");
-    await as(ctx, ctx.admin, { method: "POST", url: "/api/invitations", payload: { email: "invited@example.com" } });
+    await as(ctx, ctx.admin, { method: "POST", url: "/api/invitations", payload: { email: "invited@example.com", workspaces: await memberOf(ctx) } });
     expect((await request(sam.cookie, "Invited@Example.com")).statusCode).toBe(409);
     expect(await ctx.db`SELECT 1 FROM email_changes`).toHaveLength(0);
   });
@@ -194,7 +195,7 @@ describe("confirming", () => {
   it("refuses again on confirmation when the address was taken meanwhile, changing nothing", async () => {
     await request(sam.cookie, "new@example.com");
     const token = tokenFrom(lastMail());
-    await as(ctx, ctx.admin, { method: "POST", url: "/api/invitations", payload: { email: "New@Example.com" } });
+    await as(ctx, ctx.admin, { method: "POST", url: "/api/invitations", payload: { email: "New@Example.com", workspaces: await memberOf(ctx) } });
     const res = await confirm(sam.cookie, token);
     expect(res.statusCode).toBe(409);
     expect((await me(sam.cookie)).email).toBe("sam@example.com");

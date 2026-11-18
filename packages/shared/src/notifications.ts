@@ -235,6 +235,22 @@ export function notificationText(
         tone: "info",
       };
     }
+    case "workspace_member_added": {
+      const workspace = str(p, "workspaceName");
+      return {
+        title: `You were added to ${quoted(workspace, "a workspace")}`,
+        detail: str(p, "role") === "admin" ? "As a workspace admin" : null,
+        tone: "info",
+      };
+    }
+    case "global_admin_transferred": {
+      const from = str(p, "fromName");
+      return {
+        title: "You are now the Global Admin",
+        detail: from ? `${from} handed the role to you` : null,
+        tone: "info",
+      };
+    }
     default:
       // Types added later (e.g. schedule conflicts): a readable label and the project, if any.
       return { title: humanise(String(n.type)), detail: project, tone: "info" };

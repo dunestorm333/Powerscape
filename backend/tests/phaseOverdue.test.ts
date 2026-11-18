@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NotificationDTO, NotificationListDTO, PhaseListDTO } from "@powerscape/shared";
 import { runReminderCheck } from "../src/services/reminderJob.js";
-import { setWorkspaceTimezone } from "../src/services/workspaceTime.js";
 import { as, createPhase, createProject, createUser, setup, type TestContext } from "./helpers.js";
 
 // Phase overdue notification ("Phase escalation"): the project owner hears
@@ -20,7 +19,6 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.useRealTimers();
-  setWorkspaceTimezone("UTC");
   await ctx.app.close();
 });
 

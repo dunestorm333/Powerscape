@@ -177,6 +177,8 @@ describe("key authentication", () => {
     const samKey = await createApiKey(ctx, sam.cookie);
     const role = async () => (await mcp(ctx, samKey, rpc("tools/call", { name: "whoami" }))).json().result.structuredContent.user.systemRole;
     expect(await role()).toBe("member");
+    // One Global Admin at a time: the role moves from the bootstrap admin to Sam.
+    await ctx.db`UPDATE users SET system_role = 'member' WHERE system_role = 'global_admin'`;
     await ctx.db`UPDATE users SET system_role = 'global_admin' WHERE id = ${sam.id}`;
     expect(await role()).toBe("global_admin");
   });

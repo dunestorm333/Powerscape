@@ -11,6 +11,7 @@ import { progressLabel } from "../../lib/phaseCanvas";
 import { usePersonalProject } from "../../queries/usePersonalBoard";
 import { usePhaseList } from "../../queries/usePhases";
 import { useProject, useProjects } from "../../queries/useProjects";
+import { useFollowWorkspace } from "../../queries/useWorkspaces";
 import { useUsers } from "../../queries/useTeam";
 import { MenuPortal } from "../shared/Menu";
 import { useUiStore } from "../../stores/uiStore";
@@ -107,6 +108,8 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
   const [rect, setRect] = useState(fullRect);
   const { data: list } = useProjects();
   const { data: detail, error, isLoading } = useProject(projectId);
+  // A link to a project in another of the user's workspaces switches to that workspace first.
+  useFollowWorkspace(detail?.project.workspaceId);
   const { data: users = [] } = useUsers();
   const { data: phaseList } = usePhaseList(projectId);
   const [view, setView] = useState<"phases" | "details">("phases");

@@ -1,11 +1,11 @@
 import type { FastifyInstance } from "fastify";
 import { REMINDER_JOB_LOCK, transaction, withJobLock, type DB, type Sql } from "../db/postgres.js";
 import { notify } from "./notificationService.js";
-import { workspaceNow, workspaceToday } from "./workspaceTime.js";
+import { personalZone, workspaceNow } from "./workspaceTime.js";
 
 /**
- * The reminder check: three notifications for a task with a reminder (in the workspace time
- * zone), each to its owner and its effective subscribers, each switchable in a user's settings:
+ * The reminder check: three notifications for a task with a reminder (in its workspace's time
+ * zone; a My board task in the zone of its owner's current workspace), each to its owner and its effective subscribers, each switchable in a user's settings:
  *
  * - `task_due_soon`: the user's "almost due" lead (default 24 h) before the reminder;
  * - `task_reminder` ("due"): when the reminder time is reached;
@@ -21,7 +21,7 @@ import { workspaceNow, workspaceToday } from "./workspaceTime.js";
  * often as it likes, and changing the reminder arms all three again.
  *
  * The same pass sends `phase_overdue` ("Phase escalation"): a phase whose end date is before
- * today (workspace calendar date) with at least one open task notifies its project's owner (the
+ * today (the calendar date in its workspace's zone) with at least one open task notifies its project's owner (the
  * project manager) once, following the owner's overdue switch. Subscribers are not told. Blocked
  * phases are included; empty and all-done phases, undated phases (personal board, backlog) and
  * phases of archived and completed projects are not. "Once" is `overdue_notified_for` on
@@ -73,6 +73,35 @@ interface DueRow {
   project_id: number;
   project_name: string;
   is_personal: boolean;
+  workspace_id: number | null;
+}
+
+/**
+ * "Now" in every zone a project can be in, as parallel arrays for `unnest`: each workspace's zone
+ * and the zone My board falls back to. `fallback` is that zone.
+ */
+interface ZoneClock {
+  zones: string[];
+  nows: string[];
+  fallback: string;
+}
+
+async function zoneClock(tx: DB, now: Date): Promise<ZoneClock> {
+  const fallback = await personalZone(tx, null);
+  const names = new Set((await tx<{ time_zone: string }[]>`SELECT DISTINCT time_zone FROM workspaces`).map((r) => r.time_zone));
+  names.add(fallback);
+  const zones = [...names];
+  return { zones, nows: zones.map((z) => workspaceNow(z, now)), fallback };
+}
+
+/** Joins `z` (zone, local_now) to the project `p`: its workspace's zone, or for My board its owner's current one. */
+function projectClock(tx: DB, clock: ZoneClock) {
+  return tx`
+    LEFT JOIN workspaces pw ON pw.id = p.workspace_id
+    LEFT JOIN users po ON po.id = p.personal_owner_id
+    LEFT JOIN workspaces cw ON cw.id = po.current_workspace_id
+    JOIN unnest(${clock.zones}::text[], ${clock.nows}::text[]) AS z(zone, local_now)
+      ON z.zone = COALESCE(pw.time_zone, cw.time_zone, ${clock.fallback}::text)`;
 }
 
 /**
@@ -80,24 +109,25 @@ interface DueRow {
  * Their In-app and Email switches are applied by `notify`, one channel at a time, so a
  * user is listed whatever their switches say; the stage is marked as done for them either way.
  */
-function dueRows(tx: DB, stage: Stage, now: string): Promise<DueRow[]> {
+function dueRows(tx: DB, stage: Stage, clock: ZoneClock): Promise<DueRow[]> {
   const timing =
     stage === "due"
-      ? tx`t.reminder_at <= ${now}::timestamp AND t.reminder_sent_for IS DISTINCT FROM t.reminder_at`
+      ? tx`t.reminder_at <= z.local_now::timestamp AND t.reminder_sent_for IS DISTINCT FROM t.reminder_at`
       : stage === "due_soon"
-        ? tx`t.reminder_at > ${now}::timestamp
-             AND t.reminder_at - make_interval(hours => COALESCE((u.notification_settings ->> 'dueSoonHours')::int, (ws.notification_template ->> 'dueSoonHours')::int, 24)) <= ${now}::timestamp
+        ? tx`t.reminder_at > z.local_now::timestamp
+             AND t.reminder_at - make_interval(hours => COALESCE((u.notification_settings ->> 'dueSoonHours')::int, (ws.notification_template ->> 'dueSoonHours')::int, 24)) <= z.local_now::timestamp
              AND NOT EXISTS (SELECT 1 FROM task_alerts_sent a
                              WHERE a.task_id = t.id AND a.user_id = u.id AND a.kind = 'due_soon' AND a.reminder_at = t.reminder_at)`
-        : tx`t.reminder_at + make_interval(hours => COALESCE((u.notification_settings ->> 'overdueAfterHours')::int, (ws.notification_template ->> 'overdueAfterHours')::int, 24)) <= ${now}::timestamp
+        : tx`t.reminder_at + make_interval(hours => COALESCE((u.notification_settings ->> 'overdueAfterHours')::int, (ws.notification_template ->> 'overdueAfterHours')::int, 24)) <= z.local_now::timestamp
              AND NOT EXISTS (SELECT 1 FROM task_alerts_sent a
                              WHERE a.task_id = t.id AND a.user_id = u.id AND a.kind = 'overdue' AND a.reminder_at = t.reminder_at)`;
   return tx<DueRow[]>`
     SELECT t.id, t.title, t.reminder_at, p.id AS project_id, p.name AS project_name,
-           (p.personal_owner_id IS NOT NULL) AS is_personal,
+           (p.personal_owner_id IS NOT NULL) AS is_personal, p.workspace_id,
            array_agg(DISTINCT u.id ORDER BY u.id) AS user_ids
     FROM tasks t
     JOIN projects p ON p.id = t.project_id
+    ${projectClock(tx, clock)}
     JOIN LATERAL (
       SELECT t.owner_id AS user_id
       UNION
@@ -124,20 +154,25 @@ interface OverduePhaseRow {
   project_id: number;
   project_name: string;
   owner_id: number;
+  workspace_id: number | null;
 }
 
 /** `phase_overdue` for the project owner, once per overdue episode (see the comment at the top). */
-async function notifyOverduePhases(tx: DB, now: Date, result: ReminderCheckResult, onError?: (err: unknown) => void): Promise<void> {
-  const today = workspaceToday(now);
-  // An end date that is no longer past ends the episode: the next time it passes notifies again.
+async function notifyOverduePhases(tx: DB, now: Date, clock: ZoneClock, result: ReminderCheckResult, onError?: (err: unknown) => void): Promise<void> {
+  // "Today" is the calendar date in each project's workspace zone. An end date that is no longer
+  // past ends the episode: the next time it passes notifies again.
   await tx`
     UPDATE project_phases SET overdue_notified_for = NULL
-    WHERE overdue_notified_for IS NOT NULL AND (end_date IS NULL OR end_date >= ${today}::date)`;
+    WHERE overdue_notified_for IS NOT NULL AND (end_date IS NULL OR id IN (
+      SELECT ph.id FROM project_phases ph JOIN projects p ON p.id = ph.project_id
+      ${projectClock(tx, clock)}
+      WHERE ph.end_date >= (z.local_now::timestamp)::date))`;
   const phases = await tx<OverduePhaseRow[]>`
-    SELECT ph.id, ph.name, ph.end_date, p.id AS project_id, p.name AS project_name, p.owner_id
+    SELECT ph.id, ph.name, ph.end_date, p.id AS project_id, p.name AS project_name, p.owner_id, p.workspace_id
     FROM project_phases ph
     JOIN projects p ON p.id = ph.project_id
-    WHERE ph.end_date IS NOT NULL AND ph.end_date < ${today}::date
+    ${projectClock(tx, clock)}
+    WHERE ph.end_date IS NOT NULL AND ph.end_date < (z.local_now::timestamp)::date
       AND ph.overdue_notified_for IS NULL
       AND p.status NOT IN ('archived', 'completed')
       AND NOT p.is_backlog AND p.personal_owner_id IS NULL
@@ -164,6 +199,7 @@ async function notifyOverduePhases(tx: DB, now: Date, result: ReminderCheckResul
               phaseName: ph.name,
               endDate: ph.end_date,
             },
+            workspaceId: ph.workspace_id,
           },
           { createdAt: now.toISOString() },
         );
@@ -179,10 +215,10 @@ async function notifyOverduePhases(tx: DB, now: Date, result: ReminderCheckResul
 export async function runReminderCheck(sql: Sql, now: Date = new Date(), onError?: (err: unknown) => void): Promise<ReminderCheckResult> {
   const pass = await withJobLock(sql, REMINDER_JOB_LOCK, async (tx) => {
     const result: ReminderCheckResult = { ran: true, notified: [], dueSoon: [], overdue: [], phaseOverdue: [], failed: [], failedPhases: [] };
-    const local = workspaceNow(now);
+    const clock = await zoneClock(tx, now);
     const sent: Record<Stage, number[]> = { due_soon: result.dueSoon, due: result.notified, overdue: result.overdue };
     for (const stage of ["due_soon", "due", "overdue"] as const) {
-      for (const t of await dueRows(tx, stage, local)) {
+      for (const t of await dueRows(tx, stage, clock)) {
         try {
           // A savepoint per task: one failure doesn't undo the others.
           const count = await transaction(tx, async (step) => {
@@ -210,6 +246,7 @@ export async function runReminderCheck(sql: Sql, now: Date = new Date(), onError
                   taskTitle: t.title,
                   reminderAt: t.reminder_at,
                 },
+                workspaceId: t.workspace_id,
               },
               { createdAt: now.toISOString() },
             );
@@ -221,7 +258,7 @@ export async function runReminderCheck(sql: Sql, now: Date = new Date(), onError
         }
       }
     }
-    await notifyOverduePhases(tx, now, result, onError);
+    await notifyOverduePhases(tx, now, clock, result, onError);
     return result;
   });
   return pass.ran ? pass.value : EMPTY;

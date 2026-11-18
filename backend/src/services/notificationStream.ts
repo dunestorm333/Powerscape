@@ -9,8 +9,9 @@ import { NOTIFICATION_CHANNEL, type NotificationAnnouncement } from "./notificat
  * things. `event: notification` when a notification was written for its user (`notify` announces
  * on a Postgres channel, one message per recipient); its data is a `NotificationEventDTO`: the id, title,
  * text and link a system notification needs. `event: changed` when any data change
- * commits (`announceChange` announces on a second channel, payload: `[kind, actorUserId]`): every
- * connection hears it except the actor's, whose tab already refetched what it wrote. Every
+ * commits (`announceChange` announces on a second channel, payload: `[kind, actorUserId, audience]`):
+ * the connections of the people it is for hear it (a workspace's members and the Global Admin, one
+ * user for My board, or everyone), except the actor's, whose tab already refetched what it wrote. Every
  * instance listens to both channels and forwards to the connections it holds, so it works with
  * several replicas and never announces a change that rolled back. A `changed` event carries no data
  * beyond what to refetch; the clients do that.
@@ -21,6 +22,40 @@ const HEARTBEAT_MS = 25_000;
 const CHANGE_MERGE_MS = 100;
 
 type Send = (event: string, data: string) => void;
+
+/** One change announcement: what changed, who changed it, and who it is for ("w:<id>", "u:<id>" or null). */
+export interface PendingChange {
+  kind: string;
+  actor: number;
+  audience: string | null;
+}
+
+/**
+ * Which kinds each connected user hears: the changes whose audience includes them (everyone; their
+ * own; or a workspace they are a member of, or any workspace for the Global Admin), never their own.
+ */
+export function routeChanges(
+  changes: readonly PendingChange[],
+  users: readonly number[],
+  members: ReadonlyMap<number, ReadonlySet<number>>,
+  globalAdmins: ReadonlySet<number>,
+): Map<number, string[]> {
+  const result = new Map<number, string[]>();
+  for (const userId of users) {
+    const kinds = new Set<string>();
+    for (const c of changes) {
+      if (c.actor === userId) continue;
+      const a = c.audience;
+      const hears =
+        a === null ||
+        a === `u:${userId}` ||
+        (a.startsWith("w:") && (globalAdmins.has(userId) || (members.get(Number(a.slice(2)))?.has(userId) ?? false)));
+      if (hears) kinds.add(c.kind);
+    }
+    if (kinds.size > 0) result.set(userId, [...kinds]);
+  }
+  return result;
+}
 
 export class NotificationHub {
   private readonly clients = new Map<number, Set<Send>>();
@@ -52,6 +87,16 @@ export class NotificationHub {
     }
   }
 
+  /** The users with an open connection. */
+  connectedUsers(): number[] {
+    return [...this.clients.keys()];
+  }
+
+  /** Sends an event to every connection of one user. */
+  send(userId: number, event: string, data: string): void {
+    for (const send of this.clients.get(userId) ?? []) send(event, data);
+  }
+
   closeAll(): void {
     this.clients.clear();
     for (const close of [...this.closers]) close();
@@ -78,34 +123,43 @@ export function notificationStreamRoutes(app: FastifyInstance, { db }: { db: Sql
     });
 
   // Changes are merged: one batch can audit dozens of rows, and a burst of announcements becomes
-  // one `changed` event carrying every kind seen in the window.
-  const kinds = new Set<ChangeKind | string>();
-  const actors = new Set<number>();
+  // one `changed` event per listener carrying every kind they may see in the window.
+  let pending: PendingChange[] = [];
   let merge: ReturnType<typeof setTimeout> | undefined;
+  const flush = async () => {
+    const changes = pending;
+    pending = [];
+    const users = hub.connectedUsers();
+    if (users.length === 0) return;
+    const workspaceIds = [...new Set(changes.flatMap((c) => (c.audience?.startsWith("w:") ? [Number(c.audience.slice(2))] : [])))];
+    const members = new Map<number, Set<number>>();
+    let globalAdmins = new Set<number>();
+    if (workspaceIds.length > 0) {
+      for (const row of await db<{ workspace_id: number; user_id: number }[]>`
+        SELECT workspace_id, user_id FROM workspace_members WHERE workspace_id = ANY(${workspaceIds}::int[])`) {
+        members.set(row.workspace_id, (members.get(row.workspace_id) ?? new Set<number>()).add(row.user_id));
+      }
+      globalAdmins = new Set((await db<{ id: number }[]>`SELECT id FROM users WHERE system_role = 'global_admin'`).map((r) => r.id));
+    }
+    for (const [userId, kinds] of routeChanges(changes, users, members, globalAdmins)) {
+      hub.send(userId, "changed", JSON.stringify({ kinds }));
+    }
+  };
   const changeListening = db
     .listen(CHANGE_CHANNEL, (payload) => {
-      let kind: string;
-      let actor: number;
       try {
         const announcement: unknown = JSON.parse(payload);
         if (!Array.isArray(announcement)) return;
-        const [k, a] = announcement as [unknown, unknown];
+        const [k, a, audience] = announcement as [unknown, unknown, unknown];
         if (typeof k !== "string" || typeof a !== "number") return;
-        kind = k;
-        actor = a;
+        pending.push({ kind: k as ChangeKind | string, actor: a, audience: typeof audience === "string" ? audience : null });
       } catch {
         return; // A malformed announcement is ignored.
       }
-      kinds.add(kind);
-      actors.add(actor);
       if (merge) return;
       merge = setTimeout(() => {
         merge = undefined;
-        const data = JSON.stringify({ kinds: [...kinds] });
-        const except = new Set(actors);
-        kinds.clear();
-        actors.clear();
-        hub.broadcast("changed", data, except);
+        flush().catch((err: unknown) => app.log.error({ err }, "Can't deliver a change to its viewers"));
       }, CHANGE_MERGE_MS);
       merge.unref();
     })

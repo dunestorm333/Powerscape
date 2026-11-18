@@ -13,6 +13,7 @@ import {
 } from "../src/services/mailService.js";
 import { MailOAuthTokens, type TokenFetch } from "../src/services/mailOAuth.js";
 import { as, bootstrap, createUser, setup, testApp, type TestContext } from "./helpers.js";
+import { memberOf } from "./helpers.js";
 import { freshDatabase } from "./db.js";
 
 /**
@@ -245,7 +246,7 @@ describe("OAuth mail through the app", () => {
     const { impl } = stubFetch([{ ok: false, status: 401, body: { error: "invalid_client" } }]);
     const ctx = await setupOAuthApp({ fetch: impl });
     try {
-      const res = await as(ctx, ctx.admin, { method: "POST", url: "/api/invitations", payload: { email: "new@example.com" } });
+      const res = await as(ctx, ctx.admin, { method: "POST", url: "/api/invitations", payload: { email: "new@example.com", workspaces: await memberOf(ctx) } });
       expect(res.statusCode).toBe(201);
       const body = res.json() as { inviteUrl: string; emailSent: boolean; emailError?: string };
       expect(body.emailSent).toBe(false);
@@ -265,7 +266,7 @@ describe("OAuth mail through the app", () => {
     const send: OAuthSmtpSend = async (m, auth) => void attempts.push({ mail: m, ...auth });
     const ctx = await setupOAuthApp({ fetch: impl, send });
     try {
-      const res = await as(ctx, ctx.admin, { method: "POST", url: "/api/invitations", payload: { email: "new@example.com" } });
+      const res = await as(ctx, ctx.admin, { method: "POST", url: "/api/invitations", payload: { email: "new@example.com", workspaces: await memberOf(ctx) } });
       expect(res.statusCode).toBe(201);
       const body = res.json() as { inviteUrl: string; emailSent: boolean };
       expect(body.emailSent).toBe(true);

@@ -27,6 +27,7 @@ import {
   useTaskComments,
 } from "../../queries/useComments";
 import { useUiStore } from "../../stores/uiStore";
+import { useBoardScope } from "../../lib/boardScope";
 import { ActorAvatar, McpBadge } from "../shared/ActivitySection";
 import { withLineGaps } from "../shared/RichText";
 import { Button, ConfirmDialog, ErrorText } from "../shared/ui";
@@ -348,7 +349,7 @@ function CommentItem({
  * A comment's text: line breaks kept, URLs as links opening in a new tab, mentions as chips with
  * the person's current name, and `!!` references as chips with the referenced task's current title
  * that open its sheet — struck through when archived, and plain "!!Unavailable task"
- * text for a task that is deleted or hidden from the reader.
+ * text for a task that is deleted or hidden from the reader ("!!In another workspace" on My board).
  */
 export function CommentText({ comment, opener }: { comment: Pick<TaskCommentDTO, "body" | "mentions" | "references">; opener: CommentTaskOpener }) {
   const names = new Map(comment.mentions.map((m) => [m.userId, m.name]));
@@ -386,6 +387,9 @@ export function CommentText({ comment, opener }: { comment: Pick<TaskCommentDTO,
   );
 }
 
+/** How a My board task's reference to a task out of the reader's sight reads. */
+const IN_ANOTHER_WORKSPACE = "In another workspace";
+
 /**
  * One `!!` reference chip. A token missing from the comment's `references` reads like an
  * unavailable one: the server resolved what it could, so anything absent is out of the reader's
@@ -393,10 +397,12 @@ export function CommentText({ comment, opener }: { comment: Pick<TaskCommentDTO,
  * unless `opener` can't find the task in the loaded lists, which leaves the chip as plain text.
  */
 function ReferenceChip({ seg, entry, opener }: { seg: { type: "reference"; taskId: number }; entry: CommentReferenceDTO | undefined; opener: CommentTaskOpener }) {
+  const scope = useBoardScope();
   if (!entry?.available) {
+    // A My board task came from a workspace; the tasks it points to that the reader can't see are there.
     return (
       <span data-reference="unavailable" className="rounded bg-zinc-800 px-1 text-zinc-400 italic">
-        !!{UNAVAILABLE_TASK}
+        !!{scope === "personal" ? IN_ANOTHER_WORKSPACE : UNAVAILABLE_TASK}
       </span>
     );
   }

@@ -20,6 +20,7 @@ import { markAllNotificationsRead, markNotification } from "../services/notifica
 import { addPhaseDependency, movePhase, previewPhaseShift, removePhaseDependency } from "../services/phaseDependencyService.js";
 import { createPhase, getPhaseRow, reorderPhases, updatePhase } from "../services/phaseService.js";
 import { createProject, getProjectDetail, updateProject } from "../services/projectService.js";
+import { requireWorkspace } from "../services/workspaceService.js";
 import { setProjectTags } from "../services/projectTagService.js";
 import { removeProjectSubscriber, setProjectSubscriber } from "../services/subscriberService.js";
 import { requireDatePermission } from "./dateRules.js";
@@ -55,12 +56,26 @@ async function shapeChanges(db: DB, user: UserRow, changes: readonly ProjectChan
 
 const createProjectTool = defineTool({
   name: "create_project",
-  description: describe("Creates a roadmap project (you become a project admin; give ownerId to make someone else its owner)."),
-  input: z.object({ ...projectCreateSchema.shape, ownerId: id.optional().describe("The owner (default: you)") }).strict(),
+  description: describe(
+    "Creates a roadmap project in your current workspace, or the one workspaceId names (you become a project admin; give ownerId to make someone else its owner).",
+  ),
+  input: z
+    .object({
+      ...projectCreateSchema.shape,
+      ownerId: id.optional().describe("The owner (default: you); must be a member of the workspace"),
+      workspaceId: id.optional().describe("The workspace (list_workspaces); your current one when omitted"),
+    })
+    .strict(),
   readOnly: false,
-  handler: async (ctx, input) =>
+  handler: async (ctx, { workspaceId, ...input }) =>
     shaped(
-      await guarded({ ctx, tool: "create_project", input, change: `Create the project “${input.name}”.`, run: (tx) => createProject(tx, ctx.user, input) }),
+      await guarded({
+        ctx,
+        tool: "create_project",
+        input: { ...input, ...(workspaceId === undefined ? {} : { workspaceId }) },
+        change: `Create the project “${input.name}”.`,
+        run: async (tx) => createProject(tx, ctx.user, input, workspaceId === undefined ? undefined : await requireWorkspace(tx, ctx.user, workspaceId)),
+      }),
       (p) => projectResult(ctx.db, ctx.user, p),
     ),
 });

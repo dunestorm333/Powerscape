@@ -1,10 +1,17 @@
 import type { TeamOverviewUserDTO } from "@powerscape/shared";
 import { projectColor } from "../../lib/projectColor";
 import { useTeamOverview } from "../../queries/useOverview";
+import { useHasNoWorkspace } from "../../queries/useWorkspaces";
 import { ErrorText } from "../shared/ui";
+import { NoWorkspaceState } from "../workspaces/NoWorkspaceState";
 
 /** The Team Overview at /team: each user's open / done / overdue counts and open tasks per project. */
 export function TeamOverviewPage() {
+  if (useHasNoWorkspace()) return <NoWorkspaceState page="team overview" />;
+  return <TeamOverview />;
+}
+
+function TeamOverview() {
   const { data, isPending, error } = useTeamOverview();
   return (
     <div className="mx-auto max-w-4xl p-6">

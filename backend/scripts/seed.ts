@@ -1,6 +1,6 @@
 /**
- * Fills a database with a realistic sample workspace: eight people, six projects covering every
- * lifecycle status, phases and dependencies, around 200 tasks (with sub-tasks and linked
+ * Fills a database with realistic sample data: eight people in two workspaces ("Default" with six
+ * projects covering every lifecycle status, and a smaller "Marketing"), phases and dependencies, around 200 tasks (with sub-tasks and linked
  * tasks), tags, subscribers, personal boards, the shared backlog, invitations, sessions,
  * notifications and the audit history that comes with writing through the services.
  *
@@ -32,8 +32,10 @@ import {
   createInvitation,
   createSession,
   hashPassword,
+  setInvitationGrants,
   type UserRow,
 } from "../src/services/authService.js";
+import { addMember as addWorkspaceMember, createWorkspace, ensureDefaultWorkspace } from "../src/services/workspaceService.js";
 import { createBacklogTask } from "../src/services/backlogService.js";
 import { linkSubtasks } from "../src/services/linkedSubtasksService.js";
 import { addDependency } from "../src/services/moveService.js";
@@ -98,13 +100,15 @@ const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.le
 interface Person {
   email: string;
   name: string;
-  role: "global_admin" | "workspace_admin" | "member";
+  role: "global_admin" | "member";
+  /** Admin of the "Default" workspace (everyone is at least a member of it). */
+  defaultAdmin?: boolean;
 }
 type PersonKey = "ada" | "bob" | "carol" | "dave" | "erin" | "frank" | "grace" | "hank";
 
 const people: Record<PersonKey, Person> = {
   ada: { email: "admin@example.com", name: "Ada Admin", role: "global_admin" },
-  bob: { email: "bob@example.com", name: "Bob Builder", role: "member" },
+  bob: { email: "bob@example.com", name: "Bob Builder", role: "member", defaultAdmin: true },
   carol: { email: "carol@example.com", name: "Carol Chen", role: "member" },
   dave: { email: "dave@example.com", name: "Dave Diaz", role: "member" },
   erin: { email: "erin@example.com", name: "Erin Evans", role: "member" },
@@ -125,6 +129,21 @@ for (const key of peopleKeys) {
 }
 const admin = users.get("ada")!.row;
 const person = (key: PersonKey) => users.get(key)!;
+
+// ---- Workspaces ----
+// Everyone works in "Default"; a few people also belong to "Marketing", where Carol is the admin.
+
+const defaultWorkspace = await ensureDefaultWorkspace(sql);
+for (const key of peopleKeys) {
+  const role = key === "ada" || people[key].defaultAdmin ? "admin" : "member";
+  await sql`INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (${defaultWorkspace}, ${person(key).id}, ${role})`;
+}
+const marketing = (await createWorkspace(sql, admin, "Marketing")).id;
+for (const [key, role] of [["carol", "admin"], ["grace", "member"], ["erin", "member"]] as const) {
+  await addWorkspaceMember(sql, admin, marketing, person(key).id, role);
+}
+// Creating "Marketing" switched the admin to it; everyone starts in "Default".
+await sql`UPDATE users SET current_workspace_id = ${defaultWorkspace}`;
 
 // ---- Tags ----
 
@@ -157,16 +176,35 @@ const PROJECT_TAGS = [
   { name: "Operations", color: "#78716c" },
 ] as const;
 const projectTagIds = new Map<string, number>();
-for (const tag of PROJECT_TAGS) projectTagIds.set(tag.name, (await createProjectTag(sql, admin, tag)).id);
+for (const tag of PROJECT_TAGS) projectTagIds.set(tag.name, (await createProjectTag(sql, admin, defaultWorkspace, tag)).id);
 const tagIds = new Map<TagKey, number>();
-for (const tag of TAGS) tagIds.set(tag.key, (await createTag(sql, admin, { name: tag.name, color: tag.color })).id);
+for (const tag of TAGS) tagIds.set(tag.key, (await createTag(sql, admin, defaultWorkspace, { name: tag.name, color: tag.color })).id);
 const extraTags = ["bug", "docs", "tech-debt", "performance", "security"] as const;
 
-/** Attaches a phase's tags plus anything the task asks for, with one extra tag now and then. */
-async function tagTask(actor: UserRow, taskId: number, tags: readonly TagKey[], extra: readonly TagKey[] = []): Promise<void> {
+/** Each person's personal tags for My board, made on first use with the workspace tag's name and colour. */
+const personalTagIds = new Map<string, number>();
+async function personalTag(owner: UserRow, key: TagKey): Promise<number | undefined> {
+  const id = `${owner.id}:${key}`;
+  const tag = TAGS.find((t) => t.key === key);
+  if (!tag) return undefined;
+  if (!personalTagIds.has(id)) {
+    personalTagIds.set(id, (await createTag(sql, owner, null, { name: tag.name, color: tag.color, scope: "personal" })).id);
+  }
+  return personalTagIds.get(id);
+}
+
+/**
+ * Attaches a phase's tags plus anything the task asks for, with one extra tag now and then. On
+ * My board (`personal`) the tags are the actor's personal ones.
+ */
+async function tagTask(actor: UserRow, taskId: number, tags: readonly TagKey[], extra: readonly TagKey[] = [], personal = false): Promise<void> {
   const keys = new Set<TagKey>([...tags, ...extra]);
   if (extra.length === 0 && chance(0.2)) keys.add(pick(extraTags));
-  const ids = [...keys].map((key) => tagIds.get(key)).filter((id): id is number => id !== undefined);
+  const ids: number[] = [];
+  for (const key of keys) {
+    const id = personal ? await personalTag(actor, key) : tagIds.get(key);
+    if (id !== undefined) ids.push(id);
+  }
   if (ids.length > 0) await setTaskTags(sql, actor, taskId, { tagIds: ids });
 }
 
@@ -1057,7 +1095,7 @@ for (const key of peopleKeys) {
       status: task.status,
     });
     if (task.pinned) await updateTask(sql, user.row, created.task.id, { isPinned: true });
-    await tagTask(user.row, created.task.id, task.tags);
+    await tagTask(user.row, created.task.id, task.tags, [], true);
   }
 }
 
@@ -1073,7 +1111,7 @@ for (const key of ["ada", "grace"] as const) {
     ownerId: user.id,
     status: "todo",
   });
-  await tagTask(user.row, created.task.id, key === "ada" ? ["data"] : ["design", "docs"]);
+  await tagTask(user.row, created.task.id, key === "ada" ? ["data"] : ["design", "docs"], [], true);
 }
 
 // ---- Shared backlog ----
@@ -1097,11 +1135,47 @@ const backlogTasks: { title: string; owner?: PersonKey; tags: TagKey[] }[] = [
   { title: "Collect team feedback on planning", owner: "erin", tags: ["research"] },
 ];
 for (const task of backlogTasks) {
-  const created = await createBacklogTask(sql, admin, {
+  const created = await createBacklogTask(sql, admin, defaultWorkspace, {
     title: task.title,
     ownerId: task.owner ? person(task.owner).id : null,
   });
   await tagTask(admin, created.id, task.tags);
+}
+
+// ---- The Marketing workspace ----
+// A small second workspace: its own tags, one project and a short backlog.
+
+{
+  const carol = person("carol");
+  await sql`UPDATE users SET current_workspace_id = ${marketing} WHERE id = ${carol.id}`;
+  const brand = await createProjectTag(sql, carol.row, marketing, { name: "Brand", color: "#ec4899" });
+  const campaign = await createTag(sql, carol.row, marketing, { name: "campaign", color: "#f59e0b" });
+  const social = await createTag(sql, carol.row, marketing, { name: "social", color: "#3b82f6" });
+  const launch = await createProject(sql, carol.row, {
+    name: "Spring campaign",
+    description: "The spring product campaign across email, social and the blog.",
+    status: "active",
+    startDate: day(-10),
+    predictedEndDate: day(30),
+  });
+  await setProjectTags(sql, carol.row, launch.id, { tagIds: [brand.id] });
+  await addMember(sql, carol.row, launch.id, person("grace").id, "editor");
+  const plan = await createPhase(sql, carol.row, launch.id, { name: "Plan", startDate: day(-10), endDate: day(5) });
+  const run = await createPhase(sql, carol.row, launch.id, { name: "Run", startDate: day(6), endDate: day(30) });
+  for (const [phase, title, owner, tag] of [
+    [plan, "Draft the campaign brief", "carol", campaign],
+    [plan, "Pick the hero images", "grace", campaign],
+    [run, "Schedule the social posts", "grace", social],
+    [run, "Write the launch email", "carol", campaign],
+  ] as const) {
+    const task = await createTask(sql, carol.row, launch.id, { phaseId: phase.id, title, ownerId: person(owner).id });
+    await setTaskTags(sql, carol.row, task.task.id, { tagIds: [tag.id] });
+  }
+  for (const title of ["Refresh the press kit", "Audit the newsletter list", "Plan the summer webinar"]) {
+    const created = await createBacklogTask(sql, carol.row, marketing, { title });
+    await setTaskTags(sql, carol.row, created.id, { tagIds: [social.id] });
+  }
+  await sql`UPDATE users SET current_workspace_id = ${defaultWorkspace} WHERE id = ${carol.id}`;
 }
 
 // ---- At least one pinned task per person ----
@@ -1126,13 +1200,21 @@ for (const key of peopleKeys) {
 // ---- Invitations and sessions ----
 
 const invitations = [
-  { email: "ivy@example.com", role: "member" as const },
-  { email: "jules@example.com", role: "workspace_admin" as const },
-  { email: "kai@example.com", role: "member" as const },
+  { email: "ivy@example.com", workspaces: [{ workspaceId: defaultWorkspace, role: "member" as const }] },
+  {
+    email: "jules@example.com",
+    workspaces: [
+      { workspaceId: defaultWorkspace, role: "admin" as const },
+      { workspaceId: marketing, role: "member" as const },
+    ],
+  },
+  { email: "kai@example.com", workspaces: [{ workspaceId: marketing, role: "member" as const }] },
 ];
 const invitationRows = [];
 for (const invite of invitations) {
-  invitationRows.push((await createInvitation(sql, invite.email, invite.role, admin.id)).row);
+  const { row } = await createInvitation(sql, invite.email, "member", admin.id);
+  await setInvitationGrants(sql, row.id, { workspaces: invite.workspaces, projects: [] });
+  invitationRows.push(row);
 }
 // One already expired, as an older invite would be.
 await sql`UPDATE invitations SET expires_at = ${new Date(Date.now() - 2 * DAY_MS).toISOString()} WHERE id = ${invitationRows[2]!.id}`;

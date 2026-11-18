@@ -10,6 +10,8 @@ function n(type: string, payload: unknown, entityType = "project", entityId = 1)
     entityType,
     entityId,
     payload,
+    workspaceId: null,
+    workspaceName: null,
     readAt: null,
     createdAt: "2026-10-29T10:00:00.000Z",
   };

@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NOTIFICATION_SETTING_DEFAULTS, type NotificationListDTO, type PinnedTaskDTO, type TaskDTO } from "@powerscape/shared";
-import { setWorkspaceTimezone } from "../src/services/workspaceTime.js";
 import { runReminderCheck, startReminderJob } from "../src/services/reminderJob.js";
-import { as, column, createProject, createUser, setup, type TestContext } from "./helpers.js";
+import { as, setWorkspaceZone, column, createProject, createUser, setup, type TestContext } from "./helpers.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 
 let ctx: TestContext;
@@ -18,7 +17,6 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.useRealTimers();
-  setWorkspaceTimezone("UTC");
   await ctx.app.close();
 });
 
@@ -68,9 +66,9 @@ describe("due status from the reminder", () => {
     const t = await mkTask({ reminderAt: "2030-01-11T08:00" });
     vi.setSystemTime(new Date("2030-01-10T23:30:00.000Z"));
     expect((await get(t.id)).dueStatus).toBeNull(); // still the 10th in UTC
-    setWorkspaceTimezone("Pacific/Auckland"); // 12:30 on the 11th there, after the 08:00 reminder
+    await setWorkspaceZone(ctx, "Pacific/Auckland"); // 12:30 on the 11th there, after the 08:00 reminder
     expect((await get(t.id)).dueStatus).toBe("overdue");
-    setWorkspaceTimezone("America/Los_Angeles"); // 15:30 on the 10th
+    await setWorkspaceZone(ctx, "America/Los_Angeles"); // 15:30 on the 10th
     expect((await get(t.id)).dueStatus).toBeNull();
     vi.setSystemTime(new Date("2030-01-11T10:00:00.000Z")); // 02:00 on the 11th in Los Angeles
     expect((await get(t.id)).dueStatus).toBe("due_today");
@@ -163,7 +161,7 @@ describe("reminder notification", () => {
     const t = await mkTask({ reminderAt: "2030-01-11T08:00" });
     const now = new Date("2030-01-10T23:30:00.000Z");
     expect((await runReminderCheck(ctx.db, now)).notified).toEqual([]);
-    setWorkspaceTimezone("Pacific/Auckland"); // 12:30 on the 11th there
+    await setWorkspaceZone(ctx, "Pacific/Auckland"); // 12:30 on the 11th there
     expect((await runReminderCheck(ctx.db, now)).notified).toEqual([t.id]);
     expect((await reminders()).map((n) => n.type)).toEqual(["task_reminder"]);
   });

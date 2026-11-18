@@ -20,6 +20,7 @@ export interface UserRow {
   theme_preference: ThemePreference;
   accent_color: string;
   notification_settings: unknown;
+  current_workspace_id: number | null;
   created_at: string;
 }
 
@@ -34,6 +35,7 @@ export function toUserDTO(row: UserRow): UserDTO {
     themePreference: row.theme_preference,
     accentColor: row.accent_color,
     hasPassword: row.password_hash !== null,
+    currentWorkspaceId: row.current_workspace_id ?? null,
   };
 }
 
@@ -229,6 +231,81 @@ export async function findPendingInvitation(db: DB, token: string): Promise<Invi
   const [row] = await db<InvitationRow[]>`
     SELECT * FROM invitations WHERE token_hash = ${hashToken(token)} AND accepted_at IS NULL AND expires_at > ${nowISO()}`;
   return row ?? null;
+}
+
+/** An invitation's grants, resolved with names for display. */
+export interface InvitationGrants {
+  workspaces: { workspaceId: number; workspaceName: string; role: "admin" | "member" }[];
+  projects: { projectId: number; projectName: string; role: "viewer" | "editor" | "admin" }[];
+}
+
+/** Stores the workspaces and projects an invitation grants; called inside the creating transaction. */
+export async function setInvitationGrants(
+  db: DB,
+  invitationId: number,
+  grants: { workspaces: { workspaceId: number; role: "admin" | "member" }[]; projects: { projectId: number; role: "viewer" | "editor" | "admin" }[] },
+): Promise<void> {
+  for (const g of grants.workspaces) {
+    await db`INSERT INTO invitation_workspaces (invitation_id, workspace_id, role) VALUES (${invitationId}, ${g.workspaceId}, ${g.role})`;
+  }
+  for (const g of grants.projects) {
+    await db`INSERT INTO invitation_projects (invitation_id, project_id, role) VALUES (${invitationId}, ${g.projectId}, ${g.role})`;
+  }
+}
+
+/** Reads an invitation's grants back, with the workspace and project names for display. */
+export async function loadInvitationGrants(db: DB, invitationId: number): Promise<InvitationGrants> {
+  const workspaces = await db<{ workspace_id: number; workspace_name: string; role: "admin" | "member" }[]>`
+    SELECT iw.workspace_id, w.name AS workspace_name, iw.role
+    FROM invitation_workspaces iw JOIN workspaces w ON w.id = iw.workspace_id
+    WHERE iw.invitation_id = ${invitationId} ORDER BY w.name, w.id`;
+  const projects = await db<{ project_id: number; project_name: string; role: "viewer" | "editor" | "admin" }[]>`
+    SELECT ip.project_id, p.name AS project_name, ip.role
+    FROM invitation_projects ip JOIN projects p ON p.id = ip.project_id
+    WHERE ip.invitation_id = ${invitationId} ORDER BY p.name, p.id`;
+  return {
+    workspaces: workspaces.map((r) => ({ workspaceId: r.workspace_id, workspaceName: r.workspace_name, role: r.role })),
+    projects: projects.map((r) => ({ projectId: r.project_id, projectName: r.project_name, role: r.role })),
+  };
+}
+
+/**
+ * Gives a user the memberships an invitation granted: the workspace memberships (never lowering
+ * an existing role) and the project memberships (never lowering an existing role). A brand-new
+ * account starts in the first granted workspace.
+ */
+export async function applyInvitationGrants(db: DB, invitationId: number, userId: number): Promise<void> {
+  const workspaceGrants = await db<{ workspace_id: number; role: "admin" | "member" }[]>`
+    SELECT workspace_id, role FROM invitation_workspaces WHERE invitation_id = ${invitationId}`;
+  for (const g of workspaceGrants) {
+    await db`
+      INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (${g.workspace_id}, ${userId}, ${g.role})
+      ON CONFLICT (workspace_id, user_id) DO UPDATE
+        SET role = CASE WHEN workspace_members.role = 'admin' OR EXCLUDED.role = 'admin' THEN 'admin' ELSE 'member' END`;
+  }
+  const [first] = await db<{ workspace_id: number }[]>`
+    SELECT iw.workspace_id FROM invitation_workspaces iw JOIN workspaces w ON w.id = iw.workspace_id
+    WHERE iw.invitation_id = ${invitationId} ORDER BY w.name, w.id LIMIT 1`;
+  if (first) {
+    await db`UPDATE users SET current_workspace_id = ${first.workspace_id}
+      WHERE id = ${userId} AND current_workspace_id IS NULL`;
+  }
+  const projectGrants = await db<{ project_id: number; role: "viewer" | "editor" | "admin" }[]>`
+    SELECT project_id, role FROM invitation_projects WHERE invitation_id = ${invitationId}`;
+  for (const g of projectGrants) {
+    // An admin of the project's workspace is admin on every project in it, whatever was picked.
+    const [ws] = await db<{ role: string | null }[]>`
+      SELECT wm.role FROM projects p
+      LEFT JOIN workspace_members wm ON wm.workspace_id = p.workspace_id AND wm.user_id = ${userId}
+      WHERE p.id = ${g.project_id}`;
+    const role = ws?.role === "admin" ? "admin" : g.role;
+    await db`
+      INSERT INTO project_members (project_id, user_id, role) VALUES (${g.project_id}, ${userId}, ${role})
+      ON CONFLICT (project_id, user_id) DO UPDATE
+        SET role = CASE WHEN project_members.role = 'admin' OR EXCLUDED.role = 'admin' THEN 'admin'
+                        WHEN project_members.role = 'editor' OR EXCLUDED.role = 'editor' THEN 'editor'
+                        ELSE 'viewer' END`;
+  }
 }
 
 export async function countUsers(db: DB): Promise<number> {

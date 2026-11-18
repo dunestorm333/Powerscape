@@ -14,6 +14,7 @@ import { createMailService, recordingTransport } from "../src/services/mailServi
 import { notificationMailSettled, notify, setNotificationMailer } from "../src/services/notificationService.js";
 import { runReminderCheck } from "../src/services/reminderJob.js";
 import { as, bootstrap, createPhase, createProject, createUser, setup, TEST_MAIL_SETTINGS, testApp, type TestContext } from "./helpers.js";
+import { memberOf } from "./helpers.js";
 import { freshDatabase } from "./db.js";
 
 /**
@@ -84,8 +85,9 @@ describe("settings", () => {
 describe("channels", () => {
   it("honour each row's In-app and Email switches independently, for every notification type", async () => {
     const types = notificationType.options.filter((t) => NOTIFICATION_TYPE_ROW[t] !== null);
-    // Every type the app raises has a row (the SLA types are leftovers nothing raises).
-    expect(types.length).toBe(notificationType.options.length - 2);
+    // Every type the app raises has a row, apart from the SLA leftovers nothing raises and the
+    // account changes nobody can switch off (added to a workspace, made the Global Admin).
+    expect(types.length).toBe(notificationType.options.length - 4);
     for (const type of types) {
       const row = NOTIFICATION_TYPE_ROW[type]!;
       // Sam: in-app off, email on. Tia: in-app on, email off.
@@ -121,7 +123,7 @@ describe("channels", () => {
     await raise("project_started", [sam.id]);
     expect(await sent()).toEqual([]);
     // Mail that is not a notification still goes out.
-    const invited = await as(ctx, ctx.admin, { method: "POST", url: "/api/invitations", payload: { email: "new@example.com" } });
+    const invited = await as(ctx, ctx.admin, { method: "POST", url: "/api/invitations", payload: { email: "new@example.com", workspaces: await memberOf(ctx) } });
     expect(invited.statusCode).toBeLessThan(300);
     expect((await sent()).map((m) => m.to)).toEqual(["new@example.com"]);
     // An admin turning it back on resumes notification emails.

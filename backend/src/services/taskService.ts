@@ -9,8 +9,8 @@ import {
   type TaskDTO,
 } from "@powerscape/shared";
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
-import { badRequest } from "../errors.js";
-import { requireProjectRole, seesEveryProject } from "./accessService.js";
+import { badRequest, notFound } from "../errors.js";
+import { entersWorkspace, requireProjectRole, visibleProjectSql } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite, requireUnblocked, type PhaseScheduleResult } from "./phaseSchedule.js";
@@ -29,6 +29,7 @@ import {
 } from "./taskCore.js";
 import {
   backlogProjects,
+  taskProjectContext,
   completionPatch,
   getPhaseRow,
   getTaskRow,
@@ -38,7 +39,6 @@ import {
   toTaskDTOs,
   type TaskRow,
 } from "./phaseService.js";
-import { workspaceNow } from "./workspaceTime.js";
 import { loadCommentSummaries } from "./commentSummary.js";
 
 /**
@@ -516,6 +516,8 @@ export async function listProjectTasks(db: DB, user: UserRow, projectId: number)
 
 export interface TaskFilter {
   projectId?: number;
+  /** Only tasks in this workspace (which the caller must be able to enter). */
+  workspaceId?: number;
   ownerId?: number;
   due?: "due_today" | "overdue";
 }
@@ -523,18 +525,17 @@ export interface TaskFilter {
 /** Cross-project task list: only projects the user can see (and the shared backlog). */
 export async function listTasks(db: DB, user: UserRow, filter: TaskFilter): Promise<TaskDTO[]> {
   if (filter.projectId !== undefined) await requireProjectRole(db, user, filter.projectId, "viewer");
-  const isAdmin = seesEveryProject(user);
+  if (filter.workspaceId !== undefined && !(await entersWorkspace(db, user, filter.workspaceId))) throw notFound("Workspace not found");
   const project = filter.projectId ?? null;
   const owner = filter.ownerId ?? null;
+  const workspace = filter.workspaceId ?? null;
   const dtos = await readTransaction(db, async (db) => {
     const rows = await db<TaskRow[]>`
       SELECT t.* FROM tasks t JOIN projects p ON p.id = t.project_id
-      WHERE (${isAdmin}::boolean OR p.is_backlog
-                        OR t.project_id IN (SELECT project_id FROM project_members WHERE user_id = ${user.id})
-                        OR t.project_id IN (SELECT project_id FROM subscribers WHERE user_id = ${user.id})
-                        OR p.personal_owner_id = ${user.id})
+      WHERE ${visibleProjectSql(db, user)}
         AND t.archived_at IS NULL
         AND (${project}::int IS NULL OR t.project_id = ${project}::int)
+        AND (${workspace}::int IS NULL OR p.workspace_id = ${workspace}::int)
         AND (${owner}::int IS NULL OR t.owner_id = ${owner}::int)
         AND (${project}::int IS NOT NULL OR p.personal_owner_id IS NULL)
       ORDER BY t.project_id, t.phase_id, t.order_index, t.id`;
@@ -549,24 +550,25 @@ export async function listTasks(db: DB, user: UserRow, filter: TaskFilter): Prom
  * one last). A task leaves the list when it is done, unpinned, deleted or reassigned.
  */
 export async function listPinnedTasks(db: DB, user: UserRow): Promise<PinnedTaskDTO[]> {
-  const isAdmin = seesEveryProject(user);
   return readTransaction(db, async (db) => {
-    const rows = await db<(TaskRow & { project_name: string; is_personal: boolean; project_is_backlog: boolean })[]>`
-      SELECT t.*, p.name AS project_name, (p.personal_owner_id IS NOT NULL) AS is_personal, p.is_backlog AS project_is_backlog
+    const rows = await db<(TaskRow & { project_name: string; is_personal: boolean; workspace_name: string | null })[]>`
+      SELECT t.*, p.name AS project_name, (p.personal_owner_id IS NOT NULL) AS is_personal, w.name AS workspace_name
       FROM tasks t JOIN projects p ON p.id = t.project_id
+      LEFT JOIN workspaces w ON w.id = p.workspace_id
       WHERE t.owner_id = ${user.id} AND t.archived_at IS NULL AND t.is_pinned AND t.status <> 'done' AND t.parent_id IS NULL
-        AND (p.personal_owner_id = ${user.id} OR p.is_backlog
-             OR (p.personal_owner_id IS NULL
-                 AND (${isAdmin}::boolean OR t.project_id IN (SELECT project_id FROM project_members WHERE user_id = ${user.id})
-                                         OR t.project_id IN (SELECT project_id FROM subscribers WHERE user_id = ${user.id}))))
+        AND ${visibleProjectSql(db, user)}
       ORDER BY t.reminder_at NULLS LAST, t.id`;
     const tags = await loadTaskTagIds(db, rows.map((r) => r.id));
     const comments = await loadCommentSummaries(db, rows, user.id);
-    const now = workspaceNow();
-    return rows.map(({ project_name, is_personal, project_is_backlog, ...row }) => ({
-      ...toTaskDTO(row, tags.get(row.id) ?? [], now, project_is_backlog, comments.get(row.id)),
-      projectName: project_name,
-      isPersonal: is_personal,
-    }));
+    const projects = await taskProjectContext(db, rows.map((r) => r.project_id));
+    return rows.map(({ project_name, is_personal, workspace_name, ...row }) => {
+      const p = projects.get(row.project_id);
+      return {
+        ...toTaskDTO(row, tags.get(row.id) ?? [], p?.now, p?.isBacklog ?? false, comments.get(row.id), p?.workspaceId ?? null),
+        projectName: project_name,
+        isPersonal: is_personal,
+        workspaceName: workspace_name,
+      };
+    });
   });
 }

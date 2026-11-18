@@ -9,6 +9,7 @@ import { taskSubscriberKeys } from "./useSubscribers";
 import { projectTagKeys } from "./useProjectTags";
 import { tagKeys } from "./useTags";
 import { workspaceSettingsKey } from "./useWorkspaceSettings";
+import { teamKey, workspaceKeys } from "./useWorkspaces";
 
 /*
  * Live updates: the notifications stream also carries `changed` events naming the
@@ -62,10 +63,14 @@ const EVERYWHERE: readonly (readonly unknown[])[] = [
 
 const PICKERS: readonly (readonly unknown[])[] = [usersKey, subscribersKey, taskSubscriberKeys.all];
 
+/** The workspace list, its member lists and Settings > Team: what a membership change moves. */
+const MEMBERSHIP: readonly (readonly unknown[])[] = [workspaceKeys.all, teamKey];
+
 /** Everything a viewer might be showing: the catch-up set and the fallback for unrecognised kinds. */
 const ALL_LIVE: readonly (readonly unknown[])[] = [
   ...EVERYWHERE,
   ...PICKERS,
+  ...MEMBERSHIP,
   invitationsKey,
   tagKeys.all,
   projectTagKeys.all,
@@ -88,8 +93,9 @@ const BY_KIND: Record<ChangeKind, readonly (readonly unknown[])[]> = {
   subscriber: [...EVERYWHERE, ...PICKERS],
   task_subscriber: [...EVERYWHERE, ...PICKERS],
   project_member: [...EVERYWHERE, ...PICKERS],
-  team: [...EVERYWHERE, ...PICKERS, invitationsKey],
-  workspace: ALL_LIVE, // working weekends shifts the dates every view derives from them
+  team: [...EVERYWHERE, ...PICKERS, ...MEMBERSHIP, invitationsKey],
+  // Working weekends shifts the dates every view derives from them; membership moves the switcher.
+  workspace: ALL_LIVE,
   unknown: ALL_LIVE,
 };
 

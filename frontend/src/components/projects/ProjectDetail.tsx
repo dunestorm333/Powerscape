@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { SYSTEM_ROLE_LABELS } from "@powerscape/shared";
 import type { DependencyType, ProjectDetailDTO, ProjectDTO, ProjectRole, ProjectStatus, SystemRole } from "@powerscape/shared";
-import { Archive, Crown, Link2, Trash2, UserPlus } from "lucide-react";
+import { Archive, Crown, Link2, MailPlus, Trash2, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { useMoveProject } from "../../hooks/useMoveProject";
@@ -17,7 +17,9 @@ import {
   useUndo,
   useUpdateProject,
 } from "../../queries/useProjects";
-import { useUsers } from "../../queries/useTeam";
+import { useCreateInvitation, useUsers } from "../../queries/useTeam";
+import { useIsWorkspaceAdmin, useWorkspaceMembers } from "../../queries/useWorkspaces";
+import { InviteOutcomeNotice, inviteOutcome, type InviteOutcome } from "../workspaces/InviteForm";
 import { useUiStore } from "../../stores/uiStore";
 import { ProjectActivity } from "../shared/ActivitySection";
 import { Badge, Button, ConfirmDialog, ErrorText, Field, STATUS_LABEL } from "../shared/ui";
@@ -400,8 +402,15 @@ function DependenciesCard({ detail, canEdit }: { detail: ProjectDetailDTO; canEd
   );
 }
 
-/** Only an explicit admin role locks a project role; a member (or a response without the field) stays editable. */
-const isSystemAdmin = (role: SystemRole | undefined): role is "global_admin" | "workspace_admin" => role === "global_admin" || role === "workspace_admin";
+/**
+ * The Global Admin and the workspace's admins are admin on every project in it, so their role is
+ * locked; anyone else (or a response without the fields) stays editable.
+ */
+function lockedAdminReason(person: { systemRole?: SystemRole; isWorkspaceAdmin?: boolean } | undefined): string | undefined {
+  if (person?.systemRole === "global_admin") return `${SYSTEM_ROLE_LABELS.global_admin}s are always project admins`;
+  if (person?.isWorkspaceAdmin) return "Workspace admins are always admins of the workspace's projects";
+  return undefined;
+}
 
 export function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isAdmin: boolean }) {
   const { project, members } = detail;
@@ -410,13 +419,17 @@ export function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isA
   const removal = useMemberRemoval(project.id, project.ownerId);
   const { data: phaseList } = usePhaseList(project.id);
   const transfer = useUpdateProject(project.id);
+  const { data: workspaceMembers = [] } = useWorkspaceMembers(isAdmin ? project.workspaceId : null);
   const toast = useUiStore((s) => s.toast);
   const memberIds = new Set(members.map((m) => m.userId));
   const candidates = users.filter((u) => u.isActive && !memberIds.has(u.id));
   const [newMember, setNewMember] = useState<{ userId: number | ""; role: ProjectRole }>({ userId: "", role: "editor" });
-  // Global and Workspace Admins are project admins everywhere, so the role can't be lowered for them.
+  // The Global Admin and workspace admins are project admins everywhere, so the role can't be lowered for them.
   const picked = users.find((u) => u.id === newMember.userId);
-  const pickedIsAdmin = picked !== undefined && isSystemAdmin(picked.systemRole);
+  const pickedLock = lockedAdminReason(
+    picked && { systemRole: picked.systemRole, isWorkspaceAdmin: workspaceMembers.some((w) => w.userId === picked.id && w.role === "admin") },
+  );
+  const pickedIsAdmin = pickedLock !== undefined;
 
   return (
     <div className="card space-y-4">
@@ -432,8 +445,8 @@ export function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isA
               <div className="flex shrink-0 items-center gap-1">
                 <select
                   aria-label={`Role for ${m.displayName}`}
-                  title={isSystemAdmin(m.systemRole) ? `${SYSTEM_ROLE_LABELS[m.systemRole]}s are always project admins` : undefined}
-                  disabled={isSystemAdmin(m.systemRole)}
+                  title={lockedAdminReason(m)}
+                  disabled={lockedAdminReason(m) !== undefined}
                   className="input w-auto py-1 text-xs"
                   value={m.role}
                   onChange={(e) =>
@@ -511,7 +524,7 @@ export function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isA
             className="input w-24"
             value={pickedIsAdmin ? "admin" : newMember.role}
             disabled={pickedIsAdmin}
-            title={pickedIsAdmin ? `${SYSTEM_ROLE_LABELS[picked.systemRole]}s are always project admins` : undefined}
+            title={pickedLock}
             onChange={(e) => setNewMember((m) => ({ ...m, role: e.target.value as ProjectRole }))}
           >
             <option value="viewer">Viewer</option>
@@ -524,7 +537,102 @@ export function MembersCard({ detail, isAdmin }: { detail: ProjectDetailDTO; isA
         </form>
       )}
       <ErrorText error={add.error} />
+      {isAdmin && <InviteByEmail projectId={project.id} workspaceId={project.workspaceId} />}
       {removal.dialog}
+    </div>
+  );
+}
+
+/**
+ * Adding someone by email from the Members card. An address that has no account in this workspace
+ * is offered an invitation into the workspace and this project with the picked role; an address
+ * already with an account elsewhere is added straight away by the server. Only the Global Admin
+ * and the workspace's admins can invite, so others are told to ask one.
+ */
+function InviteByEmail({ projectId, workspaceId }: { projectId: number; workspaceId: number | null }) {
+  const { data: users = [] } = useUsers();
+  const add = useAddMember(projectId);
+  const invite = useCreateInvitation();
+  const canInvite = useIsWorkspaceAdmin();
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<ProjectRole>("editor");
+  const [offer, setOffer] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<InviteOutcome | null>(null);
+  if (workspaceId === null) return null;
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const address = email.trim();
+    setOutcome(null);
+    const known = users.find((u) => u.email.toLowerCase() === address.toLowerCase());
+    if (known) {
+      // Already in the workspace: no invitation needed.
+      add.mutate({ userId: known.id, role }, { onSuccess: () => setEmail("") });
+      setOffer(null);
+    } else {
+      setOffer(address);
+    }
+  }
+
+  function sendInvite() {
+    if (offer === null || workspaceId === null) return;
+    const address = offer;
+    invite.mutate(
+      { email: address, workspaces: [{ workspaceId, role: "member" }], projects: [{ projectId, role }] },
+      {
+        onSuccess: (result) => {
+          setOutcome(inviteOutcome(address, result));
+          setOffer(null);
+          setEmail("");
+        },
+      },
+    );
+  }
+
+  return (
+    <div className="space-y-2 border-t border-zinc-800 pt-4">
+      <form className="flex gap-2" onSubmit={submit} aria-label="Add by email">
+        <input
+          type="email"
+          aria-label="Add by email"
+          placeholder="Add by email…"
+          className="input min-w-0 flex-1"
+          required
+          value={email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            setOffer(null);
+          }}
+        />
+        <select aria-label="Role for the address" className="input w-24" value={role} onChange={(e) => setRole(e.target.value as ProjectRole)}>
+          <option value="viewer">Viewer</option>
+          <option value="editor">Editor</option>
+          <option value="admin">Admin</option>
+        </select>
+        <Button type="submit" variant="primary" aria-label="Add the address" disabled={!email.trim() || add.isPending}>
+          <UserPlus size={14} />
+        </Button>
+      </form>
+      {offer !== null &&
+        (canInvite ? (
+          <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 px-3 py-2 text-sm">
+            <span className="min-w-0 flex-1 wrap-anywhere text-zinc-300">
+              No one in this workspace has the address {offer}. Invite them to this project as {role}?
+            </span>
+            <span className="flex shrink-0 gap-2">
+              <Button onClick={() => setOffer(null)}>Cancel</Button>
+              <Button variant="primary" disabled={invite.isPending} onClick={sendInvite}>
+                <MailPlus size={14} /> Invite
+              </Button>
+            </span>
+          </div>
+        ) : (
+          <p role="status" className="text-sm wrap-anywhere text-zinc-400">
+            No one in this workspace has the address {offer}. Ask a workspace admin to invite them.
+          </p>
+        ))}
+      <ErrorText error={invite.error} />
+      <InviteOutcomeNotice outcome={outcome} />
     </div>
   );
 }

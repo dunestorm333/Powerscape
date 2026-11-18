@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { APP_VERSION, type AppEnv, type PinnedTaskDTO } from "@powerscape/shared";
 import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { Archive, ChevronRight, GanttChart, Inbox, KanbanSquare, LogOut, PanelLeftClose, PanelLeftOpen, Pin, Settings, Users } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { crossFade, pageIn, pageOut } from "../../lib/animations";
 import { contrastText } from "../../lib/color";
@@ -11,6 +11,8 @@ import { useMe, useLogout } from "../../queries/useAuth";
 import { useAppEnv } from "../../queries/useAppConfig";
 import { usePinnedTasks } from "../../queries/usePhases";
 import { useProjects } from "../../queries/useProjects";
+import { useWorkspaces } from "../../queries/useWorkspaces";
+import { useOpenInWorkspace } from "../../hooks/useWorkspaceNavigation";
 import { NotificationBell } from "../notifications/NotificationBell";
 import { PersonalBoardPage } from "../board/PersonalBoardPage";
 import { BacklogPage } from "../backlog/BacklogPage";
@@ -26,6 +28,7 @@ import { Toaster } from "../shared/ui";
 import { UnreadDot } from "../projects/UnreadDot";
 import { useUiStore } from "../../stores/uiStore";
 import { KeyboardShortcuts } from "./KeyboardShortcuts";
+import { WorkspaceSwitcher } from "../workspaces/WorkspaceSwitcher";
 import { projectColor } from "../../lib/projectColor";
 
 const navLink =
@@ -149,7 +152,11 @@ function UserBadge() {
   );
 }
 
-/** Where the user is: the page, then the open project's name when a project focus view is up. */
+/**
+ * Where the user is: the workspace (its switcher), the page, then the open project's name when a
+ * project focus view is up. The workspace and project names shrink and truncate first; the page
+ * label always shows in full.
+ */
 function Breadcrumb() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { projectId } = useParams({ strict: false }) as { projectId?: string };
@@ -160,6 +167,13 @@ function Breadcrumb() {
   return (
     <nav aria-label="Breadcrumb" className="ml-2 min-w-0 border-l border-current/20 pl-4 text-sm">
       <ol className="flex min-w-0 items-center gap-1.5">
+        {/* The switcher is a fixed-size badge, so the project name is what shrinks. */}
+        <li className="flex min-w-0 shrink-0">
+          <WorkspaceSwitcher />
+        </li>
+        <li aria-hidden className="shrink-0 opacity-60">
+          <ChevronRight size={14} />
+        </li>
         <li className="shrink-0">
           {project ? (
             <Link to="/" className="font-bold hover:underline">
@@ -206,9 +220,10 @@ export function AppShell() {
           </span>
         </div>
         <Breadcrumb />
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        {/* The search box gives up width before the breadcrumb does, so the workspace name stays readable. */}
+        <div className="ml-auto flex min-w-0 shrink-[8] items-center gap-2">
           {/* Below 900px the box folds into an icon and unfolds over the whole titlebar. */}
-          <div className="min-[900px]:w-[min(28rem,40vw)]">
+          <div className="min-w-0 shrink min-[900px]:w-[min(28rem,40vw)] min-[900px]:min-w-48">
             <SearchHud />
           </div>
           <NotificationBell />
@@ -257,12 +272,31 @@ function MainContent() {
   );
 }
 
-/** A Pinned item: personal-board tasks open on /board, roadmap tasks in their project. */
+/**
+ * A Pinned item: personal-board tasks open on /board, backlog tasks on /backlog, roadmap tasks in
+ * their project. A task in another of the user's workspaces switches to that workspace first.
+ */
 function PinnedLink({ task, children }: { task: PinnedTaskDTO; children: ReactNode }) {
   const className = "block rounded-md px-2.5 py-1.5 hover:bg-zinc-900";
+  const navigate = useNavigate();
+  const me = useMe();
+  const openIn = useOpenInWorkspace();
+  const elsewhere = task.workspaceId !== null && task.workspaceId !== me.currentWorkspaceId;
+  const go = () => {
+    if (task.isBacklog) void navigate({ to: "/backlog", search: { task: task.id } });
+    else if (task.isPersonal) void navigate({ to: "/board", search: { task: task.id } });
+    else void navigate({ to: "/projects/$projectId/tasks/$taskId", params: { projectId: String(task.projectId), taskId: String(task.id) } });
+  };
+  // A link in the same workspace stays a plain link (middle-click, open in a new tab); one in
+  // another workspace switches first, so the click is taken over.
+  const onClick = (e: React.MouseEvent) => {
+    if (!elsewhere || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    openIn(task.workspaceId, go);
+  };
   if (task.isBacklog)
     return (
-      <Link to="/backlog" search={{ task: task.id }} className={className}>
+      <Link to="/backlog" search={{ task: task.id }} className={className} onClick={onClick}>
         {children}
       </Link>
     );
@@ -271,20 +305,57 @@ function PinnedLink({ task, children }: { task: PinnedTaskDTO; children: ReactNo
       {children}
     </Link>
   ) : (
-    <Link to="/projects/$projectId/tasks/$taskId" params={{ projectId: String(task.projectId), taskId: String(task.id) }} className={className}>
+    <Link
+      to="/projects/$projectId/tasks/$taskId"
+      params={{ projectId: String(task.projectId), taskId: String(task.id) }}
+      className={className}
+      onClick={onClick}
+    >
       {children}
     </Link>
   );
 }
 
+/** One Pinned entry: the title, then where it lives (with its workspace when not the current one) and when it's due. */
+export function PinnedEntry({ task, workspaceNames }: { task: PinnedTaskDTO; workspaceNames: ReadonlyMap<number, string> }) {
+  const me = useMe();
+  const where = task.isBacklog ? "Shared Backlog" : task.isPersonal ? "My board" : task.projectName;
+  const workspace = task.workspaceId !== null && task.workspaceId !== me.currentWorkspaceId ? workspaceNames.get(task.workspaceId) : undefined;
+  const place = workspace ? `${workspace} · ${where}` : where;
+  return (
+    <PinnedLink task={task}>
+      <span className="flex items-center gap-1.5">
+        {/* Unread comments. The group glows red, so the dot wears the theme's ink with a red ring. */}
+        {task.hasUnreadComments && <UnreadDot tone="ink" />}
+        <span className="block min-w-0 truncate text-sm text-zinc-100" title={task.title}>
+          {task.title}
+        </span>
+      </span>
+      <span className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-500">
+        <span className="min-w-0 truncate" title={place} data-pinned-place>
+          {place}
+        </span>
+        <DueBadge task={task} />
+      </span>
+    </PinnedLink>
+  );
+}
+
+/** Workspace names by id, for labelling things from other workspaces. */
+function useWorkspaceNames(): ReadonlyMap<number, string> {
+  const { data } = useWorkspaces();
+  return useMemo(() => new Map((data ?? []).map((w) => [w.id, w.name])), [data]);
+}
+
 /**
- * The user's tasks in Do, across all projects, soonest due first; a click opens the task in its
- * project. Anchored at the bottom of the sidebar, with one slowly pulsing red glow around the whole
+ * The user's tasks in Do, across all projects of every workspace and My board, soonest due first; a
+ * click opens the task in its project. Anchored at the bottom of the sidebar, with one slowly pulsing red glow around the whole
  * group (not each task) while anything is pinned.
  */
 function PinnedList({ collapsed }: { collapsed: boolean }) {
   const { data: pinned = [] } = usePinnedTasks();
-  if (collapsed) return <PinnedPin pinned={pinned} />;
+  const workspaceNames = useWorkspaceNames();
+  if (collapsed) return <PinnedPin pinned={pinned} workspaceNames={workspaceNames} />;
   return (
     <section
       aria-labelledby="pinned-heading"
@@ -299,17 +370,7 @@ function PinnedList({ collapsed }: { collapsed: boolean }) {
         <ul className="min-h-0 space-y-0.5 overflow-y-auto">
           {pinned.map((t) => (
             <li key={t.id}>
-              <PinnedLink task={t}>
-                <span className="flex items-center gap-1.5">
-                  {/* Unread comments. The group glows red, so the dot wears the theme's ink with a red ring. */}
-                  {t.hasUnreadComments && <UnreadDot tone="ink" />}
-                  <span className="block min-w-0 truncate text-sm text-zinc-100">{t.title}</span>
-                </span>
-                <span className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-500">
-                  <span className="min-w-0 truncate">{t.isBacklog ? "Shared Backlog" : t.isPersonal ? "My board" : t.projectName}</span>
-                  <DueBadge task={t} />
-                </span>
-              </PinnedLink>
+              <PinnedEntry task={t} workspaceNames={workspaceNames} />
             </li>
           ))}
         </ul>
@@ -322,7 +383,7 @@ function PinnedList({ collapsed }: { collapsed: boolean }) {
  * The collapsed sidebar's Pinned group: one glowing pin (only while something is pinned) that
  * opens the list in a floating panel beside the rail.
  */
-function PinnedPin({ pinned }: { pinned: PinnedTaskDTO[] }) {
+function PinnedPin({ pinned, workspaceNames }: { pinned: PinnedTaskDTO[]; workspaceNames: ReadonlyMap<number, string> }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -364,16 +425,7 @@ function PinnedPin({ pinned }: { pinned: PinnedTaskDTO[] }) {
           <ul className="space-y-0.5">
             {pinned.map((t) => (
               <li key={t.id}>
-                <PinnedLink task={t}>
-                  <span className="flex items-center gap-1.5">
-                    {t.hasUnreadComments && <UnreadDot tone="ink" />}
-                    <span className="block min-w-0 truncate text-sm text-zinc-100">{t.title}</span>
-                  </span>
-                  <span className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-500">
-                    <span className="min-w-0 truncate">{t.isBacklog ? "Shared Backlog" : t.isPersonal ? "My board" : t.projectName}</span>
-                    <DueBadge task={t} />
-                  </span>
-                </PinnedLink>
+                <PinnedEntry task={t} workspaceNames={workspaceNames} />
               </li>
             ))}
           </ul>
@@ -449,7 +501,7 @@ function Sidebar() {
         </button>
       </div>
 
-      {/* Reserved for a team / roadmap switcher; projects are opened from the roadmap itself. */}
+      {/* Projects are opened from the roadmap itself; the workspace switcher lives in the header. */}
       <div className="min-h-0 flex-1" />
 
       <PinnedList collapsed={collapsed} />

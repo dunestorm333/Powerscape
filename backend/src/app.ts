@@ -29,11 +29,12 @@ import { subscriberRoutes } from "./routes/subscribers.js";
 import { tagRoutes } from "./routes/tags.js";
 import { teamRoutes } from "./routes/team.js";
 import { workspaceRoutes } from "./routes/workspace.js";
+import { workspaceManagementRoutes } from "./routes/workspaces.js";
 import { createBackupService, type BackupService } from "./services/backupService.js";
 import { createMailService, type MailService } from "./services/mailService.js";
 import { notificationMailSettled, setNotificationMailer } from "./services/notificationService.js";
 import { ResetMailThrottle } from "./services/resetThrottle.js";
-import { setWorkspaceTimezone } from "./services/workspaceTime.js";
+import { setFallbackTimezone } from "./services/workspaceTime.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -51,7 +52,7 @@ export async function buildApp(
   /** A `mail` override is how tests and development swap in the recording transport. */
   deps: { mail?: MailService; backups?: BackupService } = {},
 ): Promise<FastifyInstance> {
-  setWorkspaceTimezone(config.workspaceTimezone);
+  setFallbackTimezone(config.workspaceTimezone);
   const app = Fastify({ logger, trustProxy: process.env.TRUST_PROXY === "1" });
   const mail = deps.mail ?? createMailService(config);
   const backups =
@@ -138,6 +139,7 @@ export async function buildApp(
   notificationRoutes(app, { db });
   tagRoutes(app, { db });
   workspaceRoutes(app, { db });
+  workspaceManagementRoutes(app, { db });
   backupRoutes(app, { backups });
   personalBoardRoutes(app, { db });
   archiveRoutes(app, { db });

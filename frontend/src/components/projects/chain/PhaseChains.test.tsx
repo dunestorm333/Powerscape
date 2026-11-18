@@ -104,6 +104,7 @@ const me: MeDTO = {
   themePreference: "dark",
   accentColor: "#6366f1",
   hasPassword: true,
+  currentWorkspaceId: 1,
   notificationSettings: { ...NOTIFICATION_SETTING_DEFAULTS, overdueAfterHours: 0 },
   notificationOverrides: {},
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
@@ -116,6 +117,7 @@ function detail(myRole: "admin" | "editor" | "viewer" = "editor"): ProjectDetail
     project: {
       id: PROJECT_ID,
       ownerId: 1,
+      workspaceId: 1,
       name: "Alpha",
       description: "",
       color: "#6366f1",
@@ -131,7 +133,7 @@ function detail(myRole: "admin" | "editor" | "viewer" = "editor"): ProjectDetail
       myRole,
     },
     dependencies: [],
-    members: [{ userId: 1, role: "admin", isOwner: true, displayName: "Me", email: "me@example.com", systemRole: "member" }],
+    members: [{ userId: 1, role: "admin", isOwner: true, displayName: "Me", email: "me@example.com", systemRole: "member", isWorkspaceAdmin: false }],
   };
 }
 

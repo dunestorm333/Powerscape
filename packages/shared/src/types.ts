@@ -25,6 +25,7 @@ import type {
   subscriberRole,
   systemRole,
   themePreference,
+  workspaceRole,
 } from "./schemas.js";
 
 export type SubscriberRole = z.infer<typeof subscriberRole>;
@@ -122,6 +123,8 @@ export interface TaskCardCommentDTO {
 export interface TaskDTO {
   id: number;
   projectId: ProjectId;
+  /** The workspace the task lives in, resolved through its project; null on the personal board. */
+  workspaceId: number | null;
   phaseId: number;
   /** The task this is a sub-task of; null for a top-level task. Sub-tasks are one level deep. */
   parentId: number | null;
@@ -173,6 +176,8 @@ export interface PinnedTaskDTO extends TaskDTO {
   projectName: string;
   /** On the owner's personal board rather than a roadmap project. */
   isPersonal: boolean;
+  /** The name of the task's workspace (for the "in another workspace" label); null on My board. */
+  workspaceName: string | null;
 }
 
 export interface SubscriberDTO {
@@ -213,6 +218,10 @@ export interface NotificationDTO {
   entityType: string;
   entityId: number;
   payload: unknown;
+  /** The workspace the notification came from; null for My-board and app-wide ones. */
+  workspaceId: number | null;
+  /** The workspace's name, resolved for the bell's label; null with `workspaceId`. */
+  workspaceName: string | null;
   readAt: string | null;
   createdAt: string;
 }
@@ -245,6 +254,7 @@ export interface PhaseMoveResultDTO {
 }
 
 export type SystemRole = z.infer<typeof systemRole>;
+export type WorkspaceRole = z.infer<typeof workspaceRole>;
 export type ThemePreference = z.infer<typeof themePreference>;
 export type ProjectRole = z.infer<typeof projectRole>;
 export type ProjectStatus = z.infer<typeof projectStatus>;
@@ -261,6 +271,8 @@ export interface UserDTO {
   accentColor: string;
   /** False for accounts that sign in without a password (SSO-only); they cannot change or reset one. */
   hasPassword: boolean;
+  /** The workspace the user last switched to; null when they are in none (or never chose one). */
+  currentWorkspaceId: number | null;
 }
 
 /** The signed-in user's own account (GET/PATCH /api/auth/me, sign-in and registration). */
@@ -289,6 +301,8 @@ export interface EmailChangePendingDTO {
 export interface ProjectDTO {
   id: ProjectId;
   ownerId: number;
+  /** The workspace the project belongs to; null exactly for a personal-board project. */
+  workspaceId: number | null;
   name: string;
   description: string;
   /** The primary project tag's colour (hex), or null while the project has no tags (drawn neutral). */
@@ -323,8 +337,10 @@ export interface MemberDTO {
   isOwner: boolean;
   displayName: string;
   email: string;
-  /** Global and Workspace Admins are always project admins; their role can't be lowered. */
+  /** The Global Admin is always a project admin; their role can't be lowered. */
   systemRole: SystemRole;
+  /** An admin of the project's workspace is admin on every project in it; their role can't be lowered either. */
+  isWorkspaceAdmin: boolean;
 }
 
 /** A roadmap row: the project plus its task roll-up (done ÷ all tasks across its phases). */
@@ -367,13 +383,29 @@ export interface DependencyResultDTO {
   batchId: string;
 }
 
+/** One workspace an invitation grants, resolved for display. */
+export interface InvitationWorkspaceGrantDTO {
+  workspaceId: number;
+  workspaceName: string;
+  role: WorkspaceRole;
+}
+
+/** One project an invitation grants, resolved for display. */
+export interface InvitationProjectGrantDTO {
+  projectId: number;
+  projectName: string;
+  role: ProjectRole;
+}
+
+/** A pending invitation: the address, who sent it, and the workspace and project grants it carries. */
 export interface InvitationDTO {
   id: number;
   email: string;
-  systemRole: SystemRole;
   invitedBy: number;
   expiresAt: string;
   createdAt: string;
+  workspaces: InvitationWorkspaceGrantDTO[];
+  projects: InvitationProjectGrantDTO[];
 }
 
 export interface InvitationCreatedDTO {
@@ -386,9 +418,22 @@ export interface InvitationCreatedDTO {
   emailError?: string;
 }
 
+/**
+ * The answer to an invite when the address already has an account: no invitation is created; the
+ * memberships were added to that account directly (and it was notified).
+ */
+export interface InvitationAppliedDTO {
+  appliedDirectly: true;
+}
+
+/** POST /api/invitations: either a fresh invitation, or the grants applied to an existing account. */
+export type InvitationCreateResultDTO = InvitationCreatedDTO | InvitationAppliedDTO;
+
+/** What an invitation link says about itself before the account is created. */
 export interface InvitationLookupDTO {
   email: string;
-  systemRole: SystemRole;
+  workspaces: { workspaceName: string; role: WorkspaceRole }[];
+  projects: { projectName: string; role: ProjectRole }[];
 }
 
 /**
@@ -456,7 +501,8 @@ export interface BackupStatusDTO {
 
 export interface AuditEntryDTO {
   id: number;
-  userId: number;
+  /** Null once the author's account has been deleted. */
+  userId: number | null;
   batchId: string;
   action: string;
   entityType: string;
@@ -486,12 +532,17 @@ export interface WorkspaceSettingsDTO {
   /**
    * Weekends are working days: durations and shifts count every day, and phases and projects may
    * start and end on a Saturday or Sunday. Off (the default), they start and end on weekdays.
+   * A value of the CURRENT workspace.
    */
   workingWeekends: boolean;
   /**
-   * The master switch for notification emails (Settings > Email). Off, no notification is emailed
-   * to anyone, whatever people's own Email switches say, until an admin turns it back on;
-   * notifications in the app are unaffected.
+   * The IANA time zone of the CURRENT workspace: what "today" and reminder times are read in.
+   */
+  timeZone: string;
+  /**
+   * The master switch for notification emails (Settings > Email), app-wide. Off, no notification
+   * is emailed to anyone, whatever people's own Email switches say, until an admin turns it back
+   * on; notifications in the app are unaffected.
    */
   emailNotifications: boolean;
 }

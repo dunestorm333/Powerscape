@@ -52,6 +52,7 @@ function task(id: number, phaseId: number, orderIndex: number, overrides: Partia
   return {
     id,
     projectId: 1,
+    workspaceId: 1,
     phaseId,
     parentId: null,
     linkedWithId: null,
@@ -193,8 +194,8 @@ describe("phase canvas logic", () => {
   it("offers members and subscribers as owners, defaulting to me", () => {
     const options = ownerOptions(
       [
-        { userId: 2, role: "editor", isOwner: false, displayName: "Zed", email: "", systemRole: "member" },
-        { userId: 1, role: "admin", isOwner: true, displayName: "Amy", email: "", systemRole: "member" },
+        { userId: 2, role: "editor", isOwner: false, displayName: "Zed", email: "", systemRole: "member", isWorkspaceAdmin: false },
+        { userId: 1, role: "admin", isOwner: true, displayName: "Amy", email: "", systemRole: "member", isWorkspaceAdmin: false },
       ],
       [
         { id: 1, projectId: 1, userId: 3, role: "reviewer", displayName: "Bob", email: "" },

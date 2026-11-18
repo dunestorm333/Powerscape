@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ArchiveDTO, ArchivedProjectDTO, ArchivedTaskDTO, ProjectRole } from "@powerscape/shared";
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict } from "../errors.js";
-import { requireProjectRole, seesEveryProject } from "./accessService.js";
+import { administersWorkspace, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite, type PhaseScheduleResult } from "./phaseSchedule.js";
@@ -97,9 +97,13 @@ export async function deleteArchivedProject(db: DB, user: UserRow, projectId: nu
   });
 }
 
-/** Everything archived that the user can see: roadmap projects, and tasks anywhere they can see. */
-export async function listArchive(db: DB, user: UserRow): Promise<ArchiveDTO> {
-  const isAdmin = seesEveryProject(user);
+/**
+ * Everything archived in a workspace that the user can see (its roadmap projects, and tasks in
+ * its projects and backlog), plus the user's own archived My board tasks. `workspaceId` is null
+ * for a user in no workspace: only their board's tasks are listed.
+ */
+export async function listArchive(db: DB, user: UserRow, workspaceId: number | null): Promise<ArchiveDTO> {
+  const isAdmin = await administersWorkspace(db, user, workspaceId);
   return readTransaction(db, async (db) => {
     const projectRows = await db<
       { id: number; name: string; color: string | null; updated_at: string; task_count: number; my_role: ProjectRole }[]
@@ -112,6 +116,7 @@ export async function listArchive(db: DB, user: UserRow): Promise<ArchiveDTO> {
       LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = ${user.id}
       LEFT JOIN subscribers s ON s.project_id = p.id AND s.user_id = ${user.id}
       WHERE p.status = 'archived' AND p.personal_owner_id IS NULL AND NOT p.is_backlog
+        AND p.workspace_id = ${workspaceId}::int
         AND (${isAdmin}::boolean OR m.role IS NOT NULL OR s.id IS NOT NULL)
       ORDER BY p.updated_at DESC, p.id`;
     const projects: ArchivedProjectDTO[] = projectRows.map((r) => ({
@@ -151,7 +156,8 @@ export async function listArchive(db: DB, user: UserRow): Promise<ArchiveDTO> {
       LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = ${user.id}
       WHERE t.archived_at IS NOT NULL AND t.parent_id IS NULL AND p.status <> 'archived'
         AND (p.personal_owner_id = ${user.id}
-             OR (p.personal_owner_id IS NULL AND (p.is_backlog OR ${isAdmin}::boolean OR m.role IS NOT NULL)))
+             OR (p.personal_owner_id IS NULL AND p.workspace_id = ${workspaceId}::int
+                 AND (p.is_backlog OR ${isAdmin}::boolean OR m.role IS NOT NULL)))
       ORDER BY t.archived_at DESC, t.id DESC`;
     const tasks: ArchivedTaskDTO[] = taskRows.map((r) => ({
       id: r.id,

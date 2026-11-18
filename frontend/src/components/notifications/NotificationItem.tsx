@@ -14,10 +14,13 @@ export function NotificationItem({
   notification,
   now,
   onActivate,
+  workspaceLabel = null,
 }: {
   notification: NotificationDTO;
   now: number;
   onActivate: (n: NotificationDTO) => void;
+  /** The workspace it came from, shown when that isn't the current one. */
+  workspaceLabel?: string | null;
 }) {
   const text = notificationText(notification);
   const tone = TONE[text.tone];
@@ -25,7 +28,7 @@ export function NotificationItem({
   const Icon = notification.type === "comment_mention" ? AtSign : tone.icon;
   const className = tone.className;
   const unread = notification.readAt === null;
-  const linked = notificationTarget(notification) !== null;
+  const linked = notificationTarget(notification) !== null || notification.entityType === "workspace";
   const when = relativeTime(notification.createdAt, now);
 
   return (
@@ -48,6 +51,11 @@ export function NotificationItem({
             {text.title}
           </span>
           {text.detail && <span className="mt-0.5 block text-xs break-words text-zinc-400">{text.detail}</span>}
+          {workspaceLabel && (
+            <span data-notification-workspace className="mt-0.5 block truncate text-xs text-zinc-500" title={`In ${workspaceLabel}`}>
+              In {workspaceLabel}
+            </span>
+          )}
           {when && (
             <time className="mt-0.5 block text-xs text-zinc-500" dateTime={notification.createdAt}>
               {when}

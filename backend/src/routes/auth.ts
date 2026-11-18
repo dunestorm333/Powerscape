@@ -20,7 +20,9 @@ import type { Config } from "../config.js";
 import { json, nowISO, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, HttpError, notFound, unauthorized } from "../errors.js";
 import { clearSessionCookie, requireUser, setSessionCookie } from "../middleware/auth.js";
+import { ensureDefaultWorkspace } from "../services/workspaceService.js";
 import {
+  applyInvitationGrants,
   consumePasswordReset,
   createPasswordReset,
   createSession,
@@ -29,6 +31,7 @@ import {
   hashPassword,
   hashToken,
   isCommonPassword,
+  loadInvitationGrants,
   verifyPassword,
   type UserRow,
 } from "../services/authService.js";
@@ -104,7 +107,12 @@ export function authRoutes(
   app.get<{ Params: { token: string } }>("/api/auth/invitations/:token", async (req): Promise<InvitationLookupDTO> => {
     const invitation = await findPendingInvitation(db, req.params.token);
     if (!invitation) throw notFound("This invitation is invalid or has expired");
-    return { email: invitation.email, systemRole: invitation.system_role };
+    const grants = await loadInvitationGrants(db, invitation.id);
+    return {
+      email: invitation.email,
+      workspaces: grants.workspaces.map((g) => ({ workspaceName: g.workspaceName, role: g.role })),
+      projects: grants.projects.map((g) => ({ projectName: g.projectName, role: g.role })),
+    };
   });
 
   app.post(
@@ -130,7 +138,16 @@ export function authRoutes(
           INSERT INTO users (email, display_name, password_hash, system_role)
           VALUES (${invitation.email}, ${data.displayName}, ${passwordHash}, ${invitation.system_role})
           RETURNING *`;
-        return created!;
+        await applyInvitationGrants(tx, invitation.id, created!.id);
+        if (created!.system_role === "global_admin") {
+          // The bootstrap account administers the first workspace and starts in it.
+          const workspaceId = await ensureDefaultWorkspace(tx);
+          await tx`INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (${workspaceId}, ${created!.id}, 'admin')
+            ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = 'admin'`;
+          await tx`UPDATE users SET current_workspace_id = ${workspaceId} WHERE id = ${created!.id}`;
+        }
+        const [row] = await tx<UserRow[]>`SELECT * FROM users WHERE id = ${created!.id}`;
+        return row!;
       });
       setSessionCookie(reply, config, await createSession(db, user.id));
       reply.code(201);

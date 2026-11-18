@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { as, bootstrap, PASSWORD, sessionCookie, setup, testApp, type TestContext } from "./helpers.js";
+import { memberOf } from "./helpers.js";
 
 /**
  * Mail delivery: the recording transport stands in for the SMTP relay, so these tests
@@ -15,7 +16,7 @@ afterEach(async () => {
 });
 
 async function createInvitationViaApi(email = "new@example.com") {
-  const res = await as(ctx, ctx.admin, { method: "POST", url: "/api/invitations", payload: { email } });
+  const res = await as(ctx, ctx.admin, { method: "POST", url: "/api/invitations", payload: { email, workspaces: await memberOf(ctx) } });
   expect(res.statusCode).toBe(201);
   return res;
 }
@@ -34,7 +35,7 @@ describe("emailed invitations", () => {
     expect(mail!.html).toContain(body.inviteUrl);
     // The mail says who invited, the role, and when the link expires.
     expect(mail!.text).toContain("Ada Admin has invited you");
-    expect(mail!.text).toContain("Member");
+    expect(mail!.text).toContain("You'll join Default.");
     expect(mail!.text).toMatch(/expires on \d{1,2} \w+ \d{4}/);
   });
 
@@ -137,7 +138,7 @@ describe("mail disabled", () => {
       const cfg = await plain.app.inject({ method: "GET", url: "/api/config" });
       expect(cfg.json()).toEqual({ env: "development", mailEnabled: false });
 
-      const res = await as(plain, plain.admin, { method: "POST", url: "/api/invitations", payload: { email: "new@example.com" } });
+      const res = await as(plain, plain.admin, { method: "POST", url: "/api/invitations", payload: { email: "new@example.com", workspaces: await memberOf(plain) } });
       expect(res.statusCode).toBe(201);
       const body = res.json() as { inviteUrl: string; emailSent: boolean; emailError?: string };
       expect(body.emailSent).toBe(false);

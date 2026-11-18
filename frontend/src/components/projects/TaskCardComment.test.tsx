@@ -26,6 +26,7 @@ const me: MeDTO = {
   themePreference: "dark",
   accentColor: "#6366f1",
   hasPassword: true,
+  currentWorkspaceId: 1,
   notificationSettings: { ...NOTIFICATION_SETTING_DEFAULTS },
   notificationOverrides: {},
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
@@ -37,6 +38,7 @@ function task(id: number, over: Partial<TaskDTO> = {}): TaskDTO {
   return {
     id,
     projectId: 1,
+    workspaceId: 1,
     phaseId: 1,
     parentId: null,
     linkedWithId: null,

@@ -9,6 +9,7 @@ import { projectKeys } from "./useProjects";
 import { overviewKeys } from "./useOverview";
 import { backlogKey } from "./useBacklog";
 import { invalidateActivity } from "./useActivity";
+import { tagKeys } from "./useTags";
 
 /** The signed-in user's hidden personal project: the data behind the /board phase canvas. */
 export const personalProjectKey = ["personal-project"] as const;
@@ -18,7 +19,7 @@ export function usePersonalProject(opts: { enabled?: boolean } = {}) {
 }
 
 /** A move touches two projects (and Pinned, search and the team overview), so refresh broadly. */
-function invalidateMoves(qc: QueryClient) {
+export function invalidateMoves(qc: QueryClient) {
   return Promise.all([
     qc.invalidateQueries({ queryKey: phaseKeys.all }),
     qc.invalidateQueries({ queryKey: projectKeys.all }),
@@ -27,6 +28,8 @@ function invalidateMoves(qc: QueryClient) {
     qc.invalidateQueries({ queryKey: personalProjectKey }),
     qc.invalidateQueries({ queryKey: overviewKeys.team }),
     qc.invalidateQueries({ queryKey: backlogKey }),
+    // A move maps the task's tags into the destination's list, creating missing ones there.
+    qc.invalidateQueries({ queryKey: tagKeys.all }),
   ]);
 }
 

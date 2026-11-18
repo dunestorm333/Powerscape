@@ -2,7 +2,7 @@ import { shiftDateTime, type ProjectChangeDTO, type WorkingCalendar } from "@pow
 import { nowISO, type DB } from "../db/postgres.js";
 import { writeAudit } from "./auditService.js";
 import { writePhaseRow, writeTaskRow, type PhaseRow, type TaskRow } from "./phaseService.js";
-import { loadCalendar } from "./workspaceSettingsService.js";
+import { projectCalendar } from "./workspaceSettingsService.js";
 
 export interface CarryCount {
   shiftedPhases: number;
@@ -21,10 +21,10 @@ function shifted(value: string, days: number, cal: WorkingCalendar): string {
 
 /** What a set of project moves would carry along, without writing anything. */
 export async function countCarried(db: DB, changes: readonly ProjectChangeDTO[]): Promise<CarryCount> {
-  const cal = await loadCalendar(db);
   let shiftedPhases = 0;
   let shiftedTasks = 0;
   for (const c of changes) {
+    const cal = await projectCalendar(db, c.projectId);
     if (shiftDays(c, cal) === 0) continue;
     const [counts] = await db<{ phases: number; tasks: number }[]>`
       SELECT (SELECT COUNT(*) FROM project_phases WHERE project_id = ${c.projectId}) AS phases,
@@ -41,9 +41,9 @@ export async function countCarried(db: DB, changes: readonly ProjectChangeDTO[])
  * everything. Done tasks keep their reminders.
  */
 export async function carryProjectContents(db: DB, userId: number, batchId: string, changes: readonly ProjectChangeDTO[]): Promise<CarryCount> {
-  const cal = await loadCalendar(db);
   const count: CarryCount = { shiftedPhases: 0, shiftedTasks: 0 };
   for (const c of changes) {
+    const cal = await projectCalendar(db, c.projectId);
     const days = shiftDays(c, cal);
     if (days === 0) continue;
     const now = nowISO();

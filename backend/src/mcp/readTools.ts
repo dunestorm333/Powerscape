@@ -26,6 +26,7 @@ import { getProjectDetail, listProjectMembers, listProjects } from "../services/
 import { listProjectSubscribers, listTaskSubscribers } from "../services/subscriberService.js";
 import { listProjectTags } from "../services/projectTagService.js";
 import { listTags } from "../services/tagService.js";
+import { currentWorkspaceId, listWorkspaces, requireWorkspace, resolveWorkspace } from "../services/workspaceService.js";
 import { getTask, listPinnedTasks, listProjectTasks, listTasks } from "../services/taskService.js";
 import { defineTool, type Tool } from "./registry.js";
 import { listedTasks, loadNames, namesForTasks, pageInput, paginate, shapeTasks, type Names, type Ref } from "./shape.js";
@@ -37,6 +38,9 @@ import { listedTasks, loadNames, namesForTasks, pageInput, paginate, shapeTasks,
  */
 
 const id = z.number().int().positive();
+const workspaceIdInput = {
+  workspaceId: id.optional().describe("Only this workspace (list_workspaces gives the ids); every workspace of yours when omitted"),
+};
 const projectIdInput = { projectId: id.describe("Project id (from list_projects or search)") };
 const taskIdInput = { taskId: id.describe("Task id (from list_tasks, get_task or search)") };
 
@@ -45,6 +49,7 @@ const taskIdInput = { taskId: id.describe("Task id (from list_tasks, get_task or
 export function shapeProject(p: ProjectDTO, names: Names) {
   return {
     id: p.id,
+    workspaceId: p.workspaceId,
     name: p.name,
     description: p.description,
     status: p.status,
@@ -159,17 +164,52 @@ const whoami = defineTool({
   description: "The signed-in user (the API key's owner) and the key itself.",
   input: z.object({}).strict(),
   readOnly: true,
-  handler: async ({ user, key }) => ({
-    user: { id: user.id, displayName: user.display_name, email: user.email, systemRole: user.system_role },
+  handler: async ({ db, user, key }) => ({
+    user: {
+      id: user.id,
+      displayName: user.display_name,
+      email: user.email,
+      systemRole: user.system_role,
+      currentWorkspaceId: await currentWorkspaceId(db, user),
+    },
     key: { id: key.id, name: key.name, readOnly: key.read_only, expiresAt: key.expires_at },
+  }),
+});
+
+/** The workspaces a list tool covers: the one asked for (which the user must be in), else all of theirs. */
+async function workspacesFor(db: DB, user: UserRow, workspaceId: number | undefined): Promise<number[]> {
+  if (workspaceId !== undefined) return [await requireWorkspace(db, user, workspaceId)];
+  return (await listWorkspaces(db, user)).map((w) => w.id);
+}
+
+/** Every workspace's roadmap projects the user can see, merged. */
+async function projectsAcross(db: DB, user: UserRow, includeArchived: boolean, workspaceId: number | undefined) {
+  const merged: Awaited<ReturnType<typeof listProjects>> = { projects: [], dependencies: [] };
+  for (const ws of await workspacesFor(db, user, workspaceId)) {
+    const list = await listProjects(db, user, includeArchived, ws);
+    merged.projects.push(...list.projects);
+    merged.dependencies.push(...list.dependencies);
+  }
+  return merged;
+}
+
+const listWorkspacesTool = defineTool({
+  name: "list_workspaces",
+  description: "Your workspaces (id, name, your role in each) and which one is current: where new projects and backlog tasks go by default.",
+  input: z.object({}).strict(),
+  readOnly: true,
+  handler: async ({ db, user }) => ({
+    workspaces: await listWorkspaces(db, user),
+    currentWorkspaceId: await currentWorkspaceId(db, user),
   }),
 });
 
 const listProjectsTool = defineTool({
   name: "list_projects",
-  description: "Roadmap projects the user can see, with dates, status, progress and tags; filterable and paged.",
+  description: "Roadmap projects the user can see across their workspaces, with dates, status, progress and tags; filterable and paged.",
   input: z
     .object({
+      ...workspaceIdInput,
       query: z.string().trim().max(200).optional().describe("Only projects whose name contains this (case-insensitive)"),
       status: z.array(projectStatus).optional().describe("Only projects with one of these statuses"),
       includeArchived: z.boolean().default(false).describe("Also list archived projects"),
@@ -182,7 +222,7 @@ const listProjectsTool = defineTool({
   readOnly: true,
   handler: async ({ db, user }, input) => {
     const includeArchived = input.includeArchived || (input.status?.includes("archived") ?? false);
-    const list = await listProjects(db, user, includeArchived);
+    const list = await projectsAcross(db, user, includeArchived, input.workspaceId);
     const q = input.query?.toLowerCase();
     const matching = list.projects.filter(
       (p) =>
@@ -244,6 +284,7 @@ const listTasksTool = defineTool({
   input: z
     .object({
       projectId: id.optional().describe("Only this project's tasks (your My board's id works too, from get_my_board)"),
+      ...workspaceIdInput,
       phaseId: id.optional().describe("Only this phase's tasks"),
       ...taskFilterInput,
       ...pageInput,
@@ -259,7 +300,10 @@ const listTasksTool = defineTool({
       if (projectId !== undefined && projectId !== phase.project_id) throw badRequest("That phase isn't in that project");
       projectId = phase.project_id;
     }
-    const all = await listTasks(db, user, projectId === undefined ? {} : { projectId });
+    const all = await listTasks(db, user, {
+      ...(projectId === undefined ? {} : { projectId }),
+      ...(input.workspaceId === undefined ? {} : { workspaceId: input.workspaceId }),
+    });
     return taskPage(db, all, input, input);
   },
 });
@@ -300,12 +344,15 @@ const getMyBoard = defineTool({
 
 const getBacklogTool = defineTool({
   name: "get_backlog",
-  description: "The workspace's shared backlog, in its shared order; filterable and paged.",
-  input: z.object({ ...taskFilterInput, ...pageInput }).strict(),
+  description: "A workspace's shared backlog (your current workspace's unless workspaceId is given), in its shared order; filterable and paged.",
+  input: z
+    .object({ workspaceId: id.optional().describe("The workspace (list_workspaces); your current one when omitted"), ...taskFilterInput, ...pageInput })
+    .strict(),
   readOnly: true,
   handler: async ({ db, user }, input) => {
-    const backlog = await getBacklog(db, user);
-    return { projectId: backlog.projectId, phaseId: backlog.phase.id, ...(await taskPage(db, backlog.tasks, input, input)) };
+    const workspaceId = await requireWorkspace(db, user, input.workspaceId);
+    const backlog = await getBacklog(db, user, workspaceId);
+    return { workspaceId, projectId: backlog.projectId, phaseId: backlog.phase.id, ...(await taskPage(db, backlog.tasks, input, input)) };
   },
 });
 
@@ -331,6 +378,7 @@ const listSchedule = defineTool({
       from: isoDate.describe("First day, YYYY-MM-DD"),
       to: isoDate.describe("Last day (inclusive), YYYY-MM-DD"),
       projectId: id.optional().describe("Only this project (its phases and tasks)"),
+      ...workspaceIdInput,
       ...pageInput,
     })
     .strict()
@@ -346,7 +394,7 @@ const listSchedule = defineTool({
     if (input.projectId !== undefined) {
       projects = [(await getProjectDetail(db, user, input.projectId)).project];
     } else {
-      projects = (await listProjects(db, user, false)).projects.filter((p) => overlaps(p.startDate, p.predictedEndDate));
+      projects = (await projectsAcross(db, user, false, input.workspaceId)).projects.filter((p) => overlaps(p.startDate, p.predictedEndDate));
     }
     const phases = [];
     for (const p of projects) {
@@ -370,7 +418,8 @@ const listSchedule = defineTool({
       tasks = await listProjectTasks(db, user, input.projectId);
     } else {
       const board = await getPersonalProject(db, user);
-      tasks = [...(await listTasks(db, user, {})), ...(await listProjectTasks(db, user, board.project.id))];
+      const scope = input.workspaceId === undefined ? {} : { workspaceId: input.workspaceId };
+      tasks = [...(await listTasks(db, user, scope)), ...(await listProjectTasks(db, user, board.project.id))];
     }
     const due = tasks
       .filter((t) => t.reminderAt !== null && t.reminderAt.slice(0, 10) >= input.from && t.reminderAt.slice(0, 10) <= input.to)
@@ -409,11 +458,12 @@ const searchTool = defineTool({
       tagIds: z.array(id).optional().describe("Only tasks with any of these tags"),
       projectIds: z.array(id).optional().describe("Only tasks in any of these projects"),
       phaseIds: z.array(id).optional().describe("Only tasks in any of these phases"),
+      workspaceId: id.optional().describe("The workspace to search (list_workspaces); your current one when omitted"),
     })
     .strict(),
   readOnly: true,
   handler: async ({ db, user }, input) =>
-    search(db, user, input.query, input.scope, input.ownerIds ?? [], input.kinds, {
+    search(db, user, await resolveWorkspace(db, user, input.workspaceId), input.query, input.scope, input.ownerIds ?? [], input.kinds, {
       tags: input.tagIds ?? [],
       projects: input.projectIds ?? [],
       phases: input.phaseIds ?? [],
@@ -422,24 +472,45 @@ const searchTool = defineTool({
 
 const listTagsTool = defineTool({
   name: "list_tags",
-  description: "The workspace's tags (id, name, colour); paged.",
-  input: z.object({ query: z.string().trim().max(40).optional().describe("Only tags whose name contains this"), ...pageInput }).strict(),
+  description: "Task tags (id, name, colour, workspaceId): each workspace's own list, and your personal My board tags (workspaceId null); paged.",
+  input: z
+    .object({
+      query: z.string().trim().max(40).optional().describe("Only tags whose name contains this"),
+      ...workspaceIdInput,
+      ...pageInput,
+    })
+    .strict(),
   readOnly: true,
-  handler: async ({ db }, input) => {
+  handler: async ({ db, user }, input) => {
     const q = input.query?.toLowerCase();
-    const { items, total, nextOffset } = paginate((await listTags(db)).filter((t) => !q || t.name.toLowerCase().includes(q)), input);
+    const all: (Awaited<ReturnType<typeof listTags>>[number] & { workspaceId: number | null })[] = [];
+    for (const ws of await workspacesFor(db, user, input.workspaceId)) {
+      all.push(...(await listTags(db, { workspaceId: ws })).map((t) => ({ ...t, workspaceId: ws })));
+    }
+    if (input.workspaceId === undefined) all.push(...(await listTags(db, { ownerUserId: user.id })).map((t) => ({ ...t, workspaceId: null })));
+    const { items, total, nextOffset } = paginate(all.filter((t) => !q || t.name.toLowerCase().includes(q)), input);
     return { tags: items, total, nextOffset };
   },
 });
 
 const listProjectTagsTool = defineTool({
   name: "list_project_tags",
-  description: "The workspace's project tags (id, name, colour), a separate list from task tags; paged. A project takes its colour from its primary tag.",
-  input: z.object({ query: z.string().trim().max(40).optional().describe("Only tags whose name contains this"), ...pageInput }).strict(),
+  description: "Each workspace's project tags (id, name, colour, workspaceId), a separate list from task tags; paged. A project takes its colour from its primary tag.",
+  input: z
+    .object({
+      query: z.string().trim().max(40).optional().describe("Only tags whose name contains this"),
+      ...workspaceIdInput,
+      ...pageInput,
+    })
+    .strict(),
   readOnly: true,
-  handler: async ({ db }, input) => {
+  handler: async ({ db, user }, input) => {
     const q = input.query?.toLowerCase();
-    const { items, total, nextOffset } = paginate((await listProjectTags(db)).filter((t) => !q || t.name.toLowerCase().includes(q)), input);
+    const all: (Awaited<ReturnType<typeof listProjectTags>>[number] & { workspaceId: number })[] = [];
+    for (const ws of await workspacesFor(db, user, input.workspaceId)) {
+      all.push(...(await listProjectTags(db, ws)).map((t) => ({ ...t, workspaceId: ws })));
+    }
+    const { items, total, nextOffset } = paginate(all.filter((t) => !q || t.name.toLowerCase().includes(q)), input);
     return { tags: items, total, nextOffset };
   },
 });
@@ -496,10 +567,24 @@ const listNotificationsTool = defineTool({
 const listArchived = defineTool({
   name: "list_archived",
   description: "The Archived page: archived projects and archived tasks you can see, newest first; paged.",
-  input: z.object({ kind: z.enum(["all", "projects", "tasks"]).default("all").describe("Which list to return"), ...pageInput }).strict(),
+  input: z
+    .object({ kind: z.enum(["all", "projects", "tasks"]).default("all").describe("Which list to return"), ...workspaceIdInput, ...pageInput })
+    .strict(),
   readOnly: true,
   handler: async ({ db, user }, input) => {
-    const archive = await listArchive(db, user);
+    // Every workspace's archive (each also lists your My board's archived tasks, so they are merged once).
+    const archive: Awaited<ReturnType<typeof listArchive>> = { projects: [], tasks: [] };
+    const seenTasks = new Set<number>();
+    const workspaces = await workspacesFor(db, user, input.workspaceId);
+    for (const ws of workspaces.length > 0 ? workspaces : [null]) {
+      const one = await listArchive(db, user, ws);
+      archive.projects.push(...one.projects);
+      for (const t of one.tasks) {
+        if (seenTasks.has(t.id)) continue;
+        seenTasks.add(t.id);
+        archive.tasks.push(t);
+      }
+    }
     // Permanent delete isn't available through MCP, so `canDelete` is left out.
     const projects = archive.projects.map(({ canManage, ...p }) => ({ ...p, canRestore: canManage }));
     const tasks = archive.tasks.map(({ canDelete: _canDelete, ...t }) => t);
@@ -538,6 +623,7 @@ const getProjectActivity = defineTool({
 
 export const readTools: readonly Tool[] = [
   whoami,
+  listWorkspacesTool,
   listProjectsTool,
   getProject,
   listPhasesTool,

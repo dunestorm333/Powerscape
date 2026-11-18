@@ -15,7 +15,7 @@ try {
   process.exit(1);
 }
 try {
-  db = await openDatabase(config.databaseUrl, { max: config.databasePoolSize });
+  db = await openDatabase(config.databaseUrl, { max: config.databasePoolSize, timezone: config.workspaceTimezone });
 } catch (err) {
   console.error(`Powerscape can't start: ${(err as Error).message}`);
   console.error(`Check DATABASE_URL (${redact(config.databaseUrl)}) and that Postgres is running and accepts connections.`);

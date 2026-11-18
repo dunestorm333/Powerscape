@@ -35,6 +35,14 @@ export interface ConnectOptions {
   max?: number;
 }
 
+export interface MigrateOptions {
+  /**
+   * The instance's IANA time zone (WORKSPACE_TIMEZONE). Migrations read it as the transaction
+   * setting `app.workspace_timezone` when a workspace's zone needs seeding; "UTC" when unset.
+   */
+  timezone?: string;
+}
+
 export function connect(url: string, { max = 10 }: ConnectOptions = {}): Sql {
   return postgres(url, {
     max,
@@ -48,7 +56,7 @@ export function connect(url: string, { max = 10 }: ConnectOptions = {}): Sql {
  * Connects, checks the database answers and applies pending migrations. Throws a readable error
  * when it can't be reached, so the server refuses to start.
  */
-export async function openDatabase(url: string, options: ConnectOptions = {}): Promise<Sql> {
+export async function openDatabase(url: string, options: ConnectOptions & MigrateOptions = {}): Promise<Sql> {
   const sql = connect(url, options);
   try {
     await sql`SELECT 1`;
@@ -57,7 +65,7 @@ export async function openDatabase(url: string, options: ConnectOptions = {}): P
     const reason = err instanceof Error ? err.message : String(err);
     throw new Error(`Can't reach the database at ${redact(url)}: ${reason}`, { cause: err });
   }
-  await migrate(sql);
+  await migrate(sql, options);
   return sql;
 }
 
@@ -76,7 +84,7 @@ export function redact(url: string): string {
  * Applies numbered `NNN_name.sql` migrations that haven't run yet, each in its own transaction.
  * An advisory lock keeps two replicas starting together from applying the same file twice.
  */
-export async function migrate(sql: Sql): Promise<void> {
+export async function migrate(sql: Sql, { timezone }: MigrateOptions = {}): Promise<void> {
   const files = readdirSync(MIGRATIONS_DIR)
     .filter((f) => /^\d+_.+\.sql$/.test(f))
     .sort();
@@ -90,6 +98,8 @@ export async function migrate(sql: Sql): Promise<void> {
     for (const file of files) {
       if (applied.has(file)) continue;
       await tx.begin(async (step) => {
+        // Transaction-local, so a migration can seed instance configuration (a workspace's zone).
+        if (timezone) await step`SELECT set_config('app.workspace_timezone', ${timezone}, true)`;
         await step.unsafe(readFileSync(MIGRATIONS_DIR + file, "utf8"));
         await step`INSERT INTO schema_migrations (name) VALUES (${file})`;
       });

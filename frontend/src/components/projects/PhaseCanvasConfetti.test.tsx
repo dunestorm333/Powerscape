@@ -31,6 +31,7 @@ const me: MeDTO = {
   themePreference: "dark",
   accentColor: "#6366f1",
   hasPassword: true,
+  currentWorkspaceId: 1,
   notificationSettings: { ...NOTIFICATION_SETTING_DEFAULTS, overdueAfterHours: 0 },
   notificationOverrides: {},
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
@@ -59,6 +60,7 @@ const PHASE: PhaseDTO = {
 const TASK = {
   id: 1,
   projectId: 7,
+  workspaceId: 1,
   phaseId: 1,
   parentId: null,
   linkedWithId: null,
@@ -84,6 +86,7 @@ const detail: ProjectDetailDTO = {
   project: {
     id: 7,
     ownerId: 1,
+    workspaceId: 1,
     name: "Alpha",
     description: "",
     color: "#ef4444",
@@ -99,7 +102,7 @@ const detail: ProjectDetailDTO = {
     myRole: "editor",
   },
   dependencies: [],
-  members: [{ userId: 1, role: "admin", isOwner: true, displayName: "Me", email: "me@example.com", systemRole: "member" }],
+  members: [{ userId: 1, role: "admin", isOwner: true, displayName: "Me", email: "me@example.com", systemRole: "member", isWorkspaceAdmin: false }],
 };
 
 beforeEach(() => {

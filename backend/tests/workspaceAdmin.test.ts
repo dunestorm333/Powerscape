@@ -77,9 +77,17 @@ describe("the Workspace Admin role", () => {
 
   it("gets no Settings, invitations, team management or API access to them", async () => {
     expect((await call(wa.cookie, "PATCH", "/api/workspace/settings", { emailNotifications: false })).statusCode).toBe(403);
-    expect((await call(wa.cookie, "GET", "/api/invitations")).statusCode).toBe(403);
-    expect((await call(wa.cookie, "POST", "/api/invitations", { email: "x@example.com", systemRole: "member" })).statusCode).toBe(403);
-    expect((await call(wa.cookie, "PATCH", `/api/users/${member.id}`, { systemRole: "workspace_admin" })).statusCode).toBe(403);
+    // Invitations: only into workspaces they administer, and they see only their own.
+    const elsewhere = (await call(ctx.admin, "POST", "/api/workspaces", { name: "Elsewhere" })).json() as { id: number };
+    const theirs = (await call(wa.cookie, "GET", "/api/auth/me")).json() as { currentWorkspaceId: number };
+    const outside = await call(wa.cookie, "POST", "/api/invitations", { email: "x@example.com", workspaces: [{ workspaceId: elsewhere.id, role: "member" }] });
+    expect(outside.statusCode).toBe(403);
+    await call(ctx.admin, "POST", "/api/invitations", { email: "by-admin@example.com", workspaces: [{ workspaceId: theirs.currentWorkspaceId, role: "member" }] });
+    const own = await call(wa.cookie, "POST", "/api/invitations", { email: "x@example.com", workspaces: [{ workspaceId: theirs.currentWorkspaceId, role: "admin" }] });
+    expect(own.statusCode).toBe(201);
+    expect(((await call(wa.cookie, "GET", "/api/invitations")).json() as { email: string }[]).map((i) => i.email)).toEqual(["x@example.com"]);
+    expect((await call(member.cookie, "GET", "/api/invitations")).statusCode).toBe(403);
+    expect((await call(wa.cookie, "PATCH", `/api/users/${member.id}`, { isActive: false })).statusCode).toBe(403);
     expect((await call(wa.cookie, "GET", "/api/backups")).statusCode).toBe(403);
     expect((await call(wa.cookie, "GET", "/api/notifications/template")).statusCode).toBe(403);
     // Deactivated users are part of team management: only a Global Admin lists them.
@@ -88,17 +96,24 @@ describe("the Workspace Admin role", () => {
     expect(listed.map((u) => u.id)).not.toContain(other.id);
   });
 
-  it("is invited and promoted only by a Global Admin, who can't change their own role", async () => {
-    const invite = await call(ctx.admin, "POST", "/api/invitations", { email: "wa2@example.com", systemRole: "workspace_admin" });
+  it("is a workspace role: invited or promoted by admins, demoted only by the Global Admin, never by oneself", async () => {
+    const ws = ((await call(ctx.admin, "GET", "/api/auth/me")).json() as { currentWorkspaceId: number }).currentWorkspaceId;
+    const invite = await call(ctx.admin, "POST", "/api/invitations", { email: "wa2@example.com", workspaces: [{ workspaceId: ws, role: "admin" }] });
     expect(invite.statusCode).toBe(201);
-    expect(invite.json()).toMatchObject({ invitation: { email: "wa2@example.com" } });
-    expect(await ctx.db`SELECT 1 FROM invitations WHERE email = 'wa2@example.com' AND system_role = 'workspace_admin'`).toHaveLength(1);
-    const promoted = await call(ctx.admin, "PATCH", `/api/users/${member.id}`, { systemRole: "workspace_admin" });
-    expect(promoted.json()).toMatchObject({ systemRole: "workspace_admin" });
-    const demoted = await call(ctx.admin, "PATCH", `/api/users/${member.id}`, { systemRole: "member" });
-    expect(demoted.json()).toMatchObject({ systemRole: "member" });
-    expect((await call(ctx.admin, "PATCH", `/api/users/${adminId}`, { systemRole: "member" })).statusCode).toBe(400);
-    expect((await call(ctx.admin, "POST", "/api/invitations", { email: "old@example.com", systemRole: "admin" })).statusCode).toBe(400);
+    expect(invite.json()).toMatchObject({ invitation: { email: "wa2@example.com", workspaces: [{ workspaceId: ws, role: "admin" }] } });
+    expect(await ctx.db`SELECT system_role FROM invitations WHERE email = 'wa2@example.com'`).toEqual([{ system_role: "member" }]);
+    // A workspace admin promotes a member, but can't take the role away again.
+    const promoted = await call(wa.cookie, "PATCH", `/api/workspaces/${ws}/members/${member.id}`, { role: "admin" });
+    expect(promoted.json()).toMatchObject({ userId: member.id, role: "admin" });
+    expect((await call(wa.cookie, "PATCH", `/api/workspaces/${ws}/members/${member.id}`, { role: "member" })).statusCode).toBe(403);
+    expect((await call(wa.cookie, "DELETE", `/api/workspaces/${ws}/members/${member.id}`)).statusCode).toBe(403);
+    const demoted = await call(ctx.admin, "PATCH", `/api/workspaces/${ws}/members/${member.id}`, { role: "member" });
+    expect(demoted.json()).toMatchObject({ role: "member" });
+    expect((await call(ctx.admin, "PATCH", `/api/workspaces/${ws}/members/${adminId}`, { role: "member" })).statusCode).toBe(400);
+    expect((await call(wa.cookie, "PATCH", `/api/workspaces/${ws}/members/${wa.id}`, { role: "member" })).statusCode).toBe(400);
+    // No system role is chosen when inviting: a Global Admin invitation is refused.
+    const asGlobal = await call(ctx.admin, "POST", "/api/invitations", { email: "old@example.com", workspaces: [{ workspaceId: ws }], systemRole: "global_admin" });
+    expect(asGlobal.statusCode).toBe(400);
   });
 
   it("is not subscribed to projects they aren't part of", async () => {
@@ -112,18 +127,19 @@ describe("admins are never below project admin on a project", () => {
     const asEditor = await call(ctx.admin, "POST", `/api/projects/${pid}/members`, { userId: wa.id, role: "viewer" });
     expect(asEditor.statusCode).toBe(200);
     const members = asEditor.json() as { userId: number; role: string; systemRole: string }[];
-    expect(members.find((m) => m.userId === wa.id)).toMatchObject({ role: "admin", systemRole: "workspace_admin" });
+    expect(members.find((m) => m.userId === wa.id)).toMatchObject({ role: "admin", systemRole: "member", isWorkspaceAdmin: true });
     expect(members.find((m) => m.userId === adminId)).toMatchObject({ role: "admin", systemRole: "global_admin" });
 
     const again = await call(ctx.admin, "POST", `/api/projects/${pid}/members`, { userId: wa.id, role: "editor", keepExisting: true });
     expect((again.json() as { userId: number; role: string }[]).find((m) => m.userId === wa.id)?.role).toBe("admin");
     const plain = await call(ctx.admin, "POST", `/api/projects/${pid}/members`, { userId: member.id, role: "viewer" });
-    expect((plain.json() as { userId: number; role: string }[]).find((m) => m.userId === member.id)?.role).toBe("viewer");
+    expect((plain.json() as { userId: number }[]).find((m) => m.userId === member.id)).toMatchObject({ role: "viewer", isWorkspaceAdmin: false });
   });
 
-  it("raises existing memberships when a member is promoted, and a demotion leaves them admin", async () => {
+  it("raises existing memberships when a member is made a workspace admin", async () => {
     await call(ctx.admin, "POST", `/api/projects/${pid}/members`, { userId: member.id, role: "viewer" });
-    const promoted = await call(ctx.admin, "PATCH", `/api/users/${member.id}`, { systemRole: "workspace_admin" });
+    const ws = ((await call(ctx.admin, "GET", "/api/auth/me")).json() as { currentWorkspaceId: number }).currentWorkspaceId;
+    const promoted = await call(ctx.admin, "PATCH", `/api/workspaces/${ws}/members/${member.id}`, { role: "admin" });
     expect(promoted.statusCode).toBe(200);
     expect(await ctx.db`SELECT role FROM project_members WHERE project_id = ${pid} AND user_id = ${member.id}`).toEqual([{ role: "admin" }]);
   });

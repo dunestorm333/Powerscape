@@ -15,8 +15,8 @@ export const NO_COMMENTS: CommentSummary = { commentCount: 0, hasUnreadComments:
  * Since when `userId` could see each project's tasks, as SQL: comments written before that count
  * as read, so joining a project doesn't light up every card. It is the earliest grant the user
  * holds now: membership (`project_members.created_at`), a project subscription
- * (`subscribers.created_at`), or, for a system admin (who sees every roadmap project) and for the
- * shared backlog (every user's), the user's own creation. My board is its owner's from the start.
+ * (`subscribers.created_at`), or, for the Global Admin and the admins of the project's workspace (who
+ * see every project in it) and for the backlog (every member's), the user's own creation. My board is its owner's from the start.
  * Null when the user can't see the project, so nothing there is unread for them.
  */
 export function visibleSinceSql(db: DB, userId: number, projectIds: readonly number[]) {
@@ -25,12 +25,14 @@ export function visibleSinceSql(db: DB, userId: number, projectIds: readonly num
       CASE
         WHEN p.personal_owner_id IS NOT NULL THEN CASE WHEN p.personal_owner_id = ${userId} THEN '-infinity'::timestamptz END
         WHEN p.is_backlog THEN u.created_at
-        ELSE LEAST(m.created_at, s.created_at, CASE WHEN u.system_role IN ('global_admin', 'workspace_admin') THEN u.created_at END)
+        ELSE LEAST(m.created_at, s.created_at,
+                   CASE WHEN u.system_role = 'global_admin' OR wa.user_id IS NOT NULL THEN u.created_at END)
       END AS since
     FROM projects p
     CROSS JOIN (SELECT created_at, system_role FROM users WHERE id = ${userId}) u
     LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = ${userId}
     LEFT JOIN subscribers s ON s.project_id = p.id AND s.user_id = ${userId}
+    LEFT JOIN workspace_members wa ON wa.workspace_id = p.workspace_id AND wa.user_id = ${userId} AND wa.role = 'admin'
     WHERE p.id = ANY(${[...new Set(projectIds)]}::int[])`;
 }
 

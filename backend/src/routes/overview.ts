@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { DB } from "../db/postgres.js";
 import { requireUser } from "../middleware/auth.js";
+import { resolveWorkspace } from "../services/workspaceService.js";
 import type { SearchKind } from "@powerscape/shared";
 import { badRequest } from "../errors.js";
 import { search, tasksWithTag, teamOverview } from "../services/overviewService.js";
@@ -12,19 +13,24 @@ const idList = (v: string | undefined) => (v && v !== "" ? v.split(",").map(Numb
 
 /** Team overview. */
 export function overviewRoutes(app: FastifyInstance, { db }: { db: DB }): void {
-  app.get("/api/overview/team", async (req) => teamOverview(db, requireUser(req)));
+  app.get<{ Querystring: { workspaceId?: string } }>("/api/overview/team", async (req) => {
+    const user = requireUser(req);
+    return teamOverview(db, user, await resolveWorkspace(db, user, req.query.workspaceId));
+  });
 
-  app.get<{ Querystring: { q?: string; scope?: string; owners?: string; kinds?: string; tags?: string; projects?: string; phases?: string } }>("/api/search", async (req) =>
-    search(
+  app.get<{ Querystring: { q?: string; scope?: string; owners?: string; kinds?: string; tags?: string; projects?: string; phases?: string; workspaceId?: string } }>("/api/search", async (req) => {
+    const user = requireUser(req);
+    return search(
       db,
-      requireUser(req),
+      user,
+      await resolveWorkspace(db, user, req.query.workspaceId),
       typeof req.query.q === "string" ? req.query.q : "",
       req.query.scope === "all" || req.query.scope === "roadmap" || req.query.scope === "board" || req.query.scope === "backlog" ? req.query.scope : undefined,
       idList(req.query.owners),
       typeof req.query.kinds === "string" ? req.query.kinds.split(",").filter((k): k is SearchKind => KINDS.includes(k)) : undefined,
       { tags: idList(req.query.tags), projects: idList(req.query.projects), phases: idList(req.query.phases) },
-    ),
-  );
+    );
+  });
 
   app.get<{ Params: { id: string } }>("/api/tags/:id/tasks", async (req) => {
     const id = Number(req.params.id);

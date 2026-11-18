@@ -238,9 +238,9 @@ describe("expanded label tags", () => {
   it("asks what to do with a removed member's tasks, and reassigns them to the owner by default", async () => {
     const remove = vi.spyOn(endpoints, "removeMember").mockResolvedValue([]);
     vi.spyOn(endpoints, "members").mockResolvedValue([
-      { userId: 1, role: "admin", isOwner: true, displayName: "Owner", email: "", systemRole: "member" },
-      { userId: 4, role: "editor", isOwner: false, displayName: "Quinn", email: "", systemRole: "member" },
-      { userId: 7, role: "editor", isOwner: false, displayName: "Pat", email: "", systemRole: "member" },
+      { userId: 1, role: "admin", isOwner: true, displayName: "Owner", email: "", systemRole: "member", isWorkspaceAdmin: false },
+      { userId: 4, role: "editor", isOwner: false, displayName: "Quinn", email: "", systemRole: "member", isWorkspaceAdmin: false },
+      { userId: 7, role: "editor", isOwner: false, displayName: "Pat", email: "", systemRole: "member", isWorkspaceAdmin: false },
     ]);
     render(
       <QueryClientProvider client={new QueryClient()}>

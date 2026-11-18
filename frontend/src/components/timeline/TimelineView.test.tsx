@@ -38,6 +38,7 @@ const me: MeDTO = {
   themePreference: "dark",
   accentColor: "#6366f1",
   hasPassword: true,
+  currentWorkspaceId: 1,
   notificationSettings: { ...NOTIFICATION_SETTING_DEFAULTS, overdueAfterHours: 0 },
   notificationOverrides: {},
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
@@ -55,6 +56,7 @@ function project(id: number, name: string, over: Partial<ProjectListItemDTO> = {
   return {
     id,
     ownerId: 1,
+    workspaceId: 1,
     name,
     description: "",
     color: null,
@@ -120,12 +122,12 @@ beforeEach(() => {
   projects = [project(1, "Alpha", { tagIds: [1] }), project(2, "Beta", { tagIds: [2] }), project(3, "Gamma", { ownerId: 2 })];
   dependencies = [{ id: 1, sourceProjectId: 1, targetProjectId: 2, type: "FS", lagDays: 0 }];
   members = {
-    1: [{ userId: 1, role: "admin", isOwner: true, displayName: "Me", email: "", systemRole: "member" }],
+    1: [{ userId: 1, role: "admin", isOwner: true, displayName: "Me", email: "", systemRole: "member", isWorkspaceAdmin: false }],
     2: [
-      { userId: 1, role: "admin", isOwner: true, displayName: "Me", email: "", systemRole: "member" },
-      { userId: 3, role: "editor", isOwner: false, displayName: "Cy", email: "", systemRole: "member" },
+      { userId: 1, role: "admin", isOwner: true, displayName: "Me", email: "", systemRole: "member", isWorkspaceAdmin: false },
+      { userId: 3, role: "editor", isOwner: false, displayName: "Cy", email: "", systemRole: "member", isWorkspaceAdmin: false },
     ],
-    3: [{ userId: 2, role: "admin", isOwner: true, displayName: "Bea", email: "", systemRole: "member" }],
+    3: [{ userId: 2, role: "admin", isOwner: true, displayName: "Bea", email: "", systemRole: "member", isWorkspaceAdmin: false }],
   };
   useRoadmapFilters.setState({ filters: NO_ROADMAP_FILTERS });
   useUiStore.setState({ toasts: [], moveLocked: false, expandedProjects: new Set() });

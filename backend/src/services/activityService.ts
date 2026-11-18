@@ -31,7 +31,7 @@ import { getTaskRow } from "./phaseService.js";
 /** An audit row as the log reads it: snapshots without their descriptions (only "edited" is shown). */
 interface LogRow {
   id: number;
-  user_id: number;
+  user_id: number | null;
   batch_id: string;
   action: string;
   entity_type: string;
@@ -61,7 +61,7 @@ interface Draft {
   changes: ActivityChange[];
   firstRowId: number;
   createdAt: string;
-  userId: number;
+  userId: number | null;
   undoneBy: string | null;
   viaKey: string | null;
 }
@@ -99,11 +99,11 @@ interface Names {
 
 const ids = (set: Set<number>) => [...set].filter((id) => Number.isInteger(id));
 
-async function loadNames(db: DB, batches: Batch[], undoUsers: number[]): Promise<Names> {
+async function loadNames(db: DB, batches: Batch[], undoUsers: (number | null)[]): Promise<Names> {
   const tasks = new Set<number>();
   const phases = new Set<number>();
   const projects = new Set<number>();
-  const users = new Set<number>(undoUsers);
+  const users = new Set<number>(undoUsers.filter((id): id is number => id !== null));
   const tags = new Set<number>();
   const taskSnapshots = new Map<number, string>();
   const phaseSnapshots = new Map<number, string>();
@@ -614,7 +614,7 @@ async function build(
   const undoIds = [...new Set(page.map((d) => d.undoneBy).filter((b): b is string => b !== null))];
   const undos = new Map(
     (
-      await db<{ batch_id: string; user_id: number; created_at: string }[]>`
+      await db<{ batch_id: string; user_id: number | null; created_at: string }[]>`
         SELECT DISTINCT ON (batch_id) batch_id, user_id, created_at FROM audit_log
         WHERE batch_id = ANY(${undoIds}::text[]) ORDER BY batch_id, id`
     ).map((u) => [u.batch_id, u]),

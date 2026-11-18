@@ -6,30 +6,52 @@ import {
   type WorkspaceSettingsDTO,
 } from "@powerscape/shared";
 import { nowISO, transaction, type DB } from "../db/postgres.js";
-import { badRequest } from "../errors.js";
+import { badRequest, notFound } from "../errors.js";
 import { requireSystemAdmin } from "./accessService.js";
 import { announceChange } from "./changeStream.js";
 import type { UserRow } from "./authService.js";
 
-/** The workspace's settings (Settings > General); the defaults when the row is missing. */
-export async function getWorkspaceSettings(db: DB): Promise<WorkspaceSettingsDTO> {
-  const [row] = await db<{ working_weekends: boolean; email_notifications: boolean }[]>`
-    SELECT working_weekends, email_notifications FROM workspace_settings`;
-  return { workingWeekends: row?.working_weekends ?? false, emailNotifications: row?.email_notifications ?? true };
+/** The calendar of the workspace a project belongs to (My board: Monday to Friday, though it has no dates). */
+export async function projectCalendar(db: DB, projectId: number): Promise<WorkingCalendar> {
+  const [row] = await db<{ working_weekends: boolean | null }[]>`
+    SELECT w.working_weekends FROM projects p LEFT JOIN workspaces w ON w.id = p.workspace_id WHERE p.id = ${projectId}`;
+  return workspaceCalendar(row?.working_weekends ?? false);
 }
 
-/** Changes the workspace's settings; system admins only. */
-export async function updateWorkspaceSettings(db: DB, user: UserRow, input: unknown): Promise<WorkspaceSettingsDTO> {
+/**
+ * Settings > General: the current workspace's working calendar and time zone, plus the app-wide
+ * master switch for notification emails. The calendar and zone live on the workspace row; the
+ * email switch stays app-wide in `workspace_settings`.
+ */
+export async function getWorkspaceSettings(db: DB, workspaceId: number): Promise<WorkspaceSettingsDTO> {
+  const [ws] = await db<{ working_weekends: boolean; time_zone: string }[]>`
+    SELECT working_weekends, time_zone FROM workspaces WHERE id = ${workspaceId}`;
+  if (!ws) throw notFound("Workspace not found");
+  return { workingWeekends: ws.working_weekends, timeZone: ws.time_zone, emailNotifications: await getEmailNotifications(db) };
+}
+
+/** The app-wide master email switch, read wherever a notification decides whether to mail. */
+export async function getEmailNotifications(db: DB): Promise<boolean> {
+  const [row] = await db<{ email_notifications: boolean }[]>`SELECT email_notifications FROM workspace_settings`;
+  return row?.email_notifications ?? true;
+}
+
+/** Changes the current workspace's calendar and zone, and the app-wide email switch; Global Admin only. */
+export async function updateWorkspaceSettings(db: DB, user: UserRow, workspaceId: number, input: unknown): Promise<WorkspaceSettingsDTO> {
   requireSystemAdmin(user);
   const data = workspaceSettingsUpdateSchema.parse(input);
   return transaction(db, async (tx) => {
-    if (data.workingWeekends !== undefined) {
-      // An upsert: the row is created by its migration, but nothing depends on it still being there.
+    if (data.workingWeekends !== undefined || data.timeZone !== undefined) {
+      const [current] = await tx<{ working_weekends: boolean; time_zone: string }[]>`
+        SELECT working_weekends, time_zone FROM workspaces WHERE id = ${workspaceId} FOR UPDATE`;
+      if (!current) throw notFound("Workspace not found");
       await tx`
-        INSERT INTO workspace_settings (id, working_weekends, updated_at) VALUES (true, ${data.workingWeekends}, ${nowISO()})
-        ON CONFLICT (id) DO UPDATE SET working_weekends = EXCLUDED.working_weekends, updated_at = EXCLUDED.updated_at`;
+        UPDATE workspaces
+        SET working_weekends = ${data.workingWeekends ?? current.working_weekends},
+            time_zone = ${data.timeZone ?? current.time_zone}
+        WHERE id = ${workspaceId}`;
       // The calendar shows up in every view's dates, so this change asks everyone to refetch all.
-      await announceChange(tx, "workspace", user.id);
+      await announceChange(tx, "workspace", user.id, { workspaceId });
     }
     if (data.emailNotifications !== undefined) {
       await tx`
@@ -37,13 +59,15 @@ export async function updateWorkspaceSettings(db: DB, user: UserRow, input: unkn
         ON CONFLICT (id) DO UPDATE SET email_notifications = EXCLUDED.email_notifications, updated_at = EXCLUDED.updated_at`;
       await announceChange(tx, "workspace", user.id);
     }
-    return getWorkspaceSettings(tx);
+    return getWorkspaceSettings(tx, workspaceId);
   });
 }
 
-/** The calendar every schedule computation uses: Monday to Friday, or every day with working weekends. */
-export async function loadCalendar(db: DB): Promise<WorkingCalendar> {
-  return workspaceCalendar((await getWorkspaceSettings(db)).workingWeekends);
+/** A workspace's calendar: Monday to Friday, or every day with working weekends. */
+export async function loadCalendar(db: DB, workspaceId: number | null | undefined): Promise<WorkingCalendar> {
+  if (workspaceId == null) return workspaceCalendar(false);
+  const [row] = await db<{ working_weekends: boolean }[]>`SELECT working_weekends FROM workspaces WHERE id = ${workspaceId}`;
+  return workspaceCalendar(row?.working_weekends ?? false);
 }
 
 /**

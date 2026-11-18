@@ -18,3 +18,4 @@ export * from "./subscribers.js";
 export * from "./tags.js";
 export * from "./types.js";
 export * from "./version.js";
+export * from "./workspaces.js";

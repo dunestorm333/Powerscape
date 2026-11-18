@@ -18,10 +18,10 @@ import {
 } from "@powerscape/shared";
 import { nowISO, readTransaction, single, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, notFound } from "../errors.js";
-import { workspaceNow, workspaceToday } from "./workspaceTime.js";
+import { personalZone, projectZone, workspaceNow, workspaceToday, workspaceZone } from "./workspaceTime.js";
 import { loadCommentSummaries, NO_COMMENTS, type CommentSummary } from "./commentSummary.js";
 import { currentViewerId } from "./requestContext.js";
-import { isPersonalProject, requireProjectRole } from "./accessService.js";
+import { isPersonalProject, projectWorkspaceId, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { deletePhaseDependency, type PhaseDependencyRow } from "./phaseDependencyService.js";
@@ -185,10 +185,30 @@ export async function loadTaskTagIds(db: DB, taskIds: readonly number[]): Promis
  */
 export async function toTaskDTOs(db: DB, rows: readonly TaskRow[], viewerId: number | null = currentViewerId()): Promise<TaskDTO[]> {
   const tags = await loadTaskTagIds(db, rows.map((r) => r.id));
-  const backlog = await backlogProjects(db, rows.map((r) => r.project_id));
+  const projects = await taskProjectContext(db, rows.map((r) => r.project_id));
   const comments = await loadCommentSummaries(db, rows, viewerId);
-  const now = workspaceNow();
-  return rows.map((r) => toTaskDTO(r, tags.get(r.id) ?? [], now, backlog.has(r.project_id), comments.get(r.id)));
+  return rows.map((r) => {
+    const p = projects.get(r.project_id);
+    return toTaskDTO(r, tags.get(r.id) ?? [], p?.now, p?.isBacklog ?? false, comments.get(r.id), p?.workspaceId ?? null);
+  });
+}
+
+/** Per project: whether it is a backlog, its workspace, and "now" in its time zone (for due status). */
+export async function taskProjectContext(
+  db: DB,
+  projectIds: readonly number[],
+): Promise<Map<number, { isBacklog: boolean; workspaceId: number | null; now: string }>> {
+  const ids = [...new Set(projectIds)];
+  const result = new Map<number, { isBacklog: boolean; workspaceId: number | null; now: string }>();
+  if (ids.length === 0) return result;
+  const rows = await db<{ id: number; is_backlog: boolean; workspace_id: number | null; personal_owner_id: number | null }[]>`
+    SELECT id, is_backlog, workspace_id, personal_owner_id FROM projects WHERE id = ANY(${ids}::int[])`;
+  const date = new Date();
+  for (const r of rows) {
+    const zone = r.workspace_id !== null ? await workspaceZone(db, r.workspace_id) : await personalZone(db, r.personal_owner_id);
+    result.set(r.id, { isBacklog: r.is_backlog, workspaceId: r.workspace_id, now: workspaceNow(zone, date) });
+  }
+  return result;
 }
 
 /** The DTO of one task, as it is now. */
@@ -207,13 +227,15 @@ export async function backlogProjects(db: DB, projectIds: readonly number[]): Pr
 export function toTaskDTO(
   row: TaskRow,
   tagIds: number[],
-  now: string = workspaceNow(),
+  now: string = workspaceNow("UTC"),
   isBacklog = false,
   comments: CommentSummary = NO_COMMENTS,
+  workspaceId: number | null = null,
 ): TaskDTO {
   return {
     id: row.id,
     projectId: row.project_id,
+    workspaceId,
     phaseId: row.phase_id,
     parentId: row.parent_id,
     orderIndex: row.order_index,
@@ -248,8 +270,8 @@ export async function loadPhaseList(db: DB, projectId: number, viewerId: number 
     const progressByPhase = new Map(phaseRows.map((p) => [p.id, phaseProgress(taskRows.filter((t) => t.phase_id === p.id))]));
     const info = new Map(phaseRows.map((p) => [p.id, { name: p.name, complete: isPhaseComplete(progressByPhase.get(p.id)!) }]));
     // The workspace's calendar date, the same "today" the reminder job's phase_overdue check uses.
-    const today = workspaceToday();
-    const cal = await loadCalendar(db);
+    const today = workspaceToday(await projectZone(db, projectId));
+    const cal = await loadCalendar(db, await projectWorkspaceId(db, projectId));
 
     const phases: PhaseDTO[] = phaseRows.map((p) => {
       const progress = progressByPhase.get(p.id)!;
@@ -329,7 +351,7 @@ export async function createPhase(db: DB, user: UserRow, projectId: number, inpu
       const [lastPhase] = await tx<{ end_date: string | null }[]>`
         SELECT end_date FROM project_phases WHERE project_id = ${projectId} ORDER BY order_index DESC, id DESC LIMIT 1`;
       const last = lastPhase?.end_date ?? null;
-      const cal = await loadCalendar(tx);
+      const cal = await loadCalendar(tx, project.workspace_id);
       requireWorkingDates(cal, "Phases", data.startDate, data.endDate);
       const defaults = defaultPhaseDates(last ?? project.start_date, cal);
       startDate = data.startDate ?? (last ? defaults.startDate : project.start_date);

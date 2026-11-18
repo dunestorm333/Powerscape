@@ -14,8 +14,13 @@ import type {
   BacklogTaskCreateInput,
   DependencyCreateInput,
   DependencyResultDTO,
-  InvitationCreatedDTO,
   InvitationCreateInput,
+  InvitationCreateResultDTO,
+  AdminTransferInput,
+  TeamUserDTO,
+  WorkspaceDTO,
+  WorkspaceMemberDTO,
+  WorkspaceRole,
   InvitationDTO,
   InvitationLookupDTO,
   LinkCandidateDTO,
@@ -191,18 +196,44 @@ export const endpoints = {
   createApiKey: (body: CreateApiKeyInput) => api<ApiKeyCreatedDTO>("/api/auth/me/api-keys", { method: "POST", body }),
   revokeApiKey: (id: number) => api<void>(`/api/auth/me/api-keys/${id}`, { method: "DELETE" }),
 
+  // Workspaces
+  workspaces: () => api<{ workspaces: WorkspaceDTO[] }>("/api/workspaces"),
+  createWorkspace: (name: string) => api<WorkspaceDTO>("/api/workspaces", { method: "POST", body: { name } }),
+  renameWorkspace: (id: number, name: string) => api<WorkspaceDTO>(`/api/workspaces/${id}`, { method: "PATCH", body: { name } }),
+  deleteWorkspace: (id: number) => api<void>(`/api/workspaces/${id}`, { method: "DELETE" }),
+  workspaceMembers: (id: number) => api<WorkspaceMemberDTO[]>(`/api/workspaces/${id}/members`),
+  addWorkspaceMember: (id: number, userId: number, role: WorkspaceRole) =>
+    api<unknown>(`/api/workspaces/${id}/members`, { method: "POST", body: { userId, role } }),
+  updateWorkspaceMember: (id: number, userId: number, role: WorkspaceRole) =>
+    api<unknown>(`/api/workspaces/${id}/members/${userId}`, { method: "PATCH", body: { role } }),
+  removeWorkspaceMember: (id: number, userId: number) => api<void>(`/api/workspaces/${id}/members/${userId}`, { method: "DELETE" }),
+  /** Remembers the signed-in user's current workspace on the server. */
+  switchWorkspace: (workspaceId: number) =>
+    api<{ currentWorkspaceId: number }>("/api/me/workspace", { method: "PUT", body: { workspaceId } }),
+
   // Team
   users: () => api<UserDTO[]>("/api/users"),
+  /**
+   * Every active user of the instance, for a workspace admin's "Manage members…" add field (the
+   * plain list holds only the current workspace's members).
+   */
+  allUsers: () => api<UserDTO[]>("/api/users?all=1"),
+  /** Settings > Team (Global Admin): every user with their workspace memberships. */
+  team: () => api<TeamUserDTO[]>("/api/team"),
+  /** Hands the Global Admin role to another user; the current Global Admin's password confirms it. */
+  transferGlobalAdmin: (body: AdminTransferInput) => api<UserDTO>("/api/admin/transfer", { method: "POST", body }),
   updateUser: (id: number, body: UserUpdateInput) => api<UserDTO>(`/api/users/${id}`, { method: "PATCH", body }),
   /** Admin: email the user a reset link, or hand back one to pass on when mail is off. */
   sendPasswordReset: (id: number) => api<PasswordResetSendDTO>(`/api/users/${id}/password-reset`, { method: "POST" }),
   /** Admin: revoke every active API key of a user. */
   revokeUserApiKeys: (id: number) => api<{ revoked: number }>(`/api/users/${id}/api-keys`, { method: "DELETE" }),
+  deleteUser: (id: number) => api<void>(`/api/users/${id}`, { method: "DELETE" }),
   invitations: () => api<InvitationDTO[]>("/api/invitations"),
+  /** A fresh invitation, or `{ appliedDirectly: true }` when the address already has an account. */
   createInvitation: (body: InvitationCreateInput) =>
-    api<InvitationCreatedDTO>("/api/invitations", { method: "POST", body }),
+    api<InvitationCreateResultDTO>("/api/invitations", { method: "POST", body }),
   /** Admin: new token for a pending invitation (the old link dies), emailed again. */
-  resendInvitation: (id: number) => api<InvitationCreatedDTO>(`/api/invitations/${id}/resend`, { method: "POST" }),
+  resendInvitation: (id: number) => api<InvitationCreateResultDTO>(`/api/invitations/${id}/resend`, { method: "POST" }),
   revokeInvitation: (id: number) => api<void>(`/api/invitations/${id}`, { method: "DELETE" }),
 
   // Mail setup check: admin-only, refused while mail is off.
@@ -280,6 +311,10 @@ export const endpoints = {
 
   // ---- Tags, personal board, team overview, search ----
   tags: () => api<TagDTO[]>("/api/tags"),
+  /** The signed-in user's personal task tags, used on My board. */
+  personalTags: () => api<TagDTO[]>("/api/tags?scope=personal"),
+  /** A single task, wherever it lives; carries `workspaceId` so a link can switch workspace first. */
+  task: (id: number) => api<TaskDTO>(`/api/tasks/${id}`),
   createTag: (body: TagCreateInput) => api<TagDTO>("/api/tags", { method: "POST", body }),
   updateTag: (id: number, body: TagUpdateInput) => api<TagDTO>(`/api/tags/${id}`, { method: "PATCH", body }),
   deleteTag: (id: number) => api<void>(`/api/tags/${id}`, { method: "DELETE" }),

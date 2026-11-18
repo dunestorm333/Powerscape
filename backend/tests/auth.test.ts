@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hashToken } from "../src/services/authService.js";
 import { as, createUser, PASSWORD, sessionCookie, setup, waitForMails, type TestContext } from "./helpers.js";
+import { memberOf } from "./helpers.js";
 
 let ctx: TestContext;
 beforeEach(async () => {
@@ -67,7 +68,7 @@ describe("bootstrap and invitations", () => {
     const res = await as(ctx, member.cookie, {
       method: "POST",
       url: "/api/invitations",
-      payload: { email: "x@example.com" },
+      payload: { email: "x@example.com", workspaces: await memberOf(ctx) },
     });
     expect(res.statusCode).toBe(403);
   });
@@ -76,12 +77,12 @@ describe("bootstrap and invitations", () => {
     const invite = await as(ctx, ctx.admin, {
       method: "POST",
       url: "/api/invitations",
-      payload: { email: "new@example.com" },
+      payload: { email: "new@example.com", workspaces: await memberOf(ctx) },
     });
     const token = (invite.json() as { inviteUrl: string }).inviteUrl.split("/invite/")[1];
 
     const lookup = await ctx.app.inject({ method: "GET", url: `/api/auth/invitations/${token}` });
-    expect(lookup.json()).toEqual({ email: "new@example.com", systemRole: "member" });
+    expect(lookup.json()).toEqual({ email: "new@example.com", workspaces: [{ workspaceName: "Default", role: "member" }], projects: [] });
 
     const common = await ctx.app.inject({
       method: "POST",

@@ -266,7 +266,7 @@ export function SearchHud() {
               }}
               onFocus={show}
               onKeyDown={onKeyDown}
-              className="w-full rounded-md border border-zinc-700 bg-zinc-900 py-1.5 pr-3 pl-8 text-sm text-zinc-100 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
+              className="w-full text-ellipsis rounded-md border border-zinc-700 bg-zinc-900 py-1.5 pr-3 pl-8 text-sm text-zinc-100 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none"
             />
           </div>
           <AnimatePresence>

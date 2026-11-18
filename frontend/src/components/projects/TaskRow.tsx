@@ -10,6 +10,7 @@ import { canNestInto, isMirrored } from "../../lib/nestTask";
 import { insertionIndex, subtaskDropIndex } from "../../lib/phaseCanvas";
 import { resolveTags } from "../../lib/tags";
 import { useMe } from "../../queries/useAuth";
+import { useBoardScope } from "../../lib/boardScope";
 import { useTags } from "../../queries/useTags";
 import { useUiStore } from "../../stores/uiStore";
 import { Menu, type MenuEntry } from "../shared/Menu";
@@ -63,9 +64,12 @@ function commentEntry(task: TaskDTO, c: CanvasApi): MenuEntry {
 
 /** The link badge of a task whose sub-task list is shared with another task; it names that task and opens it. */
 export function LinkedBadge({ task, c }: { task: TaskDTO; c: CanvasApi }) {
+  const scope = useBoardScope();
   if (task.linkedWithId === null) return null;
   const other = c.findTask(task.linkedWithId);
-  const label = other ? `Sub-tasks linked with “${other.title}”. Open it` : "Sub-tasks linked with another task";
+  // On My board a partner out of sight lives in a workspace the task came from.
+  const away = !other && scope === "personal";
+  const label = other ? `Sub-tasks linked with “${other.title}”. Open it` : away ? "Sub-tasks linked with a task in another workspace" : "Sub-tasks linked with another task";
   return (
     <button
       type="button"
@@ -79,7 +83,7 @@ export function LinkedBadge({ task, c }: { task: TaskDTO; c: CanvasApi }) {
       }}
       className="inline-flex max-w-full items-center gap-1 rounded-full bg-indigo-500/15 px-1.5 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-inset ring-indigo-500/30 hover:bg-indigo-500/25 enabled:cursor-pointer"
     >
-      <Link2 size={11} aria-hidden className="shrink-0" /> <span className="truncate">{other ? other.title : "Linked"}</span>
+      <Link2 size={11} aria-hidden className="shrink-0" /> <span className="truncate">{other ? other.title : away ? "In another workspace" : "Linked"}</span>
     </button>
   );
 }

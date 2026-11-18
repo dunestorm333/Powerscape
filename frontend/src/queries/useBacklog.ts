@@ -7,6 +7,7 @@ import { projectKeys } from "./useProjects";
 import { overviewKeys } from "./useOverview";
 import { errorMessage } from "../api/client";
 import { invalidateActivity } from "./useActivity";
+import { tagKeys } from "./useTags";
 
 /** The workspace's shared backlog: one phase and every task in it, in the shared order. */
 export const backlogKey = ["backlog"] as const;
@@ -25,6 +26,8 @@ function invalidateBacklog(qc: QueryClient) {
     qc.invalidateQueries({ queryKey: pinnedKey }),
     qc.invalidateQueries({ queryKey: ["personal-project"] }),
     qc.invalidateQueries({ queryKey: overviewKeys.team }),
+    // A move maps the task's tags into the destination's list, creating missing ones there.
+    qc.invalidateQueries({ queryKey: tagKeys.all }),
   ]);
 }
 

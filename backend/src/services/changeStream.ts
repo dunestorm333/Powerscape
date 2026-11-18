@@ -40,10 +40,32 @@ export type ChangeKind =
   | "unknown";
 
 /**
+ * Who a change is for: the members of one workspace (and the Global Admin), one user (their My
+ * board or personal tags), or everyone (null: app-wide things such as the team or settings).
+ */
+export type ChangeAudience = { workspaceId: number } | { userId: number } | null;
+
+/** The audience as it travels in the announcement: "w:<id>", "u:<id>", or null for everyone. */
+export function encodeAudience(audience: ChangeAudience): string | null {
+  if (audience === null) return null;
+  return "workspaceId" in audience ? `w:${audience.workspaceId}` : `u:${audience.userId}`;
+}
+
+/**
  * Announces a change inside the current transaction: Postgres delivers it to listeners only when
  * that transaction commits, so a rolled-back (or dry-run preview) change never tells anyone.
- * Failures are not swallowed: they join any other database error.
+ * Failures are not swallowed: they join any other database error. The payload is
+ * `[kind, actorUserId, audience]`.
  */
-export async function announceChange(db: DB, kind: ChangeKind, actorUserId: number): Promise<void> {
-  await db`SELECT pg_notify(${CHANGE_CHANNEL}::text, ${JSON.stringify([kind, actorUserId])}::text)`;
+export async function announceChange(db: DB, kind: ChangeKind, actorUserId: number, audience: ChangeAudience = null): Promise<void> {
+  await db`SELECT pg_notify(${CHANGE_CHANNEL}::text, ${JSON.stringify([kind, actorUserId, encodeAudience(audience)])}::text)`;
+}
+
+/** The audience of a change to a project's contents: its workspace's members, or the board's owner. */
+export async function projectAudience(db: DB, projectId: number): Promise<ChangeAudience> {
+  const [p] = await db<{ workspace_id: number | null; personal_owner_id: number | null }[]>`
+    SELECT workspace_id, personal_owner_id FROM projects WHERE id = ${projectId}`;
+  if (!p) return null;
+  if (p.workspace_id !== null) return { workspaceId: p.workspace_id };
+  return p.personal_owner_id !== null ? { userId: p.personal_owner_id } : null;
 }

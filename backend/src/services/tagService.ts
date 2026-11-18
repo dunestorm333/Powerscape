@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { tagCreateSchema, tagSetSchema, tagUpdateSchema, type TagDTO, type TaskDTO } from "@powerscape/shared";
 import { transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, forbidden, notFound } from "../errors.js";
-import { requireProjectRole, seesEveryProject } from "./accessService.js";
+import { administersWorkspace, entersWorkspace, requireProjectRole } from "./accessService.js";
 import { writeAudit, type AuditRow } from "./auditService.js";
-import { announceChange } from "./changeStream.js";
+import { announceChange, type ChangeAudience } from "./changeStream.js";
 import type { UserRow } from "./authService.js";
 import { getTaskRow, loadTaskTagIds, taskDTO } from "./phaseService.js";
 
@@ -13,53 +13,94 @@ interface TagRow {
   name: string;
   color: string;
   created_by: number | null;
+  workspace_id: number | null;
+  owner_user_id: number | null;
 }
+
+/** Which list a task tag belongs to: a workspace's, or one user's personal list for My board. */
+export type TagScope = { workspaceId: number } | { ownerUserId: number };
 
 const toDTO = (r: TagRow): TagDTO => ({ id: r.id, name: r.name, color: r.color });
 
-async function getTagRow(db: DB, id: number): Promise<TagRow> {
+const scopeSql = (db: DB, scope: TagScope) =>
+  "workspaceId" in scope ? db`workspace_id = ${scope.workspaceId}` : db`owner_user_id = ${scope.ownerUserId}`;
+
+/** The tag list a task's tags come from: its workspace's, or for My board its owner's personal one. */
+export async function taskTagScope(db: DB, projectId: number): Promise<TagScope> {
+  const [p] = await db<{ workspace_id: number | null; personal_owner_id: number | null }[]>`
+    SELECT workspace_id, personal_owner_id FROM projects WHERE id = ${projectId}`;
+  if (!p) throw notFound("Project not found");
+  return p.workspace_id !== null ? { workspaceId: p.workspace_id } : { ownerUserId: p.personal_owner_id! };
+}
+
+/** A tag the user can see: their own personal tag, or a tag of a workspace they may enter. */
+async function getTagRow(db: DB, user: UserRow, id: number): Promise<TagRow> {
   const [row] = await db<TagRow[]>`SELECT * FROM tags WHERE id = ${id}`;
-  if (!row) throw notFound("Tag not found");
+  const visible = row && (row.owner_user_id === user.id || (await entersWorkspace(db, user, row.workspace_id)));
+  if (!row || !visible) throw notFound("Tag not found");
   return row;
 }
 
-/** Only the creator or an admin may change or delete a tag. */
-function requireTagOwner(user: UserRow, tag: TagRow): void {
-  if (!seesEveryProject(user) && tag.created_by !== user.id) {
+/** Only the creator or an admin of the tag's workspace may change or delete it; personal tags only their owner. */
+async function requireTagOwner(db: DB, user: UserRow, tag: TagRow): Promise<void> {
+  if (tag.owner_user_id !== null) {
+    if (tag.owner_user_id !== user.id) throw forbidden("Only the owner of a personal tag can change it");
+    return;
+  }
+  if (tag.created_by !== user.id && !(await administersWorkspace(db, user, tag.workspace_id))) {
     throw forbidden("Only the person who created this tag or an admin can change it");
   }
 }
 
-/** Tag names are unique regardless of case (citext). */
-async function requireFreeName(db: DB, name: string, exceptId: number | null): Promise<void> {
-  const [clash] = await db`SELECT id FROM tags WHERE name = ${name} AND id IS DISTINCT FROM ${exceptId}::int`;
+/** Tag names are unique regardless of case (citext) within their list. */
+async function requireFreeName(db: DB, scope: TagScope, name: string, exceptId: number | null): Promise<void> {
+  const [clash] = await db`SELECT id FROM tags WHERE ${scopeSql(db, scope)} AND name = ${name} AND id IS DISTINCT FROM ${exceptId}::int`;
   if (clash !== undefined) throw conflict("A tag with that name already exists");
 }
 
-export async function listTags(db: DB): Promise<TagDTO[]> {
-  return (await db<TagRow[]>`SELECT * FROM tags ORDER BY name, id`).map(toDTO);
+/** A tag list: a workspace's tags, or one user's personal tags. */
+export async function listTags(db: DB, scope: TagScope): Promise<TagDTO[]> {
+  return (await db<TagRow[]>`SELECT * FROM tags WHERE ${scopeSql(db, scope)} ORDER BY name, id`).map(toDTO);
 }
 
-export async function createTag(db: DB, user: UserRow, input: unknown): Promise<TagDTO> {
+/** Creates a tag in a list: the workspace's (`workspaceId`, which the caller has entered) or the caller's own. */
+export async function createTag(db: DB, user: UserRow, workspaceId: number | null, input: unknown): Promise<TagDTO> {
   const data = tagCreateSchema.parse(input);
+  const scope: TagScope =
+    data.scope === "personal" ? { ownerUserId: user.id } : workspaceId !== null ? { workspaceId } : notInWorkspace();
   return transaction(db, async (tx) => {
-    await requireFreeName(tx, data.name, null);
+    await requireFreeName(tx, scope, data.name, null);
     const [row] = await tx<TagRow[]>`
-      INSERT INTO tags (name, color, created_by) VALUES (${data.name}, ${data.color}, ${user.id}) RETURNING *`;
-    await announceChange(tx, "tag", user.id);
+      INSERT INTO tags (name, color, created_by, workspace_id, owner_user_id)
+      VALUES (${data.name}, ${data.color}, ${user.id},
+              ${"workspaceId" in scope ? scope.workspaceId : null}, ${"ownerUserId" in scope ? scope.ownerUserId : null})
+      RETURNING *`;
+    await announceChange(tx, "tag", user.id, tagAudience(row!));
     return toDTO(row!);
   });
 }
 
+function notInWorkspace(): never {
+  throw notFound("You aren't a member of any workspace");
+}
+
+/** Who hears about a change to a tag: its workspace's members, or the personal tag's owner. */
+function tagAudience(tag: TagRow): ChangeAudience {
+  return tag.workspace_id !== null ? { workspaceId: tag.workspace_id } : { userId: tag.owner_user_id! };
+}
+
+const tagScopeOf = (tag: TagRow): TagScope =>
+  tag.workspace_id !== null ? { workspaceId: tag.workspace_id } : { ownerUserId: tag.owner_user_id! };
+
 export async function updateTag(db: DB, user: UserRow, id: number, input: unknown): Promise<TagDTO> {
   const data = tagUpdateSchema.parse(input);
   return transaction(db, async (tx) => {
-    const tag = await getTagRow(tx, id);
-    requireTagOwner(user, tag);
-    if (data.name !== undefined) await requireFreeName(tx, data.name, id);
+    const tag = await getTagRow(tx, user, id);
+    await requireTagOwner(tx, user, tag);
+    if (data.name !== undefined) await requireFreeName(tx, tagScopeOf(tag), data.name, id);
     const [row] = await tx<TagRow[]>`
       UPDATE tags SET name = ${data.name ?? tag.name}, color = ${data.color ?? tag.color} WHERE id = ${id} RETURNING *`;
-    await announceChange(tx, "tag", user.id);
+    await announceChange(tx, "tag", user.id, tagAudience(tag));
     return toDTO(row!);
   });
 }
@@ -67,17 +108,64 @@ export async function updateTag(db: DB, user: UserRow, id: number, input: unknow
 /** Removes the tag from every task (cascade). */
 export async function deleteTag(db: DB, user: UserRow, id: number): Promise<void> {
   await transaction(db, async (tx) => {
-    requireTagOwner(user, await getTagRow(tx, id));
+    const tag = await getTagRow(tx, user, id);
+    await requireTagOwner(tx, user, tag);
     await tx`DELETE FROM tags WHERE id = ${id}`;
-    await announceChange(tx, "tag", user.id);
+    await announceChange(tx, "tag", user.id, tagAudience(tag));
   });
 }
 
-/** Throws 400 unless every id is an existing tag. */
-export async function requireTagsExist(db: DB, tagIds: readonly number[]): Promise<void> {
-  const found = new Set((await db<{ id: number }[]>`SELECT id FROM tags WHERE id = ANY(${tagIds as number[]}::int[])`).map((r) => r.id));
+/** Throws 400 unless every id is an existing tag of the list. */
+export async function requireTagsExist(db: DB, tagIds: readonly number[], scope: TagScope): Promise<void> {
+  const found = new Set(
+    (await db<{ id: number }[]>`SELECT id FROM tags WHERE id = ANY(${tagIds as number[]}::int[]) AND ${scopeSql(db, scope)}`).map((r) => r.id),
+  );
   const missing = tagIds.find((id) => !found.has(id));
   if (missing !== undefined) throw badRequest(`Tag ${missing} doesn't exist`);
+}
+
+/**
+ * After tasks moved between tag lists (onto My board, or off it into a workspace): each tag is
+ * swapped for the destination list's tag of the same name (regardless of case), created with the
+ * same colour when missing. Audited in the move's batch against the destination project, so the
+ * move's undo puts the original tags back first.
+ */
+export async function remapTaskTags(db: DB, userId: number, batchId: string, taskIds: readonly number[], projectId: number, to: TagScope): Promise<void> {
+  const current = await loadTaskTagIds(db, taskIds);
+  for (const taskId of taskIds) {
+    const before = current.get(taskId) ?? [];
+    if (before.length === 0) continue;
+    const tags = await db<TagRow[]>`SELECT * FROM tags WHERE id = ANY(${before}::int[])`;
+    const next: number[] = [];
+    for (const tag of tags) {
+      if ("workspaceId" in to ? tag.workspace_id === to.workspaceId : tag.owner_user_id === to.ownerUserId) {
+        next.push(tag.id);
+        continue;
+      }
+      const [match] = await db<{ id: number }[]>`SELECT id FROM tags WHERE ${scopeSql(db, to)} AND name = ${tag.name}`;
+      if (match) {
+        next.push(match.id);
+        continue;
+      }
+      const [created] = await db<{ id: number }[]>`
+        INSERT INTO tags (name, color, created_by, workspace_id, owner_user_id)
+        VALUES (${tag.name}, ${tag.color}, ${userId},
+                ${"workspaceId" in to ? to.workspaceId : null}, ${"ownerUserId" in to ? to.ownerUserId : null})
+        RETURNING id`;
+      next.push(created!.id);
+      await announceChange(db, "tag", userId, "workspaceId" in to ? { workspaceId: to.workspaceId } : { userId: to.ownerUserId });
+    }
+    const sorted = [...new Set(next)].sort((a, b) => a - b);
+    if (sameSet(before, sorted)) continue;
+    const old: TaskTagsSnapshot = { project_id: projectId, task_id: taskId, tag_ids: before, tags: await tagRefs(db, before) };
+    await replaceTaskTags(db, taskId, sorted);
+    await writeAudit(db, userId, batchId, "task_tags_updated", "task_tags", taskId, old, {
+      project_id: projectId,
+      task_id: taskId,
+      tag_ids: sorted,
+      tags: await tagRefs(db, sorted),
+    });
+  }
 }
 
 interface TaskTagsSnapshot {
@@ -110,7 +198,7 @@ export async function setTaskTags(db: DB, user: UserRow, taskId: number, input: 
     const task = await getTaskRow(tx, taskId);
     await requireProjectRole(tx, user, task.project_id, "editor");
     const next = [...new Set(tagIds)].sort((a, b) => a - b);
-    await requireTagsExist(tx, next);
+    await requireTagsExist(tx, next, await taskTagScope(tx, task.project_id));
     let batchId: string | null = null;
     const before = await currentTagIds(tx, task.id);
     if (!sameSet(before, next)) {

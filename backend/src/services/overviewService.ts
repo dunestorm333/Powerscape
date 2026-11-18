@@ -1,37 +1,44 @@
 import type { SearchKind, SearchResultsDTO, SearchTaskHit, SearchScope, TeamOverviewDTO, TeamOverviewUserDTO } from "@powerscape/shared";
 import { readTransaction, type DB } from "../db/postgres.js";
-import { seesEveryProject } from "./accessService.js";
+import { administersWorkspace, entersWorkspace } from "./accessService.js";
 import type { UserRow } from "./authService.js";
-import { workspaceNow } from "./workspaceTime.js";
+import { workspaceNow, workspaceZone } from "./workspaceTime.js";
 
 const SEARCH_LIMIT = 8;
 
-/** Roadmap projects the user can see (Global and Workspace Admins: all), archived, personal and backlog ones excluded. */
-function accessibleProjects(db: DB, user: UserRow) {
+/** Roadmap projects of a workspace the user can see (its admins: all), archived, personal and backlog ones excluded. */
+function accessibleProjects(db: DB, user: UserRow, workspaceId: number | null, isAdmin: boolean) {
   return db`
     SELECT p.id FROM projects p
-    WHERE p.status <> 'archived' AND p.personal_owner_id IS NULL AND NOT p.is_backlog
-      AND (${seesEveryProject(user)}::boolean
+    WHERE p.status <> 'archived' AND p.workspace_id = ${workspaceId}::int AND NOT p.is_backlog
+      AND (${isAdmin}::boolean
            OR EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id = ${user.id})
            OR EXISTS (SELECT 1 FROM subscribers s WHERE s.project_id = p.id AND s.user_id = ${user.id}))`;
 }
 
-/** Projects whose tasks the user can see in search and the team overview: roadmap plus the shared backlog. */
-function taskProjects(db: DB, user: UserRow) {
+/** Projects of a workspace whose tasks the user can see in search and the team overview: roadmap plus its backlog. */
+function taskProjects(db: DB, user: UserRow, workspaceId: number | null, isAdmin: boolean) {
   return db`
     SELECT p.id FROM projects p
-    WHERE p.status <> 'archived'
+    WHERE p.status <> 'archived' AND p.workspace_id = ${workspaceId}::int
       AND (p.is_backlog
-           OR (p.personal_owner_id IS NULL
-               AND (${seesEveryProject(user)}::boolean
-                    OR EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id = ${user.id})
-                    OR EXISTS (SELECT 1 FROM subscribers s WHERE s.project_id = p.id AND s.user_id = ${user.id}))))`;
+           OR ${isAdmin}::boolean
+           OR EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id = ${user.id})
+           OR EXISTS (SELECT 1 FROM subscribers s WHERE s.project_id = p.id AND s.user_id = ${user.id}))`;
 }
 
-/** `now` is the current date and minute in the workspace time zone; a task is overdue once its reminder has been reached. */
-export async function teamOverview(db: DB, user: UserRow, now = workspaceNow()): Promise<TeamOverviewDTO> {
+/**
+ * A workspace's Team Overview: its active members and their tasks in it. `now` is the current
+ * date and minute in the workspace's time zone; a task is overdue once its reminder has been reached.
+ */
+export async function teamOverview(db: DB, user: UserRow, workspaceId: number | null, now?: string): Promise<TeamOverviewDTO> {
+  if (workspaceId === null) return { users: [] };
+  const isAdmin = await administersWorkspace(db, user, workspaceId);
+  now ??= workspaceNow(await workspaceZone(db, workspaceId));
   const { users, rows } = await readTransaction(db, async (db) => ({
-    users: await db<{ id: number; display_name: string }[]>`SELECT id, display_name FROM users WHERE is_active ORDER BY id`,
+    users: await db<{ id: number; display_name: string }[]>`
+      SELECT u.id, u.display_name FROM users u JOIN workspace_members wm ON wm.user_id = u.id AND wm.workspace_id = ${workspaceId}
+      WHERE u.is_active ORDER BY u.id`,
     rows: await db<
       {
         owner_id: number;
@@ -50,7 +57,7 @@ export async function teamOverview(db: DB, user: UserRow, now = workspaceNow()):
       FROM tasks t
       JOIN projects p ON p.id = t.project_id
       LEFT JOIN project_tags pt ON pt.id = p.primary_tag_id
-      WHERE t.project_id IN (${taskProjects(db, user)}) AND t.archived_at IS NULL
+      WHERE t.project_id IN (${taskProjects(db, user, workspaceId, isAdmin)}) AND t.archived_at IS NULL
       GROUP BY t.owner_id, t.project_id, p.name, pt.color`,
   }));
 
@@ -100,7 +107,7 @@ export interface SearchNarrow {
  * the task results themselves (the pickers — tags, projects, phases, members — stay browsable so
  * more filters can be added); nothing here changes what any view shows.
  */
-export async function search(db: DB, user: UserRow, rawQuery: string, searchScope?: SearchScope, owners: readonly number[] = [], kinds?: readonly SearchKind[], narrow: SearchNarrow = {}): Promise<SearchResultsDTO> {
+export async function search(db: DB, user: UserRow, workspaceId: number | null, rawQuery: string, searchScope?: SearchScope, owners: readonly number[] = [], kinds?: readonly SearchKind[], narrow: SearchNarrow = {}): Promise<SearchResultsDTO> {
   const q = rawQuery.trim();
   // "all" is the same as no scope: the roadmap, the backlog and the user's board together.
   const scope = searchScope === "all" ? undefined : searchScope;
@@ -127,6 +134,7 @@ export async function search(db: DB, user: UserRow, rawQuery: string, searchScop
   const board = scope === undefined || scope === "board";
   // Prefix matches first, then alphabetical (case-insensitive), then id for stability.
 
+  const isAdmin = await administersWorkspace(db, user, workspaceId);
   return readTransaction(db, async (db) => {
     const tasks = !include("tasks")
       ? []
@@ -137,8 +145,8 @@ export async function search(db: DB, user: UserRow, rawQuery: string, searchScop
           JOIN projects p ON p.id = t.project_id
           JOIN project_phases ph ON ph.id = t.phase_id
           WHERE t.archived_at IS NULL AND t.title ILIKE ${contains}
-            AND ((${roadmap}::boolean AND NOT p.is_backlog AND t.project_id IN (${taskProjects(db, user)}))
-                 OR (${backlog}::boolean AND p.is_backlog AND t.project_id IN (${taskProjects(db, user)}))
+            AND ((${roadmap}::boolean AND NOT p.is_backlog AND t.project_id IN (${taskProjects(db, user, workspaceId, isAdmin)}))
+                 OR (${backlog}::boolean AND p.is_backlog AND t.project_id IN (${taskProjects(db, user, workspaceId, isAdmin)}))
                  OR (${board}::boolean AND p.personal_owner_id = ${user.id}))
             ${ownerIds.length > 0 ? db`AND t.owner_id = ANY(${ownerIds}::int[])` : db``}
             ${tagIds.length > 0 ? db`AND EXISTS (SELECT 1 FROM task_tags tt WHERE tt.task_id = t.id AND tt.tag_id = ANY(${tagIds}::int[]))` : db``}
@@ -151,11 +159,13 @@ export async function search(db: DB, user: UserRow, rawQuery: string, searchScop
       : await db<{ id: number; name: string; color: string }[]>`
           SELECT id, name::text AS name, color FROM tags
           WHERE name ILIKE ${contains}
+            AND ((${board}::boolean AND owner_user_id = ${user.id})
+                 OR ((${roadmap}::boolean OR ${backlog}::boolean) AND workspace_id = ${workspaceId}::int))
             AND (${scope === undefined}::boolean OR EXISTS (
                   SELECT 1 FROM task_tags tt JOIN tasks t ON t.id = tt.task_id JOIN projects p ON p.id = t.project_id
                   WHERE tt.tag_id = tags.id AND t.archived_at IS NULL
-                    AND ((${roadmap}::boolean AND NOT p.is_backlog AND t.project_id IN (${taskProjects(db, user)}))
-                         OR (${backlog}::boolean AND p.is_backlog AND t.project_id IN (${taskProjects(db, user)}))
+                    AND ((${roadmap}::boolean AND NOT p.is_backlog AND t.project_id IN (${taskProjects(db, user, workspaceId, isAdmin)}))
+                         OR (${backlog}::boolean AND p.is_backlog AND t.project_id IN (${taskProjects(db, user, workspaceId, isAdmin)}))
                          OR (${board}::boolean AND p.personal_owner_id = ${user.id}))))
           ORDER BY name NOT ILIKE ${prefix}, lower(name), id LIMIT ${SEARCH_LIMIT}`;
 
@@ -163,7 +173,7 @@ export async function search(db: DB, user: UserRow, rawQuery: string, searchScop
       ? []
       : await db<{ id: number; name: string; color: string | null; status: string }[]>`
           SELECT p.id, p.name, pt.color, p.status FROM projects p LEFT JOIN project_tags pt ON pt.id = p.primary_tag_id
-          WHERE p.name ILIKE ${contains} AND p.id IN (${accessibleProjects(db, user)})
+          WHERE p.name ILIKE ${contains} AND p.id IN (${accessibleProjects(db, user, workspaceId, isAdmin)})
           ORDER BY p.name NOT ILIKE ${prefix}, lower(p.name), p.id LIMIT ${SEARCH_LIMIT}`;
 
     const phases = !include("phases") || !roadmap
@@ -171,16 +181,17 @@ export async function search(db: DB, user: UserRow, rawQuery: string, searchScop
       : await db<{ id: number; name: string; project_id: number; project_name: string }[]>`
           SELECT ph.id, ph.name, ph.project_id, p.name AS project_name
           FROM project_phases ph JOIN projects p ON p.id = ph.project_id
-          WHERE ph.name ILIKE ${contains} AND ph.project_id IN (${accessibleProjects(db, user)})
+          WHERE ph.name ILIKE ${contains} AND ph.project_id IN (${accessibleProjects(db, user, workspaceId, isAdmin)})
           ORDER BY ph.name NOT ILIKE ${prefix}, lower(ph.name), ph.id LIMIT ${SEARCH_LIMIT}`;
 
     // Roadmap tasks have owners everyone on the roadmap can see (as in the Team Overview).
     const members = !include("members") || scope === "board"
       ? []
       : await db<{ id: number; display_name: string }[]>`
-          SELECT id, display_name FROM users
-          WHERE is_active AND display_name ILIKE ${contains}
-          ORDER BY display_name NOT ILIKE ${prefix}, lower(display_name), id LIMIT ${SEARCH_LIMIT}`;
+          SELECT u.id, u.display_name FROM users u
+          JOIN workspace_members wm ON wm.user_id = u.id AND wm.workspace_id = ${workspaceId}::int
+          WHERE u.is_active AND u.display_name ILIKE ${contains}
+          ORDER BY u.display_name NOT ILIKE ${prefix}, lower(u.display_name), u.id LIMIT ${SEARCH_LIMIT}`;
 
     return {
       members: members.map((m) => ({ id: m.id, displayName: m.display_name })),
@@ -203,8 +214,12 @@ export async function search(db: DB, user: UserRow, rawQuery: string, searchScop
   });
 }
 
-/** The roadmap tasks carrying a tag, in projects the user can see (never anyone's personal board). */
+/** The roadmap and backlog tasks carrying a workspace tag, in projects the user can see (never anyone's personal board). */
 export async function tasksWithTag(db: DB, user: UserRow, tagId: number): Promise<SearchTaskHit[]> {
+  const [tag] = await db<{ workspace_id: number | null }[]>`SELECT workspace_id FROM tags WHERE id = ${tagId}`;
+  const workspaceId = tag?.workspace_id ?? null;
+  if (workspaceId === null || !(await entersWorkspace(db, user, workspaceId))) return [];
+  const isAdmin = await administersWorkspace(db, user, workspaceId);
   const rows = await db<Record<string, any>[]>`
     SELECT t.id, t.title, t.status, t.reminder_at, t.project_id, p.name AS project_name,
            t.phase_id, ph.name AS phase_name, p.is_backlog
@@ -212,7 +227,7 @@ export async function tasksWithTag(db: DB, user: UserRow, tagId: number): Promis
     JOIN tasks t ON t.id = tt.task_id
     JOIN projects p ON p.id = t.project_id
     JOIN project_phases ph ON ph.id = t.phase_id
-    WHERE tt.tag_id = ${tagId} AND t.archived_at IS NULL AND t.project_id IN (${taskProjects(db, user)})
+    WHERE tt.tag_id = ${tagId} AND t.archived_at IS NULL AND t.project_id IN (${taskProjects(db, user, workspaceId, isAdmin)})
     ORDER BY lower(p.name), ph.order_index, t.id`;
   return rows.map((r) => ({
     id: r.id,

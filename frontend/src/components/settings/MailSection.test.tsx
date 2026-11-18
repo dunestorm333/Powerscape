@@ -27,6 +27,7 @@ const base: MeDTO = {
   themePreference: "dark",
   accentColor: "#6366f1",
   hasPassword: true,
+  currentWorkspaceId: 1,
   notificationSettings: { ...NOTIFICATION_SETTING_DEFAULTS },
   notificationOverrides: {},
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
@@ -39,7 +40,7 @@ let sendTestEmail: MockInstance<typeof endpoints.sendTestEmail>;
 beforeEach(() => {
   sendTestEmail = vi.spyOn(endpoints, "sendTestEmail").mockImplementation(async (body) => ({ sent: true, to: body?.to ?? "admin@example.com" }));
   // The Settings page's other sections read these; keep them quiet and empty.
-  vi.spyOn(endpoints, "workspaceSettings").mockResolvedValue({ workingWeekends: false, emailNotifications: true });
+  vi.spyOn(endpoints, "workspaceSettings").mockResolvedValue({ workingWeekends: false, timeZone: "UTC", emailNotifications: true });
   vi.spyOn(endpoints, "notificationTemplate").mockResolvedValue({ settings: { ...NOTIFICATION_SETTING_DEFAULTS }, customised: {} });
   vi.spyOn(endpoints, "invitations").mockResolvedValue([]);
   vi.spyOn(endpoints, "users").mockResolvedValue([]);
@@ -91,7 +92,7 @@ describe("Settings > Email", () => {
   });
 
   it("has the workspace's email notifications switch, saved through the workspace settings", async () => {
-    const update = vi.spyOn(endpoints, "updateWorkspaceSettings").mockResolvedValue({ workingWeekends: false, emailNotifications: false });
+    const update = vi.spyOn(endpoints, "updateWorkspaceSettings").mockResolvedValue({ workingWeekends: false, timeZone: "UTC", emailNotifications: false });
     await show(MailSection);
     const master = (await screen.findByRole("switch", { name: "Email notifications" })) as HTMLInputElement;
     await waitFor(() => expect(master.disabled).toBe(false));

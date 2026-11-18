@@ -9,6 +9,8 @@ import { useMarkAllNotificationsRead, useMarkNotificationRead, useNotifications,
 import { useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText } from "../shared/ui";
 import { NotificationItem } from "./NotificationItem";
+import { useOpenInWorkspace } from "../../hooks/useWorkspaceNavigation";
+import { useMe } from "../../queries/useAuth";
 
 /**
  * The header bell: unread count badge and a popover list of the user's notifications.
@@ -28,6 +30,8 @@ export function NotificationBell() {
   const navigate = useNavigate();
   const toast = useUiStore((s) => s.toast);
   const setPhaseToFocus = useUiStore((s) => s.setPhaseToFocus);
+  const openIn = useOpenInWorkspace();
+  const me = useMe();
 
   // The badge always counts from the full list; the panel may show unread only.
   const all = useNotifications(false);
@@ -62,9 +66,20 @@ export function NotificationBell() {
 
   function activate(n: NotificationDTO) {
     if (n.readAt === null) markRead.mutate(n.id, { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) });
+    // Being added to a workspace opens it.
+    if (n.entityType === "workspace" && n.type === "workspace_member_added") {
+      close(false);
+      openIn(n.entityId, () => undefined);
+      return;
+    }
     const target = notificationTarget(n);
     if (!target) return;
     close(false);
+    // One from another workspace switches to it first.
+    openIn(n.workspaceId, () => go(target));
+  }
+
+  function go(target: NonNullable<ReturnType<typeof notificationTarget>>) {
     const projectId = String(target.projectId);
     // A comment mention also carries `comment`: the sheet scrolls to it (notificationPath's links).
     const comment = target.commentId !== undefined ? { comment: target.commentId } : {};
@@ -188,7 +203,13 @@ export function NotificationBell() {
               ) : (
                 <ul aria-labelledby={headingId} className="space-y-0.5">
                   {items.map((n) => (
-                    <NotificationItem key={n.id} notification={n} now={now} onActivate={activate} />
+                    <NotificationItem
+                      key={n.id}
+                      notification={n}
+                      now={now}
+                      onActivate={activate}
+                      workspaceLabel={n.workspaceId !== null && n.workspaceId !== me.currentWorkspaceId ? n.workspaceName : null}
+                    />
                   ))}
                 </ul>
               )}

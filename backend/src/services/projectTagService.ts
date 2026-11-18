@@ -8,7 +8,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, forbidden, notFound } from "../errors.js";
-import { rejectPersonalProject, requireProjectRole, seesEveryProject } from "./accessService.js";
+import { administersWorkspace, entersWorkspace, rejectPersonalProject, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { announceChange } from "./changeStream.js";
@@ -18,40 +18,45 @@ interface TagRow {
   name: string;
   color: string;
   created_by: number | null;
+  workspace_id: number;
 }
 
 const toDTO = (r: TagRow): ProjectTagDTO => ({ id: r.id, name: r.name, color: r.color });
 
-async function getTagRow(db: DB, id: number): Promise<TagRow> {
+/** A project tag of a workspace the user may enter; 404 otherwise. */
+async function getTagRow(db: DB, user: UserRow, id: number): Promise<TagRow> {
   const [row] = await db<TagRow[]>`SELECT * FROM project_tags WHERE id = ${id}`;
-  if (!row) throw notFound("Tag not found");
+  if (!row || !(await entersWorkspace(db, user, row.workspace_id))) throw notFound("Tag not found");
   return row;
 }
 
-/** Only the creator, a Global Admin or a Workspace Admin may change or delete a tag. */
-function requireTagOwner(user: UserRow, tag: TagRow): void {
-  if (!seesEveryProject(user) && tag.created_by !== user.id) {
+/** Only the creator, the Global Admin or an admin of the tag's workspace may change or delete a tag. */
+async function requireTagOwner(db: DB, user: UserRow, tag: TagRow): Promise<void> {
+  if (tag.created_by !== user.id && !(await administersWorkspace(db, user, tag.workspace_id))) {
     throw forbidden("Only the person who created this tag or an admin can change it");
   }
 }
 
-/** Tag names are unique regardless of case (citext), within the project tags. */
-async function requireFreeName(db: DB, name: string, exceptId: number | null): Promise<void> {
-  const [clash] = await db`SELECT id FROM project_tags WHERE name = ${name} AND id IS DISTINCT FROM ${exceptId}::int`;
+/** Tag names are unique regardless of case (citext), within a workspace's project tags. */
+async function requireFreeName(db: DB, workspaceId: number, name: string, exceptId: number | null): Promise<void> {
+  const [clash] = await db`
+    SELECT id FROM project_tags WHERE workspace_id = ${workspaceId} AND name = ${name} AND id IS DISTINCT FROM ${exceptId}::int`;
   if (clash !== undefined) throw conflict("A project tag with that name already exists");
 }
 
-export async function listProjectTags(db: DB): Promise<ProjectTagDTO[]> {
-  return (await db<TagRow[]>`SELECT * FROM project_tags ORDER BY name, id`).map(toDTO);
+/** A workspace's project tags. */
+export async function listProjectTags(db: DB, workspaceId: number): Promise<ProjectTagDTO[]> {
+  return (await db<TagRow[]>`SELECT * FROM project_tags WHERE workspace_id = ${workspaceId} ORDER BY name, id`).map(toDTO);
 }
 
-export async function createProjectTag(db: DB, user: UserRow, input: unknown): Promise<ProjectTagDTO> {
+export async function createProjectTag(db: DB, user: UserRow, workspaceId: number, input: unknown): Promise<ProjectTagDTO> {
   const data = projectTagCreateSchema.parse(input);
   return transaction(db, async (tx) => {
-    await requireFreeName(tx, data.name, null);
+    await requireFreeName(tx, workspaceId, data.name, null);
     const [row] = await tx<TagRow[]>`
-      INSERT INTO project_tags (name, color, created_by) VALUES (${data.name}, ${data.color}, ${user.id}) RETURNING *`;
-    await announceChange(tx, "project_tag", user.id);
+      INSERT INTO project_tags (name, color, created_by, workspace_id)
+      VALUES (${data.name}, ${data.color}, ${user.id}, ${workspaceId}) RETURNING *`;
+    await announceChange(tx, "project_tag", user.id, { workspaceId });
     return toDTO(row!);
   });
 }
@@ -59,13 +64,13 @@ export async function createProjectTag(db: DB, user: UserRow, input: unknown): P
 export async function updateProjectTag(db: DB, user: UserRow, id: number, input: unknown): Promise<ProjectTagDTO> {
   const data = projectTagUpdateSchema.parse(input);
   return transaction(db, async (tx) => {
-    const tag = await getTagRow(tx, id);
-    requireTagOwner(user, tag);
-    if (data.name !== undefined) await requireFreeName(tx, data.name, id);
+    const tag = await getTagRow(tx, user, id);
+    await requireTagOwner(tx, user, tag);
+    if (data.name !== undefined) await requireFreeName(tx, tag.workspace_id, data.name, id);
     const [row] = await tx<TagRow[]>`
       UPDATE project_tags SET name = ${data.name ?? tag.name}, color = ${data.color ?? tag.color} WHERE id = ${id} RETURNING *`;
     // Projects take their colour from the primary tag, so every viewer's project lists refresh.
-    await announceChange(tx, "project_tag", user.id);
+    await announceChange(tx, "project_tag", user.id, { workspaceId: tag.workspace_id });
     return toDTO(row!);
   });
 }
@@ -73,7 +78,8 @@ export async function updateProjectTag(db: DB, user: UserRow, id: number, input:
 /** Removes the tag from every project; each project that loses its primary tag promotes its earliest-added one. */
 export async function deleteProjectTag(db: DB, user: UserRow, id: number): Promise<void> {
   await transaction(db, async (tx) => {
-    requireTagOwner(user, await getTagRow(tx, id));
+    const tag = await getTagRow(tx, user, id);
+    await requireTagOwner(tx, user, tag);
     const projects = await tx<{ project_id: number }[]>`SELECT project_id FROM project_tag_links WHERE tag_id = ${id} ORDER BY project_id`;
     const batchId = randomUUID();
     for (const { project_id } of projects) {
@@ -88,7 +94,7 @@ export async function deleteProjectTag(db: DB, user: UserRow, id: number): Promi
       await writeAudit(tx, user.id, batchId, "project_tags_updated", "project_tags", project_id, before, after);
     }
     await tx`DELETE FROM project_tags WHERE id = ${id}`;
-    await announceChange(tx, "project_tag", user.id);
+    await announceChange(tx, "project_tag", user.id, { workspaceId: tag.workspace_id });
   });
 }
 
@@ -141,9 +147,13 @@ async function snapshot(db: DB, projectId: number): Promise<TagsSnapshot> {
   return { project_id: projectId, tag_ids: ids, primary_tag_id: p?.primary_tag_id ?? null, tags };
 }
 
-/** Throws 400 unless every id is an existing project tag. */
-async function requireTagsExist(db: DB, tagIds: readonly number[]): Promise<void> {
-  const found = new Set((await db<{ id: number }[]>`SELECT id FROM project_tags WHERE id = ANY(${tagIds as number[]}::int[])`).map((r) => r.id));
+/** Throws 400 unless every id is an existing project tag of the project's workspace. */
+async function requireTagsExist(db: DB, projectId: number, tagIds: readonly number[]): Promise<void> {
+  const found = new Set(
+    (await db<{ id: number }[]>`
+      SELECT t.id FROM project_tags t JOIN projects p ON p.workspace_id = t.workspace_id
+      WHERE p.id = ${projectId} AND t.id = ANY(${tagIds as number[]}::int[])`).map((r) => r.id),
+  );
   const missing = tagIds.find((id) => !found.has(id));
   if (missing !== undefined) throw badRequest(`Project tag ${missing} doesn't exist`);
 }
@@ -167,7 +177,7 @@ async function applyTags(
 ): Promise<void> {
   const before = await snapshot(db, projectId);
   const wanted = [...new Set(tagIds)];
-  await requireTagsExist(db, wanted);
+  await requireTagsExist(db, projectId, wanted);
   if (requestedPrimary != null && !wanted.includes(requestedPrimary)) throw badRequest("The primary tag must be one of the project's tags");
   const keep = new Set(wanted);
   for (const id of before.tag_ids) if (!keep.has(id)) await db`DELETE FROM project_tag_links WHERE project_id = ${projectId} AND tag_id = ${id}`;

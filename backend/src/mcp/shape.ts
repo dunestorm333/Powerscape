@@ -119,6 +119,8 @@ export interface TaskResult {
   title: string;
   description?: string;
   status: TaskDTO["status"];
+  /** The task's workspace; null on My board. */
+  workspaceId: number | null;
   project: Ref;
   phase: Ref;
   /** The task this is a sub-task of, or null for a top-level task. */
@@ -164,6 +166,7 @@ export function shapeTasks(
     title: t.title,
     ...(withDescription ? { description: t.description } : {}),
     status: t.status,
+    workspaceId: t.workspaceId,
     project: names.project(t.projectId),
     phase: names.phase(t.phaseId),
     parentId: t.parentId,

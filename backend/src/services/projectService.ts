@@ -18,11 +18,12 @@ import {
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
 import { updateTask } from "./taskService.js";
 import { badRequest, conflict, notFound } from "../errors.js";
-import { rejectPersonalProject, requireProjectRole, seesEveryProject } from "./accessService.js";
+import { administersWorkspace, rejectPersonalProject, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { notifyProjectStatusChange } from "./notificationService.js";
 import { loadProjectTagInfo, NO_TAGS, type ProjectTagInfo } from "./projectTagService.js";
+import { requireWorkspaceUser, resolveWorkspace } from "./workspaceService.js";
 import { loadCalendar, requireWorkingDates } from "./workspaceSettingsService.js";
 
 export interface ProjectRow {
@@ -38,6 +39,7 @@ export interface ProjectRow {
   personal_owner_id: number | null;
   is_backlog: boolean;
   is_pinned: boolean;
+  workspace_id: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -54,6 +56,7 @@ export function toProjectDTO(row: ProjectRow, myRole: ProjectRole, tags: Project
   return {
     id: row.id,
     ownerId: row.owner_id,
+    workspaceId: row.workspace_id,
     name: row.name,
     description: row.description,
     color: tags.color,
@@ -91,8 +94,10 @@ export async function getProjectRow(db: DB, id: number): Promise<ProjectRow> {
   return row;
 }
 
-export async function listProjects(db: DB, user: UserRow, includeArchived: boolean): Promise<ProjectListDTO> {
-  const isAdmin = seesEveryProject(user);
+/** A workspace's roadmap projects the user can see; `workspaceId` null (in no workspace) lists none. */
+export async function listProjects(db: DB, user: UserRow, includeArchived: boolean, workspaceId: number | null): Promise<ProjectListDTO> {
+  if (workspaceId === null) return { projects: [], dependencies: [] };
+  const isAdmin = await administersWorkspace(db, user, workspaceId);
   return readTransaction(db, async (db) => {
     const rows = await db<(ProjectRow & { my_role: ProjectRole })[]>`
       SELECT p.*,
@@ -100,7 +105,7 @@ export async function listProjects(db: DB, user: UserRow, includeArchived: boole
       FROM projects p
       LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = ${user.id}
       LEFT JOIN subscribers s ON s.project_id = p.id AND s.user_id = ${user.id}
-      WHERE p.personal_owner_id IS NULL AND NOT p.is_backlog
+      WHERE p.personal_owner_id IS NULL AND NOT p.is_backlog AND p.workspace_id = ${workspaceId}
         AND (${isAdmin}::boolean OR m.role IS NOT NULL OR s.id IS NOT NULL)
         AND (${includeArchived}::boolean OR p.status <> 'archived')
       ORDER BY p.start_date, p.id`;
@@ -131,11 +136,21 @@ export async function listProjects(db: DB, user: UserRow, includeArchived: boole
 }
 
 export async function listMembers(db: DB, projectId: number): Promise<MemberDTO[]> {
-  const rows = await db<{ user_id: number; role: ProjectRole; is_owner: boolean; display_name: string; email: string; system_role: SystemRole }[]>`
-    SELECT m.user_id, m.role, (m.user_id = p.owner_id) AS is_owner, u.display_name, u.email, u.system_role
+  const rows = await db<{ user_id: number; role: ProjectRole; is_owner: boolean; display_name: string; email: string; system_role: SystemRole; is_workspace_admin: boolean }[]>`
+    SELECT m.user_id, m.role, (m.user_id = p.owner_id) AS is_owner, u.display_name, u.email, u.system_role,
+      (wm.role IS NOT DISTINCT FROM 'admin') AS is_workspace_admin
     FROM project_members m JOIN users u ON u.id = m.user_id JOIN projects p ON p.id = m.project_id
+    LEFT JOIN workspace_members wm ON wm.workspace_id = p.workspace_id AND wm.user_id = m.user_id
     WHERE m.project_id = ${projectId} ORDER BY u.display_name, u.id`;
-  return rows.map((r) => ({ userId: r.user_id, role: r.role, isOwner: r.is_owner, displayName: r.display_name, email: r.email, systemRole: r.system_role }));
+  return rows.map((r) => ({
+    userId: r.user_id,
+    role: r.role,
+    isOwner: r.is_owner,
+    displayName: r.display_name,
+    email: r.email,
+    systemRole: r.system_role,
+    isWorkspaceAdmin: r.is_workspace_admin,
+  }));
 }
 
 /** GET /api/projects/:id: a project the user can read, with its links and members. */
@@ -165,15 +180,19 @@ async function requireActiveUser(db: DB, userId: number): Promise<void> {
   if (!user) throw badRequest("Owner must be an active user");
 }
 
-/** Global and Workspace Admins are project admins everywhere, so a membership is never below admin. */
-async function effectiveMemberRole(db: DB, userId: number, role: ProjectRole): Promise<ProjectRole> {
-  const [row] = await db<{ system_role: string }[]>`SELECT system_role FROM users WHERE id = ${userId}`;
-  return row && row.system_role !== "member" ? "admin" : role;
+/** A Global Admin, or an admin of the project's workspace, is a project admin everywhere. */
+async function effectiveMemberRole(db: DB, projectId: number, userId: number, requested: ProjectRole): Promise<ProjectRole> {
+  const [row] = await db<{ system_role: string; role: string | null }[]>`
+    SELECT u.system_role, wm.role FROM users u
+    LEFT JOIN projects p ON p.id = ${projectId}
+    LEFT JOIN workspace_members wm ON wm.workspace_id = p.workspace_id AND wm.user_id = u.id
+    WHERE u.id = ${userId}`;
+  return row && (row.system_role === "global_admin" || row.role === "admin") ? "admin" : requested;
 }
 
 /** Adds a member or changes their role. */
 async function upsertMember(db: DB, projectId: number, userId: number, requested: ProjectRole): Promise<void> {
-  const role = await effectiveMemberRole(db, userId, requested);
+  const role = await effectiveMemberRole(db, projectId, userId, requested);
   await db`
     INSERT INTO project_members (project_id, user_id, role) VALUES (${projectId}, ${userId}, ${role})
     ON CONFLICT (project_id, user_id) DO UPDATE SET role = excluded.role`;
@@ -197,7 +216,7 @@ async function memberSnapshot(db: DB, projectId: number, userId: number): Promis
  * undoable, so the batch must hold no undoable rows). Nothing is written when the role is unchanged.
  */
 async function upsertMemberAudited(db: DB, actorId: number, batchId: string, projectId: number, userId: number, requested: ProjectRole): Promise<void> {
-  const role = await effectiveMemberRole(db, userId, requested);
+  const role = await effectiveMemberRole(db, projectId, userId, requested);
   const before = await memberSnapshot(db, projectId, userId);
   if (before?.role === role) return;
   await upsertMember(db, projectId, userId, role);
@@ -205,17 +224,22 @@ async function upsertMemberAudited(db: DB, actorId: number, batchId: string, pro
   await writeAudit(db, actorId, batchId, before ? "member_updated" : "member_added", "project_member", userId, before, after);
 }
 
-export async function createProject(db: DB, user: UserRow, input: ProjectCreateInput): Promise<ProjectDTO> {
+/** Creates a project in `workspaceId` (an explicit one the caller has entered), else the current workspace. */
+export async function createProject(db: DB, user: UserRow, input: ProjectCreateInput, explicitWorkspaceId?: number): Promise<ProjectDTO> {
   const data = projectCreateSchema.parse(input);
   const ownerId = data.ownerId ?? user.id;
 
   return transaction(db, async (tx) => {
+    const workspaceId = await resolveWorkspace(tx, user, explicitWorkspaceId);
+    if (workspaceId === null) throw badRequest("Join a workspace before creating a project");
     await requireActiveUser(tx, ownerId);
-    requireWorkingDates(await loadCalendar(tx), "Projects", data.startDate, data.predictedEndDate);
+    // The owner must be a member of the workspace (the Global Admin excepted).
+    await requireWorkspaceUser(tx, ownerId, workspaceId, "The owner");
+    requireWorkingDates(await loadCalendar(tx, workspaceId), "Projects", data.startDate, data.predictedEndDate);
     const [created] = await tx<{ id: number }[]>`
-      INSERT INTO projects (owner_id, name, description, status, start_date, predicted_end_date, is_pinned)
+      INSERT INTO projects (owner_id, name, description, status, start_date, predicted_end_date, is_pinned, workspace_id)
       VALUES (${ownerId}, ${data.name}, ${data.description}, ${data.status}, ${data.startDate},
-              ${data.predictedEndDate}, ${data.isPinned ?? false})
+              ${data.predictedEndDate}, ${data.isPinned ?? false}, ${workspaceId})
       RETURNING id`;
     const id = created!.id;
     // The owner is always a project admin; so is the creator, so they can keep managing it.
@@ -255,6 +279,7 @@ export async function updateProject(db: DB, user: UserRow, projectId: number, in
     const batchId = randomUUID();
     if (data.ownerId !== undefined) {
       await requireActiveUser(tx, data.ownerId);
+      await requireWorkspaceUser(tx, data.ownerId, before.workspace_id, "The owner");
       await upsertMemberAudited(tx, user.id, batchId, projectId, data.ownerId, "admin");
     }
     if (data.status === "completed" && data.actualEndDate === undefined && !before.actual_end_date) {
@@ -284,6 +309,7 @@ export async function addMember(
     const [exists] = await tx`SELECT 1 FROM users WHERE id = ${userId} AND is_active`;
     if (!exists) throw badRequest("User not found or inactive");
     const project = await getProjectRow(tx, projectId);
+    await requireWorkspaceUser(tx, userId, project.workspace_id, "That user");
     // A drop of a member chip adds people; it never changes the role of someone already on the project.
     if (keepExisting && (project.owner_id === userId || (await memberSnapshot(tx, projectId, userId)))) return listMembers(tx, projectId);
     if (project.owner_id === userId && role !== "admin") throw conflict("The owner is always a project admin");

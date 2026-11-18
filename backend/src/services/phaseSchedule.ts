@@ -23,7 +23,7 @@ import {
   type TaskRow,
 } from "./phaseService.js";
 import { getProjectRow } from "./projectService.js";
-import { loadCalendar } from "./workspaceSettingsService.js";
+import { projectCalendar } from "./workspaceSettingsService.js";
 
 // ---- Reading the project's phase schedule ----
 
@@ -178,7 +178,7 @@ export async function completePhaseWrite(w: PhaseWrite, options: CompleteOptions
       schedule.phases,
       schedule.tasks,
       schedule.dependencies,
-      await loadCalendar(db),
+      await projectCalendar(db, projectId),
     );
     await applyPhaseShift(db, w.userId, w.batchId, shift);
     phaseChanges.push(...shift.phaseChanges);

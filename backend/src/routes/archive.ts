@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import type { DB } from "../db/postgres.js";
 import { badRequest } from "../errors.js";
 import { requireUser } from "../middleware/auth.js";
+import { resolveWorkspace } from "../services/workspaceService.js";
 import {
   archiveTask,
   deleteArchivedProject,
@@ -21,7 +22,10 @@ type IdParams = { Params: { id: string } };
 
 /** The Archived page: archived projects and tasks, to restore or delete for good. */
 export function archiveRoutes(app: FastifyInstance, { db }: { db: DB }): void {
-  app.get("/api/archive", async (req) => listArchive(db, requireUser(req)));
+  app.get<{ Querystring: { workspaceId?: string } }>("/api/archive", async (req) => {
+    const user = requireUser(req);
+    return listArchive(db, user, await resolveWorkspace(db, user, req.query.workspaceId));
+  });
 
   app.post<IdParams>("/api/tasks/:id/archive", async (req) => archiveTask(db, requireUser(req), parseId(req.params.id)));
   app.post<IdParams>("/api/tasks/:id/restore", async (req) => restoreTask(db, requireUser(req), parseId(req.params.id)));

@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { InvitationCreateInput, UserUpdateInput } from "@powerscape/shared";
 import { endpoints } from "../api/endpoints";
+import { projectKeys } from "./useProjects";
+import { teamKey } from "./useWorkspaces";
 
 export function useUsers() {
   return useQuery({ queryKey: ["users"], queryFn: endpoints.users, staleTime: 60_000 });
@@ -10,7 +12,21 @@ export function useUpdateUser() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ...input }: UserUpdateInput & { id: number }) => endpoints.updateUser(id, input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ["users"] }), qc.invalidateQueries({ queryKey: teamKey })]),
+  });
+}
+
+/** Permanently deletes a deactivated account; projects they still owned pass to the caller. */
+export function useDeleteUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => endpoints.deleteUser(id),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["users"] }),
+        qc.invalidateQueries({ queryKey: teamKey }),
+        qc.invalidateQueries({ queryKey: projectKeys.all }),
+      ]),
   });
 }
 

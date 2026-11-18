@@ -77,10 +77,10 @@ describe("notification settings", () => {
     ).toBe(false);
   });
 
-  it("map every notification type to a row, apart from the leftover SLA types", () => {
+  it("map every notification type to a row, apart from the ones nobody can switch off", () => {
+    const alwaysOn = ["task_sla_at_risk", "task_sla_breached", "workspace_member_added", "global_admin_transferred"];
     for (const type of notificationType.options) {
-      if (type.startsWith("task_sla_"))
-        expect(NOTIFICATION_TYPE_ROW[type]).toBeNull();
+      if (alwaysOn.includes(type)) expect(NOTIFICATION_TYPE_ROW[type]).toBeNull();
       else expect(NOTIFICATION_ROW_KEYS).toContain(NOTIFICATION_TYPE_ROW[type]);
     }
     expect(NOTIFICATION_TYPE_ROW.phase_overdue).toBe("overdue");

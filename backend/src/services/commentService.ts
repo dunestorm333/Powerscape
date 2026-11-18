@@ -23,9 +23,9 @@ import {
 } from "@powerscape/shared";
 import { nowISO, single, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, forbidden, HttpError, notFound } from "../errors.js";
-import { projectRoleFor, seesEveryProject } from "./accessService.js";
+import { administersProjectWorkspace, projectRoleFor } from "./accessService.js";
 import type { UserRow } from "./authService.js";
-import { announceChange } from "./changeStream.js";
+import { announceChange, projectAudience } from "./changeStream.js";
 import { loadCommentSummaries } from "./commentSummary.js";
 import { notify } from "./notificationService.js";
 import { getTaskRow, type TaskRow } from "./phaseService.js";
@@ -94,22 +94,28 @@ async function taskAccess(db: DB, user: UserRow, taskId: number): Promise<TaskAc
   const role = await projectRoleFor(db, user, task.project_id);
   if (!role) throw notFound("Project not found");
   // The backlog makes everyone an editor, so a system admin is told apart by their own role.
-  return { task, isAdmin: role === "admin" || seesEveryProject(user), archived: task.archived_at !== null };
+  return {
+    task,
+    isAdmin: role === "admin" || (await administersProjectWorkspace(db, user, task.project_id)),
+    archived: task.archived_at !== null,
+  };
 }
 
 /**
  * Who can see a task, for the mention picker and for keeping mentions: on My board only its owner;
- * in the backlog every active user; elsewhere the project's members and the task's effective
+ * in the backlog every member of its workspace; elsewhere the project's members and the task's effective
  * subscribers (project subscribers minus the task's exclusions, plus its own). Active users only,
  * by name.
  */
 export async function taskAudience(db: DB, task: Pick<TaskRow, "id" | "project_id">): Promise<AudienceUser[]> {
-  const project = await single(db<{ personal_owner_id: number | null; is_backlog: boolean }[]>`
-    SELECT personal_owner_id, is_backlog FROM projects WHERE id = ${task.project_id}`);
-  let ids: number[] | null;
+  const project = await single(db<{ personal_owner_id: number | null; is_backlog: boolean; workspace_id: number | null }[]>`
+    SELECT personal_owner_id, is_backlog, workspace_id FROM projects WHERE id = ${task.project_id}`);
+  let ids: number[];
   if (project.personal_owner_id !== null) ids = [project.personal_owner_id];
-  else if (project.is_backlog) ids = null;
-  else {
+  else if (project.is_backlog) {
+    ids = (await db<{ user_id: number }[]>`
+      SELECT user_id FROM workspace_members WHERE workspace_id = ${project.workspace_id}`).map((r) => r.user_id);
+  } else {
     const members = await db<{ user_id: number }[]>`SELECT user_id FROM project_members WHERE project_id = ${task.project_id}`;
     const projectSubs = await db<{ user_id: number; subscriber_role: "reviewer" | "approver" | "notify" | "cc" }[]>`
       SELECT user_id, subscriber_role FROM subscribers WHERE project_id = ${task.project_id}`;
@@ -123,7 +129,7 @@ export async function taskAudience(db: DB, task: Pick<TaskRow, "id" | "project_i
   }
   return db<AudienceUser[]>`
     SELECT id, display_name, email, avatar_url, accent_color FROM users
-    WHERE is_active AND (${ids === null}::boolean OR id = ANY(${ids ?? []}::int[]))
+    WHERE is_active AND id = ANY(${ids}::int[])
     ORDER BY lower(display_name), id`;
 }
 
@@ -426,7 +432,7 @@ export async function addComment(db: DB, user: UserRow, taskId: number, input: u
       VALUES (${taskId}, ${user.id}, ${stored}, ${currentApiKeyId()}, ${now}) RETURNING id`;
     const mentioned = await setMentions(tx, row!.id, kept.mentioned);
     await notifyMentioned(tx, user, access.task, row!.id, stored, mentioned);
-    await announceChange(tx, "comment", user.id);
+    await announceChange(tx, "comment", user.id, await projectAudience(tx, access.task.project_id));
     return result(tx, user, access, row!.id);
   });
 }
@@ -464,7 +470,7 @@ export async function editComment(db: DB, user: UserRow, commentId: number, inpu
     }
     const added = await setMentions(tx, commentId, kept.mentioned);
     await notifyMentioned(tx, user, access.task, commentId, stored, added);
-    await announceChange(tx, "comment", user.id);
+    await announceChange(tx, "comment", user.id, await projectAudience(tx, access.task.project_id));
     return result(tx, user, access, commentId);
   });
 }
@@ -483,7 +489,7 @@ export async function deleteComment(db: DB, user: UserRow, commentId: number): P
     if (row.deleted_at === null) {
       await tx`UPDATE task_comments SET body = '', deleted_at = ${nowISO()} WHERE id = ${commentId}`;
       await tx`DELETE FROM comment_mentions WHERE comment_id = ${commentId}`;
-      await announceChange(tx, "comment", user.id);
+      await announceChange(tx, "comment", user.id, await projectAudience(tx, access.task.project_id));
     }
     return result(tx, user, access, commentId);
   });

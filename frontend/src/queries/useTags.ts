@@ -1,23 +1,45 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PhaseListDTO, TagCreateInput, TagDTO, TagUpdateInput } from "@powerscape/shared";
 import { endpoints } from "../api/endpoints";
+import { useBoardScope, type BoardScope } from "../lib/boardScope";
 import { patchTask } from "../lib/phaseCanvas";
 import { sortTags } from "../lib/tags";
 import { phaseKeys, pinnedKey } from "./usePhases";
 
-/** All workspace tags. */
-export const tagKeys = { all: ["tags"] as const };
+/**
+ * Task tags: `all` is the current workspace's list, `personal` the user's own list for My board.
+ * The personal key sits under `all`, so invalidating `all` refreshes both.
+ */
+export const tagKeys = { all: ["tags"] as const, personal: ["tags", "personal"] as const };
 
-export function useTags() {
-  return useQuery({ queryKey: tagKeys.all, queryFn: endpoints.tags, staleTime: 60_000 });
+/** The tag list a scope uses: the current workspace's, or the user's personal one. */
+export function tagListKey(scope: BoardScope): readonly unknown[] {
+  return scope === "personal" ? tagKeys.personal : tagKeys.all;
 }
 
-export function useCreateTag() {
+/**
+ * The task tags of the view this renders in: the personal list on My board (see BoardScopeContext),
+ * the current workspace's everywhere else. `scope` overrides the context.
+ */
+export function useTags(scope?: BoardScope) {
+  const context = useBoardScope();
+  const which = scope ?? context;
+  return useQuery({
+    queryKey: tagListKey(which),
+    queryFn: which === "personal" ? endpoints.personalTags : endpoints.tags,
+    staleTime: 60_000,
+  });
+}
+
+/** Creates a tag in the view's list: the personal one on My board, the workspace's elsewhere. */
+export function useCreateTag(scope?: BoardScope) {
+  const context = useBoardScope();
+  const which = scope ?? context;
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: TagCreateInput) => endpoints.createTag(input),
-    onSuccess: (tag) => qc.setQueryData<TagDTO[]>(tagKeys.all, (old) => sortTags([...(old ?? []), tag])),
-    onSettled: () => qc.invalidateQueries({ queryKey: tagKeys.all }),
+    mutationFn: (input: TagCreateInput) => endpoints.createTag(which === "personal" ? { ...input, scope: "personal" } : input),
+    onSuccess: (tag) => qc.setQueryData<TagDTO[]>(tagListKey(which), (old) => sortTags([...(old ?? []), tag])),
+    onSettled: () => qc.invalidateQueries({ queryKey: tagListKey(which) }),
   });
 }
 

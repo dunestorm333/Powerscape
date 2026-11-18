@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import type { DB } from "../db/postgres.js";
 import { badRequest } from "../errors.js";
 import { requireUser } from "../middleware/auth.js";
+import { requireWorkspace, resolveWorkspace } from "../services/workspaceService.js";
 import {
   addProjectTag,
   createProjectTag,
@@ -18,14 +19,23 @@ function parseId(value: string): number {
   return id;
 }
 
+type TagQuery = { Querystring: { workspaceId?: string; scope?: string } };
+
+/**
+ * Task tags come in lists: each workspace's (the current one, or `?workspaceId=`) and each user's
+ * personal list for My board (`?scope=personal`, or `scope: "personal"` when creating).
+ */
 export function tagRoutes(app: FastifyInstance, { db }: { db: DB }): void {
-  app.get("/api/tags", async (req) => {
-    requireUser(req);
-    return listTags(db);
+  app.get<TagQuery>("/api/tags", async (req) => {
+    const user = requireUser(req);
+    if (req.query.scope === "personal") return listTags(db, { ownerUserId: user.id });
+    const workspaceId = await resolveWorkspace(db, user, req.query.workspaceId);
+    return workspaceId === null ? [] : listTags(db, { workspaceId });
   });
 
-  app.post("/api/tags", async (req, reply) => {
-    const tag = await createTag(db, requireUser(req), req.body);
+  app.post<TagQuery>("/api/tags", async (req, reply) => {
+    const user = requireUser(req);
+    const tag = await createTag(db, user, await resolveWorkspace(db, user, req.query.workspaceId), req.body);
     reply.code(201);
     return tag;
   });
@@ -41,13 +51,15 @@ export function tagRoutes(app: FastifyInstance, { db }: { db: DB }): void {
 
   // ---- Project tags (a list of their own) ----
 
-  app.get("/api/project-tags", async (req) => {
-    requireUser(req);
-    return listProjectTags(db);
+  app.get<TagQuery>("/api/project-tags", async (req) => {
+    const user = requireUser(req);
+    const workspaceId = await resolveWorkspace(db, user, req.query.workspaceId);
+    return workspaceId === null ? [] : listProjectTags(db, workspaceId);
   });
 
-  app.post("/api/project-tags", async (req, reply) => {
-    const tag = await createProjectTag(db, requireUser(req), req.body);
+  app.post<TagQuery>("/api/project-tags", async (req, reply) => {
+    const user = requireUser(req);
+    const tag = await createProjectTag(db, user, await requireWorkspace(db, user, req.query.workspaceId), req.body);
     reply.code(201);
     return tag;
   });

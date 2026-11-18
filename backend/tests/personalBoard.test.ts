@@ -69,6 +69,15 @@ const dest = (extra: Record<string, unknown> = {}) => ({ projectId: alpha, phase
 async function mkTag(name: string): Promise<number> {
   return (await json<{ id: number }>(ann.cookie, "POST", "/api/tags", { name, color: "#112233" })).body.id;
 }
+/** One of Ann's personal tags, the list My board's tasks use. */
+async function mkPersonalTag(name: string): Promise<number> {
+  return (await json<{ id: number }>(ann.cookie, "POST", "/api/tags", { name, color: "#112233", scope: "personal" })).body.id;
+}
+/** The id of the tag named `name` in Ann's personal list, or in the current workspace's. */
+async function tagNamed(name: string, scope: "personal" | "workspace"): Promise<number | undefined> {
+  const list = (await json<{ id: number; name: string }[]>(ann.cookie, "GET", `/api/tags${scope === "personal" ? "?scope=personal" : ""}`)).body;
+  return list.find((t) => t.name === name)?.id;
+}
 const order = async (projectId: number, phaseId: number, u: User | { cookie: string } = ann) =>
   (await phases(projectId, u)).tasks.filter((t) => t.phaseId === phaseId && t.parentId === null).sort((a, b) => a.orderIndex - b.orderIndex).map((t) => t.title);
 
@@ -189,7 +198,7 @@ describe("core flows inside the personal project", () => {
     // Status, tags, ordering, dates.
     const done = await json<{ task: TaskDTO }>(ann.cookie, "PATCH", `/api/tasks/${b.id}`, { status: "in_progress" });
     expect(done.body.task.status).toBe("in_progress");
-    const tag = await mkTag("home");
+    const tag = await mkPersonalTag("home");
     const tagged = await json<TaskDTO>(ann.cookie, "PUT", `/api/tasks/${b.id}/tags`, { tagIds: [tag] });
     expect(tagged.body.tagIds).toEqual([tag]);
     expect((await json(ann.cookie, "PATCH", `/api/tasks/${b.id}`, { orderIndex: 0 })).status).toBe(200);
@@ -303,9 +312,12 @@ describe("move to board", () => {
     await json(ann.cookie, "PUT", `/api/tasks/${t.id}/tags`, { tagIds: [tag] });
     const res = await toBoard(t.id);
     expect(res.status).toBe(200);
+    // The workspace tag becomes Ann's personal tag of the same name, created for the move.
+    const personal = await tagNamed("x", "personal");
+    expect(personal).not.toBe(tag);
     expect(res.body).toMatchObject({
       id: t.id, projectId: annBoard.project.id, phaseId: annPhase, parentId: null, ownerId: ann.id, orderIndex: 1,
-      status: "in_progress", isPinned: true, tagIds: [tag], reminderAt: "2030-01-12T09:00",
+      status: "in_progress", isPinned: true, tagIds: [personal], reminderAt: "2030-01-12T09:00", workspaceId: null,
     });
     expect(res.body.batchId).toEqual(expect.any(String));
     expect(await order(annBoard.project.id, annPhase)).toEqual(["existing", "from roadmap"]);
@@ -415,7 +427,7 @@ describe("move to board", () => {
 
 describe("move to roadmap", () => {
   it("moves a board task into a roadmap phase keeping its reminder, owner, status, tags and pin", async () => {
-    const tag = await mkTag("x");
+    const tag = await mkPersonalTag("x");
     const t = await mine("t", { status: "review", description: "d", reminderAt: "2030-02-10T08:00" });
     await json(ann.cookie, "PATCH", `/api/tasks/${t.id}`, { isPinned: true });
     await json(ann.cookie, "PUT", `/api/tasks/${t.id}/tags`, { tagIds: [tag] });
@@ -423,8 +435,9 @@ describe("move to roadmap", () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       id: t.id, projectId: alpha, phaseId: general, parentId: null, ownerId: ann.id, status: "review", isPinned: true,
-      description: "d", tagIds: [tag], reminderAt: "2030-02-10T08:00", orderIndex: 0,
+      description: "d", tagIds: [await tagNamed("x", "workspace")], reminderAt: "2030-02-10T08:00", orderIndex: 0,
     });
+    expect(res.body.tagIds).not.toEqual([tag]);
     expect(res.body.batchId).toEqual(expect.any(String));
     expect((await phaseOf(alpha, general)).endDate).toBe("2030-03-29"); // the phase keeps its own dates
     expect((await phases(annBoard.project.id, ann)).tasks).toEqual([]);
@@ -501,7 +514,7 @@ describe("move to roadmap", () => {
   });
 
   it("round-trips: board -> roadmap -> board keeps tags and sub-tasks", async () => {
-    const tag = await mkTag("round");
+    const tag = await mkPersonalTag("round");
     const a = await mine("a");
     await json(ann.cookie, "PUT", `/api/tasks/${a.id}/tags`, { tagIds: [tag] });
     const kid = (await json<{ task: TaskDTO }>(ann.cookie, "POST", `/api/projects/${annBoard.project.id}/tasks`, { phaseId: annPhase, parentId: a.id, title: "kid" })).body.task;
@@ -524,7 +537,7 @@ describe("search scope", () => {
     await setName("project_phases", general, "Zebra roadmap phase");
     await setName("project_phases", annPhase, "Zebra board phase");
     const roadTag = await mkTag("zebra-road");
-    const boardTag = await mkTag("zebra-board");
+    const boardTag = await mkPersonalTag("zebra-board");
     const unusedTag = await mkTag("zebra-unused");
     const r = await road("zebra roadmap");
     const p = await mine("zebra chore");

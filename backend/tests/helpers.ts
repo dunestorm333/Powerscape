@@ -87,13 +87,29 @@ export function as(ctx: TestContext, cookie: string, options: InjectOptions) {
   return ctx.app.inject({ ...options, headers: { ...options.headers, cookie } });
 }
 
-/** Invites a user with the given system role and registers them; returns their session cookie and id. */
+/** The admin's current workspace (the first one, on a fresh test database). */
+export async function defaultWorkspaceId(ctx: TestContext): Promise<number> {
+  const res = await as(ctx, ctx.admin, { method: "GET", url: "/api/auth/me" });
+  return (res.json() as { currentWorkspaceId: number }).currentWorkspaceId;
+}
+
+/** An invitation's workspace grants: the admin's current workspace, as a member. */
+export async function memberOf(ctx: TestContext): Promise<{ workspaceId: number; role: "member" }[]> {
+  return [{ workspaceId: await defaultWorkspaceId(ctx), role: "member" }];
+}
+
+/**
+ * Invites a user into the admin's current workspace and registers them; returns their session
+ * cookie and id. `workspace_admin` makes them an admin of that workspace.
+ */
 export async function createUser(
   ctx: TestContext,
   email: string,
-  systemRole: "global_admin" | "workspace_admin" | "member" = "member",
+  role: "workspace_admin" | "member" = "member",
 ): Promise<{ cookie: string; id: number }> {
-  const invite = await as(ctx, ctx.admin, { method: "POST", url: "/api/invitations", payload: { email, systemRole } });
+  const workspaces = [{ workspaceId: await defaultWorkspaceId(ctx), role: role === "workspace_admin" ? "admin" : "member" }];
+  const invite = await as(ctx, ctx.admin, { method: "POST", url: "/api/invitations", payload: { email, workspaces } });
+  if (invite.statusCode !== 201) throw new Error(`createUser invite failed: ${invite.body}`);
   const token = (invite.json() as { inviteUrl: string }).inviteUrl.split("/invite/")[1];
   const res = await ctx.app.inject({
     method: "POST",
@@ -101,6 +117,12 @@ export async function createUser(
     payload: { token, displayName: email.split("@")[0], password: PASSWORD },
   });
   return { cookie: sessionCookie(res.headers["set-cookie"]), id: (res.json() as { id: number }).id };
+}
+
+/** Sets the time zone of the admin's current workspace (Settings > General). */
+export async function setWorkspaceZone(ctx: TestContext, timeZone: string): Promise<void> {
+  const res = await as(ctx, ctx.admin, { method: "PATCH", url: "/api/workspace/settings", payload: { timeZone } });
+  if (res.statusCode !== 200) throw new Error(`setWorkspaceZone failed: ${res.body}`);
 }
 
 /** Adds a phase (the app creates none with a project, so tests add the ones they need). */

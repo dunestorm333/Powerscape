@@ -28,7 +28,8 @@ async function addTask(projectId: number, phaseId: number, owner: number, title:
 }
 const member = (projectId: number, userId: number) =>
   ctx.db`INSERT INTO project_members (project_id, user_id, role) VALUES (${projectId}, ${userId}, 'viewer')`;
-const tag = (name: string) => ctx.db`INSERT INTO tags (name, color) VALUES (${name}, '#112233')`;
+const tag = (name: string) =>
+  ctx.db`INSERT INTO tags (name, color, workspace_id) VALUES (${name}, '#112233', (SELECT id FROM workspaces ORDER BY id LIMIT 1))`;
 
 beforeEach(async () => {
   ctx = await setup();
@@ -75,10 +76,10 @@ describe("team overview", () => {
   });
 
   it("treats a reminder later today or tomorrow as not overdue, and one earlier today as overdue", async () => {
-    const now = workspaceNow();
+    const now = workspaceNow("UTC");
     // Offsets of a day keep this clear of the minute boundary.
-    await addTask(alpha, alphaPhase, ann.id, "tomorrow", "todo", `${addDays(workspaceToday(), 1)}T00:00`);
-    await addTask(alpha, alphaPhase, ann.id, "yesterday", "todo", `${addDays(workspaceToday(), -1)}T23:59`);
+    await addTask(alpha, alphaPhase, ann.id, "tomorrow", "todo", `${addDays(workspaceToday("UTC"), 1)}T00:00`);
+    await addTask(alpha, alphaPhase, ann.id, "yesterday", "todo", `${addDays(workspaceToday("UTC"), -1)}T23:59`);
     const a = (await overview()).users.find((u) => u.userId === ann.id)!;
     expect(a.overdueTasks).toBe(1);
     expect(now.length).toBe(16);

@@ -1,5 +1,4 @@
 import { createTransport } from "nodemailer";
-import { SYSTEM_ROLE_LABELS, type SystemRole } from "@powerscape/shared";
 import type { Config, MailSettings } from "../config.js";
 import { isAuthRejection, MailOAuthTokens } from "./mailOAuth.js";
 
@@ -28,7 +27,8 @@ export interface InvitationMail {
   inviteUrl: string;
   /** Who sent the invitation; null for the bootstrap, which nobody invited. */
   invitedBy: string | null;
-  systemRole: SystemRole;
+  /** The workspaces the invitee joins, "Name (admin)" for an admin membership; empty for the bootstrap. */
+  workspaces: string[];
   /** ISO timestamp; the mail says the date the link expires on. */
   expiresAt: string;
 }
@@ -117,9 +117,12 @@ function expiresOn(iso: string): string {
 function invitationBodies(mail: InvitationMail): { subject: string; text: string; html: string } {
   const who = mail.invitedBy ? `${escapeHtml(mail.invitedBy)} has invited you` : `You've been invited`;
   const subject = `${APP_NAME} — you're invited`;
+  const access = mail.workspaces.length
+    ? `You'll join ${mail.workspaces.map(escapeHtml).join(", ")}.`
+    : `Your account will be the <strong>Global Admin</strong>.`;
   const text = [
     mail.invitedBy ? `${mail.invitedBy} has invited you to ${APP_NAME}.` : `You've been invited to ${APP_NAME}.`,
-    `Your account will be ${SYSTEM_ROLE_LABELS[mail.systemRole]}.`,
+    mail.workspaces.length ? `You'll join ${mail.workspaces.join(", ")}.` : `Your account will be the Global Admin.`,
     `Accept the invitation: ${mail.inviteUrl}`,
     `The link expires on ${expiresOn(mail.expiresAt)}.`,
     "If you weren't expecting this, you can ignore it.",
@@ -127,7 +130,7 @@ function invitationBodies(mail: InvitationMail): { subject: string; text: string
   const html = htmlBody(
     [
       `${who} to <strong>${APP_NAME}</strong>.`,
-      `Your account will be <strong>${SYSTEM_ROLE_LABELS[mail.systemRole]}</strong>.`,
+      access,
       `The link expires on ${expiresOn(mail.expiresAt)}.`,
     ],
     { label: "Accept the invitation", url: mail.inviteUrl },

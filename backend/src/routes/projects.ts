@@ -3,6 +3,7 @@ import { memberAddSchema, type ProjectDetailDTO } from "@powerscape/shared";
 import type { DB } from "../db/postgres.js";
 import { badRequest } from "../errors.js";
 import { requireUser } from "../middleware/auth.js";
+import { requireWorkspace, resolveWorkspace } from "../services/workspaceService.js";
 import { requireProjectRole } from "../services/accessService.js";
 import { listAudit } from "../services/auditService.js";
 import { addDependency, moveProject, previewProjectMove, removeDependency, undoBatch } from "../services/moveService.js";
@@ -25,12 +26,15 @@ function parseId(value: string): number {
 }
 
 export function projectRoutes(app: FastifyInstance, { db }: { db: DB }): void {
-  app.get<{ Querystring: { includeArchived?: string } }>("/api/projects", async (req) =>
-    listProjects(db, requireUser(req), req.query.includeArchived === "1"),
-  );
+  app.get<{ Querystring: { includeArchived?: string; workspaceId?: string } }>("/api/projects", async (req) => {
+    const user = requireUser(req);
+    return listProjects(db, user, req.query.includeArchived === "1", await resolveWorkspace(db, user, req.query.workspaceId));
+  });
 
-  app.post("/api/projects", async (req, reply) => {
-    const project = await createProject(db, requireUser(req), req.body as never);
+  app.post<{ Querystring: { workspaceId?: string } }>("/api/projects", async (req, reply) => {
+    const user = requireUser(req);
+    const explicit = req.query.workspaceId ? await requireWorkspace(db, user, req.query.workspaceId) : undefined;
+    const project = await createProject(db, user, req.body as never, explicit);
     reply.code(201);
     return project;
   });

@@ -1,6 +1,6 @@
 import type { AuditEntryDTO } from "@powerscape/shared";
 import { json, type DB } from "../db/postgres.js";
-import { announceChange, type ChangeKind } from "./changeStream.js";
+import { announceChange, projectAudience, type ChangeAudience, type ChangeKind } from "./changeStream.js";
 import { currentApiKeyId } from "./requestContext.js";
 
 export type AuditAction =
@@ -32,11 +32,19 @@ export type AuditAction =
   | "member_updated"
   | "member_removed"
   | "attachment_added"
-  | "email_changed";
+  | "email_changed"
+  | "workspace_created"
+  | "workspace_renamed"
+  | "workspace_deleted"
+  | "workspace_member_added"
+  | "workspace_member_role_changed"
+  | "workspace_member_removed"
+  | "global_admin_transferred"
+  | "user_deleted";
 
 export interface AuditRow {
   id: number;
-  user_id: number;
+  user_id: number | null;
   batch_id: string;
   action: AuditAction;
   entity_type: string;
@@ -68,6 +76,34 @@ function kindOf(action: AuditAction): Kind {
   return "update";
 }
 
+/** The project an audit snapshot belongs to, when it names one. */
+function snapshotProjectId(values: unknown): number | null {
+  if (values === null || typeof values !== "object") return null;
+  const v = values as Record<string, unknown>;
+  for (const key of ["project_id", "projectId", "sourceProjectId"]) {
+    if (typeof v[key] === "number") return v[key] as number;
+  }
+  return null;
+}
+
+/** Who hears about an audited change: the workspaces or boards of the projects it touches. */
+async function auditAudiences(db: DB, entityType: string, entityId: number, oldValues: unknown, newValues: unknown): Promise<ChangeAudience[]> {
+  if (entityType === "workspace") return [{ workspaceId: entityId }];
+  const projectIds = new Set<number>();
+  if (entityType === "project") projectIds.add(entityId);
+  for (const values of [oldValues, newValues]) {
+    const id = snapshotProjectId(values);
+    if (id !== null) projectIds.add(id);
+  }
+  if (projectIds.size === 0) return [null];
+  const seen = new Map<string, ChangeAudience>();
+  for (const id of projectIds) {
+    const audience = await projectAudience(db, id);
+    seen.set(JSON.stringify(audience), audience);
+  }
+  return [...seen.values()];
+}
+
 /**
  * Records one change in a batch. Phase, task and phase-dependency changes are coalesced: when
  * one action touches the same row twice (e.g. a phase shifted and then unblocked), the batch
@@ -84,9 +120,11 @@ export async function writeAudit(
   oldValues: unknown,
   newValues: unknown,
 ): Promise<void> {
-  // Every audited change announces itself: the delivered event tells every viewer
-  // but the actor to refetch. A rolled-back transaction's announcement never goes out.
-  await announceChange(db, entityType as ChangeKind, userId);
+  // Every audited change announces itself to the people who can see it: the delivered event
+  // tells them (but the actor) to refetch. A rolled-back transaction's announcement never goes out.
+  for (const audience of await auditAudiences(db, entityType, entityId, oldValues, newValues)) {
+    await announceChange(db, entityType as ChangeKind, userId, audience);
+  }
   const actions = COALESCED[entityType];
   if (actions) {
     const [prev] = await db<Pick<AuditRow, "id" | "action">[]>`

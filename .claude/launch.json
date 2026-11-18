@@ -4,7 +4,19 @@
     {
       "name": "powerscape-dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "powerscape-ws-copy",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "API_PORT=8081 DATABASE_URL=postgres://powerscape:powerscape@localhost:5432/powerscape_ws npm run dev"
+      ],
       "port": 5173
     }
   ]

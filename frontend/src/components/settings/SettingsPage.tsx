@@ -1,30 +1,45 @@
-import { SYSTEM_ROLE_LABELS, type SystemRole } from "@powerscape/shared";
-import { Check, Copy, KeyRound, MailPlus, RotateCw, Send, Trash2 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { SYSTEM_ROLE_LABELS, type TeamUserDTO, type WorkspaceDTO } from "@powerscape/shared";
+import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { Crown, KeyRound, Pencil, RotateCw, Send, Trash2 } from "lucide-react";
+import { useMemo, useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
-import { invitationSendView, passwordResetSendView, type MailSendView } from "../../lib/mailForms";
+import { passwordResetSendView } from "../../lib/mailForms";
 import { useMailEnabled } from "../../queries/useAppConfig";
 import { useMe } from "../../queries/useAuth";
 import { useSendTestEmail } from "../../queries/useMail";
+import { useProjects } from "../../queries/useProjects";
 import {
-  useCreateInvitation,
   useInvitations,
   useResendInvitation,
   useRevokeInvitation,
+  useDeleteUser,
   useRevokeUserApiKeys,
   useSendPasswordReset,
   useUpdateUser,
-  useUsers,
 } from "../../queries/useTeam";
+import {
+  resetWorkspaceQueries,
+  useCreateWorkspace,
+  useCurrentWorkspace,
+  useDeleteWorkspace,
+  useRenameWorkspace,
+  useTeamList,
+  useTransferGlobalAdmin,
+  useWorkspaces,
+} from "../../queries/useWorkspaces";
 import { useUiStore } from "../../stores/uiStore";
 import { useUpdateWorkspaceSettings, useWorkspaceSettings } from "../../queries/useWorkspaceSettings";
 import { BackupsSection } from "./BackupsSection";
 import { NotificationPreferences } from "./NotificationPreferences";
-import { Badge, Button, ConfirmDialog, ErrorText, Field, formatDate, Switch } from "../shared/ui";
+import { ActorAvatar } from "../shared/ActivitySection";
+import { Badge, Button, ConfirmDialog, ErrorText, Field, formatDate, Modal, Switch } from "../shared/ui";
+import { InviteForm, InviteOutcomeNotice, inviteOutcome, type InviteOutcome, LinkCopyBox } from "../workspaces/InviteForm";
 
 /**
- * Workspace settings, for system admins only (the route sends members to the roadmap). What
- * members use lives on the Profile page: their notification preferences, email change and tags.
+ * Settings, for the Global Admin only (the route sends everyone else to the roadmap, workspace
+ * admins included). What members use lives on the Profile page: their notification preferences,
+ * email change and tags.
  */
 export function SettingsPage() {
   const me = useMe();
@@ -50,6 +65,7 @@ export function SettingsPage() {
         </dl>
       </section>
       <GeneralSection />
+      <WorkspacesSection />
       {mailEnabled && <MailSection />}
       <NotificationPreferences mode="template" />
       <BackupsSection />
@@ -59,18 +75,33 @@ export function SettingsPage() {
   );
 }
 
-/** Settings > General: workspace-wide settings. */
+/** Every IANA zone the browser knows, with `current` kept in the list even if it doesn't. */
+function timeZoneOptions(current: string | undefined): string[] {
+  const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
+  const zones = new Set(intl.supportedValuesOf?.("timeZone") ?? []);
+  zones.add("UTC");
+  if (current) zones.add(current);
+  return [...zones].sort();
+}
+
+/** Settings > General: the current workspace's working calendar and time zone. */
 export function GeneralSection() {
   const me = useMe();
   const isAdmin = me.systemRole === "global_admin";
+  const current = useCurrentWorkspace();
   const { data: settings } = useWorkspaceSettings();
   const update = useUpdateWorkspaceSettings();
   const toast = useUiStore((s) => s.toast);
+  const zones = useMemo(() => timeZoneOptions(settings?.timeZone), [settings?.timeZone]);
+  const onError = (err: unknown) => toast({ message: errorMessage(err), tone: "error" });
   return (
     <section id="general" className="card scroll-mt-6 space-y-3">
-      <div>
+      <div className="min-w-0">
         <h2 className="font-semibold">General</h2>
-        <p className="text-xs text-zinc-500">For the whole workspace.{isAdmin ? "" : " Only admins can change these."}</p>
+        <p className="text-xs wrap-anywhere text-zinc-500">
+          For the current workspace{current ? `, ${current.name}` : ""}. Switch workspace in the header to change another one's.
+          {isAdmin ? "" : " Only admins can change these."}
+        </p>
       </div>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-56 flex-1">
@@ -87,11 +118,176 @@ export function GeneralSection() {
           checked={settings?.workingWeekends ?? false}
           disabled={!isAdmin || settings === undefined || update.isPending}
           title={isAdmin ? undefined : "Only admins can change this"}
-          onChange={(on) =>
-            update.mutate({ workingWeekends: on }, { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) })
-          }
+          onChange={(on) => update.mutate({ workingWeekends: on }, { onError })}
         />
       </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-56 flex-1">
+          <span className="font-medium">Time zone</span>
+          <span className="block text-xs text-zinc-500">What "today", due dates and reminder times are read in for this workspace.</span>
+        </div>
+        <select
+          aria-label="Time zone"
+          className="input w-auto max-w-full min-w-0"
+          value={settings?.timeZone ?? ""}
+          disabled={!isAdmin || settings === undefined || update.isPending}
+          onChange={(e) => update.mutate({ timeZone: e.target.value }, { onError })}
+        >
+          {settings === undefined && <option value="">Loading…</option>}
+          {zones.map((zone) => (
+            <option key={zone} value={zone}>
+              {zone.replaceAll("_", " ")}
+            </option>
+          ))}
+        </select>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Settings > Workspaces (the Global Admin): create, rename and delete workspaces. Only an empty
+ * workspace (no projects, archived ones included, and no backlog tasks) can be deleted, and never
+ * the last one; the server says why when it refuses.
+ */
+export function WorkspacesSection() {
+  const me = useMe();
+  const qc = useQueryClient();
+  const { data: workspaces = [] } = useWorkspaces();
+  const create = useCreateWorkspace();
+  const rename = useRenameWorkspace();
+  const remove = useDeleteWorkspace();
+  const toast = useUiStore((s) => s.toast);
+  const onError = (err: unknown) => toast({ message: errorMessage(err), tone: "error" });
+  const [newName, setNewName] = useState("");
+  const [editing, setEditing] = useState<number | null>(null);
+  const [draft, setDraft] = useState("");
+  const [deleting, setDeleting] = useState<WorkspaceDTO | null>(null);
+
+  function add(e: FormEvent) {
+    e.preventDefault();
+    create.mutate(newName.trim(), {
+      onSuccess: (w) => {
+        setNewName("");
+        toast({ message: `Created ${w.name}. Switch to it in the header to fill it.` });
+      },
+      onError,
+    });
+  }
+
+  function save(e: FormEvent, id: number) {
+    e.preventDefault();
+    rename.mutate({ id, name: draft.trim() }, { onSuccess: () => setEditing(null), onError });
+  }
+
+  function confirmDelete() {
+    if (!deleting) return;
+    const target = deleting;
+    remove.mutate(target.id, {
+      onSuccess: () => {
+        setDeleting(null);
+        toast({ message: `Deleted ${target.name}.` });
+        // Deleting the current workspace moves the user to another one: show that one's data.
+        if (target.id === me.currentWorkspaceId) void resetWorkspaceQueries(qc);
+      },
+      onError: (err) => {
+        setDeleting(null);
+        onError(err);
+      },
+    });
+  }
+
+  return (
+    <section id="workspaces" className="card scroll-mt-6 space-y-3" aria-label="Workspaces">
+      <div>
+        <h2 className="font-semibold">Workspaces</h2>
+        <p className="text-xs text-zinc-500">
+          Each workspace has its own roadmap, shared backlog, tags, members and working calendar. A workspace can be deleted only when it has no
+          projects (archived ones included) and no backlog tasks, and the last one can't be deleted.
+        </p>
+      </div>
+      <form onSubmit={add} className="flex flex-wrap items-end gap-2">
+        <div className="min-w-48 flex-1">
+          <Field label="New workspace">
+            <input className="input" required maxLength={100} value={newName} onChange={(e) => setNewName(e.target.value)} />
+          </Field>
+        </div>
+        <Button type="submit" variant="primary" className="py-2" disabled={create.isPending || !newName.trim()}>
+          Create workspace
+        </Button>
+      </form>
+      <ul className="max-h-96 divide-y divide-zinc-800 overflow-y-auto">
+        {workspaces.map((w) => (
+          <li key={w.id} className="py-2">
+            {editing === w.id ? (
+              <form onSubmit={(e) => save(e, w.id)} className="flex flex-wrap items-end gap-2">
+                <div className="min-w-48 flex-1">
+                  <Field label={`Name of ${w.name}`}>
+                    <input
+                      className="input"
+                      required
+                      autoFocus
+                      maxLength={100}
+                      value={draft}
+                      onChange={(e) => setDraft(e.target.value)}
+                      onKeyDown={(e) => e.key === "Escape" && setEditing(null)}
+                    />
+                  </Field>
+                </div>
+                <Button type="submit" variant="primary" disabled={rename.isPending || !draft.trim()}>
+                  Save
+                </Button>
+                <Button onClick={() => setEditing(null)}>Cancel</Button>
+              </form>
+            ) : (
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  <span className="min-w-0 truncate font-medium" title={w.name}>
+                    {w.name}
+                  </span>
+                  {w.id === me.currentWorkspaceId && (
+                    <span className="shrink-0">
+                      <Badge tone="indigo">Current</Badge>
+                    </span>
+                  )}
+                </span>
+                <span className="flex shrink-0 items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    aria-label={`Rename ${w.name}`}
+                    title="Rename"
+                    onClick={() => {
+                      setEditing(w.id);
+                      setDraft(w.name);
+                    }}
+                  >
+                    <Pencil size={14} />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    aria-label={`Delete ${w.name}`}
+                    title={workspaces.length === 1 ? "The last workspace can't be deleted" : "Delete"}
+                    disabled={workspaces.length === 1}
+                    onClick={() => setDeleting(w)}
+                  >
+                    <Trash2 size={14} />
+                  </Button>
+                </span>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      <ConfirmDialog
+        open={deleting !== null}
+        title="Delete workspace?"
+        message={`Delete ${deleting?.name ?? ""}? Its tags and memberships are removed for good. Only a workspace with no projects and no backlog tasks can be deleted.`}
+        confirmLabel="Delete workspace"
+        danger
+        busy={remove.isPending}
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleting(null)}
+      />
     </section>
   );
 }
@@ -174,62 +370,28 @@ export function MailSection() {
   );
 }
 
-/** One read-only link with a Copy button: how a mail that could not be sent reaches its person. */
-function LinkCopyBox({ label, url }: { label: string; url: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="rounded-lg border border-indigo-900 bg-indigo-950/40 p-3">
-      <p className="mb-2 text-indigo-200">{label}</p>
-      <div className="flex gap-2">
-        <input readOnly className="input font-mono text-xs" value={url} onFocus={(e) => e.target.select()} />
-        <Button
-          onClick={() => {
-            void navigator.clipboard.writeText(url).then(() => setCopied(true));
-          }}
-        >
-          {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? "Copied" : "Copy"}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 function InvitationsSection() {
   const { data: invitations = [] } = useInvitations(true);
-  const create = useCreateInvitation();
+  const { data: workspaces = [] } = useWorkspaces();
+  const { data: projectList } = useProjects();
   const resend = useResendInvitation();
   const revoke = useRevokeInvitation();
   const mailEnabled = useMailEnabled();
   const toast = useUiStore((s) => s.toast);
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<SystemRole>("member");
-  const [sent, setSent] = useState<{ view: MailSendView; url: string } | null>(null);
+  const [resent, setResent] = useState<InviteOutcome | null>(null);
   const [resendingId, setResendingId] = useState<number | null>(null);
-
-  function show(result: { invitation: { email: string }; inviteUrl: string; emailSent: boolean; emailError?: string }) {
-    setSent({ view: invitationSendView(result), url: result.inviteUrl });
-  }
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    create.mutate(
-      { email, systemRole: role },
-      {
-        onSuccess: (result) => {
-          show(result);
-          setEmail("");
-        },
-      },
-    );
-  }
+  // Projects can be granted from the current workspace (the one whose projects are loaded).
+  const projects = (projectList?.projects ?? [])
+    .filter((p) => p.status !== "archived")
+    .map((p) => ({ id: p.id, name: p.name, workspaceId: p.workspaceId }));
 
   function resendOne(id: number, emailOf: string) {
     setResendingId(id);
     resend.mutate(id, {
       onSuccess: (result) => {
         setResendingId(null);
-        if (result.emailSent) toast({ message: `Invitation sent to ${emailOf}.` });
-        else show(result);
+        if ("emailSent" in result && result.emailSent) toast({ message: `Invitation sent to ${emailOf}.` });
+        else setResent(inviteOutcome(emailOf, result));
       },
       onError: (err) => {
         setResendingId(null);
@@ -239,53 +401,39 @@ function InvitationsSection() {
   }
 
   return (
-    <section className="card space-y-4">
+    <section className="card space-y-4" aria-label="Invite people">
       <div>
         <h2 className="font-semibold">Invite people</h2>
         <p className="text-xs text-zinc-500">
           {mailEnabled
             ? "Invitations are emailed to the address. Links are valid for 7 days."
-            : "Invitation links are valid for 7 days. This instance sends no email, so send the link to the person yourself."}
+            : "Invitation links are valid for 7 days. This instance sends no email, so send the link to the person yourself."}{" "}
+          Pick the workspaces they join, each as member or admin, and optionally projects in the current workspace. An address that already has an
+          account is added straight away.
         </p>
       </div>
-      <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
-        <div className="min-w-56 flex-1">
-          <Field label="Email">
-            <input type="email" className="input" required value={email} onChange={(e) => setEmail(e.target.value)} />
-          </Field>
-        </div>
-        <Field label="Role">
-          <select className="input" value={role} onChange={(e) => setRole(e.target.value as SystemRole)}>
-            <option value="member">Member</option>
-            <option value="workspace_admin">Workspace Admin</option>
-            <option value="global_admin">Global Admin</option>
-          </select>
-        </Field>
-        <Button type="submit" variant="primary" className="py-2" disabled={create.isPending}>
-          <MailPlus size={14} /> {mailEnabled ? "Email invitation" : "Create invitation"}
-        </Button>
-      </form>
-      <ErrorText error={create.error} />
-      {sent &&
-        (sent.view.kind === "sent" ? (
-          <p className="rounded-lg border border-emerald-900 bg-emerald-950/40 px-3 py-2 text-sm text-emerald-200">{sent.view.message}</p>
-        ) : (
-          <div className="space-y-2">
-            <p className="text-sm text-amber-200">{sent.view.message}</p>
-            <LinkCopyBox label="Invitation link (shown once):" url={sent.url} />
-          </div>
-        ))}
+      <InviteForm workspaces={workspaces.map((w) => ({ id: w.id, name: w.name }))} projects={projects} />
+      <InviteOutcomeNotice outcome={resent} />
       {invitations.length > 0 && (
         <div>
           <h3 className="label">Pending</h3>
           <ul className="divide-y divide-zinc-800">
             {invitations.map((inv) => (
               <li key={inv.id} className="flex items-center justify-between gap-2 py-2">
-                <span className="flex min-w-0 flex-1 items-center gap-2">
-                  <span className="truncate" title={inv.email}>{inv.email}</span>
-                  <span className="shrink-0"><Badge>{SYSTEM_ROLE_LABELS[inv.systemRole]}</Badge></span>
-                  <span className="shrink-0 text-xs text-zinc-500">expires {formatDate(inv.expiresAt.slice(0, 10))}</span>
-                </span>
+                <div className="min-w-0 flex-1">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate" title={inv.email}>
+                      {inv.email}
+                    </span>
+                    <span className="shrink-0 text-xs text-zinc-500">expires {formatDate(inv.expiresAt.slice(0, 10))}</span>
+                  </span>
+                  <GrantChips
+                    grants={[
+                      ...inv.workspaces.map((g) => ({ key: `w${g.workspaceId}`, text: g.role === "admin" ? `${g.workspaceName} · Admin` : g.workspaceName })),
+                      ...inv.projects.map((g) => ({ key: `p${g.projectId}`, text: `${g.projectName} · ${g.role}` })),
+                    ]}
+                  />
+                </div>
                 <div className="flex shrink-0 items-center gap-1">
                   {mailEnabled && (
                     <Button
@@ -311,9 +459,31 @@ function InvitationsSection() {
   );
 }
 
+/** A wrapping row of small chips (workspaces and roles), each truncated with its full text on hover. */
+function GrantChips({ grants }: { grants: { key: string; text: string }[] }) {
+  if (grants.length === 0) return null;
+  return (
+    <ul className="mt-1 flex flex-wrap gap-1" aria-label="Workspaces">
+      {grants.map((g) => (
+        <li key={g.key} className="max-w-[14rem] min-w-0">
+          <span className="block truncate rounded-full bg-zinc-800 px-2 py-0.5 text-xs text-zinc-300 ring-1 ring-zinc-500/30 ring-inset" title={g.text}>
+            {g.text}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Settings > Team: every user with the workspaces they belong to and their role in each, the Global
+ * Admin marked. There is no system role picker: the only change of system role is a transfer of
+ * Global Admin, from "Transfer Global Admin…" on the new holder's row.
+ */
 function UsersSection() {
   const me = useMe();
-  const { data: users = [] } = useUsers();
+  const navigate = useNavigate();
+  const { data: users = [] } = useTeamList();
   const update = useUpdateUser();
   const sendReset = useSendPasswordReset();
   const mailEnabled = useMailEnabled();
@@ -323,6 +493,24 @@ function UsersSection() {
   const [resettingId, setResettingId] = useState<number | null>(null);
   const revokeKeys = useRevokeUserApiKeys();
   const [revokingKeysOf, setRevokingKeysOf] = useState<{ id: number; displayName: string } | null>(null);
+  const [transferTo, setTransferTo] = useState<TeamUserDTO | null>(null);
+  const removeUser = useDeleteUser();
+  const [deleting, setDeleting] = useState<TeamUserDTO | null>(null);
+
+  function confirmDeleteUser() {
+    if (!deleting) return;
+    const who = deleting;
+    removeUser.mutate(who.id, {
+      onSuccess: () => {
+        setDeleting(null);
+        toast({ message: `Deleted ${who.displayName}.` });
+      },
+      onError: (err) => {
+        setDeleting(null);
+        onError(err);
+      },
+    });
+  }
 
   /** Revoke every API key of the user, so no MCP client can act as them any more. */
   function confirmRevokeKeys() {
@@ -365,57 +553,111 @@ function UsersSection() {
   }
 
   return (
-    <section className="card space-y-3">
+    <section className="card space-y-3" aria-label="People">
       <h2 className="font-semibold">People</h2>
       <ul className="divide-y divide-zinc-800">
-        {users.map((u) => (
-          <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-            {/* A long name or email truncates (hover for the full value) instead of pushing the
-                actions onto their own left-aligned line, and the action cluster never wraps itself. */}
-            <div className={`min-w-0 flex-1 ${u.isActive ? "" : "opacity-50"}`}>
-              <div className="flex items-center gap-1.5 font-medium">
-                <span className="min-w-0 truncate" title={u.displayName}>{u.displayName}</span>
-                {!u.isActive && <span className="shrink-0"><Badge tone="rose">Deactivated</Badge></span>}
+        {users.map((u) => {
+          const isGlobalAdmin = u.systemRole === "global_admin";
+          return (
+            <li key={u.id} data-user-row={u.id} className="flex flex-wrap items-start gap-x-4 gap-y-2 py-3.5 first:pt-1 last:pb-1">
+              {/* Avatar, name line and email, then the workspace chips: the same shape on every row.
+                  A long name or email truncates (hover for the full value); on a narrow window the
+                  actions wrap below, lined up with the text, rather than being cut off. */}
+              <div className={`flex min-w-56 flex-1 items-start gap-3 ${u.isActive ? "" : "opacity-50"}`}>
+                <span className="mt-0.5 [&>*]:size-8 [&>*]:text-xs">
+                  <ActorAvatar actor={{ id: u.id, name: u.displayName, avatarUrl: u.avatarUrl, accentColor: u.accentColor }} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
+                    <span className="min-w-0 truncate" title={u.displayName}>
+                      {u.displayName}
+                    </span>
+                    {u.id === me.id && (
+                      <span className="shrink-0">
+                        <Badge tone="zinc">You</Badge>
+                      </span>
+                    )}
+                    {isGlobalAdmin && (
+                      <span className="shrink-0">
+                        <Badge tone="indigo">{SYSTEM_ROLE_LABELS.global_admin}</Badge>
+                      </span>
+                    )}
+                    {!u.isActive && (
+                      <span className="shrink-0">
+                        <Badge tone="rose">Deactivated</Badge>
+                      </span>
+                    )}
+                  </div>
+                  <div className="truncate text-xs text-zinc-500" title={u.email}>
+                    {u.email}
+                  </div>
+                  <div className="mt-2">
+                    {u.workspaces.length === 0 ? (
+                      <p className="text-xs text-zinc-500">{isGlobalAdmin ? "Enters every workspace" : "In no workspace"}</p>
+                    ) : (
+                      <GrantChips grants={u.workspaces.map((w) => ({ key: `w${w.id}`, text: w.role === "admin" ? `${w.name} · Admin` : w.name }))} />
+                    )}
+                  </div>
+                </div>
               </div>
-              <div className="truncate text-xs text-zinc-500" title={u.email}>{u.email}</div>
-            </div>
-            {u.id === me.id ? (
-              <span className="shrink-0"><Badge tone="indigo">You</Badge></span>
-            ) : (
-              <div className="flex shrink-0 items-center gap-2">
-                <Button
-                  variant="ghost"
-                  disabled={resettingId === u.id}
-                  title={mailEnabled ? "Email this person a link to choose a new password" : "No email here: you get the link to hand over"}
-                  onClick={() => sendPasswordReset(u.id, u.email)}
-                >
-                  <Send size={14} /> Reset password
-                </Button>
-                <Button
-                  variant="ghost"
-                  aria-label={`Revoke API keys of ${u.displayName}`}
-                  title="Revoke every API key this person has, signing their MCP clients out"
-                  onClick={() => setRevokingKeysOf({ id: u.id, displayName: u.displayName })}
-                >
-                  <KeyRound size={14} /> Revoke API keys
-                </Button>
-                <select
-                  aria-label={`Role for ${u.displayName}`}
-                  className="input w-auto py-1 text-xs"
-                  value={u.systemRole}
-                  onChange={(e) => update.mutate({ id: u.id, systemRole: e.target.value as SystemRole }, { onError })}
-                >
-                  <option value="member">Member</option>
-                  <option value="workspace_admin">Workspace Admin</option>
-                  <option value="global_admin">Global Admin</option>
-                </select>
-                <Button onClick={() => update.mutate({ id: u.id, isActive: !u.isActive }, { onError })}>
-                  {u.isActive ? "Deactivate" : "Reactivate"}
-                </Button>
-              </div>
-            )}
-          </li>
-        ))}
+              {u.id !== me.id && (
+                <div className="ml-11 flex shrink-0 items-center gap-1 sm:ml-0">
+                  <Button
+                    variant="ghost"
+                    className="size-8 shrink-0 px-0!"
+                    disabled={resettingId === u.id}
+                    aria-label={`Reset password of ${u.displayName}`}
+                    title={mailEnabled ? "Reset password: email this person a link to choose a new one" : "Reset password: no email here, so you get the link to hand over"}
+                    onClick={() => sendPasswordReset(u.id, u.email)}
+                  >
+                    <Send size={15} />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    className="size-8 shrink-0 px-0!"
+                    aria-label={`Revoke API keys of ${u.displayName}`}
+                    title="Revoke API keys: sign out every MCP client this person has"
+                    onClick={() => setRevokingKeysOf({ id: u.id, displayName: u.displayName })}
+                  >
+                    <KeyRound size={15} />
+                  </Button>
+                  {me.systemRole === "global_admin" && u.isActive && (
+                    <Button
+                      variant="ghost"
+                      className="size-8 shrink-0 px-0!"
+                      aria-label={`Transfer Global Admin to ${u.displayName}`}
+                      title="Transfer Global Admin: hand the role to this person"
+                      onClick={() => setTransferTo(u)}
+                    >
+                      <Crown size={15} />
+                    </Button>
+                  )}
+                  {/* Only a deactivated account can be deleted, in the slot the transfer leaves free. */}
+                  {me.systemRole === "global_admin" && !u.isActive && (
+                    <Button
+                      variant="ghost"
+                      className="size-8 shrink-0 px-0! text-rose-400! hover:bg-rose-500/10! hover:text-rose-300!"
+                      aria-label={`Delete ${u.displayName} permanently`}
+                      title="Delete permanently: remove this account for good"
+                      onClick={() => setDeleting(u)}
+                    >
+                      <Trash2 size={15} />
+                    </Button>
+                  )}
+                  <span aria-hidden className="mx-1 h-5 w-px bg-zinc-800" />
+                  <Button
+                    className="w-28"
+                    disabled={isGlobalAdmin}
+                    title={isGlobalAdmin ? "The Global Admin's account can't be deactivated" : undefined}
+                    onClick={() => update.mutate({ id: u.id, isActive: !u.isActive }, { onError })}
+                  >
+                    {u.isActive ? "Deactivate" : "Reactivate"}
+                  </Button>
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
       {resetLink && (
         <div className="space-y-2">
@@ -426,6 +668,16 @@ function UsersSection() {
         </div>
       )}
       <ConfirmDialog
+        open={deleting !== null}
+        title="Delete user permanently?"
+        message={`Delete ${deleting?.displayName ?? ""} (${deleting?.email ?? ""}) for good? Their account and My board are removed, tasks they owned become unassigned, and any project they still own passes to you. Their comments and activity stay, shown as "Former member". This can't be undone.`}
+        confirmLabel="Delete permanently"
+        danger
+        busy={removeUser.isPending}
+        onConfirm={confirmDeleteUser}
+        onCancel={() => setDeleting(null)}
+      />
+      <ConfirmDialog
         open={revokingKeysOf !== null}
         title="Revoke API keys?"
         message={`Every active API key of ${revokingKeysOf?.displayName ?? ""} stops working at once. They can create new ones from their profile.`}
@@ -435,6 +687,76 @@ function UsersSection() {
         onConfirm={confirmRevokeKeys}
         onCancel={() => setRevokingKeysOf(null)}
       />
+      <TransferAdminDialog
+        user={transferTo}
+        onClose={() => setTransferTo(null)}
+        onTransferred={(name) => {
+          setTransferTo(null);
+          toast({ message: `${name} is now the Global Admin.` });
+          // Settings is the Global Admin's page: it closes for the old holder.
+          void navigate({ to: "/" });
+        }}
+      />
     </section>
+  );
+}
+
+/**
+ * Confirms handing the Global Admin role to `user`: names them and asks for the current Global
+ * Admin's password, which the server checks before swapping the roles.
+ */
+export function TransferAdminDialog({
+  user,
+  onClose,
+  onTransferred,
+}: {
+  user: Pick<TeamUserDTO, "id" | "displayName"> | null;
+  onClose: () => void;
+  onTransferred: (name: string) => void;
+}) {
+  const transfer = useTransferGlobalAdmin();
+  const [password, setPassword] = useState("");
+
+  function close() {
+    setPassword("");
+    transfer.reset();
+    onClose();
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!user) return;
+    const name = user.displayName;
+    transfer.mutate(
+      { targetUserId: user.id, password },
+      {
+        onSuccess: () => {
+          setPassword("");
+          onTransferred(name);
+        },
+      },
+    );
+  }
+
+  return (
+    <Modal
+      open={user !== null}
+      onOpenChange={(next) => !next && close()}
+      title="Transfer Global Admin"
+      description={`Make ${user?.displayName ?? ""} the Global Admin? There is only one: you become a member, staying an admin of every workspace, and lose access to Settings.`}
+    >
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="Your password">
+          <input type="password" className="input" autoComplete="current-password" required autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
+        </Field>
+        <ErrorText error={transfer.error} />
+        <div className="flex justify-end gap-2">
+          <Button onClick={close}>Cancel</Button>
+          <Button type="submit" variant="danger" disabled={transfer.isPending || password === ""}>
+            Transfer Global Admin
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }

@@ -13,7 +13,8 @@ import { backlogKey, invalidateBacklog, useBacklog, useBacklogToast, useCreateBa
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { endpoints } from "../../api/endpoints";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useFollowWorkspace, useHasNoWorkspace } from "../../queries/useWorkspaces";
 import { KanbanFilters } from "../board/KanbanFilters";
 import { MoveToBacklogDialog } from "../board/MoveToBacklogDialog";
 import { MoveToBoardDialog } from "../board/MoveToBoardButton";
@@ -27,6 +28,7 @@ import { TaskDock } from "../projects/TaskDock";
 import { TaskSheet } from "../projects/TaskSheet";
 import { TaskRow } from "../projects/TaskRow";
 import { Button, ErrorText, PILL_GROUP, PILL_ITEM } from "../shared/ui";
+import { NoWorkspaceState } from "../workspaces/NoWorkspaceState";
 import { errorMessage } from "../../api/client";
 
 const NO_PHASE: PhaseDTO = {
@@ -50,6 +52,11 @@ const NO_PHASE: PhaseDTO = {
 
 /** The workspace's shared backlog at /backlog: an unscheduled grid of everyone's backlog tasks. */
 export function BacklogPage() {
+  if (useHasNoWorkspace()) return <NoWorkspaceState page="shared backlog" />;
+  return <Backlog />;
+}
+
+function Backlog() {
   const { task } = useSearch({ strict: false }) as { task?: number };
   const navigate = useNavigate();
   const { data, isLoading, error } = useBacklog();
@@ -92,6 +99,16 @@ export function BacklogPage() {
   const subtasks = useMemo(() => subtasksByParent(tasks), [tasks]);
   const shown = useMemo(() => splitHidden(top, filters, subtasks).visible, [top, filters, subtasks]);
   const selected = task === undefined ? undefined : tasks.find((t) => t.id === task);
+  // A link to a backlog task that isn't in this workspace's backlog: look the task up, and when it
+  // lives in another of the user's workspaces, switch there (the backlog then shows it).
+  const missing = task !== undefined && data !== undefined && selected === undefined ? task : null;
+  const { data: missingTask } = useQuery({
+    queryKey: ["tasks", "lookup", missing],
+    queryFn: () => endpoints.task(missing!),
+    enabled: missing !== null,
+    retry: false,
+  });
+  useFollowWorkspace(missing !== null && missingTask?.isBacklog ? missingTask.workspaceId : null);
   const selectedTaskId = selected?.id ?? null;
 
   // The sheet narrows the grid beside it. Bring the selected row back into view if the reflow

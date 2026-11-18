@@ -26,6 +26,7 @@ const me: MeDTO = {
   themePreference: "dark",
   accentColor: "#6366f1",
   hasPassword: true,
+  currentWorkspaceId: 1,
   notificationSettings: { ...NOTIFICATION_SETTING_DEFAULTS },
   notificationOverrides: {},
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
@@ -55,7 +56,7 @@ const status: BackupStatusDTO = {
 };
 
 beforeEach(() => {
-  vi.spyOn(endpoints, "workspaceSettings").mockResolvedValue({ workingWeekends: false, emailNotifications: true });
+  vi.spyOn(endpoints, "workspaceSettings").mockResolvedValue({ workingWeekends: false, timeZone: "UTC", emailNotifications: true });
   vi.spyOn(endpoints, "notificationTemplate").mockResolvedValue({ settings: { ...NOTIFICATION_SETTING_DEFAULTS }, customised: {} });
   vi.spyOn(endpoints, "invitations").mockResolvedValue([]);
   vi.spyOn(endpoints, "users").mockResolvedValue([]);

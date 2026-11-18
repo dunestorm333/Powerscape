@@ -32,13 +32,14 @@ export const email = z
   .max(254)
   .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Must be a valid email address");
 
-export const systemRole = z.enum(["global_admin", "workspace_admin", "member"]);
+export const systemRole = z.enum(["global_admin", "member"]);
 /** How a system role reads in the UI and in mail. */
 export const SYSTEM_ROLE_LABELS: Record<z.infer<typeof systemRole>, string> = {
   global_admin: "Global Admin",
-  workspace_admin: "Workspace Admin",
   member: "Member",
 };
+/** A user's role on one workspace: `admin` manages it, `member` is an ordinary member. */
+export const workspaceRole = z.enum(["admin", "member"]);
 export const themePreference = z.enum(["system", "light", "dark"]);
 export const projectRole = z.enum(["viewer", "editor", "admin"]);
 export const projectStatus = z.enum([
@@ -56,6 +57,10 @@ export const colorTag = z
 export const DEFAULT_ACCENT_COLOR = "#6366f1";
 
 export const PASSWORD_MIN_LENGTH = 12;
+
+/** A positive integer id, as every entity's primary key is. */
+const positiveId = z.number().int().positive();
+
 export const password = z
   .string()
   .min(
@@ -140,6 +145,9 @@ export const NOTIFICATION_TYPE_ROW: Record<
   task_subscribed: "subscribed",
   phase_overdue: "overdue",
   comment_mention: "commentMention",
+  // Account changes nobody can switch off: in-app always, email following the master switch.
+  workspace_member_added: null,
+  global_admin_transferred: null,
 };
 
 /**
@@ -242,9 +250,30 @@ export const notificationSettingsEditSchema = z
   )
   .strict();
 
-/** Settings > General (system admins only). */
+/** True when `Intl` recognises the zone name (an IANA zone like "Europe/Berlin", or "UTC"). */
+export function isValidTimeZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const timeZoneName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .refine(isValidTimeZone, "Must be a valid IANA time zone, like Europe/Berlin");
+
+/** Settings > General: the current workspace's calendar and zone, and the app-wide email switch (system admins only). */
 export const workspaceSettingsUpdateSchema = z
-  .object({ workingWeekends: z.boolean(), emailNotifications: z.boolean() })
+  .object({
+    workingWeekends: z.boolean(),
+    timeZone: timeZoneName,
+    emailNotifications: z.boolean(),
+  })
   .partial()
   .strict();
 
@@ -262,17 +291,54 @@ export const profileUpdateSchema = z
   })
   .partial();
 
-export const invitationCreateSchema = z.object({
-  email,
-  systemRole: systemRole.default("member"),
-});
+/** One workspace an invitation grants, with the role the invitee gets in it. */
+export const invitationWorkspaceGrantSchema = z
+  .object({
+    workspaceId: positiveId,
+    role: workspaceRole.default("member"),
+  })
+  .strict();
 
+/** One project an invitation grants, with the project role the invitee gets on it. */
+export const invitationProjectGrantSchema = z
+  .object({
+    projectId: positiveId,
+    role: projectRole.default("viewer"),
+  })
+  .strict();
+
+const uniqueBy = (key: string) => (list: readonly Record<string, unknown>[]) =>
+  new Set(list.map((v) => v[key])).size === list.length;
+
+/**
+ * An invitation into at least one workspace, optionally with projects inside them. The invitee's
+ * system role is never chosen here: only the bootstrap invitation is a Global Admin's, and the
+ * role passes only through a transfer.
+ */
+export const invitationCreateSchema = z
+  .object({
+    email,
+    workspaces: z
+      .array(invitationWorkspaceGrantSchema)
+      .min(1, "Pick at least one workspace")
+      .refine(uniqueBy("workspaceId"), "A workspace can only be listed once"),
+    projects: z
+      .array(invitationProjectGrantSchema)
+      .refine(uniqueBy("projectId"), "A project can only be listed once")
+      .optional(),
+  })
+  .strict();
+
+/**
+ * What a Global Admin may change on another account: only whether it is active. Strict, so a
+ * system role sent here is refused: the only change of system role is a transfer.
+ */
 export const userUpdateSchema = z
   .object({
-    systemRole: systemRole,
     isActive: z.boolean(),
   })
-  .partial();
+  .partial()
+  .strict();
 
 const dateRange = <T extends { startDate: string; predictedEndDate: string }>(
   v: T,
@@ -366,9 +432,9 @@ export const notificationType = z.enum([
   "task_subscribed",
   "phase_overdue",
   "comment_mention",
+  "workspace_member_added",
+  "global_admin_transferred",
 ]);
-
-const positiveId = z.number().int().positive();
 
 /**
  * A phase has its own start and end date. They default (see `defaultPhaseDates`) when omitted;

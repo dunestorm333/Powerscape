@@ -21,7 +21,7 @@ import {
 } from "../db/postgres.js";
 import { notFound } from "../errors.js";
 import { effectiveSettings, loadTemplate } from "./notificationPreferences.js";
-import { getWorkspaceSettings } from "./workspaceSettingsService.js";
+import { getEmailNotifications } from "./workspaceSettingsService.js";
 import type { UserRow } from "./authService.js";
 import type { MailService } from "./mailService.js";
 import type { ProjectRow } from "./projectService.js";
@@ -41,6 +41,8 @@ interface NotificationRow {
   entity_type: string;
   entity_id: number;
   payload: Record<string, unknown>;
+  workspace_id: number | null;
+  workspace_name: string | null;
   read_at: string | null;
   created_at: string;
 }
@@ -59,6 +61,8 @@ export interface NewNotification {
   entityType: string;
   entityId: number;
   payload: Record<string, unknown>;
+  /** The workspace the notification came from; null for My-board and app-wide ones. */
+  workspaceId?: number | null;
 }
 
 export interface NotifyOptions {
@@ -155,6 +159,8 @@ function toDTO(row: NotificationRow): NotificationDTO {
     entityType: row.entity_type,
     entityId: row.entity_id,
     payload: row.payload,
+    workspaceId: row.workspace_id,
+    workspaceName: row.workspace_name ?? null,
     readAt: row.read_at,
     createdAt: row.created_at,
   };
@@ -183,8 +189,16 @@ export async function notify(
   if (ids.length === 0) return 0;
   const createdAt = options.createdAt ?? nowISO();
   const row = NOTIFICATION_TYPE_ROW[n.type];
+  // Labelled with the workspace it came from: given, or that of the project the payload names.
+  let workspaceId = n.workspaceId;
+  if (workspaceId === undefined) {
+    const projectId = n.payload.projectId;
+    workspaceId = typeof projectId === "number"
+      ? ((await db<{ workspace_id: number | null }[]>`SELECT workspace_id FROM projects WHERE id = ${projectId}`)[0]?.workspace_id ?? null)
+      : null;
+  }
   // The workspace's master switch: off, nothing is emailed to anyone (in-app delivery is unaffected).
-  const emailing = (mailer?.mail.enabled ?? false) && (await getWorkspaceSettings(db)).emailNotifications;
+  const emailing = (mailer?.mail.enabled ?? false) && (await getEmailNotifications(db));
   const template = await loadTemplate(db);
   const users = new Map(
     (
@@ -208,8 +222,9 @@ export async function notify(
   if (inApp.length > 0) {
     // One row per in-app recipient, in the order given.
     const rows = await db<{ id: number; user_id: number }[]>`
-      INSERT INTO notifications (user_id, type, entity_type, entity_id, payload, created_at)
-      SELECT r.id, ${n.type}::text, ${n.entityType}::text, ${n.entityId}::int, ${json(db, n.payload)}::jsonb, ${createdAt}::timestamptz
+      INSERT INTO notifications (user_id, type, entity_type, entity_id, payload, workspace_id, created_at)
+      SELECT r.id, ${n.type}::text, ${n.entityType}::text, ${n.entityId}::int, ${json(db, n.payload)}::jsonb,
+             ${workspaceId ?? null}::int, ${createdAt}::timestamptz
       FROM unnest(${inApp}::int[]) WITH ORDINALITY AS r(id, ord)
       ORDER BY r.ord
       RETURNING id, user_id`;
@@ -250,10 +265,11 @@ export async function listNotifications(
 ): Promise<NotificationListDTO> {
   const before = query.before ?? null;
   const rows = await db<NotificationRow[]>`
-    SELECT * FROM notifications
-    WHERE user_id = ${user.id} AND (NOT ${query.unreadOnly}::boolean OR read_at IS NULL)
-      AND (${before}::int IS NULL OR id < ${before}::int)
-    ORDER BY id DESC LIMIT ${query.limit + 1}`;
+    SELECT n.*, w.name AS workspace_name FROM notifications n
+    LEFT JOIN workspaces w ON w.id = n.workspace_id
+    WHERE n.user_id = ${user.id} AND (NOT ${query.unreadOnly}::boolean OR n.read_at IS NULL)
+      AND (${before}::int IS NULL OR n.id < ${before}::int)
+    ORDER BY n.id DESC LIMIT ${query.limit + 1}`;
   const page = rows.slice(0, query.limit);
   const { unreadCount } = await single(db<{ unreadCount: number }[]>`
     SELECT COUNT(*) AS "unreadCount" FROM notifications WHERE user_id = ${user.id} AND read_at IS NULL`);
@@ -273,7 +289,9 @@ export async function markNotification(
 ): Promise<NotificationDTO> {
   const [row] = await db<
     NotificationRow[]
-  >`SELECT * FROM notifications WHERE id = ${id} AND user_id = ${user.id}`;
+  >`SELECT n.*, w.name AS workspace_name FROM notifications n
+    LEFT JOIN workspaces w ON w.id = n.workspace_id
+    WHERE n.id = ${id} AND n.user_id = ${user.id}`;
   if (!row) throw notFound("Notification not found");
   const readAt = read ? (row.read_at ?? nowISO()) : null;
   if (readAt !== row.read_at)
