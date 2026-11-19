@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NOTIFICATION_SETTING_DEFAULTS, type NotificationListDTO, type PinnedTaskDTO, type TaskDTO } from "@powerscape/shared";
 import { runReminderCheck, startReminderJob } from "../src/services/reminderJob.js";
-import { as, setWorkspaceZone, column, createProject, createUser, setup, type TestContext } from "./helpers.js";
+import { as, setWorkspaceZone, column, createProject, createOutsider, createUser, setup, type TestContext } from "./helpers.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 
 let ctx: TestContext;
@@ -266,8 +266,8 @@ describe("Delegate reassigns", () => {
     expect(await get(t.id)).toMatchObject({ ownerId: t.ownerId });
   });
 
-  it("rejects an owner who is not a project member", async () => {
-    const carol = await createUser(ctx, "carol@example.com");
+  it("rejects an owner from outside the project's workspace", async () => {
+    const carol = await createOutsider(ctx, "carol@example.com");
     const t = await mkTask();
     expect((await patch(t.id, { ownerId: carol.id })).statusCode).toBe(400);
   });

@@ -16,7 +16,7 @@ import {
   type TaskDTO,
 } from "@powerscape/shared";
 import { notificationMailSettled } from "../src/services/notificationService.js";
-import { as, callTool, createApiKey, createProject, createUser, setup, toolOk, type TestContext } from "./helpers.js";
+import { as, callTool, createApiKey, createProject, createOutsider, createUser, setup, toolOk, type TestContext } from "./helpers.js";
 
 /** Task comments, mentions, unread markers and their MCP tools. */
 
@@ -66,7 +66,7 @@ beforeEach(async () => {
   vic = await createUser(ctx, "vic@example.com");
   pat = await createUser(ctx, "pat@example.com");
   sue = await createUser(ctx, "sue@example.com");
-  out = await createUser(ctx, "out@example.com");
+  out = await createOutsider(ctx, "out@example.com");
   await ok(req("POST", `/api/projects/${pid}/members`, ctx.admin, { userId: sam.id, role: "editor" }));
   await ok(req("POST", `/api/projects/${pid}/members`, ctx.admin, { userId: vic.id, role: "viewer" }));
   await ok(req("POST", `/api/projects/${pid}/members`, ctx.admin, { userId: pat.id, role: "admin" }));
@@ -151,21 +151,21 @@ describe("posting and listing", () => {
 });
 
 describe("mention picker", () => {
-  it("offers the project's members and the task's effective subscribers, never you or anyone else", async () => {
+  it("offers everyone in the task's workspace, never you or anyone outside it", async () => {
     const task = await mkTask();
     expect(await candidates(task.id)).toEqual(ids(sam, vic, pat, sue));
     expect(await candidates(task.id, sam.cookie)).toEqual(ids(ada, vic, pat, sue));
-    // A task excluding an inherited subscriber doesn't offer them; deactivated users aren't offered.
+    // A subscriber excluded from the task still sees it, so is still offered; deactivated users aren't.
     await ok(req("POST", `/api/tasks/${task.id}/subscribers`, ctx.admin, { userId: sue.id, isExcluded: true }));
     await ctx.db`UPDATE users SET is_active = false WHERE id = ${vic.id}`;
-    expect(await candidates(task.id)).toEqual(ids(sam, pat));
+    expect(await candidates(task.id)).toEqual(ids(sam, pat, sue));
     const first = (await ok<MentionCandidateListDTO>(req("GET", `/api/tasks/${task.id}/comments/mention-candidates`, ctx.admin))).users[0]!;
     expect(first).toEqual({ id: pat.id, displayName: "pat", email: "pat@example.com", avatarUrl: null, accentColor: expect.any(String) });
   });
 
-  it("offers every active user for a backlog task, and nobody on My board", async () => {
+  it("offers everyone in the workspace for a backlog task, and nobody on My board", async () => {
     const backlogTask = await ok<TaskDTO>(req("POST", "/api/backlog/tasks", sam.cookie, { title: "Idea" }));
-    expect(await candidates(backlogTask.id, sam.cookie)).toEqual(ids(ada, vic, pat, sue, out));
+    expect(await candidates(backlogTask.id, sam.cookie)).toEqual(ids(ada, vic, pat, sue));
     const board = await ok<ProjectDetailDTO>(req("GET", "/api/personal-project", sam.cookie));
     const column = (await ok<PhaseListDTO>(req("GET", `/api/projects/${board.project.id}/phases`, sam.cookie))).phases[0]!.id;
     const mine = (await ok<{ task: TaskDTO }>(req("POST", `/api/projects/${board.project.id}/tasks`, sam.cookie, { phaseId: column, title: "Private" }))).task;
@@ -367,10 +367,10 @@ describe("unread comments", () => {
     const pinned = await ok<PinnedTaskDTO[]>(req("GET", "/api/tasks/pinned", ctx.admin));
     expect(pinned.find((t) => t.id === task.id)).toMatchObject({ commentCount: 1, hasUnreadComments: true });
 
-    // The backlog: every user sees it, from the moment their account exists.
+    // The backlog: everyone in the workspace sees it, from the moment their account exists.
     const idea = await ok<TaskDTO>(req("POST", "/api/backlog/tasks", sam.cookie, { title: "Idea" }));
     await postOk(idea.id, "Thoughts?", sam.cookie);
-    const backlog = await ok<BacklogDTO>(req("GET", "/api/backlog", out.cookie));
+    const backlog = await ok<BacklogDTO>(req("GET", "/api/backlog", vic.cookie));
     expect(backlog.tasks.find((t) => t.id === idea.id)).toMatchObject({ commentCount: 1, hasUnreadComments: true });
     expect((await ok<BacklogDTO>(req("GET", "/api/backlog", sam.cookie))).tasks[0]).toMatchObject({ hasUnreadComments: false });
 

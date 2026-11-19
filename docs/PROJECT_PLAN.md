@@ -565,8 +565,9 @@ audit_log (also backs undo)
 - **System admins** can see and manage everything.
 - A project's **owner** is always treated as a project `admin` (stored as a `project_members` row, kept in sync on ownership change).
 - **Project members** get access by role: `viewer` reads, `editor` edits projects, project phases (including phase dependencies) and tasks, `admin` also manages members, subscribers and project dependencies.
+- **Workspace members** see every project of their workspace: anyone in the workspace who isn't a project member reads it as a `viewer`. A project in another workspace stays invisible (404).
 - **Rescheduling** (changing a project's dates or its phases' dates) needs an effective `admin` role: the owner, project admins, workspace admins and the Global Admin. Editors may preview a move but not apply it; dependents the mover can't reschedule still follow through auto-shift.
-- **Subscribers** get read access to the project and receive notifications, but no edit rights unless they are also members.
+- **Subscribers** receive notifications, but no edit rights unless they are also members.
 - Dependencies between two projects require `editor` on both.
 
 #### Subscriber resolution (per task)

@@ -8,7 +8,7 @@ vi.mock("../src/services/phaseEvents.js", () => ({
   },
 }));
 import { addDays, type PhaseDTO, type PhaseListDTO, type TaskDTO } from "@powerscape/shared";
-import { as, createPhase, createProject, createUser, setup, type TestContext } from "./helpers.js";
+import { as, createPhase, createProject, createOutsider, createUser, setup, type TestContext } from "./helpers.js";
 import type { PhaseDependencyResult, PhaseMoveResult } from "../src/services/phaseDependencyService.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 
@@ -137,7 +137,7 @@ describe("adding and removing phase dependencies", () => {
 
   it("enforces roles: viewers read, editors change, outsiders see nothing", async () => {
     const viewer = await createUser(ctx, "v@example.com");
-    const outsider = await createUser(ctx, "o@example.com");
+    const outsider = await createOutsider(ctx, "o@example.com");
     await post(`/api/projects/${pid}/members`, { userId: viewer.id, role: "viewer" });
     const B = await mkPhase("B", "2030-01-21");
     await mkTask(A);
@@ -543,7 +543,7 @@ describe("scheduling several phases at once", () => {
 
   it("enforces roles: viewers and outsiders can neither preview nor save", async () => {
     const viewer = await createUser(ctx, "v@example.com");
-    const outsider = await createUser(ctx, "o@example.com");
+    const outsider = await createOutsider(ctx, "o@example.com");
     await post(`/api/projects/${pid}/members`, { userId: viewer.id, role: "viewer" });
     const edits = [{ id: A, startDate: "2030-01-08", endDate: "2030-01-10" }];
     for (const [cookie, code] of [
@@ -736,8 +736,9 @@ describe("undo access for phase dependency changes", () => {
     const added2 = (
       await post(`/api/projects/${pid}/tasks`, { phaseId: A, title: "x" }, eve.cookie)
     ).json() as TaskResultDTO;
+    // Removed from the project, Eve can still read it as a member of its workspace, but not edit.
     await del(`/api/projects/${pid}/members/${eve.id}`);
-    expect((await undo(added2.batchId, eve.cookie)).statusCode).toBe(404);
+    expect((await undo(added2.batchId, eve.cookie)).statusCode).toBe(403);
   });
 });
 

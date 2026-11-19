@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PhaseListDTO, SearchResultsDTO, TeamOverviewDTO } from "@powerscape/shared";
-import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
+import { as, createProject, createOutsider, createUser, setup, type TestContext } from "./helpers.js";
 import { addDays } from "@powerscape/shared";
 import { workspaceNow, workspaceToday } from "../src/services/workspaceTime.js";
 
@@ -92,13 +92,13 @@ describe("team overview", () => {
     expect(a.openByProject.map((p) => p.projectName)).toEqual(["Alpha", "Beta"]);
   });
 
-  it("only counts projects the viewer can access; admins see all", async () => {
+  it("counts every project of the workspace for every member, project member or not", async () => {
     await addTask(alpha, alphaPhase, ann.id, "a", "todo", FUTURE);
     await addTask(beta, betaPhase, ann.id, "b", "todo", FUTURE);
     await addTask(gamma, gammaPhase, cy.id, "g", "todo", FUTURE);
     const bobView = (await overview(bob.cookie)).users;
-    expect(bobView.find((u) => u.userId === ann.id)).toMatchObject({ openTasks: 1 });
-    expect(bobView.find((u) => u.userId === cy.id)).toMatchObject({ openTasks: 0 });
+    expect(bobView.find((u) => u.userId === ann.id)).toMatchObject({ openTasks: 2 });
+    expect(bobView.find((u) => u.userId === cy.id)).toMatchObject({ openTasks: 1 });
     const adminView = (await overview()).users;
     expect(adminView.find((u) => u.userId === ann.id)).toMatchObject({ openTasks: 2 });
     expect(adminView.find((u) => u.userId === cy.id)).toMatchObject({ openTasks: 1 });
@@ -155,6 +155,7 @@ describe("search", () => {
     expect((await find(ann.cookie, phaseName.toUpperCase())).phases).toMatchObject([
       { id: alphaPhase, projectId: alpha, projectName: "Alpha" },
       { id: betaPhase, projectId: beta, projectName: "Beta" },
+      { id: gammaPhase, projectId: gamma, projectName: "Gamma" },
     ]);
   });
 
@@ -180,13 +181,16 @@ describe("search", () => {
     expect(tasks[2]!.title).toBe("alpha fix");
   });
 
-  it("hides inaccessible projects and archived projects", async () => {
-    await addTask(gamma, gammaPhase, cy.id, "secret gamma task", "todo", FUTURE);
+  it("finds every project of the workspace, hides it from anyone outside, and hides archived projects", async () => {
+    await addTask(gamma, gammaPhase, cy.id, "gamma task", "todo", FUTURE);
     await addTask(beta, betaPhase, ann.id, "beta task", "todo", FUTURE);
-    expect((await find(ann.cookie, "gamma")).tasks).toEqual([]);
-    expect((await find(ann.cookie, "gamma")).projects).toEqual([]);
-    expect((await find(ann.cookie, "gamma")).phases).toEqual([]);
-    expect((await find(cy.cookie, "gamma")).projects).toHaveLength(1);
+    // Ann isn't on Gamma, but is in its workspace.
+    expect((await find(ann.cookie, "gamma")).tasks).toHaveLength(1);
+    expect((await find(ann.cookie, "gamma")).projects).toHaveLength(1);
+    const out = await createOutsider(ctx, "out@example.com");
+    expect((await find(out.cookie, "gamma")).tasks).toEqual([]);
+    expect((await find(out.cookie, "gamma")).projects).toEqual([]);
+    expect((await find(out.cookie, "gamma")).phases).toEqual([]);
     expect((await find(ctx.admin, "gamma")).tasks).toHaveLength(1);
     await ctx.db.unsafe("UPDATE projects SET status = 'archived' WHERE id = $1", [beta]);
     expect((await find(ann.cookie, "beta")).tasks).toEqual([]);

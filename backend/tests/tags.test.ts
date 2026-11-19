@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PhaseListDTO, PinnedTaskDTO, TagDTO, TaskDTO } from "@powerscape/shared";
-import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
+import { as, createProject, createOutsider, createUser, setup, type TestContext } from "./helpers.js";
 
 let ctx: TestContext;
 let pid: number;
@@ -8,12 +8,15 @@ let phaseId: number;
 let editor: { cookie: string; id: number };
 let viewer: { cookie: string; id: number };
 let outsider: { cookie: string; id: number };
+/** In the workspace but on no project. */
+let member: { cookie: string; id: number };
 
 beforeEach(async () => {
   ctx = await setup();
   editor = await createUser(ctx, "editor@example.com");
   viewer = await createUser(ctx, "viewer@example.com");
-  outsider = await createUser(ctx, "outsider@example.com");
+  outsider = await createOutsider(ctx, "outsider@example.com");
+  member = await createUser(ctx, "member@example.com");
   pid = await createProject(ctx, ctx.admin, "Alpha", "2030-01-07", "2030-03-29");
   for (const [u, role] of [[editor, "editor"], [viewer, "viewer"]] as const) {
     const res = await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/members`, payload: { userId: u.id, role } });
@@ -46,8 +49,8 @@ describe("tags", () => {
     expect(b.statusCode).toBe(201);
     expect(b.json()).toMatchObject({ name: "bug", color: "#6366f1" });
     await mkTag(viewer.cookie, "Alpha");
-    expect((await mkTag(outsider.cookie, "BUG")).statusCode).toBe(409);
-    const list = await as(ctx, outsider.cookie, { method: "GET", url: "/api/tags" });
+    expect((await mkTag(member.cookie, "BUG")).statusCode).toBe(409);
+    const list = await as(ctx, member.cookie, { method: "GET", url: "/api/tags" });
     expect((list.json() as TagDTO[]).map((t) => t.name)).toEqual(["Alpha", "bug"]);
     expect((await mkTag(ctx.admin, "x", "red")).statusCode).toBe(400);
   });

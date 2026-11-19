@@ -106,7 +106,8 @@ describe("workspaces", () => {
     expect((await switchTo(ann.cookie, other)).statusCode).toBe(404);
     const otherPid = await createProject(ctx, ctx.admin, "Other project", "2030-01-07", "2030-03-29");
     expect((await call(ann.cookie, "GET", `/api/projects/${otherPid}`)).statusCode).toBe(404);
-    expect(((await call(ann.cookie, "GET", "/api/search?q=project")).json() as { projects: { id: number }[] }).projects).toEqual([]);
+    // Ann finds her own workspace's project, never the other's.
+    expect(((await call(ann.cookie, "GET", "/api/search?q=project")).json() as { projects: { id: number }[] }).projects.map((p) => p.id)).toEqual([pid]);
   });
 
   it("remembers the current workspace across sessions", async () => {
@@ -205,9 +206,12 @@ describe("workspace admins", () => {
 
     expect(((await call(wa.cookie, "GET", `/api/projects/${homePid}`)).json() as ProjectDetailDTO).project.myRole).toBe("admin");
     expect((await call(wa.cookie, "PATCH", `/api/tags/${homeTag.id}`, { name: "home 2" })).statusCode).toBe(200);
-    // In Other they are a plain member: no project they weren't added to, no tag moderation, no members.
-    expect(((await call(wa.cookie, "GET", `/api/projects?workspaceId=${other}`)).json() as ProjectListDTO).projects).toEqual([]);
-    expect((await call(wa.cookie, "GET", `/api/projects/${otherPid}`)).statusCode).toBe(404);
+    // In Other they are a plain member: they read its projects but administer nothing, moderate no
+    // tags and manage no members.
+    expect(((await call(wa.cookie, "GET", `/api/projects?workspaceId=${other}`)).json() as ProjectListDTO).projects).toMatchObject([
+      { id: otherPid, myRole: "viewer" },
+    ]);
+    expect(((await call(wa.cookie, "GET", `/api/projects/${otherPid}`)).json() as ProjectDetailDTO).project.myRole).toBe("viewer");
     expect((await call(wa.cookie, "PATCH", `/api/tags/${otherTag.id}`, { name: "other 2" })).statusCode).toBe(403);
     expect((await call(wa.cookie, "PATCH", `/api/workspaces/${other}/members/${wa.id}`, { role: "admin" })).statusCode).toBe(403);
     expect((await call(wa.cookie, "POST", "/api/invitations", { email: "x@example.com", workspaces: [{ workspaceId: other, role: "member" }] })).statusCode).toBe(403);

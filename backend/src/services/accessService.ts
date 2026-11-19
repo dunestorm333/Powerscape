@@ -45,9 +45,9 @@ export async function requireWorkspaceAdmin(db: DB, user: UserRow, workspaceId: 
 
 /**
  * Effective project role (access rules): a workspace's admins are project admins on every
- * project of that workspace; members have their stored role (owners are stored as admins);
- * subscribers can read. A personal project belongs to its owner alone, and a project in a
- * workspace the user isn't part of is invisible.
+ * project of that workspace; project members have their stored role (owners are stored as
+ * admins); every other member of the workspace can read. A personal project belongs to its owner
+ * alone, and a project in a workspace the user isn't part of is invisible.
  */
 export async function projectRoleFor(db: DB, user: UserRow, projectId: number): Promise<ProjectRole | null> {
   const [project] = await db<{ personal_owner_id: number | null; is_backlog: boolean; is_team_board: boolean; workspace_id: number | null }[]>`
@@ -64,9 +64,8 @@ export async function projectRoleFor(db: DB, user: UserRow, projectId: number): 
   if (await administersWorkspace(db, user, project.workspace_id)) return "admin";
   const [member] = await db<{ role: ProjectRole }[]>`
     SELECT role FROM project_members WHERE project_id = ${projectId} AND user_id = ${user.id}`;
-  if (member) return member.role;
-  const [subscriber] = await db`SELECT 1 FROM subscribers WHERE project_id = ${projectId} AND user_id = ${user.id}`;
-  return subscriber ? "viewer" : null;
+  // Everyone in the workspace sees all of its projects.
+  return member?.role ?? "viewer";
 }
 
 export function hasRole(role: ProjectRole | null, minimum: ProjectRole): boolean {
@@ -143,18 +142,12 @@ export async function rejectPersonalProject(db: DB, projectId: number): Promise<
 
 /**
  * A SQL condition on a `projects` row aliased `p`: the project is one the user can see. Their own
- * My board; in a workspace they may enter, its backlog, and its roadmap projects when they
- * administer the workspace or are a member or subscriber of the project.
+ * My board, and every project (roadmap, backlog and Team board) of a workspace they may enter.
  */
 export function visibleProjectSql(db: DB, user: UserRow) {
   const isGlobalAdmin = user.system_role === "global_admin";
   return db`(p.personal_owner_id = ${user.id}
     OR (p.workspace_id IS NOT NULL
         AND (${isGlobalAdmin}::boolean OR EXISTS (
-              SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = p.workspace_id AND wm.user_id = ${user.id}))
-        AND (p.is_backlog OR p.is_team_board OR ${isGlobalAdmin}::boolean
-             OR EXISTS (SELECT 1 FROM workspace_members wa
-                        WHERE wa.workspace_id = p.workspace_id AND wa.user_id = ${user.id} AND wa.role = 'admin')
-             OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${user.id})
-             OR EXISTS (SELECT 1 FROM subscribers ps WHERE ps.project_id = p.id AND ps.user_id = ${user.id}))))`;
+              SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = p.workspace_id AND wm.user_id = ${user.id}))))`;
 }

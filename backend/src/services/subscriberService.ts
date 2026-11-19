@@ -205,7 +205,7 @@ export async function setTaskSubscriber(db: DB, user: UserRow, taskId: number, i
       }
     } else if (!(await projectRoleFor(tx, target, task.project_id))) {
       // Overrides grant no access, so a task subscriber must already be able to see the project.
-      throw badRequest("A task subscriber must be a member or subscriber of the project");
+      throw badRequest("A task subscriber must be a member of the project's workspace");
     }
     const excluded = data.isExcluded === true;
     const before = await taskRow(tx, taskId, data.userId);

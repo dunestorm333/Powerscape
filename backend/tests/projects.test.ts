@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { MoveResultDTO, ProjectDTO, ProjectListDTO } from "@powerscape/shared";
-import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
+import { as, createProject, createOutsider, createUser, setup, type TestContext } from "./helpers.js";
 
 let ctx: TestContext;
 beforeEach(async () => {
@@ -32,15 +32,21 @@ describe("project CRUD and access", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it("makes the owner a project admin and hides projects from non-members", async () => {
+  it("makes the owner a project admin, lets the rest of the workspace read, and hides projects from everyone else", async () => {
     const alice = await createUser(ctx, "alice@example.com");
     const bob = await createUser(ctx, "bob@example.com");
+    const carol = await createOutsider(ctx, "carol@example.com");
     const id = await createProject(ctx, alice.cookie, "Alpha", "2026-01-05", "2026-01-09");
 
     expect((await getProject(alice.cookie, id)).myRole).toBe("admin");
-    expect((await as(ctx, bob.cookie, { method: "GET", url: `/api/projects/${id}` })).statusCode).toBe(404);
+    // Bob is in the workspace but not on the project: he reads it.
+    expect((await getProject(bob.cookie, id)).myRole).toBe("viewer");
     const bobList = (await as(ctx, bob.cookie, { method: "GET", url: "/api/projects" })).json() as ProjectListDTO;
-    expect(bobList.projects).toHaveLength(0);
+    expect(bobList.projects).toMatchObject([{ id, myRole: "viewer" }]);
+    // Carol is in another workspace: she sees nothing of it.
+    expect((await as(ctx, carol.cookie, { method: "GET", url: `/api/projects/${id}` })).statusCode).toBe(404);
+    const carolList = (await as(ctx, carol.cookie, { method: "GET", url: "/api/projects" })).json() as ProjectListDTO;
+    expect(carolList.projects).toHaveLength(0);
     // System admins see everything.
     expect((await getProject(ctx.admin, id)).myRole).toBe("admin");
   });
@@ -133,7 +139,8 @@ describe("dependencies and auto-shift", () => {
     const alice = await createUser(ctx, "alice@example.com");
     const a = await createProject(ctx, ctx.admin, "A", "2026-01-05", "2026-01-09");
     const b = await createProject(ctx, alice.cookie, "B", "2026-01-12", "2026-01-16");
-    expect((await link(alice.cookie, a, b)).statusCode).toBe(404);
+    // Alice can read A, as a member of its workspace, but not edit it.
+    expect((await link(alice.cookie, a, b)).statusCode).toBe(403);
   });
 
   it("allows one chain out of and one into each project", async () => {
@@ -282,7 +289,8 @@ describe("dependencies and auto-shift", () => {
         const lose = how === "demote" ? demote : remove;
         await promote();
         const moved = (await post(bob.cookie, `/api/projects/${b}/move`, { startDate: "2026-02-09", predictedEndDate: "2026-02-13" })).json() as MoveResultDTO;
-        const stuck = how === "demote" ? 403 : 404;
+        // Removed from the project, Bob can still read it as a member of its workspace.
+        const stuck = 403;
         // Undo path.
         await lose();
         expect((await post(bob.cookie, undoUrl(moved.batchId!))).statusCode).toBe(stuck);
@@ -302,7 +310,8 @@ describe("dependencies and auto-shift", () => {
       for (const how of ["demote", "remove"] as const) {
         const { alice, bob, a, b, demote, remove } = await team(how);
         const lose = how === "demote" ? demote : remove;
-        const stuck = how === "demote" ? 403 : 404;
+        // Removed from the project, Bob can still read it as a member of its workspace.
+        const stuck = 403;
         const links = async () =>
           ((await as(ctx, alice.cookie, { method: "GET", url: `/api/projects/${b}` })).json() as { dependencies: { id: number }[] }).dependencies;
         // Added: undo refused, link stays.

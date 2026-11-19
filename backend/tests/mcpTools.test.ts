@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ActivityPageDTO, PhaseListDTO, ProjectDetailDTO, TaskDTO } from "@powerscape/shared";
-import { as, callTool, createApiKey, createPhase, createProject, createUser, mcp, setup, toolOk, type TestContext } from "./helpers.js";
+import { as, callTool, createApiKey, createPhase, createProject, createOutsider, createUser, mcp, setup, toolOk, type TestContext } from "./helpers.js";
 
 // 2030-01-07 is a Monday.
 type U = { cookie: string; id: number; key: string };
@@ -44,7 +44,8 @@ beforeEach(async () => {
   adminKey = await createApiKey(ctx, ctx.admin);
   editor = await user("ed@example.com", "editor");
   viewer = await user("vi@example.com", "viewer");
-  outsider = await user("out@example.com");
+  const out = await createOutsider(ctx, "out@example.com");
+  outsider = { ...out, key: await createApiKey(ctx, out.cookie) };
 });
 afterEach(async () => {
   await ctx.app.close();
@@ -84,7 +85,7 @@ describe("what the MCP server never offers", () => {
 });
 
 describe("access matches the app", () => {
-  it("shows a non-member nothing of a project, with the app's messages", async () => {
+  it("shows someone outside the workspace nothing of a project, with the app's messages", async () => {
     const task = await mkTask();
     const appMessage = (await req("GET", `/api/projects/${pid}`, undefined, outsider.cookie)).json().error;
     expect(appMessage).toBe("Project not found");

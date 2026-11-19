@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type PhaseDTO, type PhaseListDTO, type ProjectListDTO, type TaskDTO } from "@powerscape/shared";
-import { as, createPhase, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
+import { as, createPhase, createProject, createOutsider, createUser, setup, value, type TestContext } from "./helpers.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 
 let ctx: TestContext;
@@ -146,7 +146,7 @@ describe("phases", () => {
   it("enforces roles", async () => {
     const viewer = await createUser(ctx, "v@example.com");
     const editor = await createUser(ctx, "e@example.com");
-    const outsider = await createUser(ctx, "o@example.com");
+    const outsider = await createOutsider(ctx, "o@example.com");
     for (const [u, role] of [[viewer, "viewer"], [editor, "editor"]] as const) {
       await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/members`, payload: { userId: u.id, role } });
     }
@@ -291,7 +291,7 @@ describe("tasks", () => {
     expect((await addTask(general, { startDate: "2030-01-07", dueDate: "2030-01-11" })).statusCode).toBe(400);
     expect((await addTask(general, { reminderAt: "2030-01-07" })).statusCode).toBe(400);
     expect((await addTask(general, { ownerId: 999 })).statusCode).toBe(400);
-    const stranger = await createUser(ctx, "s@example.com");
+    const stranger = await createOutsider(ctx, "s@example.com");
     expect((await addTask(general, { ownerId: stranger.id })).statusCode).toBe(400);
     const p2 = await createProject(ctx, ctx.admin, "Beta", "2030-01-07", "2030-03-29");
     expect((await addTask(general, {}, ctx.admin, p2)).statusCode).toBe(400); // phase of another project
@@ -368,13 +368,16 @@ describe("tasks", () => {
 
     const mine = (await as(ctx, ctx.admin, { method: "GET", url: `/api/projects/${pid}/tasks` })).json() as TaskDTO[];
     expect(mine).toHaveLength(2);
+    // Alice sees every task of the workspace: hers, and the admin's on a project she isn't on.
     const aliceAll = (await as(ctx, alice.cookie, { method: "GET", url: "/api/tasks" })).json() as TaskDTO[];
-    expect(aliceAll).toHaveLength(1);
+    expect(aliceAll).toHaveLength(3);
     const adminOwned = (await as(ctx, ctx.admin, { method: "GET", url: "/api/tasks?ownerId=1" })).json() as TaskDTO[];
     expect(adminOwned).toHaveLength(2);
     const byProject = (await as(ctx, ctx.admin, { method: "GET", url: `/api/tasks?projectId=${pid}&ownerId=1` })).json() as TaskDTO[];
     expect(byProject.map((t) => t.id)).toEqual([t1.id, mine[1]!.id]);
-    expect((await as(ctx, alice.cookie, { method: "GET", url: `/api/tasks?projectId=${pid}` })).statusCode).toBe(404);
+    expect(((await as(ctx, alice.cookie, { method: "GET", url: `/api/tasks?projectId=${pid}` })).json() as TaskDTO[]).map((t) => t.id)).toEqual(mine.map((t) => t.id));
+    const out = await createOutsider(ctx, "out@example.com");
+    expect((await as(ctx, out.cookie, { method: "GET", url: `/api/tasks?projectId=${pid}` })).statusCode).toBe(404);
     expect((await as(ctx, ctx.admin, { method: "GET", url: "/api/tasks?due=overdue" })).json()).toEqual([]);
     expect((await as(ctx, ctx.admin, { method: "GET", url: "/api/tasks?projectId=0" })).statusCode).toBe(400);
   });
@@ -434,9 +437,9 @@ describe("tasks", () => {
     expect(create.statusCode).toBe(403);
     expect((await phases(pid)).tasks).toHaveLength(1);
 
-    // Removed from the project: not found.
+    // Removed from the project: she can still read it as a member of its workspace, but not edit.
     await as(ctx, ctx.admin, { method: "DELETE", url: `/api/projects/${pid}/members/${eve.id}` });
-    expect((await as(ctx, eve.cookie, { method: "POST", url: undoUrl(made.batchId) })).statusCode).toBe(404);
+    expect((await as(ctx, eve.cookie, { method: "POST", url: undoUrl(made.batchId) })).statusCode).toBe(403);
     expect((await phases(pid)).tasks).toHaveLength(1);
   });
 });
@@ -633,7 +636,7 @@ describe("roadmap progress roll-up", () => {
     expect(adminList.projects.find((p) => p.id === empty)!.progress).toEqual({ done: 0, total: 0, percent: null });
 
     const viewerList = (await as(ctx, viewer.cookie, { method: "GET", url: "/api/projects" })).json() as ProjectListDTO;
-    expect(viewerList.projects.map((p) => p.id)).toEqual([pid]);
+    expect(viewerList.projects.map((p) => p.id)).toEqual([pid, empty]);
     expect(viewerList.projects[0]!.progress).toEqual({ done: 2, total: 4, percent: 50 });
   });
 });

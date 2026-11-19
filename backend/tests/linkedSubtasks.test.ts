@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BacklogDTO, LinkCandidateDTO, PhaseDTO, PhaseListDTO, ProjectDetailDTO, TaskDTO } from "@powerscape/shared";
-import { as, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
+import { as, createProject, createOutsider, createUser, setup, value, type TestContext } from "./helpers.js";
 import type { LinkResultDTO } from "../src/services/linkedSubtasksService.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 
@@ -17,7 +17,7 @@ beforeEach(async () => {
   ctx = await setup();
   editor = await createUser(ctx, "editor@example.com");
   viewer = await createUser(ctx, "viewer@example.com");
-  outsider = await createUser(ctx, "outsider@example.com");
+  outsider = await createOutsider(ctx, "outsider@example.com");
   pid = await createProject(ctx, ctx.admin, "Alpha", "2030-01-07", "2030-03-29");
   for (const [u, role] of [[editor, "editor"], [viewer, "viewer"]] as const) {
     await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/members`, payload: { userId: u.id, role } });

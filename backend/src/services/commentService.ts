@@ -7,7 +7,6 @@ import {
   parseMentionIds,
   parseReferenceIds,
   replaceMentions,
-  resolveSubscribers,
   type CommentAuthorDTO,
   type CommentReadResultDTO,
   type CommentReferenceDTO,
@@ -103,29 +102,16 @@ async function taskAccess(db: DB, user: UserRow, taskId: number): Promise<TaskAc
 
 /**
  * Who can see a task, for the mention picker and for keeping mentions: on My board only its owner;
- * in the backlog every member of its workspace; elsewhere the project's members and the task's effective
- * subscribers (project subscribers minus the task's exclusions, plus its own). Active users only,
- * by name.
+ * anywhere else every member of its workspace. Active users only, by name.
  */
 export async function taskAudience(db: DB, task: Pick<TaskRow, "id" | "project_id">): Promise<AudienceUser[]> {
-  const project = await single(db<{ personal_owner_id: number | null; is_backlog: boolean; workspace_id: number | null }[]>`
-    SELECT personal_owner_id, is_backlog, workspace_id FROM projects WHERE id = ${task.project_id}`);
+  const project = await single(db<{ personal_owner_id: number | null; workspace_id: number | null }[]>`
+    SELECT personal_owner_id, workspace_id FROM projects WHERE id = ${task.project_id}`);
   let ids: number[];
   if (project.personal_owner_id !== null) ids = [project.personal_owner_id];
-  else if (project.is_backlog) {
+  else {
     ids = (await db<{ user_id: number }[]>`
       SELECT user_id FROM workspace_members WHERE workspace_id = ${project.workspace_id}`).map((r) => r.user_id);
-  } else {
-    const members = await db<{ user_id: number }[]>`SELECT user_id FROM project_members WHERE project_id = ${task.project_id}`;
-    const projectSubs = await db<{ user_id: number; subscriber_role: "reviewer" | "approver" | "notify" | "cc" }[]>`
-      SELECT user_id, subscriber_role FROM subscribers WHERE project_id = ${task.project_id}`;
-    const overrides = await db<{ user_id: number; subscriber_role: "reviewer" | "approver" | "notify" | "cc" | null; is_excluded: boolean }[]>`
-      SELECT user_id, subscriber_role, is_excluded FROM task_subscribers WHERE task_id = ${task.id}`;
-    const subscribers = resolveSubscribers(
-      projectSubs.map((s) => ({ userId: s.user_id, role: s.subscriber_role })),
-      overrides.map((o) => ({ userId: o.user_id, role: o.subscriber_role, isExcluded: o.is_excluded })),
-    );
-    ids = [...new Set([...members.map((m) => m.user_id), ...subscribers.map((s) => s.userId)])];
   }
   return db<AudienceUser[]>`
     SELECT id, display_name, email, avatar_url, accent_color FROM users

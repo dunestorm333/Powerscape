@@ -56,7 +56,8 @@ describe("the Workspace Admin role", () => {
 
   it("sees every project in the lists, search and the team overview", async () => {
     await call(ctx.admin, "POST", `/api/projects/${pid}/tasks`, { phaseId, title: "Needle", ownerId: adminId });
-    expect(((await call(member.cookie, "GET", "/api/projects")).json() as ProjectListDTO).projects).toHaveLength(0);
+    // A plain member sees it too, but only to read.
+    expect(((await call(member.cookie, "GET", "/api/projects")).json() as ProjectListDTO).projects).toMatchObject([{ id: pid, myRole: "viewer" }]);
     const list = (await call(wa.cookie, "GET", "/api/projects")).json() as ProjectListDTO;
     expect(list.projects).toMatchObject([{ id: pid, myRole: "admin" }]);
 

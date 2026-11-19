@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PhaseListDTO, SubscriberDTO, TaskSubscriberListDTO } from "@powerscape/shared";
-import { as, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
+import { as, createProject, createOutsider, createUser, setup, value, type TestContext } from "./helpers.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 
 // 2030-01-07 is a Monday.
@@ -39,7 +39,7 @@ beforeEach(async () => {
   general = ((await req("GET", `/api/projects/${pid}/phases`)).json() as PhaseListDTO).phases[0]!.id;
   editor = await createUser(ctx, "ed@example.com");
   viewer = await createUser(ctx, "vi@example.com");
-  outsider = await createUser(ctx, "out@example.com");
+  outsider = await createOutsider(ctx, "out@example.com");
   sam = await createUser(ctx, "sam@example.com");
   tia = await createUser(ctx, "tia@example.com");
   await addMember(pid, editor.id, "editor");

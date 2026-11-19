@@ -106,8 +106,9 @@ export async function createUser(
   ctx: TestContext,
   email: string,
   role: "workspace_admin" | "member" = "member",
+  workspaceId?: number,
 ): Promise<{ cookie: string; id: number }> {
-  const workspaces = [{ workspaceId: await defaultWorkspaceId(ctx), role: role === "workspace_admin" ? "admin" : "member" }];
+  const workspaces = [{ workspaceId: workspaceId ?? (await defaultWorkspaceId(ctx)), role: role === "workspace_admin" ? "admin" : "member" }];
   const invite = await as(ctx, ctx.admin, { method: "POST", url: "/api/invitations", payload: { email, workspaces } });
   if (invite.statusCode !== 201) throw new Error(`createUser invite failed: ${invite.body}`);
   const token = (invite.json() as { inviteUrl: string }).inviteUrl.split("/invite/")[1];
@@ -117,6 +118,20 @@ export async function createUser(
     payload: { token, displayName: email.split("@")[0], password: PASSWORD },
   });
   return { cookie: sessionCookie(res.headers["set-cookie"]), id: (res.json() as { id: number }).id };
+}
+
+/**
+ * A user who is only in a workspace of their own, so they see nothing of the admin's current
+ * workspace. The admin stays in their current workspace.
+ */
+export async function createOutsider(ctx: TestContext, email: string): Promise<{ cookie: string; id: number }> {
+  const home = await defaultWorkspaceId(ctx);
+  const created = await as(ctx, ctx.admin, { method: "POST", url: "/api/workspaces", payload: { name: `Elsewhere (${email})` } });
+  if (created.statusCode !== 201) throw new Error(`createOutsider workspace failed: ${created.body}`);
+  const elsewhere = (created.json() as { id: number }).id;
+  const back = await as(ctx, ctx.admin, { method: "PUT", url: "/api/me/workspace", payload: { workspaceId: home } });
+  if (back.statusCode >= 300) throw new Error(`createOutsider switch back failed: ${back.body}`);
+  return createUser(ctx, email, "member", elsewhere);
 }
 
 /** Sets the time zone of the admin's current workspace (Settings > General). */

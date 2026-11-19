@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { activityText, type ActivityChange, type ActivityEntryDTO, type ActivityPageDTO, type PhaseListDTO, type TagDTO, type TaskDTO } from "@powerscape/shared";
-import { addUnscheduledPhase, as, createPhase, createProject, createUser, setup, type TestContext } from "./helpers.js";
+import { addUnscheduledPhase, as, createPhase, createProject, createOutsider, createUser, setup, type TestContext } from "./helpers.js";
 
 // 2030-01-07 is a Monday.
 type U = { cookie: string; id: number };
@@ -45,7 +45,7 @@ beforeEach(async () => {
   general = (await ok<PhaseListDTO>(req("GET", `/api/projects/${pid}/phases`))).phases[0]!.id;
   editor = await createUser(ctx, "ed@example.com");
   viewer = await createUser(ctx, "vi@example.com");
-  outsider = await createUser(ctx, "out@example.com");
+  outsider = await createOutsider(ctx, "out@example.com");
   sam = await createUser(ctx, "sam@example.com");
   await addMember(pid, editor.id, "editor");
   await addMember(pid, viewer.id, "viewer");

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ImageUploadDTO, PhaseListDTO, TaskDTO } from "@powerscape/shared";
 import { MAX_INLINE_IMAGE_BYTES } from "../src/mcp/imageTools.js";
-import { as, callTool, createApiKey, createProject, createUser, setup, toolOk, type TestContext } from "./helpers.js";
+import { as, callTool, createApiKey, createProject, createOutsider, setup, toolOk, type TestContext } from "./helpers.js";
 
 let ctx: TestContext;
 let pid: number;
@@ -111,7 +111,7 @@ describe("get_task_images", () => {
     const readOnly = await createApiKey(ctx, ctx.admin, { readOnly: true });
     expect((await toolOk(ctx, readOnly, "get_task_images", { taskId: task.id })).total).toBe(1);
 
-    const outsider = await createUser(ctx, "outsider@example.com");
+    const outsider = await createOutsider(ctx, "outsider@example.com");
     const result = await callTool(ctx, await createApiKey(ctx, outsider.cookie), "get_task_images", { taskId: task.id });
     expect(result.isError).toBe(true);
     expect(result.content.some((c: { type: string }) => c.type === "image")).toBe(false);

@@ -3,7 +3,7 @@ import type { PhaseListDTO, TaskDTO } from "@powerscape/shared";
 import { READ_ONLY_KEY_MESSAGE } from "../src/mcp/protocol.js";
 import { taskWriteTools } from "../src/mcp/taskWriteTools.js";
 import { ALL_TOOLS } from "../src/mcp/tools.js";
-import { as, callTool, createApiKey, createPhase, createProject, createUser, mcp, setup, toolOk, value, type TestContext } from "./helpers.js";
+import { as, callTool, createApiKey, createPhase, createProject, createOutsider, createUser, mcp, setup, toolOk, value, type TestContext } from "./helpers.js";
 
 // The MCP write tools: permissions, archive and restore, moves with previews, the
 // MCP-only date rule, audit and undo. Approval for other users' tasks: mcpWriteApproval.test.ts.
@@ -124,8 +124,9 @@ describe("same permissions as the user", () => {
     expect(await value(ctx.db`SELECT title FROM tasks WHERE id = ${task.id}`)).toBe("Build it");
   });
 
-  it("hides a project from a non-member, as the app does", async () => {
-    const outsider = await user("out@example.com");
+  it("hides a project from someone outside its workspace, as the app does", async () => {
+    const out = await createOutsider(ctx, "out@example.com");
+    const outsider = { ...out, key: await createApiKey(ctx, out.cookie) };
     expect(await refusal(outsider.key, "create_task", { projectId: pid, phaseId: general, title: "Hi" })).toBe("Project not found");
     expect(await refusal(outsider.key, "update_project", { projectId: pid, name: "Mine" })).toBe("Project not found");
   });

@@ -9,7 +9,7 @@ import type {
   TaskDTO,
   TeamOverviewDTO,
 } from "@powerscape/shared";
-import { as, column, createPhase, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
+import { as, column, createPhase, createProject, createOutsider, createUser, setup, value, type TestContext } from "./helpers.js";
 
 type User = { cookie: string; id: number };
 type Moved = TaskDTO & { batchId: string | null };
@@ -386,7 +386,7 @@ describe("move to board", () => {
   it("needs editor access, and refuses tasks already on the board", async () => {
     const t = await road("t");
     expect((await toBoard(t.id, {}, viewer)).status).toBe(403);
-    const outsider = await createUser(ctx, "outsider@example.com");
+    const outsider = await createOutsider(ctx, "outsider@example.com");
     expect((await toBoard(t.id, {}, outsider)).status).toBe(404);
     const own = await mine("own");
     expect((await toBoard(own.id)).status).toBe(400);
@@ -468,8 +468,7 @@ describe("move to roadmap", () => {
     const beta = await createProject(ctx, ctx.admin, "Beta", "2030-01-07", "2030-03-29");
     const betaPhase = (await phases(beta)).phases[0]!.id;
     expect((await toRoadmap(t.id, dest({ phaseId: betaPhase }))).status).toBe(400);
-    expect((await toRoadmap(t.id, dest({ projectId: beta, phaseId: betaPhase }))).status).toBe(404);
-    await json(ctx.admin, "POST", `/api/projects/${beta}/members`, { userId: ann.id, role: "viewer" });
+    // Ann isn't on Beta, so as a member of its workspace she can only read it.
     expect((await toRoadmap(t.id, dest({ projectId: beta, phaseId: betaPhase }))).status).toBe(403);
     expect((await toRoadmap(t.id, dest({ projectId: annBoard.project.id, phaseId: annPhase }))).status).toBe(400);
     expect((await toRoadmap(t.id, { projectId: alpha })).status).toBe(400);

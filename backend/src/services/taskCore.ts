@@ -92,5 +92,5 @@ export async function ownerOk(db: DB, projectId: number, ownerId: number | null)
   if (ownerId === null) return;
   const [owner] = await db<UserRow[]>`SELECT * FROM users WHERE id = ${ownerId} AND is_active`;
   if (!owner) throw badRequest("Owner must be an active user");
-  if (!(await projectRoleFor(db, owner, projectId))) throw badRequest("Owner must be a member or subscriber of the project");
+  if (!(await projectRoleFor(db, owner, projectId))) throw badRequest("Owner must be a member of the project's workspace");
 }

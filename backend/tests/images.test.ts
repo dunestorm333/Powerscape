@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ImageUploadDTO, PhaseListDTO, TaskDTO } from "@powerscape/shared";
-import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
+import { as, createProject, createOutsider, createUser, setup, type TestContext } from "./helpers.js";
 
 type User = { cookie: string; id: number };
 
@@ -15,7 +15,7 @@ beforeEach(async () => {
   ctx = await setup();
   editor = await createUser(ctx, "editor@example.com");
   viewer = await createUser(ctx, "viewer@example.com");
-  outsider = await createUser(ctx, "outsider@example.com");
+  outsider = await createOutsider(ctx, "outsider@example.com");
   pid = await createProject(ctx, ctx.admin, "Alpha", "2030-01-07", "2030-03-29");
   await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/members`, payload: { userId: editor.id, role: "editor" } });
   await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/members`, payload: { userId: viewer.id, role: "viewer" } });

@@ -76,7 +76,7 @@ const addTaskComment = defineTool({
   name: "add_task_comment",
   description:
     "Posts a comment on a task or sub-task as you: plain text (line breaks kept, up to 5,000 characters). " +
-    "To mention people, pass their user ids in mentions (they must be able to see the task: its project's members and subscribers, anyone for a backlog task, nobody else on My board); " +
+    "To mention people, pass their user ids in mentions (they must be able to see the task: anyone in its workspace, nobody else on My board); " +
     "each mentioned person is notified. " +
     "The body may carry !![task:<id>] tokens referencing tasks or sub-tasks of the same project (anything else is refused); a reference only links: it notifies nobody and copies nothing. " +
     "A comment changes no task, so it needs no approval, even on another user's task. " +

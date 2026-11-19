@@ -18,7 +18,7 @@ import {
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
 import { updateTask } from "./taskService.js";
 import { badRequest, conflict, notFound } from "../errors.js";
-import { administersWorkspace, rejectPersonalProject, requireProjectRole } from "./accessService.js";
+import { administersWorkspace, entersWorkspace, rejectPersonalProject, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { notifyProjectStatusChange } from "./notificationService.js";
@@ -95,19 +95,20 @@ export async function getProjectRow(db: DB, id: number): Promise<ProjectRow> {
   return row;
 }
 
-/** A workspace's roadmap projects the user can see; `workspaceId` null (in no workspace) lists none. */
+/**
+ * A workspace's roadmap projects: all of them for anyone who may enter it, none otherwise; with
+ * `workspaceId` null (in no workspace) it lists none.
+ */
 export async function listProjects(db: DB, user: UserRow, includeArchived: boolean, workspaceId: number | null): Promise<ProjectListDTO> {
-  if (workspaceId === null) return { projects: [], dependencies: [] };
+  if (workspaceId === null || !(await entersWorkspace(db, user, workspaceId))) return { projects: [], dependencies: [] };
   const isAdmin = await administersWorkspace(db, user, workspaceId);
   return readTransaction(db, async (db) => {
     const rows = await db<(ProjectRow & { my_role: ProjectRole })[]>`
       SELECT p.*,
-             CASE WHEN ${isAdmin}::boolean THEN 'admin' ELSE COALESCE(m.role, CASE WHEN s.id IS NOT NULL THEN 'viewer' END) END AS my_role
+             CASE WHEN ${isAdmin}::boolean THEN 'admin' ELSE COALESCE(m.role, 'viewer') END AS my_role
       FROM projects p
       LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = ${user.id}
-      LEFT JOIN subscribers s ON s.project_id = p.id AND s.user_id = ${user.id}
       WHERE p.personal_owner_id IS NULL AND NOT p.is_backlog AND NOT p.is_team_board AND p.workspace_id = ${workspaceId}
-        AND (${isAdmin}::boolean OR m.role IS NOT NULL OR s.id IS NOT NULL)
         AND (${includeArchived}::boolean OR p.status <> 'archived')
       ORDER BY p.start_date, p.id`;
 
