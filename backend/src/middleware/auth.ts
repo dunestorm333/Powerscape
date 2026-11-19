@@ -5,7 +5,7 @@ import { forbidden, unauthorized } from "../errors.js";
 import { requireSystemAdmin } from "../services/accessService.js";
 import { resolveSession, SESSION_ABSOLUTE_MS, type UserRow } from "../services/authService.js";
 import { isApiKeyToken } from "../services/apiKeyService.js";
-import { runInRequestScope, setViewer } from "../services/requestContext.js";
+import { CLIENT_ID_HEADER, parseClientId, runInRequestScope, setClientId, setViewer } from "../services/requestContext.js";
 import { bearerToken } from "./apiKeyAuth.js";
 
 declare module "fastify" {
@@ -68,6 +68,7 @@ export function registerAuth(app: FastifyInstance, { config, db }: { config: Con
         req.user = user;
         req.sessionToken = token;
         setViewer(user.id);
+        setClientId(parseClientId(req.headers[CLIENT_ID_HEADER]));
       }
     }
   });

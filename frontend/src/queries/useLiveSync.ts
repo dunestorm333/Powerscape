@@ -47,10 +47,11 @@ const personalTasksKey = ["personal-tasks"] as const;
 const subscribersKey = ["subscribers"] as const; // phaseKeys.subscribers lives here
 const commentsKey = ["comments"] as const; // commentKeys.all
 const searchKey = ["search"] as const;
+const archiveKey = ["archive"] as const; // the Archived page
 const usersKey = ["users"] as const;
 const invitationsKey = ["invitations"] as const;
 
-/** The views any data change can move: boards, backlogs, the roadmap, My board, search, overview. */
+/** The views any data change can move: boards, backlogs, the roadmap, My board, search, overview, Archived. */
 const EVERYWHERE: readonly (readonly unknown[])[] = [
   tasksKey,
   personalTasksKey,
@@ -61,6 +62,7 @@ const EVERYWHERE: readonly (readonly unknown[])[] = [
   projectKeys.all,
   searchKey,
   overviewKeys.team,
+  archiveKey,
 ];
 
 const PICKERS: readonly (readonly unknown[])[] = [usersKey, subscribersKey, taskSubscriberKeys.all];

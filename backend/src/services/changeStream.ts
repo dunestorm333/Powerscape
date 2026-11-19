@@ -1,11 +1,13 @@
 import { type DB } from "../db/postgres.js";
+import { currentClientId } from "./requestContext.js";
 
 /**
- * Live updates. Every committed change announces *what kind* of entity changed and
- * who made the change on this Postgres channel; `notificationStream` listens to it and tells
- * every open connection, so other viewers refetch their queries instead of waiting for a refresh.
- * The payload is `[kind, actorUserId]`: the announcement carries no data, only the hint of what
- * to invalidate, and the actor's own connections are skipped (their tab already refetched).
+ * Live updates. Every committed change announces *what kind* of entity changed, who made it,
+ * who it is for and which browser tab it came from on this Postgres channel; `notificationStream`
+ * listens to it and tells every open connection, so viewers refetch their queries instead of
+ * waiting for a refresh. The announcement carries no data, only the hint of what to invalidate.
+ * Only the tab that made the change is skipped (it already refetched): the actor's other tabs,
+ * and every tab when the change came through MCP or a background job, hear it too.
  */
 
 /** The Postgres channel that announces committed data changes. */
@@ -54,11 +56,18 @@ export function encodeAudience(audience: ChangeAudience): string | null {
 /**
  * Announces a change inside the current transaction: Postgres delivers it to listeners only when
  * that transaction commits, so a rolled-back (or dry-run preview) change never tells anyone.
- * Failures are not swallowed: they join any other database error. The payload is
- * `[kind, actorUserId, audience]`.
+ * Failures are not swallowed: they join any other database error.
  */
 export async function announceChange(db: DB, kind: ChangeKind, actorUserId: number, audience: ChangeAudience = null): Promise<void> {
-  await db`SELECT pg_notify(${CHANGE_CHANNEL}::text, ${JSON.stringify([kind, actorUserId, encodeAudience(audience)])}::text)`;
+  await db`SELECT pg_notify(${CHANGE_CHANNEL}::text, ${changePayload(kind, actorUserId, audience)}::text)`;
+}
+
+/**
+ * The announcement: `[kind, actorUserId, audience, originClientId]`. The origin is the tab the
+ * current request came from, or null (an MCP call, a background job), so no connection is skipped.
+ */
+export function changePayload(kind: ChangeKind, actorUserId: number, audience: ChangeAudience): string {
+  return JSON.stringify([kind, actorUserId, encodeAudience(audience), currentClientId()]);
 }
 
 /** The audience of a change to a project's contents: its workspace's members, or the board's owner. */

@@ -1,4 +1,5 @@
 import type { ApiErrorDTO } from "@powerscape/shared";
+import { CLIENT_ID, CLIENT_ID_HEADER } from "./clientId";
 
 export class ApiError extends Error {
   constructor(
@@ -16,7 +17,7 @@ export async function api<T>(path: string, options: { method?: string; body?: un
   const hasBody = options.body !== undefined;
   const res = await fetch(path, {
     method: options.method ?? "GET",
-    headers: hasBody ? { "Content-Type": "application/json" } : undefined,
+    headers: hasBody ? { "Content-Type": "application/json", [CLIENT_ID_HEADER]: CLIENT_ID } : { [CLIENT_ID_HEADER]: CLIENT_ID },
     body: hasBody ? JSON.stringify(options.body) : undefined,
     credentials: "same-origin",
   });

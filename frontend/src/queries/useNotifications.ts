@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import type { NotificationListDTO } from "@powerscape/shared";
 import { useRouter } from "@tanstack/react-router";
+import { CLIENT_ID } from "../api/clientId";
 import { endpoints } from "../api/endpoints";
 import { parseNotificationEvent, showBrowserNotification } from "../lib/browserNotifications";
 import { applyChangeKinds, catchUpLive } from "./useLiveSync";
@@ -11,8 +12,9 @@ import { applyChangeKinds, catchUpLive } from "./useLiveSync";
  * Refetched at once when the server announces a new one (a server-sent-events stream), and, as a
  * fallback if the stream is down, when the window regains focus and every minute; the unread
  * count comes with every page. The same stream also carries `changed` events: when
- * anyone — another user, or an MCP client writing through their key — changes data, every other
- * viewer refetches what that kind of change can have moved, without a page refresh.
+ * anyone — another user, this user in another tab, or an MCP client writing through their key —
+ * changes data, every tab but the one that made the change refetches what that kind of change can
+ * have moved, without a page refresh.
  */
 
 export const notificationKeys = {
@@ -41,7 +43,7 @@ export function useNotificationStream() {
   const router = useRouter();
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
-    const source = new EventSource("/api/notifications/stream");
+    const source = new EventSource(`/api/notifications/stream?client=${encodeURIComponent(CLIENT_ID)}`);
     const refresh = () => void qc.invalidateQueries({ queryKey: notificationKeys.all });
     source.addEventListener("notification", (event) => {
       refresh();

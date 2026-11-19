@@ -89,6 +89,7 @@ import type {
   UserUpdateInput,
 } from "@powerscape/shared";
 import { api, ApiError } from "./client";
+import { CLIENT_ID, CLIENT_ID_HEADER } from "./clientId";
 
 // ---- Personal API keys for the MCP server ----
 import type { ApiKeyCreatedDTO, ApiKeyDTO, CreateApiKeyInput } from "@powerscape/shared";
@@ -142,7 +143,7 @@ export interface TaskSubscriberWriteDTO extends TaskSubscriberListDTO {
 export async function uploadTaskImage(taskId: number, file: File): Promise<ImageUploadDTO> {
   const res = await fetch(`/api/tasks/${taskId}/images?name=${encodeURIComponent(file.name)}`, {
     method: "POST",
-    headers: { "Content-Type": "application/octet-stream" },
+    headers: { "Content-Type": "application/octet-stream", [CLIENT_ID_HEADER]: CLIENT_ID },
     body: file,
     credentials: "same-origin",
   });

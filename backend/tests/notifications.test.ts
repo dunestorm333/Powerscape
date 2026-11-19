@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { NotificationDTO, NotificationListDTO, PhaseListDTO } from "@powerscape/shared";
-import { as, column, createPhase, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
+import { as, column, createApiKey, createPhase, createProject, createUser, setup, toolOk, value, type TestContext } from "./helpers.js";
 import { realPostgres } from "./db.js";
 import type { UserRow } from "../src/services/authService.js";
 import { dryRun } from "../src/services/phaseSchedule.js";
@@ -266,54 +266,106 @@ describe("notification endpoints", () => {
 });
 
 describe("live stream", () => {
-  async function openStream(cookie: string): Promise<{ next: () => Promise<string>; close: () => Promise<void> }> {
+  interface Stream {
+    /** Whether an event containing `text` arrives within `ms` (counting from the last `settle`). */
+    sees: (text: string, ms?: number) => Promise<boolean>;
+    /** Forgets everything heard so far, once the changes made while setting up have arrived. */
+    settle: () => Promise<void>;
+    close: () => Promise<void>;
+  }
+
+  async function openStream(cookie: string, client?: string): Promise<Stream> {
     if (!ctx.app.server.listening) await ctx.app.listen({ port: 0, host: "127.0.0.1" });
     const { port } = ctx.app.server.address() as { port: number };
     const abort = new AbortController();
-    const res = await fetch(`http://127.0.0.1:${port}/api/notifications/stream`, { headers: { cookie }, signal: abort.signal });
+    const query = client ? `?client=${client}` : "";
+    const res = await fetch(`http://127.0.0.1:${port}/api/notifications/stream${query}`, { headers: { cookie }, signal: abort.signal });
     expect(res.headers.get("content-type")).toBe("text/event-stream");
     const reader = res.body!.getReader();
     const decoder = new TextDecoder();
+    let heard = "";
+    void (async () => {
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) return;
+          heard += decoder.decode(value);
+        }
+      } catch {
+        // Closed.
+      }
+    })();
+    const sees = async (text: string, ms = 2000) => {
+      const until = Date.now() + ms;
+      while (Date.now() < until) {
+        if (heard.split("\n\n").some((event) => event.includes(text))) return true;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      return false;
+    };
     return {
-      next: async () => decoder.decode((await reader.read()).value),
+      sees,
+      settle: async () => {
+        expect(await sees("retry:")).toBe(true);
+        await new Promise((r) => setTimeout(r, 300));
+        heard = "";
+      },
       close: async () => abort.abort(),
     };
   }
 
+  const phaseOf = async () => ((await req("GET", `/api/projects/${pid}/phases`)).json() as PhaseListDTO).phases[0]!.id;
+
   // PGlite (the default test database) doesn't deliver LISTEN notifications; CI runs this on Postgres.
   it.skipIf(!realPostgres)("pushes an event to the recipient when a notification is committed, and to nobody else", async () => {
     const stream = await openStream(editor.cookie);
-    expect(await stream.next()).toContain("retry:");
     const other = await openStream(sam.cookie);
-    await other.next();
     await addMember(pid, editor.id, "editor");
-    const phaseId = ((await req("GET", `/api/projects/${pid}/phases`)).json() as PhaseListDTO).phases[0]!.id;
+    const phaseId = await phaseOf();
+    await Promise.all([stream.settle(), other.settle()]);
     const created = await req("POST", `/api/projects/${pid}/tasks`, ctx.admin, { phaseId, title: "T", ownerId: editor.id });
     expect(created.statusCode).toBe(201);
-    expect(await stream.next()).toContain("event: notification");
-    const quiet = await Promise.race([other.next(), new Promise((r) => setTimeout(() => r("quiet"), 300))]);
-    expect(quiet).toBe("quiet");
+    expect(await stream.sees("event: notification")).toBe(true);
+    expect(await other.sees("event: notification", 300)).toBe(false);
     await stream.close();
     await other.close();
   });
 
-  // Same: only on a real Postgres. An audited write tells every viewer but the actor what changed.
-  it.skipIf(!realPostgres)("pushes a changed event naming the kinds, to everyone but the actor", async () => {
-    const viewer = await openStream(editor.cookie);
-    expect(await viewer.next()).toContain("retry:");
-    const actor = await openStream(ctx.admin);
-    expect(await actor.next()).toContain("retry:");
-    const phaseId = ((await req("GET", `/api/projects/${pid}/phases`)).json() as PhaseListDTO).phases[0]!.id;
-    const created = await req("POST", `/api/projects/${pid}/tasks`, ctx.admin, { phaseId, title: "Live" });
+  // Same: only on a real Postgres. An audited write tells every viewer but the tab that made it.
+  it.skipIf(!realPostgres)("pushes a changed event naming the kinds to other viewers and the actor's other tabs, not the writing tab", async () => {
+    const viewer = await openStream(editor.cookie, "tab-viewer1");
+    const writer = await openStream(ctx.admin, "tab-writer1");
+    const otherTab = await openStream(ctx.admin, "tab-other01");
+    const phaseId = await phaseOf();
+    await Promise.all([viewer.settle(), writer.settle(), otherTab.settle()]);
+    const created = await as(ctx, ctx.admin, {
+      method: "POST",
+      url: `/api/projects/${pid}/tasks`,
+      payload: { phaseId, title: "Live" },
+      headers: { "x-powerscape-client": "tab-writer1" },
+    });
     expect(created.statusCode).toBe(201);
-    const event = await viewer.next();
-    expect(event).toContain("event: changed");
-    expect(event).toContain('"task"');
-    // The actor's own tab refetched what it wrote; it hears nothing.
-    const quiet = await Promise.race([actor.next(), new Promise((r) => setTimeout(() => r("quiet"), 400))]);
-    expect(quiet).toBe("quiet");
+    expect(await viewer.sees('"task"')).toBe(true);
+    expect(await otherTab.sees('"task"')).toBe(true);
+    // The writing tab refetched what it wrote; it hears nothing.
+    expect(await writer.sees("event: changed", 400)).toBe(false);
     await viewer.close();
-    await actor.close();
+    await writer.close();
+    await otherTab.close();
+  });
+
+  // Same: only on a real Postgres. An MCP write comes from no tab: the key's user sees it live too.
+  it.skipIf(!realPostgres)("pushes an MCP write to the key's user and to other viewers", async () => {
+    const key = await createApiKey(ctx, ctx.admin);
+    const own = await openStream(ctx.admin, "tab-owner01");
+    const viewer = await openStream(editor.cookie, "tab-viewer1");
+    const phaseId = await phaseOf();
+    await Promise.all([own.settle(), viewer.settle()]);
+    await toolOk(ctx, key, "create_task", { projectId: pid, phaseId, title: "From Claude" });
+    expect(await own.sees('"task"')).toBe(true);
+    expect(await viewer.sees('"task"')).toBe(true);
+    await own.close();
+    await viewer.close();
   });
 
   it("needs a signed-in user", async () => {

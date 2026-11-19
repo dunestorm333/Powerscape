@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { NotificationHub, routeChanges } from "../src/services/notificationStream.js";
+import { changedKinds, NotificationHub, routeChanges } from "../src/services/notificationStream.js";
 
 /*
  * The SSE hub's delivery rules, without a database: notifications go only to the
- * recipients' connections, and changes go to everyone except the actor's (their tab already
- * refetched what it wrote). The channel listening itself needs a real Postgres and is covered in
+ * recipients' connections, and changes go to everyone in their audience except the one tab that
+ * made them (it already refetched what it wrote). The channel listening itself needs a real Postgres and is covered in
  * notifications.test.ts.
  */
 
@@ -20,12 +20,13 @@ const event = (id: number) => ({
 
 let hub: NotificationHub;
 
-/** Holds one connection under `id`, recording everything it is sent; returns its remove. */
-function connect(id: number, out: Out[]): () => void {
+/** Holds one connection under `id` (from tab `clientId`), recording everything it is sent; returns its remove. */
+function connect(id: number, out: Out[], clientId: string | null = null): () => void {
   return hub.add(
     id,
     (event, data) => out.push({ event, data }),
     () => {},
+    clientId,
   );
 }
 
@@ -93,8 +94,9 @@ describe("NotificationHub", () => {
 });
 
 describe("routing changes to their audience", () => {
-  it("reaches a workspace's members and the Global Admin, a board's owner, or everyone; never the actor", () => {
+  it("reaches a workspace's members and the Global Admin, a board's owner, or everyone, the actor included", () => {
     const members = new Map([[10, new Set([1, 2])]]);
+    const kinds = (userId: number) => changedKinds(routed.get(userId) ?? [], null);
     const routed = routeChanges(
       [
         { kind: "task", actor: 1, audience: "w:10" },
@@ -105,9 +107,36 @@ describe("routing changes to their audience", () => {
       members,
       new Set([4]),
     );
-    expect(routed.get(1)).toEqual(["team"]);
-    expect(routed.get(2)).toEqual(["task", "team"]);
-    expect(routed.get(3)).toEqual(["team"]);
-    expect(routed.get(4)).toEqual(["task", "team"]);
+    expect(kinds(1)).toEqual(["task", "team"]);
+    expect(kinds(2)).toEqual(["task", "tag", "team"]);
+    expect(kinds(3)).toEqual(["team"]);
+    expect(kinds(4)).toEqual(["task", "team"]);
+  });
+
+  it("leaves a change out only for the tab it came from", () => {
+    const changes = [
+      { kind: "task", actor: 1, audience: null, origin: "tab-a" },
+      { kind: "comment", actor: 1, audience: null, origin: null },
+    ];
+    expect(changedKinds(changes, "tab-a")).toEqual(["comment"]);
+    expect(changedKinds(changes, "tab-b")).toEqual(["task", "comment"]);
+    expect(changedKinds(changes, null)).toEqual(["task", "comment"]);
+  });
+
+  it("tells each of a user's tabs what the others and MCP changed, never what it did itself", () => {
+    const writer: Out[] = [];
+    const otherTab: Out[] = [];
+    const noId: Out[] = [];
+    connect(1, writer, "tab-a");
+    connect(1, otherTab, "tab-b");
+    connect(1, noId);
+    hub.sendChanges(1, [{ kind: "task", actor: 1, audience: null, origin: "tab-a" }]);
+    expect(writer).toEqual([]);
+    expect(otherTab).toEqual([{ event: "changed", data: '{"kinds":["task"]}' }]);
+    expect(noId).toHaveLength(1);
+    // An MCP write (no tab) reaches every one of them, the actor's included.
+    hub.sendChanges(1, [{ kind: "phase", actor: 1, audience: null, origin: null }]);
+    expect(writer).toEqual([{ event: "changed", data: '{"kinds":["phase"]}' }]);
+    expect(otherTab).toHaveLength(2);
   });
 });
