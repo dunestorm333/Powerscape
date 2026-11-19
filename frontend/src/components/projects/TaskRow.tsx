@@ -630,9 +630,15 @@ function SubtaskRow({
   const owner = c.ownerName(task.ownerId);
   const assignTarget = useAssignTarget(task);
   const selected = c.selectedTaskId === task.id;
+  const me = useMe();
+  const pinnedForMe = task.isPinned && task.ownerId === me.id;
   const items: MenuEntry[] = [
     { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
     commentEntry(task, c),
+    // A completed sub-task can't be pinned.
+    ...(c.canEdit && !done
+      ? [{ label: pinnedForMe ? "Unpin" : "Pin for you", icon: <Pin size={14} />, onSelect: () => c.setPinned(task, !pinnedForMe) }]
+      : []),
     ...(c.canEdit
       ? [
           { heading: "Move" },
@@ -712,6 +718,21 @@ function SubtaskRow({
       >
         {task.title}
       </button>
+      {pinnedForMe &&
+        (c.canEdit ? (
+          <button
+            type="button"
+            aria-pressed
+            aria-label={`Unpin ${task.title}`}
+            title="Pinned for you. Click to unpin"
+            onClick={() => c.setPinned(task, false)}
+            className="shrink-0 rounded p-0.5 text-red-400 hover:bg-zinc-800 hover:text-red-300"
+          >
+            <Pin size={12} aria-hidden fill="currentColor" />
+          </button>
+        ) : (
+          <Pin size={12} aria-label="Pinned for you" role="img" fill="currentColor" className="shrink-0 text-red-400" />
+        ))}
       <span title={`Owner: ${owner}`}>
         <Avatar name={owner} />
       </span>

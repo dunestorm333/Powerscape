@@ -146,8 +146,13 @@ export interface TaskDTO {
   /** True when the task lives in the workspace's shared backlog, outside every project phase. */
   isBacklog: boolean;
   completedAt: string | null;
-  /** Ids of the task's tags; resolve names and colours from GET /api/tags. */
+  /** Ids of the task's tags; resolve names and colours from GET /api/tags. Always empty for sub-tasks. */
   tagIds: number[];
+  /**
+   * A sub-task's tags, kept from when it was a top-level task. They are shown greyed out, never
+   * filtered or searched on, and apply again if it is promoted. Always empty for top-level tasks.
+   */
+  keptTagIds: number[];
   /**
    * The top-level task this one shares its sub-task list with (set on both tasks of a link, which
    * stay separate cards on the same board); null when not linked. Always null for sub-tasks.

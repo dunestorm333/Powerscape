@@ -11,8 +11,11 @@ export function TagChip({
   onRemove,
   primary,
   onMakePrimary,
+  muted,
 }: {
   tag: TagDTO;
+  /** Greyed out: a tag that is kept but has no effect (a sub-task's), with a dot of its colour. */
+  muted?: boolean;
   onRemove?: () => void;
   /** Marks the chip as a project's primary tag (a filled crown). */
   primary?: boolean;
@@ -20,6 +23,14 @@ export function TagChip({
   onMakePrimary?: () => void;
 }) {
   const fg = contrastText(tag.color);
+  if (muted) {
+    return (
+      <span className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-zinc-700 bg-zinc-800/60 px-2 py-0.5 text-xs leading-snug font-medium text-zinc-500">
+        <span aria-hidden className="size-1.5 shrink-0 rounded-full opacity-50" style={{ backgroundColor: tag.color }} />
+        <span className="truncate">{tag.name}</span>
+      </span>
+    );
+  }
   return (
     <span
       className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs leading-snug font-medium"

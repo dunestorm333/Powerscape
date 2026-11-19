@@ -44,6 +44,7 @@ function task(id: number, over: Partial<TaskDTO> = {}): TaskDTO {
     orderIndex: id,
     ownerId: 1,
     tagIds: [],
+    keptTagIds: [],
     title: `Task ${id}`,
     description: "",
     status: "todo",

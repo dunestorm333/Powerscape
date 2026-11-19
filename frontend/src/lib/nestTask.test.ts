@@ -37,9 +37,10 @@ describe("nestLosses / nestConfirmMessage", () => {
     expect(nestLosses(t({ parentId: 4, isPinned: true }), 0)).toEqual([]);
     expect(nestConfirmMessage(t(), { title: "P" }, 0)).toBeNull();
   });
-  it("names the sub-tasks, status, reminder and pin", () => {
+  it("names the sub-tasks, status and reminder, not the pin it keeps", () => {
     const losses = nestLosses(t({ status: "review", reminderAt: "2030-01-01T09:00", isPinned: true }), 2);
-    expect(losses).toHaveLength(4);
+    expect(losses).toHaveLength(3);
+    expect(losses.join(" ")).not.toContain("pin");
     expect(losses[0]).toContain("2 sub-tasks will be deleted");
     const msg = nestConfirmMessage(t({ status: "in_progress" }), { title: "Parent" }, 1)!;
     expect(msg).toContain("“Task” a sub-task of “Parent”");

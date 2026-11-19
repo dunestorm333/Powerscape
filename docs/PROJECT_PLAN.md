@@ -72,7 +72,7 @@ Each project contains tasks:
 - Task fields: title, description (rich text, with image attachments), **singular owner**, status (To do, In progress, Review, Done), an optional **reminder**, tags and a pinned flag (§2.6).
 - **Tasks have no dates.** Dates belong to phases. A task can have a reminder, a date and time in the workspace's time zone, which drives its **Due today** and **Overdue** status and its notifications (§2.6).
 - Every task belongs to exactly one **project phase** (below). Phases are the project's checklists; tasks are the items on them.
-- **Sub-tasks.** A task can have sub-tasks, one level deep. A sub-task is only To do or Done, has no reminder, stays in its parent's phase and counts toward the phase's progress. A task can't be completed while a sub-task is open, and reopening a sub-task of a Done task sets the task back to Review. Sub-tasks can be reordered, promoted to tasks and moved between tasks, and a task can be made a sub-task of another.
+- **Sub-tasks.** A task can have sub-tasks, one level deep. A sub-task is only To do or Done, has no reminder, stays in its parent's phase and counts toward the phase's progress. A task can't be completed while a sub-task is open, and reopening a sub-task of a Done task sets the task back to Review. Sub-tasks can be reordered, promoted to tasks and moved between tasks, and a task can be made a sub-task of another. A task made a sub-task keeps its pin and its tags: a sub-task can be pinned (from its "..." menu, a pin on its row while pinned, its task sheet, or by dragging it onto the dock's Pin) and shows in the Pinned group, while its kept tags show greyed out only in its task sheet, are never filtered or searched on, and apply again if it is promoted.
 - **Linked tasks.** Two top-level tasks on the same board can be linked: they stay separate cards and share one sub-task list, each ticking its own status per sub-task.
 - Owners are users (local or Entra-identity-linked).
 - **Subscribers** assigned to the parent project are also assignable to each task (e.g. "review", "notify", "approve" roles).
@@ -191,7 +191,9 @@ actions are in the card's "..." menu and in the task sheet:
 - **Pin** takes the task over (its owner becomes the signed-in user) and pins it in a **Pinned**
   group in that user's sidebar, across all projects, ordered by reminder (none last). A pin
   button on the card and in the task sheet does the same, and unpins. A task leaves the group
-  when it is unpinned, done, deleted, archived or reassigned. Completed tasks can't be pinned.
+  when it is unpinned, done, deleted, archived or reassigned. Completed tasks can't be pinned. A sub-task can be dragged onto the dock
+  too, but only onto the actions its own menu has: Pin, Eliminate (Alt/Option) and, on the
+  roadmap and the Team board, My board. The other targets dim and refuse it while it is dragged.
 - **Backlog** moves the task to the workspace's **shared backlog**: one grid of unscheduled
   tasks for everyone, outside any project phase, with its own saved order. Backlog tasks have
   no reminder and may have no owner.

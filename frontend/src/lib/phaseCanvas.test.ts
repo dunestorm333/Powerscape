@@ -59,6 +59,7 @@ function task(id: number, phaseId: number, orderIndex: number, overrides: Partia
     orderIndex,
     ownerId: 1,
     tagIds: [],
+    keptTagIds: [],
     title: `Task ${id}`,
     description: "",
     status: "todo",

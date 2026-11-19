@@ -262,15 +262,6 @@ export async function undoTaskTagsRow(db: DB, user: UserRow, undoBatchId: string
   );
 }
 
-/** Drops every tag from a task becoming a sub-task, audited in `batchId` (undone with it). */
-export async function clearTaskTags(db: DB, userId: number, batchId: string, taskId: number, projectId: number): Promise<void> {
-  const ids = await currentTagIds(db, taskId);
-  if (ids.length === 0) return;
-  const old: TaskTagsSnapshot = { project_id: projectId, task_id: taskId, tag_ids: ids, tags: await tagRefs(db, ids) };
-  await replaceTaskTags(db, taskId, []);
-  await writeAudit(db, userId, batchId, "task_tags_updated", "task_tags", taskId, old, { project_id: projectId, task_id: taskId, tag_ids: [], tags: [] });
-}
-
 export interface TagByName {
   name: string;
   /** For a tag that has to be created; the app's accent colour when left out. */

@@ -8,7 +8,8 @@ import { uploadTaskImage } from "../../api/endpoints";
 import { useWindowShape } from "../../lib/phaseLayout";
 import { clampSheetWidth, SHEET_FULLSCREEN_BELOW } from "../../lib/sheetWidth";
 import { useWriteToast } from "../../queries/usePhases";
-import { useSetTaskTags } from "../../queries/useTags";
+import { useSetTaskTags, useTags } from "../../queries/useTags";
+import { resolveTags } from "../../lib/tags";
 import { useUiStore } from "../../stores/uiStore";
 import { TaskActivity } from "../shared/ActivitySection";
 import { ESC_LOCAL } from "../shared/Menu";
@@ -17,6 +18,7 @@ import { MoveToBoardButton } from "../board/MoveToBoardButton";
 import { MoveToRoadmapButton } from "../board/MoveToRoadmapDialog";
 import { useMe } from "../../queries/useAuth";
 import { TagPicker } from "../tags/TagPicker";
+import { TagChip } from "../tags/TagChip";
 import { formatReminder, fromInputValue, toInputValue } from "../../lib/reminder";
 import { RichTextEditor } from "../shared/RichTextEditor";
 import { useCanvas } from "./canvasContext";
@@ -230,6 +232,8 @@ function TaskSheetBody({
   const c = useCanvas();
   const me = useMe();
   const setTags = useSetTaskTags(task.projectId);
+  const { data: allTags = [] } = useTags();
+  const keptTags = resolveTags(task.keptTagIds, allTags);
   const writeToast = useWriteToast(task.projectId);
   const current = valuesOf(task);
   const [base, setBase] = useState(current);
@@ -332,7 +336,7 @@ function TaskSheetBody({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {c.canEdit && task.parentId === null && task.status !== "done" && (
+          {c.canEdit && task.status !== "done" && (
             <button
               type="button"
               aria-pressed={pinnedForMe}
@@ -474,6 +478,19 @@ function TaskSheetBody({
                 }
               />
               <ErrorText error={setTags.error} />
+            </div>
+          )}
+          {task.parentId !== null && keptTags.length > 0 && (
+            <div>
+              <span className="label">Tags</span>
+              <ul aria-label="Kept tags" className="flex flex-wrap gap-1">
+                {keptTags.map((t) => (
+                  <li key={t.id} className="min-w-0 max-w-full">
+                    <TagChip tag={t} muted />
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1 text-xs text-zinc-500">Kept from when this was a task. They don't count in filters or search, and apply again if it's made a task.</p>
             </div>
           )}
         </fieldset>

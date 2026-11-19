@@ -31,7 +31,6 @@ export function nestLosses(task: Nestable, subtaskCount: number): string[] {
     losses.push(`its status goes back to To do (sub-tasks are only To do or Done)`);
   }
   if (task.reminderAt) losses.push("its reminder will be removed");
-  if (task.isPinned) losses.push("it will be unpinned");
   return losses;
 }
 

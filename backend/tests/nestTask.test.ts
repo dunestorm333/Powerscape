@@ -67,13 +67,13 @@ describe("POST /api/tasks/:id/nest", () => {
     expect((await get(b.id))!.phaseId).toBe(other);
   });
 
-  it("drops what a sub-task can't have: in-between status, reminder, pin and its own sub-tasks", async () => {
+  it("drops what a sub-task can't have: in-between status, reminder and its own sub-tasks, keeping its pin", async () => {
     const a = await mk({ title: "A" });
     const b = await mk({ title: "B", reminderAt: "2030-01-10T09:00" });
     await req("PATCH", `/api/tasks/${b.id}`, { status: "in_progress", isPinned: true });
     const b1 = await mk({ title: "B1", parentId: b.id });
     expect((await nest(b.id, { parentId: a.id })).statusCode).toBe(200);
-    expect(await get(b.id)).toMatchObject({ status: "todo", isPinned: false, reminderAt: null, parentId: a.id });
+    expect(await get(b.id)).toMatchObject({ status: "todo", isPinned: true, reminderAt: null, parentId: a.id });
     expect(await get(b1.id)).toBeUndefined();
   });
 

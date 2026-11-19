@@ -248,7 +248,9 @@ export function toTaskDTO(
     dueStatus: row.parent_id === null ? dueStatus({ reminderAt: row.reminder_at, done: row.status === "done", now }) : null,
     isBacklog,
     completedAt: row.completed_at,
-    tagIds,
+    // A sub-task's tags are kept from when it was a task, inert until it is promoted again.
+    tagIds: row.parent_id === null ? tagIds : [],
+    keptTagIds: row.parent_id === null ? [] : tagIds,
     linkedWithId: row.parent_id === null ? row.linked_with_id : null,
     commentCount: comments.commentCount,
     hasUnreadComments: comments.hasUnreadComments,

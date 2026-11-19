@@ -127,6 +127,8 @@ export interface TaskResult {
   parentId: number | null;
   owner: Ref | null;
   tags: Ref[];
+  /** Sub-tasks only, when they have any: tags kept from when it was a task, inert until it is promoted. */
+  keptTags?: Ref[];
   /** "YYYY-MM-DDTHH:mm" in the workspace's time zone, or null. */
   reminderAt: string | null;
   dueStatus: TaskDTO["dueStatus"];
@@ -146,7 +148,7 @@ export function namesForTasks(db: DB, tasks: readonly TaskDTO[]): Promise<Names>
     users: tasks.map((t) => t.ownerId),
     projects: tasks.map((t) => t.projectId),
     phases: tasks.map((t) => t.phaseId),
-    tags: tasks.flatMap((t) => t.tagIds),
+    tags: tasks.flatMap((t) => [...t.tagIds, ...t.keptTagIds]),
   });
 }
 
@@ -172,6 +174,7 @@ export function shapeTasks(
     parentId: t.parentId,
     owner: names.user(t.ownerId),
     tags: t.tagIds.map((id) => names.tag(id)),
+    ...(t.keptTagIds.length > 0 ? { keptTags: t.keptTagIds.map((id) => names.tag(id)) } : {}),
     reminderAt: t.reminderAt,
     dueStatus: t.dueStatus,
     isPinned: t.isPinned,

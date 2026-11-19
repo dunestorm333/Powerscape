@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /*
  * Sub-task rows on the card and in the task sheet: a compact status toggle, titles that wrap in
- * the sheet and truncate on the card, and no tags (they are a top-level task's).
+ * the sheet and truncate on the card, a pin, and no tags (kept tags show only in the sheet).
  */
 import { NOTIFICATION_SETTING_DEFAULTS, type MeDTO, type TaskDTO } from "@powerscape/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -52,6 +52,7 @@ function task(id: number, over: Partial<TaskDTO> = {}): TaskDTO {
     orderIndex: id,
     ownerId: 1,
     tagIds: [],
+    keptTagIds: [],
     title: `Task ${id}`,
     description: "",
     status: "todo",
@@ -109,7 +110,7 @@ function wrap(ui: React.ReactNode, c: CanvasApi) {
 }
 
 const parent = task(1, { tagIds: [7] });
-const sub = task(2, { parentId: 1, title: LONG, tagIds: [7] });
+const sub = task(2, { parentId: 1, title: LONG, keptTagIds: [7] });
 
 afterEach(() => {
   cleanup();
@@ -139,10 +140,30 @@ describe("sub-task rows on the card", () => {
     expect(done.className).toContain("w-6");
   });
 
-  it("show no tags, even a sub-task that still carries one", () => {
+  it("show no tags, even a sub-task that kept some from when it was a task", () => {
     showCard();
-    expect(within(row()).queryByRole("list", { name: `Tags of ${LONG}` })).toBeNull();
     expect(within(row()).queryByText("Bug")).toBeNull();
+  });
+
+  it("offer Pin for you in their menu, and show an unpin button once pinned", () => {
+    const setPinned = vi.fn();
+    showCard({ setPinned });
+    expect(within(row()).queryByRole("button", { name: `Unpin ${LONG}` })).toBeNull();
+    fireEvent.click(within(row()).getByRole("button", { name: `Actions for ${LONG}` }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin for you" }));
+    expect(setPinned).toHaveBeenCalledWith(sub, true);
+    cleanup();
+
+    const pinnedSub = { ...sub, isPinned: true };
+    const c = canvas([parent, pinnedSub], { setPinned });
+    wrap(
+      <ul>
+        <TaskRow task={parent} index={0} count={1} blocked={false} subtasks={new Map([[1, [pinnedSub]]])} />
+      </ul>,
+      c,
+    );
+    fireEvent.click(within(row()).getByRole("button", { name: `Unpin ${LONG}` }));
+    expect(setPinned).toHaveBeenCalledWith(pinnedSub, false);
   });
 
   it("turn away a dropped tag, while a member is still accepted", () => {
@@ -197,8 +218,11 @@ describe("the task sheet's Tags picker", () => {
     expect(screen.getByText("Tags", { selector: "span.label" })).toBeTruthy();
   });
 
-  it("is absent on a sub-task", () => {
+  it("is absent on a sub-task, which shows its kept tags greyed out instead", () => {
     showSheet(sub);
-    expect(screen.queryByText("Tags", { selector: "span.label" })).toBeNull();
+    expect(screen.getByText("Tags", { selector: "span.label" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Tags" })).toBeNull();
+    const kept = screen.getByRole("list", { name: "Kept tags" });
+    expect(within(kept).getByText("Bug").parentElement!.className).toContain("text-zinc-500");
   });
 });

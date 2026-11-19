@@ -458,6 +458,18 @@ describe("sub-tasks", () => {
     expect((await patch(parent.id, { status: "done" })).statusCode).toBe(200);
   });
 
+  it("can be pinned, show in the Pinned list, and are unpinned when completed", async () => {
+    const parent = (await mkTask(general)).task;
+    const child = ((await (await sub(parent.id, { title: "Child" })).json()) as TaskResultDTO).task;
+    const pinned = ((await (await patch(child.id, { isPinned: true })).json()) as TaskResultDTO).task;
+    expect(pinned.isPinned).toBe(true);
+    const list = (await as(ctx, ctx.admin, { method: "GET", url: "/api/tasks/pinned" })).json() as TaskDTO[];
+    expect(list.map((t) => t.id)).toContain(child.id);
+    const done = ((await (await patch(child.id, { status: "done" })).json()) as TaskResultDTO).task;
+    expect(done).toMatchObject({ status: "done", isPinned: false });
+    expect((await patch(child.id, { isPinned: true })).statusCode).toBe(400);
+  });
+
   it("creates sub-tasks under a top-level task, in the parent's phase, one level deep", async () => {
     const parent = (await mkTask(general)).task;
     const res = await sub(parent.id, { title: "Child" });

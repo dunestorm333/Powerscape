@@ -14,7 +14,7 @@ import { entersWorkspace, requireProjectRole, visibleProjectSql } from "./access
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite, requireUnblocked, type PhaseScheduleResult } from "./phaseSchedule.js";
-import { clearTaskTags, copyTaskTags } from "./tagService.js";
+import { copyTaskTags } from "./tagService.js";
 import { notify } from "./notificationService.js";
 import { auditTaskSubscribersRemoved } from "./subscriberService.js";
 import {
@@ -266,9 +266,10 @@ export async function promoteTask(db: DB, user: UserRow, taskId: number, input: 
 /**
  * Makes a task a sub-task of another top-level task of the same board, at `orderIndex` of its
  * sub-tasks (the end when omitted), in the new parent's phase. A top-level task loses what a
- * sub-task can't have: In progress and Review become To do (Done stays Done), and its reminder,
- * pin, tags and own sub-tasks (deleted, since sub-tasks are one level deep) are dropped. It keeps
- * its title, description, owner and subscriber overrides. A sub-task given here moves to the
+ * sub-task can't have: In progress and Review become To do (Done stays Done), and its reminder
+ * and own sub-tasks (deleted, since sub-tasks are one level deep) are dropped. It keeps
+ * its title, description, owner, pin and subscriber overrides, and its tags, which stay inert (not
+ * shown as active, filtered or searched on) until it is promoted again. A sub-task given here moves to the
  * other task's list as it is. A linked task, or a sub-task mirrored in one, has to be unlinked
  * first; nesting into a linked task mirrors the new sub-task into its partner's list, as adding
  * one does. A Done parent that gains an open sub-task falls back to Review. One audit batch, so
@@ -314,14 +315,12 @@ export async function nestTask(db: DB, user: UserRow, taskId: number, input: unk
       phase_id: phase.id,
       order_index: at,
       status,
-      is_pinned: false,
       reminder_at: null,
       reminder_sent_for: null,
     };
     Object.assign(patch, completionPatch(task, { status }));
     const nested = await saveTask(tx, user.id, batchId, await getTaskRow(tx, taskId), patch);
-    // Tags are for top-level tasks: a sub-task is matched through its parent's.
-    await clearTaskTags(tx, user.id, batchId, taskId, task.project_id);
+    // Its tags stay, inert while it is a sub-task (matched through its parent's), and apply again if promoted.
     await applySiblingOrder(tx, user.id, batchId, moves);
     // The list it left closes the gap: the phase's top-level tasks, or its former parent's sub-tasks.
     await applySiblingOrder(tx, user.id, batchId, (await planOrder(tx, task.phase_id, null, undefined, task.parent_id)).moves);
@@ -359,7 +358,6 @@ export async function updateTask(db: DB, user: UserRow, taskId: number, input: u
     const twin = isSub ? await twinOf(tx, before) : undefined;
     const isBacklog = (await backlogProjects(tx, [before.project_id])).has(before.project_id);
     if (isSub && data.reminderAt !== undefined && data.reminderAt !== null) throw badRequest("Sub-tasks don't have a reminder");
-    if (isSub && data.isPinned !== undefined) throw badRequest("Sub-tasks have no pin");
     if (data.isPinned === true && (data.status ?? before.status) === "done") throw badRequest("Completed tasks can't be pinned");
     if (isBacklog && data.reminderAt !== undefined && data.reminderAt !== null) throw badRequest("Backlog tasks have no reminder");
     if (data.ownerId === null && !isBacklog) throw badRequest("Only backlog tasks can be unowned");
@@ -431,7 +429,7 @@ export async function updateTask(db: DB, user: UserRow, taskId: number, input: u
       if (data.title !== undefined) mirrored.title = data.title;
       if (data.description !== undefined) mirrored.description = data.description;
       if (data.ownerId !== undefined) mirrored.owner_id = data.ownerId;
-      if (data.isPinned !== undefined) mirrored.is_pinned = data.isPinned;
+      // The pin stays on the side it was set on, so the Pinned list shows the sub-task once.
       if (Object.keys(mirrored).length > 0) await saveTask(tx, user.id, batchId, twin, mirrored);
       if (data.orderIndex !== undefined) {
         const mirror = await planOrder(tx, twin.phase_id, twin.id, data.orderIndex, twin.parent_id);
@@ -557,7 +555,7 @@ export async function listPinnedTasks(db: DB, user: UserRow): Promise<PinnedTask
       SELECT t.*, p.name AS project_name, (p.personal_owner_id IS NOT NULL) AS is_personal, w.name AS workspace_name
       FROM tasks t JOIN projects p ON p.id = t.project_id
       LEFT JOIN workspaces w ON w.id = p.workspace_id
-      WHERE t.owner_id = ${user.id} AND t.archived_at IS NULL AND t.is_pinned AND t.status <> 'done' AND t.parent_id IS NULL
+      WHERE t.owner_id = ${user.id} AND t.archived_at IS NULL AND t.is_pinned AND t.status <> 'done'
         AND ${visibleProjectSql(db, user)}
       ORDER BY t.reminder_at NULLS LAST, t.id`;
     const tags = await loadTaskTagIds(db, rows.map((r) => r.id));

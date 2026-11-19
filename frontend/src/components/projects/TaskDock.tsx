@@ -19,6 +19,8 @@ interface TargetSpec {
   dataAttr: "board" | "roadmap" | "archive" | "delete" | null;
   /** What dropping on this target does. */
   run: (c: CanvasApi, task: TaskDTO) => void;
+  /** Whether a dragged sub-task can be dropped here: only the actions its own menu offers. */
+  takesSubtask?: (c: CanvasApi) => boolean;
 }
 
 /** Every possible dock target, defined once. The per-view order is `DOCK_ORDER` below. */
@@ -34,6 +36,7 @@ const TARGETS: Record<Target, TargetSpec> = {
     run: (c, task) => {
       if (task.status !== "done") c.setPinned(task, true);
     },
+    takesSubtask: () => true,
   },
   backlog: {
     label: "Backlog",
@@ -64,6 +67,8 @@ const TARGETS: Record<Target, TargetSpec> = {
     className: "border-indigo-500/40 bg-indigo-500/10 text-indigo-300",
     dataAttr: "board",
     run: (c, task) => c.moveToBoard(task),
+    // A sub-task's menu offers My board on the roadmap and the Team board.
+    takesSubtask: (c) => !c.personal && !c.backlog,
   },
   team: {
     label: "Team board",
@@ -104,6 +109,7 @@ const TARGETS: Record<Target, TargetSpec> = {
     dataAttr: "delete",
     // Reaching this target takes Alt/Option, so it skips the confirmation (the Undo toast remains).
     run: (c, task) => c.eliminate(task, { confirm: false }),
+    takesSubtask: () => true,
   },
 };
 
@@ -157,7 +163,8 @@ export function TaskDock() {
   const [over, setOver] = useState<Target | null>(null);
   const [alt, setAlt] = useAltKey();
   const reduce = useReducedMotion();
-  const dragging = c.drag?.kind === "task" && c.canEdit;
+  const subtask = c.drag?.kind === "subtask";
+  const dragging = (c.drag?.kind === "task" || subtask) && c.canEdit;
 
   return (
     <div
@@ -178,6 +185,8 @@ export function TaskDock() {
             return <div key="divider" role="separator" aria-orientation="vertical" className="mx-0.5 w-px self-stretch bg-zinc-700" />;
           }
           const spec = TARGETS[entry];
+          // A sub-task drag dims the targets that don't apply to a sub-task, and they refuse the drop.
+          const refuses = subtask && !(spec.takesSubtask?.(c) ?? false);
           const attr =
             spec.dataAttr === "board"
               ? { "data-board-target": true }
@@ -195,28 +204,31 @@ export function TaskDock() {
               layout={!reduce}
               transition={barSpring}
               {...attr}
+              aria-disabled={refuses || undefined}
               onDragOver={(e) => {
                 if (!dragging) return;
+                // Alt/Option still has to be tracked here, so the Archive slot can turn into Eliminate.
+                if (e.altKey !== alt) setAlt(e.altKey);
+                if (refuses) return;
                 e.preventDefault();
                 // macOS narrows a drag to "copy" while Option is held, so a "move" drop would be refused.
                 e.dataTransfer.dropEffect = e.altKey ? "copy" : "move";
-                if (e.altKey !== alt) setAlt(e.altKey);
                 if (over !== entry) setOver(entry);
                 if (c.drop) c.setDrop(null);
               }}
               onDragLeave={() => setOver((o) => (o === entry ? null : o))}
               onDrop={(e) => {
-                if (c.drag?.kind !== "task") return;
+                if ((c.drag?.kind !== "task" && c.drag?.kind !== "subtask") || refuses) return;
                 e.preventDefault();
                 const task = c.findTask(c.drag.taskId);
                 setOver(null);
                 c.endDrag();
                 if (task) spec.run(c, task);
               }}
-              title={spec.title}
+              title={refuses ? `${spec.label}: not for sub-tasks` : spec.title}
               className={`flex flex-col items-center justify-center rounded-xl border text-xs font-medium transition-all duration-200 motion-reduce:transition-none ${spec.className} ${
                 dragging ? "min-w-24 border-dashed px-4 py-3 max-sm:min-w-14 max-sm:px-2" : "px-3 py-1.5"
-              } ${over === entry ? "scale-105 ring-2 ring-current" : ""}`}
+              } ${over === entry ? "scale-105 ring-2 ring-current" : ""} ${refuses ? "opacity-35" : ""}`}
             >
               <AnimatePresence mode="wait" initial={false}>
                 <motion.span

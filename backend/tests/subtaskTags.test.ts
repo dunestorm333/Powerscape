@@ -51,15 +51,29 @@ describe("tags on sub-tasks", () => {
     expect(await value(ctx.db`SELECT COUNT(*) FROM tasks WHERE title = 'S'`)).toBe(0);
   });
 
-  it("are dropped when a task becomes a sub-task, and come back with undo", async () => {
+  it("are kept, inert, when a task becomes a sub-task, and apply again when it is promoted", async () => {
     const tag = await mkTag("bug");
-    const parent = await mk();
-    const task = await mk();
+    const parent = await mk({ title: "Parent" });
+    const task = await mk({ title: "Child" });
     await req("PUT", `/api/tasks/${task.id}/tags`, { tagIds: [tag] });
-    const nested = (await req("POST", `/api/tasks/${task.id}/nest`, { parentId: parent.id })).json() as { batchId: string };
-    expect(await tagsOf(task.id)).toEqual([]);
-    expect((await req("POST", `/api/audit/batches/${nested.batchId}/undo`, {})).statusCode).toBe(200);
+    const nested = (await req("POST", `/api/tasks/${task.id}/nest`, { parentId: parent.id })).json() as { task: TaskDTO };
+    expect(nested.task).toMatchObject({ tagIds: [], keptTagIds: [tag] });
     expect(await tagsOf(task.id)).toEqual([tag]);
+
+    // Neither the task filter, the tag search nor the tag's task list counts a sub-task's kept tags.
+    const hits = (await req("GET", `/api/search?tags=${tag}&kinds=tasks`)).json() as SearchResultsDTO;
+    expect(hits.tasks).toEqual([]);
+    const tags = (await req("GET", `/api/search?q=bug&kinds=tags&scope=roadmap`)).json() as SearchResultsDTO;
+    expect(tags.tags).toEqual([]);
+    expect((await req("GET", `/api/tags/${tag}/tasks`)).json()).toEqual([]);
+
+    // Tags still can't be set on a sub-task.
+    expect((await req("PUT", `/api/tasks/${task.id}/tags`, { tagIds: [tag] })).statusCode).toBe(400);
+
+    const promoted = (await req("POST", `/api/tasks/${task.id}/promote`, {})).json() as { task: TaskDTO };
+    expect(promoted.task).toMatchObject({ tagIds: [tag], keptTagIds: [] });
+    const after = (await req("GET", `/api/search?tags=${tag}&kinds=tasks`)).json() as SearchResultsDTO;
+    expect(after.tasks.map((t) => t.id)).toEqual([task.id]);
   });
 
   it("are matched through the parent's tags in search", async () => {

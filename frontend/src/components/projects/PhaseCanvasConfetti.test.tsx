@@ -67,6 +67,7 @@ const TASK = {
   orderIndex: 1,
   ownerId: 1,
   tagIds: [],
+  keptTagIds: [],
   title: "Only task",
   description: "",
   status: "todo",

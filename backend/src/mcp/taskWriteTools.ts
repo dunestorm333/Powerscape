@@ -194,7 +194,7 @@ const updateTasksTool = defineTool({
 const nestTaskTool = defineTool({
   name: "nest_task",
   description: describe(
-    "Makes a task a sub-task of another top-level task on the same board (In progress and Review become To do; its reminder, pin and own sub-tasks are dropped), or moves a sub-task to another task's list.",
+    "Makes a task a sub-task of another top-level task on the same board (In progress and Review become To do; its reminder and own sub-tasks are dropped; its tags are kept as keptTags, inert until it is promoted), or moves a sub-task to another task's list.",
   ),
   input: z
     .object({

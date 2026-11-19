@@ -165,7 +165,7 @@ export async function search(db: DB, user: UserRow, workspaceId: number | null, 
                  OR ((${roadmap}::boolean OR ${backlog}::boolean OR ${teamBoard}::boolean) AND workspace_id = ${workspaceId}::int))
             AND (${scope === undefined}::boolean OR EXISTS (
                   SELECT 1 FROM task_tags tt JOIN tasks t ON t.id = tt.task_id JOIN projects p ON p.id = t.project_id
-                  WHERE tt.tag_id = tags.id AND t.archived_at IS NULL
+                  WHERE tt.tag_id = tags.id AND t.archived_at IS NULL AND t.parent_id IS NULL
                     AND ((${roadmap}::boolean AND NOT p.is_backlog AND t.project_id IN (${taskProjects(db, user, workspaceId, isAdmin)}))
                          OR (${backlog}::boolean AND p.is_backlog AND t.project_id IN (${taskProjects(db, user, workspaceId, isAdmin)}))
                          OR (${board}::boolean AND p.personal_owner_id = ${user.id})
@@ -231,7 +231,7 @@ export async function tasksWithTag(db: DB, user: UserRow, tagId: number): Promis
     JOIN tasks t ON t.id = tt.task_id
     JOIN projects p ON p.id = t.project_id
     JOIN project_phases ph ON ph.id = t.phase_id
-    WHERE tt.tag_id = ${tagId} AND t.archived_at IS NULL AND t.project_id IN (${taskProjects(db, user, workspaceId, isAdmin)})
+    WHERE tt.tag_id = ${tagId} AND t.archived_at IS NULL AND t.parent_id IS NULL AND t.project_id IN (${taskProjects(db, user, workspaceId, isAdmin)})
     ORDER BY lower(p.name), ph.order_index, t.id`;
   return rows.map((r) => ({
     id: r.id,
