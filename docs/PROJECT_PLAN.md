@@ -605,7 +605,7 @@ startup (`schema_migrations`, one transaction per file, under an advisory lock).
 | **Team board** | One shared board per workspace, laid out like My board (phases as columns, no phase links or dates) but editable by every member of the workspace, with the workspace's tags and members. Reached at `/team-board` and with `g` then `m`. |
 | **Team Overview** | Per-user workload view (open tasks assigned, tasks per project). |
 | **Archived** | Archived projects and tasks, to restore or delete permanently. |
-| **Settings** | Two tabs. Global (the Global Admin only): account, workspaces, mail, the notification template, backups, invitations and team management. Workspace (the Global Admin and the current workspace's admins, who see only this tab): the workspace's working weekends and time zone. |
+| **Settings** | A sidebar page every user has (`g` then `s`), with up to three tabs. Global (the Global Admin only): account, workspaces, mail, the notification template, backups, invitations and team management. Workspace (the Global Admin and the current workspace's admins): the workspace's working weekends and time zone. Tags (everyone; a member sees only this tab): the workspace's task and project tags and the user's own My board tags. |
 | **Profile** | The user's own account and preferences, opened by clicking the user's badge in the header (not a sidebar page) and closed by a ✕ that goes back: display name, profile accent colour, notification preferences, email change and password. The theme is the header's theme button, beside the badge. |
 
 ### 5.2 Interaction Design

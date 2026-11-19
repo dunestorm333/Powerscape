@@ -44,9 +44,6 @@ const CHORD: Record<string, ShortcutAction> = {
   s: "settings",
 };
 
-/** Chord actions only system admins can use (their pages are admin-only); members' keys are ignored. */
-export const ADMIN_ONLY_ACTIONS: readonly ShortcutAction[] = ["settings"];
-
 /** How long a `g` chord stays armed (and its on-screen hint stays up) before it is forgotten. */
 export const CHORD_TIMEOUT_MS = 5000;
 
@@ -72,10 +69,7 @@ export interface ShortcutMatcher {
 export function createShortcutMatcher(opts?: {
   chordTimeoutMs?: number;
   now?: () => number;
-  /** Whether the signed-in user is a system admin; without it the admin-only chords are ignored. */
-  isAdmin?: () => boolean;
 }): ShortcutMatcher {
-  const isAdmin = opts?.isAdmin ?? (() => false);
   const chordTimeoutMs = opts?.chordTimeoutMs ?? CHORD_TIMEOUT_MS;
   const now = opts?.now ?? (() => Date.now());
   let pendingSince: number | null = null;
@@ -109,8 +103,7 @@ export function createShortcutMatcher(opts?: {
 
       // A pending chord resolves on a valid option within the timeout, else it is cancelled.
       if (pendingSince !== null) {
-        let chorded = !shifted ? CHORD[key] : undefined;
-        if (chorded !== undefined && ADMIN_ONLY_ACTIONS.includes(chorded) && !isAdmin()) chorded = undefined;
+        const chorded = !shifted ? CHORD[key] : undefined;
         if (chorded !== undefined && now() - pendingSince <= chordTimeoutMs) {
           pendingSince = null;
           return { action: chorded, pending: false };

@@ -23,7 +23,7 @@ interface TagListProps {
   remove: { mutate: (id: number, options: { onSuccess: () => void; onError: (err: unknown) => void }) => void; isPending: boolean };
 }
 
-/** The current workspace's task tag list: everyone adds tags; changing one is for its creator or an admin. Lives on the Profile page. */
+/** The current workspace's task tag list: everyone adds tags; changing one is for its creator or an admin. Lives on Settings' Tags tab. */
 export function TagsSection() {
   const { data: tags = [] } = useTags("workspace");
   return <TagList kind="task" tags={tags} create={useCreateTag("workspace")} update={useUpdateTag()} remove={useDeleteTag()} />;
@@ -40,6 +40,13 @@ export function ProjectTagsSection() {
   const { data: tags = [] } = useProjectTags();
   return <TagList kind="project" tags={tags} create={useCreateProjectTag()} update={useUpdateProjectTag()} remove={useDeleteProjectTag()} />;
 }
+
+/**
+ * The height of a text input (`.input`), so the swatches and buttons beside a name field line up
+ * with it: the swatches are centred on the field rather than sitting on its bottom edge.
+ */
+const FIELD_HEIGHT = "h-[38px]";
+const FIELD_ROW = `flex min-h-[38px] items-center`;
 
 const SECTION_TITLE: Record<TagListProps["kind"], string> = { task: "Task tags", project: "Project tags", personal: "My board tags" };
 
@@ -91,8 +98,10 @@ function TagList({ kind, tags, create, update, remove }: TagListProps) {
             <input className="input" required maxLength={40} value={newName} onChange={(e) => setNewName(e.target.value)} />
           </Field>
         </div>
-        <SwatchPicker value={newColor} onChange={setNewColor} label={`New ${lower} tag colour`} />
-        <Button type="submit" variant="primary" className="py-2" disabled={create.isPending || !newName.trim()}>
+        <div className={FIELD_ROW}>
+          <SwatchPicker value={newColor} onChange={setNewColor} label={`New ${lower} tag colour`} />
+        </div>
+        <Button type="submit" variant="primary" className={FIELD_HEIGHT} disabled={create.isPending || !newName.trim()}>
           Add {lower} tag
         </Button>
       </form>
@@ -117,11 +126,15 @@ function TagList({ kind, tags, create, update, remove }: TagListProps) {
                       />
                     </Field>
                   </div>
-                  <SwatchPicker value={draft.color} onChange={(color) => setDraft((d) => ({ ...d, color }))} label={`Colour of ${tag.name}`} />
-                  <Button type="submit" variant="primary" disabled={update.isPending || !draft.name.trim()}>
+                  <div className={FIELD_ROW}>
+                    <SwatchPicker value={draft.color} onChange={(color) => setDraft((d) => ({ ...d, color }))} label={`Colour of ${tag.name}`} />
+                  </div>
+                  <Button type="submit" variant="primary" className={FIELD_HEIGHT} disabled={update.isPending || !draft.name.trim()}>
                     Save
                   </Button>
-                  <Button onClick={() => setEditing(null)}>Cancel</Button>
+                  <Button className={FIELD_HEIGHT} onClick={() => setEditing(null)}>
+                    Cancel
+                  </Button>
                 </form>
               ) : (
                 <div className="flex flex-wrap items-center justify-between gap-2">

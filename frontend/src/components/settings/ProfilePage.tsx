@@ -16,8 +16,6 @@ import { ESC_LOCAL } from "../shared/Menu";
 import { SwatchPicker } from "../tags/TagPicker";
 import { ApiKeysSection } from "./ApiKeysSection";
 import { NotificationPreferences } from "./NotificationPreferences";
-import { PersonalTagsSection, ProjectTagsSection, TagsSection } from "./TagsSection";
-import { useHasNoWorkspace } from "../../queries/useWorkspaces";
 import { Button, ErrorText, Field } from "../shared/ui";
 
 /**
@@ -25,12 +23,11 @@ import { Button, ErrorText, Field } from "../shared/ui";
  * badge in the header: the display name, the profile accent colour, which tints the user's avatar
  * here and in the header, the email address, the master switch for notification emails and the
  * user's notification preferences. Changes save straight to the account, like the theme (the
- * header's theme button). Below them, the current workspace's tags, the user's own My board tags
- * and their API keys for the MCP server.
+ * header's theme button). Below them, the user's API keys for the MCP server. Tags are managed
+ * on Settings' Tags tab.
  */
 export function ProfilePage() {
   const me = useMe();
-  const noWorkspace = useHasNoWorkspace();
   const update = useUpdateProfile();
   const toast = useUiStore((s) => s.toast);
   const setAccent = (accentColor: string) =>
@@ -103,10 +100,6 @@ export function ProfilePage() {
       <EmailSection />
       <NotificationPreferences mode="user" />
       {me.hasPassword && <ChangePasswordSection />}
-      {/* The workspace's lists need a workspace; the personal list is the user's own. */}
-      {!noWorkspace && <TagsSection />}
-      <PersonalTagsSection />
-      {!noWorkspace && <ProjectTagsSection />}
       <ApiKeysSection />
     </div>
   );

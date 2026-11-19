@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /*
- * The go-to shortcuts are listed for the people who can use them: Settings (the `g` `s` chord) is
- * an admin page (the Global Admin's, and the current workspace's admins'), so it is missing from
- * the help dialog and the go-mode hint, and from the hint's aria-label, for members.
+ * The go-to shortcuts are listed for everyone: Settings (the `g` `s` chord) is in the help dialog,
+ * the go-mode hint and the hint's aria-label for admins and members alike, since every user has
+ * its Tags tab.
  */
 import { NOTIFICATION_SETTING_DEFAULTS, type MeDTO } from "@powerscape/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -53,7 +53,7 @@ afterEach(() => {
   act(() => useUiStore.getState().setGoMode(false));
 });
 
-describe("go-to shortcuts by role", () => {
+describe("go-to shortcuts for every role", () => {
   it("lists Settings in the help dialog and go-mode hint for admins", async () => {
     await show("global_admin");
     fireEvent.keyDown(document, { key: "?" });
@@ -73,16 +73,16 @@ describe("go-to shortcuts by role", () => {
     expect(hint.getAttribute("aria-label")).toContain("s for Settings");
   });
 
-  it("leaves Settings out of both for members", async () => {
+  it("lists Settings in both for members, who have its Tags tab", async () => {
     await show("member");
     fireEvent.keyDown(document, { key: "?" });
-    expect(await screen.findByText("Archived")).toBeTruthy();
-    expect(screen.queryByText("Settings")).toBeNull();
+    expect(await screen.findByText("Settings")).toBeTruthy();
     cleanup();
     await show("member");
     fireEvent.keyDown(document, { key: "g" });
     const hint = await screen.findByRole("status");
-    expect(hint.getAttribute("aria-label")).toBe("Go mode: press r for Roadmap, b for Board, l for Shared Backlog, m for Team board, t for Team, a for Archived");
-    expect(hint.textContent).not.toContain("Settings");
+    expect(hint.getAttribute("aria-label")).toBe(
+      "Go mode: press r for Roadmap, b for Board, l for Shared Backlog, m for Team board, t for Team, a for Archived, s for Settings",
+    );
   });
 });

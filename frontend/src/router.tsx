@@ -8,7 +8,6 @@ import { AppShell } from "./components/layout/AppShell";
 import { usePageTitle } from "./hooks/usePageTitle";
 import { useThemeSync } from "./lib/theme";
 import { meQuery } from "./queries/useAuth";
-import { workspacesQuery } from "./queries/useWorkspaces";
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: function Root() {
@@ -175,20 +174,10 @@ const projectTaskRoute = createRoute({
   component: () => null,
 });
 
-/**
- * Settings is for the Global Admin and the current workspace's admins (who see only its Workspace
- * tab); anyone else who opens the URL lands on the roadmap.
- */
+/** Settings is everyone's; which of its tabs a user has depends on their role (see SettingsPage). */
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings",
-  beforeLoad: async ({ context }) => {
-    const me = await context.queryClient.ensureQueryData(meQuery);
-    if (me?.systemRole === "global_admin") return;
-    const workspaces = me ? await context.queryClient.ensureQueryData(workspacesQuery) : [];
-    const current = workspaces.find((w) => w.id === me?.currentWorkspaceId);
-    if (current?.myRole !== "admin") throw redirect({ to: "/" });
-  },
 });
 
 /** The personal settings page, opened from the header's user badge rather than the sidebar. */

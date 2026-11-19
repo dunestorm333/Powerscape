@@ -158,12 +158,12 @@ describe("the theme button", () => {
 });
 
 describe("the breadcrumb on Settings", () => {
-  async function at(url: string, systemRole: MeDTO["systemRole"] = "global_admin") {
+  async function at(url: string, systemRole: MeDTO["systemRole"] = "global_admin", myRole: "admin" | "member" = "admin") {
     vi.spyOn(endpoints, "projects").mockReturnValue(new Promise(() => {}));
     const qc = client();
     const me: MeDTO = { ...base, systemRole };
     qc.setQueryData(meQuery.queryKey, me);
-    qc.setQueryData(workspaceKeys.list(), [{ id: 1, name: "Default", myRole: "admin" }]);
+    qc.setQueryData(workspaceKeys.list(), [{ id: 1, name: "Default", myRole }]);
     const router = createRouter({
       routeTree: createRootRoute({ component: Breadcrumb }),
       history: createMemoryHistory({ initialEntries: [url] }),
@@ -182,6 +182,7 @@ describe("the breadcrumb on Settings", () => {
   it.each([
     ["/settings", "Global"],
     ["/settings?tab=workspace", "Workspace"],
+    ["/settings?tab=tags", "Tags"],
   ])("%s ends with the %s tab", async (url, label) => {
     const nav = await at(url);
     await waitFor(() => expect(nav.querySelector("[data-settings-crumb]")?.textContent).toBe(label));
@@ -195,6 +196,11 @@ describe("the breadcrumb on Settings", () => {
   it("ends with Workspace for a workspace admin, who has only that tab", async () => {
     const nav = await at("/settings", "member");
     await waitFor(() => expect(nav.querySelector("[data-settings-crumb]")?.textContent).toBe("Workspace"));
+  });
+
+  it("ends with Tags for a member, who has only that tab, whatever the URL asks", async () => {
+    const nav = await at("/settings?tab=workspace", "member", "member");
+    await waitFor(() => expect(nav.querySelector("[data-settings-crumb]")?.textContent).toBe("Tags"));
   });
 
   it("adds no tab crumb on other pages", async () => {

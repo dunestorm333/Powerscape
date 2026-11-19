@@ -2,7 +2,7 @@ import { SYSTEM_ROLE_LABELS, type TeamUserDTO, type WorkspaceDTO } from "@powers
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { Crown, KeyRound, Pencil, RotateCw, Send, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion, type Variants } from "motion/react";
 import { barSpring, crossFade, instant, pageIn, pageOut } from "../../lib/animations";
 import { errorMessage } from "../../api/client";
@@ -28,6 +28,7 @@ import {
   useIsWorkspaceAdmin,
   useRenameWorkspace,
   useTeamList,
+  useHasNoWorkspace,
   useTransferGlobalAdmin,
   useWorkspaces,
 } from "../../queries/useWorkspaces";
@@ -36,37 +37,45 @@ import { SwatchPicker } from "../tags/TagPicker";
 import { useUpdateWorkspaceSettings, useWorkspaceSettings } from "../../queries/useWorkspaceSettings";
 import { BackupsSection } from "./BackupsSection";
 import { NotificationPreferences } from "./NotificationPreferences";
+import { PersonalTagsSection, ProjectTagsSection, TagsSection } from "./TagsSection";
 import { ActorAvatar } from "../shared/ActivitySection";
 import { Badge, Button, ConfirmDialog, ErrorText, Field, formatDate, Modal, PILL_GROUP, PILL_ITEM, Switch } from "../shared/ui";
 import { InviteForm, InviteOutcomeNotice, inviteOutcome, type InviteOutcome, LinkCopyBox } from "../workspaces/InviteForm";
 
-/** Settings' two tabs: what applies to the whole app, and what applies to the current workspace. */
-export type SettingsTab = "global" | "workspace";
+/**
+ * Settings' tabs: what applies to the whole app, what applies to the current workspace, and the
+ * tags (the workspace's task and project tags and the user's own My board tags).
+ */
+export type SettingsTab = "global" | "workspace" | "tags";
 export const SETTINGS_TABS: { value: SettingsTab; label: string }[] = [
   { value: "global", label: "Global" },
   { value: "workspace", label: "Workspace" },
+  { value: "tags", label: "Tags" },
 ];
 
-/** The Settings tab the URL asks for, from its `tab` (Global when absent or unknown). */
-export function settingsTab(search: unknown): SettingsTab {
-  return (search as { tab?: unknown } | undefined)?.tab === "workspace" ? "workspace" : "global";
+/** The Settings tab the URL asks for, from its `tab`; undefined when absent or unknown. */
+export function settingsTab(search: unknown): SettingsTab | undefined {
+  const asked = (search as { tab?: unknown } | undefined)?.tab;
+  return asked === "workspace" || asked === "tags" ? asked : undefined;
 }
 
 /**
- * The Settings tabs this user has and the one that is open: the Global Admin has both and the URL
- * picks one; a workspace admin has only Workspace. Empty for anyone else.
+ * The Settings tabs this user has and the one that is open: the Global Admin has all three, a
+ * workspace admin Workspace and Tags, and everyone else only Tags. The URL's `tab` picks one; when
+ * it names none (or one the user doesn't have) the first is open.
  */
 export function useSettingsTabs(): { tabs: SettingsTab[]; tab: SettingsTab } {
   const me = useMe();
   const isWorkspaceAdmin = useIsWorkspaceAdmin();
   const asked = useRouterState({ select: (s) => settingsTab(s.location.search) });
-  if (me.systemRole === "global_admin") return { tabs: ["global", "workspace"], tab: asked };
-  return { tabs: isWorkspaceAdmin ? ["workspace"] : [], tab: "workspace" };
+  const tabs: SettingsTab[] =
+    me.systemRole === "global_admin" ? ["global", "workspace", "tags"] : isWorkspaceAdmin ? ["workspace", "tags"] : ["tags"];
+  return { tabs, tab: asked !== undefined && tabs.includes(asked) ? asked : tabs[0]! };
 }
 
 /**
- * A tab's panel slides in from the side its tab is on (Workspace from the right, Global from the
- * left) while the other leaves the opposite way; with reduced motion it only cross-fades.
+ * A tab's panel slides in from the side its tab is on (a tab to the right enters from the right)
+ * while the other leaves the opposite way; with reduced motion it only cross-fades.
  */
 const panelVariants: Variants = {
   enter: (dir: number) => ({ opacity: 0, x: 24 * dir }),
@@ -80,27 +89,23 @@ const fadeVariants: Variants = {
 };
 
 /**
- * Settings, for the Global Admin and the current workspace's admins (the route sends everyone else
- * to the roadmap). The Global tab holds the app-wide settings and is the Global Admin's alone; the
- * Workspace tab holds the current workspace's, and is all a workspace admin sees. The open tab is
- * the URL's `tab` (Global when absent). What members use lives on the Profile page: their
- * notification preferences, email change and tags.
+ * Settings. The Global tab holds the app-wide settings and is the Global Admin's alone; the
+ * Workspace tab holds the current workspace's, for its admins; the Tags tab is everyone's. The open
+ * tab is the URL's `tab` (the user's first tab when absent). A member's own account settings
+ * (notification preferences, email change, API keys) live on the Profile page.
  */
 export function SettingsPage() {
   const navigate = useNavigate();
   const { tabs, tab } = useSettingsTabs();
   const current = useCurrentWorkspace();
   const reduced = useReducedMotion() ?? false;
-  const allowed = tabs.length > 0;
-  const loaded = useWorkspaces().data !== undefined;
-  // A workspace admin who switches to a workspace they only belong to leaves Settings.
-  useEffect(() => {
-    if (loaded && !allowed) void navigate({ to: "/" });
-  }, [loaded, allowed, navigate]);
-  if (!allowed) return null;
-  const dir = tab === "workspace" ? 1 : -1;
+  // The panel's slide direction follows the tab's place in the row: the last tab change decides it.
+  const index = SETTINGS_TABS.findIndex((t) => t.value === tab);
+  const [shown, setShown] = useState({ index, dir: 1 });
+  if (shown.index !== index) setShown({ index, dir: index > shown.index ? 1 : -1 });
+  const dir = shown.dir;
   const choose = (next: SettingsTab) =>
-    void navigate({ to: ".", search: next === "global" ? {} : { tab: next }, replace: true } as never);
+    void navigate({ to: ".", search: next === tabs[0] ? {} : { tab: next }, replace: true } as never);
   return (
     // overflow-x-clip: a panel sliding in from the side never shows a horizontal scrollbar.
     <div className="mx-auto max-w-3xl space-y-6 overflow-x-clip p-6">
@@ -122,7 +127,8 @@ export function SettingsPage() {
                 onKeyDown={(e) => {
                   if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
                   e.preventDefault();
-                  const other = value === "global" ? "workspace" : "global";
+                  const step = e.key === "ArrowRight" ? 1 : -1;
+                  const other = tabs[(tabs.indexOf(value) + step + tabs.length) % tabs.length]!;
                   choose(other);
                   document.getElementById(`settings-tab-${other}`)?.focus();
                 }}
@@ -156,7 +162,7 @@ export function SettingsPage() {
           animate="shown"
           exit="leave"
         >
-          {tab === "global" ? <GlobalSettings /> : <GeneralSection />}
+          {tab === "global" ? <GlobalSettings /> : tab === "workspace" ? <GeneralSection /> : <TagSettings />}
         </motion.div>
       </AnimatePresence>
     </div>
@@ -194,6 +200,21 @@ function GlobalSettings() {
       <BackupsSection />
       <InvitationsSection />
       <UsersSection />
+    </>
+  );
+}
+
+/**
+ * The Tags tab: the current workspace's task and project tags and the user's own My board tags.
+ * The workspace's lists need a workspace; the personal list is the user's own.
+ */
+function TagSettings() {
+  const noWorkspace = useHasNoWorkspace();
+  return (
+    <>
+      {!noWorkspace && <TagsSection />}
+      <PersonalTagsSection />
+      {!noWorkspace && <ProjectTagsSection />}
     </>
   );
 }

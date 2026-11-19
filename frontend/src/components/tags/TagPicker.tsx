@@ -33,7 +33,7 @@ export interface TagPickerBaseProps extends TagPickerProps {
 /** Colour choice for a new tag: a radio group of swatches. */
 export function SwatchPicker({ value, onChange, label }: { value: string; onChange: (color: string) => void; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
+    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-2">
       {TAG_SWATCHES.map((color) => (
         <button
           key={color}
@@ -42,7 +42,7 @@ export function SwatchPicker({ value, onChange, label }: { value: string; onChan
           aria-checked={value.toLowerCase() === color}
           aria-label={color}
           onClick={() => onChange(color)}
-          className="inline-flex size-5 items-center justify-center rounded-full ring-offset-2 ring-offset-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 aria-checked:ring-2 aria-checked:ring-zinc-200"
+          className="inline-flex size-5 items-center justify-center rounded-full ring-offset-1 ring-offset-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 aria-checked:ring-2 aria-checked:ring-zinc-200"
           style={{ backgroundColor: color }}
         />
       ))}

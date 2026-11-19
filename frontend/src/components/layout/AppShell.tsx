@@ -11,7 +11,7 @@ import { useMe, useLogout } from "../../queries/useAuth";
 import { useAppEnv } from "../../queries/useAppConfig";
 import { usePinnedTasks } from "../../queries/usePhases";
 import { useProjects } from "../../queries/useProjects";
-import { useCurrentWorkspace, useIsWorkspaceAdmin, useWorkspaces } from "../../queries/useWorkspaces";
+import { useCurrentWorkspace, useWorkspaces } from "../../queries/useWorkspaces";
 import { useWorkspaceSettings } from "../../queries/useWorkspaceSettings";
 import { useOpenInWorkspace } from "../../hooks/useWorkspaceNavigation";
 import { workspaceInitials } from "../workspaces/WorkspaceSwitcher";
@@ -495,19 +495,15 @@ export function AppVersion({ collapsed }: { collapsed: boolean }) {
 function Sidebar() {
   const collapsed = useUiStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
-  // Settings opens for the Global Admin and the current workspace's admins.
-  const canOpenSettings = useIsWorkspaceAdmin();
-  const allItems = [
+  const items = [
     { to: "/", label: "Roadmap", icon: GanttChart, exact: true },
     { to: "/board", label: "My board", icon: KanbanSquare },
     { to: "/backlog", label: "Shared Backlog", icon: Inbox },
     { to: "/team-board", label: "Team board", icon: LayoutDashboard },
     { to: "/team", label: "Team", icon: Users },
     { to: "/archived", label: "Archived", icon: Archive },
-    { to: "/settings", label: "Settings", icon: Settings, adminOnly: true },
+    { to: "/settings", label: "Settings", icon: Settings },
   ] as const;
-  // Settings is an admin page: members don't see its link.
-  const items = allItems.filter((item) => canOpenSettings || !("adminOnly" in item));
   // The workspace's pages sit in a group under its badge; My board is outside it, at the bottom.
   const GROUPED = new Set<string>(["/", "/backlog", "/team-board", "/team", "/archived"]);
   const grouped = items.filter((item) => GROUPED.has(item.to));

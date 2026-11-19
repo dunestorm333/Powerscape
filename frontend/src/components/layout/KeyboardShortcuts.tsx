@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Archive, GanttChart, Inbox, KanbanSquare, LayoutDashboard, Settings, Users, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useIsWorkspaceAdmin } from "../../queries/useWorkspaces";
 import { CHORD_TIMEOUT_MS, createShortcutMatcher } from "../../lib/shortcuts";
 import { useUiStore } from "../../stores/uiStore";
 import { Modal } from "../shared/ui";
@@ -18,8 +17,6 @@ interface Destination {
   k: string;
   label: string;
   icon: LucideIcon;
-  /** Only system admins have this page. */
-  adminOnly?: boolean;
 }
 
 /** Every page the `g` chord can reach; both the go-mode hint and the help dialog list these. */
@@ -30,13 +27,8 @@ const DESTINATIONS: Destination[] = [
   { k: "m", label: "Team board", icon: LayoutDashboard },
   { k: "t", label: "Team", icon: Users },
   { k: "a", label: "Archived", icon: Archive },
-  { k: "s", label: "Settings", icon: Settings, adminOnly: true },
+  { k: "s", label: "Settings", icon: Settings },
 ];
-
-/** The go-to destinations this user has; Settings is left out for anyone but admins. */
-function destinationsFor(isAdmin: boolean): Destination[] {
-  return DESTINATIONS.filter((d) => isAdmin || !d.adminOnly);
-}
 
 const goAriaLabel = (destinations: Destination[]) => `Go mode: press ${destinations.map((d) => `${d.k} for ${d.label}`).join(", ")}`;
 
@@ -51,17 +43,13 @@ const goAriaLabel = (destinations: Destination[]) => `Go mode: press ${destinati
  */
 export function KeyboardShortcuts() {
   const navigate = useNavigate();
-  // Settings opens for the Global Admin and the current workspace's admins.
-  const isAdmin = useIsWorkspaceAdmin();
-  const destinations = destinationsFor(isAdmin);
-  const isAdminRef = useRef(isAdmin);
-  isAdminRef.current = isAdmin;
+  const destinations = DESTINATIONS;
   const setCreateProjectOpen = useUiStore((s) => s.setCreateProjectOpen);
   const goMode = useUiStore((s) => s.goMode);
   const setGoMode = useUiStore((s) => s.setGoMode);
   const reduced = useReducedMotion() ?? false;
   const [helpOpen, setHelpOpen] = useState(false);
-  const [matcher] = useState(() => createShortcutMatcher({ isAdmin: () => isAdminRef.current }));
+  const [matcher] = useState(() => createShortcutMatcher());
   const goTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const armGoMode = () => {

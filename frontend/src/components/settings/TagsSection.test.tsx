@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * The Profile page lists task tags and project tags in two sections that stay independent: the
+ * Settings' Tags tab lists task tags and project tags in two sections that stay independent: the
  * same name can exist in both, and adding to one never touches the other. The personal My board
  * tags are a third list, created in the personal scope.
  */

@@ -76,7 +76,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function show(who: MeDTO = me, ready: "People" | "General" | null = "People") {
+async function show(who: MeDTO = me, ready: "People" | "General" | "My board tags" | null = "People") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   qc.setQueryData(meQuery.queryKey, who);
   qc.setQueryData(appConfigQuery.queryKey, { env: "development", mailEnabled: false });
@@ -192,10 +192,10 @@ describe("Settings tabs", () => {
 describe("Settings for a workspace admin", () => {
   const workspaceAdmin: MeDTO = { ...me, id: 2, systemRole: "member", currentWorkspaceId: 1 };
 
-  it("shows only the current workspace's settings, with no tabs, and lets them change them", async () => {
+  it("shows the current workspace's settings and the Tags tab, and lets them change them", async () => {
     const update = vi.spyOn(endpoints, "updateWorkspaceSettings").mockResolvedValue({ workingWeekends: true, timeZone: "Europe/Berlin", teamBoardColor: "#6366f1", emailNotifications: true });
     await show(workspaceAdmin, "General");
-    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Workspace", "Tags"]);
     expect(screen.queryByRole("heading", { name: "People" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Workspaces" })).toBeNull();
     const weekends = screen.getByRole("switch", { name: "Working weekends" }) as HTMLButtonElement;
@@ -204,10 +204,16 @@ describe("Settings for a workspace admin", () => {
     await waitFor(() => expect(update).toHaveBeenCalledWith({ workingWeekends: true }));
   });
 
-  it("sends a plain member of the current workspace back to the roadmap", async () => {
+  it("shows a plain member of the current workspace only the tags, with no tabs", async () => {
+    vi.spyOn(endpoints, "tags").mockResolvedValue([]);
+    vi.spyOn(endpoints, "personalTags").mockResolvedValue([]);
+    vi.spyOn(endpoints, "projectTags").mockResolvedValue([]);
     const member: MeDTO = { ...me, id: 3, systemRole: "member", currentWorkspaceId: 2 };
-    const { router } = await show(member, null);
-    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    const { router } = await show(member, "My board tags");
+    expect(router.state.location.pathname).toBe("/settings");
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "General" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "People" })).toBeNull();
   });
 });
 

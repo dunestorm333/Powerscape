@@ -102,14 +102,14 @@ describe("Settings > Email", () => {
     await waitFor(() => expect(update).toHaveBeenCalledWith({ emailNotifications: false }));
   });
 
-  it("is shown on the Settings page while mail is on, and Settings shows nothing to a member", async () => {
+  it("is shown on the Settings page while mail is on, and not to a member, who has only the Tags tab", async () => {
     await show(SettingsPage);
     expect(screen.getByRole("button", { name: /Send test email/ })).toBeTruthy();
 
     cleanup();
     await show(SettingsPage, { me: { systemRole: "member" }, empty: true });
     expect(screen.queryByRole("button", { name: /Send test email/ })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Settings" })).toBeNull();
+    expect(screen.queryByRole("tablist")).toBeNull();
 
     cleanup();
     await show(SettingsPage, { mailEnabled: false });
