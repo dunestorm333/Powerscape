@@ -1246,7 +1246,7 @@ fixed schedule.
 
 ### Completed phases
 
-Phases 2 to 6.33 are built, with every item ticked. Their full criteria, tests, deliverables and
+Phases 2 to 6.34 are built, with every item ticked. Their full criteria, tests, deliverables and
 the decisions recorded while building them are in
 [PROJECT_PLAN_ARCHIVE.md](PROJECT_PLAN_ARCHIVE.md), under the same `### Phase N` headings. Read a
 phase there only when its detail is needed; the feature sections (§2 to §8) describe the app as
@@ -1302,6 +1302,7 @@ list are taken, so a new intermediate phase uses the next free decimal.
 - Phase 6.31: Unscheduled phases
 - Phase 6.32: Team board, task ID and unscheduled styling
 - Phase 6.33: Per-tab live updates and sub-task pins and tags
+- Phase 6.34: Fewer MCP round trips
 
 ### Phase 7: Launch Prep
 

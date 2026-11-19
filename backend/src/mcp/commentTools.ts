@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { COMMENT_PAGE_SIZE, commentBody, commentPlainText, type TaskCommentDTO } from "@powerscape/shared";
 import { addComment, listComments } from "../services/commentService.js";
+import type { DB } from "../db/postgres.js";
+import type { UserRow } from "../services/authService.js";
 import { defineTool, type Tool } from "./registry.js";
 import { id } from "./writeShared.js";
 
@@ -40,6 +42,18 @@ function shapeComment(c: TaskCommentDTO) {
   };
 }
 
+/** A page of a task's comments as list_task_comments (and get_task's includeComments) return it. */
+export async function commentPage(db: DB, user: UserRow, taskId: number, query: { before?: number | undefined; limit: number }) {
+  const page = await listComments(db, user, taskId, query);
+  return {
+    comments: page.comments.map(shapeComment),
+    commentCount: page.commentCount,
+    total: page.total,
+    nextCursor: page.nextBefore === null ? null : String(page.nextBefore),
+    readOnly: !page.canComment,
+  };
+}
+
 const listTaskComments = defineTool({
   name: "list_task_comments",
   description:
@@ -54,16 +68,8 @@ const listTaskComments = defineTool({
     })
     .strict(),
   readOnly: true,
-  handler: async ({ db, user }, input) => {
-    const page = await listComments(db, user, input.taskId, { before: input.before === undefined ? undefined : Number(input.before), limit: input.limit });
-    return {
-      comments: page.comments.map(shapeComment),
-      commentCount: page.commentCount,
-      total: page.total,
-      nextCursor: page.nextBefore === null ? null : String(page.nextBefore),
-      readOnly: !page.canComment,
-    };
-  },
+  handler: async ({ db, user }, input) =>
+    commentPage(db, user, input.taskId, { before: input.before === undefined ? undefined : Number(input.before), limit: input.limit }),
 });
 
 const addTaskComment = defineTool({

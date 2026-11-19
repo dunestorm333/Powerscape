@@ -2987,3 +2987,61 @@ and escalation.
       `subtaskTags.test.ts` and `nestTask.test.ts`) and the app (`client.test.ts` sends the
       header, `TaskDock.test.tsx` sub-task drops, `SubtaskRows.test.tsx`, the Archived key in
       `useLiveSync.test.ts`).
+
+### Phase 6.34: Fewer MCP round trips (short, between Phases 6.33 and 7)
+
+The MCP tools mirrored one REST action each, so common jobs (a task with its sub-tasks, tagging
+several tasks, getting oriented in a project) took many calls. This phase lets one call do them,
+folds small tools together and trims what every call and tool listing costs.
+
+- [x] `create_task` takes `subtasks` (title, description, owner, To do or Done) next to its tags,
+      created in order under the new task in the same transaction. Sub-tasks or tags on a
+      sub-task are refused.
+- [x] `create_tasks`: up to 50 tasks in one project, each in its own phase with its own owner,
+      tags and sub-tasks, all or none. Its approval (a `parentId` owned by someone else) is one
+      summary for the whole call.
+- [x] `update_task` adds and removes tags (`addTagIds`, `addTags` by name, `removeTagIds`,
+      `removeTags` by name regardless of case) alongside its other fields, on top of the task's
+      current tags. Names not on the task are ignored; adding tags to a sub-task is refused.
+- [x] `update_tasks` takes the same change for every task in `taskIds` (`changes`), and/or
+      `updates`, each task with its own fields (positions included), applied in order in one
+      transaction. Tag changes work in both. Other users' tasks among them are one approval.
+      `taskIds` without `changes` (or the reverse) is refused.
+- [x] `"me"` for the key's user in owner fields (tasks, `update_project`), owner filters
+      (`list_tasks`, the boards, `list_projects`, `search`) and subscriber users.
+- [x] `whoami` returns the user's workspaces with the current one. `get_project` takes
+      `include: ["phases", "tasks"]`: the phases as `list_phases` gives them, and the tasks
+      compact (first 200; `list_tasks` pages the rest). `get_task` takes `includeComments`: the
+      latest 20, as `list_task_comments` pages them.
+- [x] `compact` on `list_tasks`, `get_my_board`, `get_team_board` and `get_backlog`: each task's
+      id, title, status, owner, project, phase, tag names, reminder and sub-tasks only.
+- [x] Fewer tools: `restore_task` and `restore_project` became `archive_task` and
+      `archive_project` with `restore: true`; `remove_task_subscriber` and
+      `remove_project_subscriber` became `set_task_subscriber` and `set_project_subscriber` with
+      `remove: true`.
+- [x] Shorter descriptions: only task write tools carry the approval rule, in one sentence (the
+      server instructions keep it in full), and the date rule is one sentence. Tag inputs say to
+      prefer existing names (matched regardless of case) instead of asking for `list_tags` first.
+      The server instructions list the one-call options and `"me"`.
+- [x] `preview_project_move` and `preview_phase_move` are read tools, so a read-only key can call
+      them and clients may approve them without asking.
+- [x] Server-side: `get_task` reads only its own sub-tasks, `list_projects` reads workspaces in
+      parallel, project visibility checks run in parallel with one name query, and task pages
+      find sub-tasks through a set.
+- [x] README's MCP tool tables updated.
+- [x] Version 0.10.8.0.
+- [x] Tests: `mcpBatch.test.ts` (a task with sub-tasks and tags, refusals, `create_tasks` all or
+      none, tag add and remove, uniform and per-task `update_tasks` with one approval, `"me"`,
+      subscriber removal, `whoami` workspaces, `get_project` include, `get_task` comments,
+      compact lists, a read-only key previewing a move), and the merged tools and short rules in
+      `mcpWrite.test.ts`, `mcpWriteApproval.test.ts`, `liveChanges.test.ts` and
+      `subtaskTags.test.ts`.
+
+The user asked for fewer messages back and forth with the MCP server, and for every change the
+review suggested. Chosen on their behalf: the removed tools are folded into existing names (no
+aliases kept), `compact` is opt-in so default results are unchanged, and tool descriptions no
+longer ask for `list_tags` first, so a near-duplicate name ("Bugs" beside "Bug") is created rather
+than caught by a lookup.
+
+**Deliverable**: An MCP client creates a task with its sub-tasks and tags, tags or re-sorts many
+tasks, and loads a project's phases and tasks or a task's comments, each in one call.

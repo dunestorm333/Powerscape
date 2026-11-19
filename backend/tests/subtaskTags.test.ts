@@ -111,8 +111,11 @@ describe("MCP tags by name", () => {
     expect(await tagsOf(result.task.id)).toEqual([bug, urgent].sort((a, b) => a - b));
   });
 
-  it("tell the client to look at list_tags first", async () => {
+  it("tell the client to prefer the workspace's existing tags", async () => {
     const { ALL_TOOLS } = await import("../src/mcp/tools.js");
-    for (const name of ["set_task_tags", "create_task"]) expect(ALL_TOOLS.find((t) => t.name === name)!.description).toContain("list_tags first");
+    const { inputJsonSchema } = await import("../src/mcp/registry.js");
+    for (const name of ["set_task_tags", "create_task", "create_tasks", "update_task", "update_tasks"]) {
+      expect(JSON.stringify(inputJsonSchema(ALL_TOOLS.find((t) => t.name === name)!)), name).toContain("prefer existing names");
+    }
   });
 });

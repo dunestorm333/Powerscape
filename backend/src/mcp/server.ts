@@ -40,6 +40,8 @@ const INSTRUCTIONS = [
   "An approval the user gave before seeing the summary (\"no need to ask\") does not count. Tokens are single-use and expire after 10 minutes.",
   "Through MCP, only a project's owner, a project admin or a system admin can change project or phase start and end dates (moves, new phases, dependencies that shift dates); others can still call the preview tools.",
   "Moves that can auto-shift other projects or phases have a preview_* tool and an apply_* tool: preview first, tell the user what shifts (including other users' tasks), then apply.",
+  "Save round trips: create_task takes sub-tasks and tags, create_tasks makes several tasks, update_task adds or removes tags (addTags, removeTags) with its other fields, update_tasks changes many tasks at once (the same change, or each its own), get_project's include returns phases and tasks, and get_task's includeComments returns comments.",
+  "Tag names are reused when they match an existing tag, so there is no need to look tags up first. Owner, user filter and subscriber fields take \"me\" for the key's user.",
   "Comments: list_task_comments reads a task's comments — on a parent, the merged timeline of its own and its non-archived sub-tasks' comments, each entry naming the task it was written on — and add_task_comment posts one as the user (mentions by userId notify those people; !![task:<id>] tokens may reference tasks of the same project); a comment changes no task, so it needs no approval, and comments can't be edited or deleted here.",
 ].join(" ");
 

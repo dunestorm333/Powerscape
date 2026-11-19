@@ -22,7 +22,7 @@ import { listNotifications } from "../services/notificationService.js";
 import { search } from "../services/overviewService.js";
 import { getPersonalProject } from "../services/personalBoardService.js";
 import { getTeamBoard } from "../services/teamBoardService.js";
-import { getPhaseRow, listPhases } from "../services/phaseService.js";
+import { getPhaseRow, listPhases, toTaskDTOs, type TaskRow } from "../services/phaseService.js";
 import { getProjectDetail, listProjectMembers, listProjects } from "../services/projectService.js";
 import { listProjectSubscribers, listTaskSubscribers } from "../services/subscriberService.js";
 import { listProjectTags } from "../services/projectTagService.js";
@@ -30,7 +30,12 @@ import { listTags } from "../services/tagService.js";
 import { currentWorkspaceId, listWorkspaces, requireWorkspace, resolveWorkspace } from "../services/workspaceService.js";
 import { getTask, listPinnedTasks, listProjectTasks, listTasks } from "../services/taskService.js";
 import { defineTool, type Tool } from "./registry.js";
-import { listedTasks, loadNames, namesForTasks, pageInput, paginate, shapeTasks, type Names, type Ref } from "./shape.js";
+import { commentPage } from "./commentTools.js";
+import { compactTask, listedTasks, loadNames, MAX_LIMIT, namesForTasks, pageInput, paginate, shapeTasks, type Names, type Ref } from "./shape.js";
+import { resolveUser, userRef } from "./writeShared.js";
+
+/** Comments get_task returns when asked for them. */
+const GET_TASK_COMMENTS = 20;
 
 /**
  * The read tools. Each is a thin wrapper over the service a REST route uses, so it
@@ -110,26 +115,31 @@ function shapePhases(list: PhaseListDTO) {
 const taskFilterInput = {
   status: z.array(taskStatus).optional().describe("Only tasks with one of these statuses"),
   includeDone: z.boolean().default(true).describe("false hides done tasks (the Completion filter)"),
-  ownerId: id.optional().describe("Only tasks this user owns (a user id; whoami gives yours)"),
+  ownerId: userRef.optional().describe('Only tasks this user owns: a user id, or "me"'),
   tagIds: z.array(id).optional().describe("Only tasks with any of these tags"),
   due: z.enum(["due_today", "overdue"]).optional().describe("Only tasks whose reminder is due today, or overdue"),
+  compact: z
+    .boolean()
+    .default(false)
+    .describe("Leaner results: each task's id, title, status, owner, project, phase, tags, reminder and sub-tasks only"),
 };
 
 interface TaskFilter {
   status?: TaskDTO["status"][] | undefined;
   includeDone: boolean;
-  ownerId?: number | undefined;
+  ownerId?: number | "me" | undefined;
   tagIds?: number[] | undefined;
   due?: "due_today" | "overdue" | undefined;
   phaseId?: number | undefined;
 }
 
-function filterTasks(tasks: readonly TaskDTO[], f: TaskFilter): TaskDTO[] {
+function filterTasks(user: UserRow, tasks: readonly TaskDTO[], f: TaskFilter): TaskDTO[] {
+  const ownerId = f.ownerId === undefined ? undefined : resolveUser(user, f.ownerId);
   return tasks.filter(
     (t) =>
       (f.status === undefined || f.status.includes(t.status)) &&
       (f.includeDone || t.status !== "done") &&
-      (f.ownerId === undefined || t.ownerId === f.ownerId) &&
+      (ownerId === undefined || t.ownerId === ownerId) &&
       (f.tagIds === undefined || f.tagIds.length === 0 || t.tagIds.some((tag) => f.tagIds!.includes(tag))) &&
       (f.due === undefined || t.dueStatus === f.due) &&
       (f.phaseId === undefined || t.phaseId === f.phaseId),
@@ -137,11 +147,19 @@ function filterTasks(tasks: readonly TaskDTO[], f: TaskFilter): TaskDTO[] {
 }
 
 /** A paged task list: matching tasks with names, each top-level one carrying its sub-tasks from `all`. */
-async function taskPage(db: DB, all: readonly TaskDTO[], filter: TaskFilter, page: { limit: number; offset: number }) {
-  const { items, total, nextOffset } = paginate(listedTasks(filterTasks(all, filter)), page);
-  const children = all.filter((t) => t.parentId !== null && items.some((i) => i.id === t.parentId));
+async function taskPage(
+  db: DB,
+  user: UserRow,
+  all: readonly TaskDTO[],
+  filter: TaskFilter & { compact?: boolean },
+  page: { limit: number; offset: number },
+) {
+  const { items, total, nextOffset } = paginate(listedTasks(filterTasks(user, all, filter)), page);
+  const listed = new Set(items.map((i) => i.id));
+  const children = all.filter((t) => t.parentId !== null && listed.has(t.parentId));
   const names = await namesForTasks(db, [...items, ...children]);
-  return { tasks: shapeTasks(items, names, { all }), total, nextOffset };
+  const tasks = shapeTasks(items, names, { all });
+  return { tasks: filter.compact ? tasks.map(compactTask) : tasks, total, nextOffset };
 }
 
 function shapeActivity(page: ActivityPageDTO, perspective: "task" | "project") {
@@ -162,10 +180,11 @@ const activityInput = {
 
 const whoami = defineTool({
   name: "whoami",
-  description: "The signed-in user (the API key's owner) and the key itself.",
+  description: "The signed-in user (the API key's owner), the key itself, and your workspaces with the current one.",
   input: z.object({}).strict(),
   readOnly: true,
   handler: async ({ db, user, key }) => ({
+    workspaces: await listWorkspaces(db, user),
     user: {
       id: user.id,
       displayName: user.display_name,
@@ -185,13 +204,8 @@ async function workspacesFor(db: DB, user: UserRow, workspaceId: number | undefi
 
 /** Every workspace's roadmap projects the user can see, merged. */
 async function projectsAcross(db: DB, user: UserRow, includeArchived: boolean, workspaceId: number | undefined) {
-  const merged: Awaited<ReturnType<typeof listProjects>> = { projects: [], dependencies: [] };
-  for (const ws of await workspacesFor(db, user, workspaceId)) {
-    const list = await listProjects(db, user, includeArchived, ws);
-    merged.projects.push(...list.projects);
-    merged.dependencies.push(...list.dependencies);
-  }
-  return merged;
+  const lists = await Promise.all((await workspacesFor(db, user, workspaceId)).map((ws) => listProjects(db, user, includeArchived, ws)));
+  return { projects: lists.flatMap((l) => l.projects), dependencies: lists.flatMap((l) => l.dependencies) };
 }
 
 const listWorkspacesTool = defineTool({
@@ -215,7 +229,7 @@ const listProjectsTool = defineTool({
       status: z.array(projectStatus).optional().describe("Only projects with one of these statuses"),
       includeArchived: z.boolean().default(false).describe("Also list archived projects"),
       tagIds: z.array(id).optional().describe("Only projects carrying any of these project tags (list_project_tags gives the ids)"),
-      ownerId: id.optional().describe("Only projects this user owns"),
+      ownerId: userRef.optional().describe('Only projects this user owns: a user id, or "me"'),
       pinned: z.boolean().optional().describe("Only pinned (true) or unpinned (false) projects"),
       ...pageInput,
     })
@@ -230,7 +244,7 @@ const listProjectsTool = defineTool({
         (!q || p.name.toLowerCase().includes(q)) &&
         (input.status === undefined || input.status.includes(p.status)) &&
         (input.tagIds === undefined || input.tagIds.length === 0 || p.tagIds.some((t) => input.tagIds!.includes(t))) &&
-        (input.ownerId === undefined || p.ownerId === input.ownerId) &&
+        (input.ownerId === undefined || p.ownerId === resolveUser(user, input.ownerId)) &&
         (input.pinned === undefined || p.isPinned === input.pinned),
     );
     const { items, total, nextOffset } = paginate(matching, input);
@@ -257,16 +271,27 @@ const listProjectsTool = defineTool({
 
 const getProject = defineTool({
   name: "get_project",
-  description: "One project's details: dates, status, owner, your role, its links to other projects and its members.",
-  input: z.object(projectIdInput).strict(),
+  description:
+    "One project's details: dates, status, owner, your role, its links to other projects and its members; include adds its phases (as list_phases) and its tasks (compact, first 200; list_tasks pages the rest) in the same call.",
+  input: z
+    .object({
+      ...projectIdInput,
+      include: z.array(z.enum(["phases", "tasks"])).optional().describe("Also return the project's phases and/or tasks"),
+    })
+    .strict(),
   readOnly: true,
-  handler: async ({ db, user }, { projectId }) => {
+  handler: async ({ db, user }, { projectId, include = [] }) => {
     const detail = await getProjectDetail(db, user, projectId);
     const names = await loadNames(db, { users: [detail.project.ownerId], projectTags: detail.project.tagIds });
+    const list = include.length > 0 ? await listPhases(db, user, projectId) : null;
     return {
       project: shapeProject(detail.project, names),
       dependencies: await shapeDependencies(db, user, detail.dependencies),
       members: detail.members.map((m) => ({ id: m.userId, name: m.displayName, role: m.role, isOwner: m.isOwner })),
+      ...(list && include.includes("phases") ? { phases: shapePhases(list) } : {}),
+      ...(list && include.includes("tasks")
+        ? { tasks: await taskPage(db, user, list.tasks, { includeDone: true, compact: true }, { limit: MAX_LIMIT, offset: 0 }) }
+        : {}),
     };
   },
 });
@@ -305,24 +330,34 @@ const listTasksTool = defineTool({
       ...(projectId === undefined ? {} : { projectId }),
       ...(input.workspaceId === undefined ? {} : { workspaceId: input.workspaceId }),
     });
-    return taskPage(db, all, input, input);
+    return taskPage(db, user, all, input, input);
   },
 });
 
 const getTaskTool = defineTool({
   name: "get_task",
-  description: "One task in full: description, status, owner, tags, reminder, sub-tasks and subscribers.",
-  input: z.object(taskIdInput).strict(),
+  description:
+    "One task in full: description, status, owner, tags, reminder, sub-tasks and subscribers; includeComments adds its latest comments (as list_task_comments) in the same call.",
+  input: z
+    .object({
+      ...taskIdInput,
+      includeComments: z.boolean().default(false).describe(`Also return the latest ${GET_TASK_COMMENTS} comments (list_task_comments pages older ones)`),
+    })
+    .strict(),
   readOnly: true,
-  handler: async ({ db, user }, { taskId }) => {
+  handler: async ({ db, user }, { taskId, includeComments }) => {
     const task = await getTask(db, user, taskId);
-    const siblings = await listProjectTasks(db, user, task.projectId);
-    const subtasks = siblings.filter((t) => t.parentId === task.id);
+    const subtasks = await toTaskDTOs(
+      db,
+      await db<TaskRow[]>`SELECT * FROM tasks WHERE parent_id = ${task.id} AND archived_at IS NULL ORDER BY order_index, id`,
+      user.id,
+    );
     const subscribers = await listTaskSubscribers(db, user, taskId);
     const names = await namesForTasks(db, [task, ...subtasks]);
     return {
       task: shapeTasks([task], names, { all: subtasks, withDescription: true })[0]!,
       subscribers: subscribers.effective.map((s) => ({ id: s.userId, name: s.displayName, role: s.role, inherited: s.inherited })),
+      ...(includeComments ? { comments: await commentPage(db, user, taskId, { limit: GET_TASK_COMMENTS }) } : {}),
     };
   },
 });
@@ -338,7 +373,7 @@ const getMyBoard = defineTool({
     return {
       projectId: project.id,
       columns: list.phases.map((p) => ({ id: p.id, name: p.name, orderIndex: p.orderIndex, progress: p.progress })),
-      ...(await taskPage(db, list.tasks, input, input)),
+      ...(await taskPage(db, user, list.tasks, input, input)),
     };
   },
 });
@@ -364,7 +399,7 @@ const getTeamBoardTool = defineTool({
       workspaceId,
       projectId: project.id,
       columns: list.phases.map((p) => ({ id: p.id, name: p.name, orderIndex: p.orderIndex, progress: p.progress })),
-      ...(await taskPage(db, list.tasks, input, input)),
+      ...(await taskPage(db, user, list.tasks, input, input)),
     };
   },
 });
@@ -379,7 +414,7 @@ const getBacklogTool = defineTool({
   handler: async ({ db, user }, input) => {
     const workspaceId = await requireWorkspace(db, user, input.workspaceId);
     const backlog = await getBacklog(db, user, workspaceId);
-    return { workspaceId, projectId: backlog.projectId, phaseId: backlog.phase.id, ...(await taskPage(db, backlog.tasks, input, input)) };
+    return { workspaceId, projectId: backlog.projectId, phaseId: backlog.phase.id, ...(await taskPage(db, user, backlog.tasks, input, input)) };
   },
 });
 
@@ -481,7 +516,7 @@ const searchTool = defineTool({
       query: z.string().max(300).default("").describe("Text to match (case-insensitive); may be empty when kinds or filters are given"),
       scope: z.enum(["all", "roadmap", "board", "backlog", "team-board"]).optional().describe("Where to search: everywhere (default), the roadmap, your My board, the backlog, or the workspace's Team board"),
       kinds: z.array(z.enum(["tasks", "members", "tags", "projects", "phases"])).optional().describe("Only these kinds of result"),
-      ownerIds: z.array(id).optional().describe("Only tasks owned by any of these users"),
+      ownerIds: z.array(userRef).optional().describe('Only tasks owned by any of these users (ids, or "me")'),
       tagIds: z.array(id).optional().describe("Only tasks with any of these tags"),
       projectIds: z.array(id).optional().describe("Only tasks in any of these projects"),
       phaseIds: z.array(id).optional().describe("Only tasks in any of these phases"),
@@ -490,7 +525,7 @@ const searchTool = defineTool({
     .strict(),
   readOnly: true,
   handler: async ({ db, user }, input) =>
-    search(db, user, await resolveWorkspace(db, user, input.workspaceId), input.query, input.scope, input.ownerIds ?? [], input.kinds, {
+    search(db, user, await resolveWorkspace(db, user, input.workspaceId), input.query, input.scope, (input.ownerIds ?? []).map((o) => resolveUser(user, o)), input.kinds, {
       tags: input.tagIds ?? [],
       projects: input.projectIds ?? [],
       phases: input.phaseIds ?? [],

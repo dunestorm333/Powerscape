@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { PhaseDTO, TaskDTO } from "@powerscape/shared";
-import { single, type DB, type Tx } from "../db/postgres.js";
+import type { DB, Tx } from "../db/postgres.js";
 import { projectRoleFor } from "../services/accessService.js";
 import type { UserRow } from "../services/authService.js";
 import { toTaskDTOs, type TaskRow } from "../services/phaseService.js";
@@ -13,17 +13,22 @@ import { namesForTasks, shapeTasks, type Ref } from "./shape.js";
 
 export const id = z.number().int().positive();
 
-/** Every write tool's description ends with the approval rule (and date tools with the date rule). */
+/** Write tools that can touch tasks end with the approval rule (in short; the server instructions have it in full). */
 export const APPROVAL_RULE =
-  "Changes to a task or sub-task owned by another user are never applied on the first call: it changes nothing and returns a summary grouped by owner plus a confirmation token. " +
-  "Show the summary to the user, wait for their reply, and only if they approve it call again with the same arguments plus `confirmation`. " +
-  "An approval given up front (\"change Sam's tasks, no need to ask\") does not count: the user approves the summary as a separate step.";
+  "Another user's tasks: nothing is applied and approvalRequired comes back; show its summary, and only once the user approves it repeat the call with `confirmation`.";
 
-export const DATE_RULE =
-  "Through MCP only the project's owner, a project admin or a system admin can change project or phase start and end dates (editors can still preview).";
+export const DATE_RULE = "Start and end dates: only the project's owner, a project admin or a system admin can change them through MCP (editors can preview).";
 
-export function describe(line: string, { dates = false }: { dates?: boolean } = {}): string {
-  return [line, ...(dates ? [DATE_RULE] : []), APPROVAL_RULE].join(" ");
+export function describe(line: string, { dates = false, approval = false }: { dates?: boolean; approval?: boolean } = {}): string {
+  return [line, ...(dates ? [DATE_RULE] : []), ...(approval ? [APPROVAL_RULE] : [])].join(" ");
+}
+
+/** A user id, or "me" for the key's user. */
+export const userRef = z.union([id, z.literal("me")]);
+
+/** Resolves "me" in a `userRef` to the key's user. */
+export function resolveUser<T>(user: UserRow, value: T | "me"): T | number {
+  return value === "me" ? user.id : value;
 }
 
 /** The optional token input of every write tool that can touch tasks. */
@@ -55,16 +60,18 @@ export function shapePhaseBrief(p: PhaseDTO) {
 
 /** A project by name when the user can see it; otherwise only that it exists. */
 export async function projectRefs(db: DB, user: UserRow, projectIds: readonly number[]): Promise<Map<number, Ref>> {
-  const refs = new Map<number, Ref>();
-  for (const pid of new Set(projectIds)) {
-    if ((await projectRoleFor(db, user, pid)) === null) {
-      refs.set(pid, { id: pid, name: "A project you can't see" });
-      continue;
-    }
-    const { name } = await single(db<{ name: string }[]>`SELECT name FROM projects WHERE id = ${pid}`);
-    refs.set(pid, { id: pid, name });
-  }
-  return refs;
+  const unique = [...new Set(projectIds)];
+  const visible = await visibleProjects(db, user, unique);
+  const rows = visible.size === 0 ? [] : await db<{ id: number; name: string }[]>`SELECT id, name FROM projects WHERE id = ANY(${[...visible]}::int[])`;
+  const names = new Map(rows.map((r) => [r.id, r.name]));
+  return new Map(unique.map((pid) => [pid, visible.has(pid) ? { id: pid, name: names.get(pid) ?? "" } : { id: pid, name: "A project you can't see" }]));
+}
+
+/** Of these projects, the ones the user can see. */
+export async function visibleProjects(db: DB | Tx, user: UserRow, projectIds: readonly number[]): Promise<Set<number>> {
+  const unique = [...new Set(projectIds)];
+  const roles = await Promise.all(unique.map((pid) => projectRoleFor(db, user, pid)));
+  return new Set(unique.filter((_, i) => roles[i] !== null));
 }
 
 /** Whether the user could apply a previewed date change through MCP, and if not, who can. */
@@ -91,8 +98,7 @@ export async function shiftedTasks(db: DB | Tx, user: UserRow, taskIds: readonly
   const ids = [...new Set(taskIds)];
   const rows = ids.length === 0 ? [] : await db<Pick<TaskRow, "id" | "title" | "owner_id" | "project_id">[]>`
     SELECT id, title, owner_id, project_id FROM tasks WHERE id = ANY(${ids}::int[]) ORDER BY id`;
-  const visible = new Set<number>();
-  for (const pid of new Set(rows.map((r) => r.project_id))) if ((await projectRoleFor(db, user, pid)) !== null) visible.add(pid);
+  const visible = await visibleProjects(db, user, rows.map((r) => r.project_id));
   const seen = rows.filter((r) => visible.has(r.project_id));
   const others = seen.filter((r) => r.owner_id !== null && r.owner_id !== user.id);
   return {

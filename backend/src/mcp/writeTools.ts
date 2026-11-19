@@ -28,7 +28,7 @@ import { guarded } from "./guard.js";
 import { shapeProject } from "./readTools.js";
 import { defineTool, type Tool } from "./registry.js";
 import { loadNames } from "./shape.js";
-import { datePermission, describe, id, projectRefs, shaped, shapePhaseBrief, shiftedTasks } from "./writeShared.js";
+import { datePermission, describe, id, projectRefs, resolveUser, shaped, shapePhaseBrief, shiftedTasks, userRef } from "./writeShared.js";
 
 /**
  * The write tools for projects, phases and notifications; task tools are in
@@ -86,14 +86,15 @@ const updateProjectTool = defineTool({
     "Updates a project's name, description, status, owner (project admins), pin or actual end date. Start and end dates change through preview_project_move and apply_project_move.",
     { dates: true },
   ),
-  input: z.object({ projectId, ...projectUpdateSchema.shape }).strict(),
+  input: z.object({ projectId, ...projectUpdateSchema.shape, ownerId: userRef.optional().describe('The owner: a user id or "me"') }).strict(),
   readOnly: false,
-  handler: async (ctx, { projectId: pid, ...patch }) =>
-    shaped(
+  handler: async (ctx, { projectId: pid, ownerId, ...rest }) => {
+    const patch = { ...rest, ...(ownerId === undefined ? {} : { ownerId: resolveUser(ctx.user, ownerId) }) };
+    return shaped(
       await guarded({
         ctx,
         tool: "update_project",
-        input: { projectId: pid, ...patch },
+        input: { projectId: pid, ownerId, ...rest },
         change: `Update project ${pid}.`,
         run: async (tx) => {
           // The actual end date is a project end date too.
@@ -102,7 +103,8 @@ const updateProjectTool = defineTool({
         },
       }),
       (p) => projectResult(ctx.db, ctx.user, p),
-    ),
+    );
+  },
 });
 
 const setProjectTagsTool = defineTool({
@@ -136,8 +138,8 @@ const setProjectTagsTool = defineTool({
 
 const archiveProjectTool = defineTool({
   name: "archive_project",
-  description: describe("Archives a project (project admins). Nothing is deleted: restore_project brings it back."),
-  input: z.object({ projectId }).strict(),
+  description: describe("Archives a project (project admins); nothing is deleted. restore: true brings an archived project back to Active."),
+  input: z.object({ projectId, restore: z.boolean().default(false).describe("true restores the archived project instead") }).strict(),
   readOnly: false,
   handler: async (ctx, input) =>
     shaped(
@@ -145,28 +147,14 @@ const archiveProjectTool = defineTool({
         ctx,
         tool: "archive_project",
         input,
-        change: `Archive project ${input.projectId}.`,
-        run: (tx) => updateProject(tx, ctx.user, input.projectId, { status: "archived" }),
+        change: input.restore ? `Restore project ${input.projectId}.` : `Archive project ${input.projectId}.`,
+        run: async (tx) => {
+          if (!input.restore) return updateProject(tx, ctx.user, input.projectId, { status: "archived" });
+          await restoreProject(tx, ctx.user, input.projectId);
+          return (await getProjectDetail(tx, ctx.user, input.projectId)).project;
+        },
       }),
       (p) => projectResult(ctx.db, ctx.user, p),
-    ),
-});
-
-const restoreProjectTool = defineTool({
-  name: "restore_project",
-  description: describe("Restores an archived project to Active (project admins), as the Archived page does."),
-  input: z.object({ projectId }).strict(),
-  readOnly: false,
-  handler: async (ctx, input) =>
-    shaped(
-      await guarded({
-        ctx,
-        tool: "restore_project",
-        input,
-        change: `Restore project ${input.projectId}.`,
-        run: (tx) => restoreProject(tx, ctx.user, input.projectId),
-      }),
-      async () => projectResult(ctx.db, ctx.user, (await getProjectDetail(ctx.db, ctx.user, input.projectId)).project),
     ),
 });
 
@@ -196,7 +184,7 @@ const previewProjectMoveTool = defineTool({
     { dates: true },
   ),
   input: projectMoveInput,
-  readOnly: false,
+  readOnly: true,
   handler: async ({ db, user }, { projectId: pid, ...dates }) => {
     const preview = await previewProjectMove(db, user, pid, dates);
     const taskIds = preview.conflicts.length === 0 ? await projectMoveShiftedTaskIds(db, user, pid, dates) : [];
@@ -282,38 +270,44 @@ const removeProjectDependencyTool = defineTool({
 
 const setProjectSubscriberTool = defineTool({
   name: "set_project_subscriber",
-  description: describe("Adds a subscriber to a project, or changes their role (project admins)."),
-  input: z.object({ projectId, userId: id.describe("The user to subscribe"), role: subscriberRole }).strict(),
+  description: describe(
+    "Adds a subscriber to a project or changes their role (project admins); remove: true unsubscribes them (their per-task overrides are kept).",
+  ),
+  input: z
+    .object({
+      projectId,
+      userId: userRef.describe('The user: an id or "me"'),
+      role: subscriberRole.optional().describe("Their role (needed unless remove)"),
+      remove: z.boolean().default(false).describe("true unsubscribes the user"),
+    })
+    .strict()
+    .refine((v) => v.remove || v.role !== undefined, { message: "Give a role, or remove: true", path: ["role"] }),
   readOnly: false,
-  handler: async (ctx, { projectId: pid, ...body }) =>
-    shaped(
+  handler: async (ctx, { projectId: pid, userId: who, role, remove }) => {
+    const userId = resolveUser(ctx.user, who);
+    if (remove) {
+      return shaped(
+        await guarded({
+          ctx,
+          tool: "set_project_subscriber",
+          input: { projectId: pid, userId: who, remove },
+          change: `Unsubscribe user ${userId} from project ${pid}.`,
+          run: (tx) => removeProjectSubscriber(tx, ctx.user, pid, userId),
+        }),
+        (r) => ({ removed: true, batchId: r.batchId }),
+      );
+    }
+    return shaped(
       await guarded({
         ctx,
         tool: "set_project_subscriber",
-        input: { projectId: pid, ...body },
-        change: `Subscribe user ${body.userId} to project ${pid} as ${body.role}.`,
-        run: (tx) => setProjectSubscriber(tx, ctx.user, pid, body),
+        input: { projectId: pid, userId: who, role },
+        change: `Subscribe user ${userId} to project ${pid} as ${role}.`,
+        run: (tx) => setProjectSubscriber(tx, ctx.user, pid, { userId, role: role! }),
       }),
       (r) => ({ subscriber: { id: r.subscriber.id, user: { id: r.subscriber.userId, name: r.subscriber.displayName }, role: r.subscriber.role }, batchId: r.batchId }),
-    ),
-});
-
-const removeProjectSubscriberTool = defineTool({
-  name: "remove_project_subscriber",
-  description: describe("Removes a project's subscriber (project admins); their per-task overrides are kept."),
-  input: z.object({ projectId, userId: id.describe("The subscribed user") }).strict(),
-  readOnly: false,
-  handler: async (ctx, input) =>
-    shaped(
-      await guarded({
-        ctx,
-        tool: "remove_project_subscriber",
-        input,
-        change: `Unsubscribe user ${input.userId} from project ${input.projectId}.`,
-        run: (tx) => removeProjectSubscriber(tx, ctx.user, input.projectId, input.userId),
-      }),
-      (r) => ({ removed: true, batchId: r.batchId }),
-    ),
+    );
+  },
 });
 
 // ---- Phases ----
@@ -396,7 +390,7 @@ const previewPhaseMoveTool = defineTool({
     { dates: true },
   ),
   input: phaseMoveInput,
-  readOnly: false,
+  readOnly: true,
   handler: async ({ db, user }, { phaseId: phid, ...dates }) => {
     const preview = await previewPhaseShift(db, user, phid, dates);
     const phase = await getPhaseRow(db, phid);
@@ -500,13 +494,11 @@ export const writeTools: readonly Tool[] = [
   updateProjectTool,
   setProjectTagsTool,
   archiveProjectTool,
-  restoreProjectTool,
   previewProjectMoveTool,
   applyProjectMoveTool,
   addProjectDependencyTool,
   removeProjectDependencyTool,
   setProjectSubscriberTool,
-  removeProjectSubscriberTool,
   createPhaseTool,
   updatePhaseTool,
   reorderPhasesTool,

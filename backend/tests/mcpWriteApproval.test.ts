@@ -165,7 +165,7 @@ describe("own and unowned tasks", () => {
     expect((await toolOk(ctx, alex.key, "update_task", { taskId: mine.id, status: "in_progress", isPinned: true })).task).toMatchObject({ status: "in_progress", isPinned: true });
     expect((await toolOk(ctx, alex.key, "create_task", { projectId: pid, phaseId: general, parentId: mine.id, title: "Step" })).task.parentId).toBe(mine.id);
     expect((await toolOk(ctx, alex.key, "archive_task", { taskId: mine.id })).archived).toBe(true);
-    expect((await toolOk(ctx, alex.key, "restore_task", { taskId: mine.id })).restored).toBe(true);
+    expect((await toolOk(ctx, alex.key, "archive_task", { taskId: mine.id, restore: true })).restored).toBe(true);
 
     const backlog = await toolOk(ctx, sam.key, "get_backlog", {});
     const created = await toolOk(ctx, sam.key, "create_task", { projectId: backlog.projectId, phaseId: backlog.phaseId, title: "Someone, someday" });

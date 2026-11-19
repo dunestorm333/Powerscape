@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { colorTag, subscriberRole, TASK_STATUS_LABEL, tagName, taskCreateSchema, taskLinkSchema, taskUpdateSchema, type TaskDTO } from "@powerscape/shared";
 import type { DB, Tx } from "../db/postgres.js";
+import type { UserRow } from "../services/authService.js";
 import { archiveTask, restoreTask } from "../services/archiveService.js";
 import { linkSubtasks, unlinkSubtasks } from "../services/linkedSubtasksService.js";
 import { taskDTO } from "../services/phaseService.js";
@@ -12,8 +13,11 @@ import { badRequest } from "../errors.js";
 import { createTask, nestTask, promoteTask, updateTask, type TaskResultDTO } from "../services/taskService.js";
 import { guarded } from "./guard.js";
 import { defineTool, type Tool, type ToolContext } from "./registry.js";
-import { loadNames } from "./shape.js";
-import { confirmationInput, describe, id, shaped, shapePhaseBrief, shapeTask } from "./writeShared.js";
+import { loadNames, namesForTasks } from "./shape.js";
+import { confirmationInput, describe as describeTool, id, resolveUser, shaped, shapePhaseBrief, shapeTask, userRef } from "./writeShared.js";
+
+/** Every task tool can touch other users' tasks, so each description carries the approval rule. */
+const describe = (line: string) => describeTool(line, { approval: true });
 
 /**
  * The task write tools: create and update tasks and sub-tasks, nest and promote,
@@ -25,8 +29,20 @@ import { confirmationInput, describe, id, shaped, shapePhaseBrief, shapeTask } f
 
 const taskId = id.describe("Task id (from list_tasks, get_task or search)");
 
+/** A task update's fields, with "me" accepted for the owner. */
+const updateShape = { ...taskUpdateSchema.shape, ownerId: userRef.nullable().optional().describe('The owner: a user id, "me", or null for nobody') };
+const { orderIndex: _orderIndex, ...bulkShape } = updateShape;
+
+type Patch = z.output<typeof taskUpdateSchema>;
+
+/** A patch as given, with "me" resolved to the key's user. */
+function resolvePatch(user: UserRow, patch: Omit<Patch, "ownerId"> & { ownerId?: number | "me" | null | undefined }): Patch {
+  const { ownerId, ...rest } = patch;
+  return { ...rest, ...(ownerId === undefined ? {} : { ownerId: resolveUser(user, ownerId) }) };
+}
+
 /** The parts of a task update, in words, for an approval summary. */
-async function describePatch(db: DB, patch: z.output<typeof taskUpdateSchema>): Promise<string> {
+async function patchParts(db: DB, patch: Patch): Promise<string[]> {
   const names = await loadNames(db, { users: [patch.ownerId ?? null], phases: patch.phaseId === undefined ? [] : [patch.phaseId] });
   const parts: string[] = [];
   if (patch.title !== undefined) parts.push(`title to “${patch.title}”`);
@@ -37,8 +53,10 @@ async function describePatch(db: DB, patch: z.output<typeof taskUpdateSchema>): 
   if (patch.reminderAt !== undefined) parts.push(patch.reminderAt === null ? "reminder cleared" : `reminder to ${patch.reminderAt}`);
   if (patch.phaseId !== undefined) parts.push(`phase to ${names.phase(patch.phaseId).name}`);
   if (patch.orderIndex !== undefined) parts.push(`position to ${patch.orderIndex + 1}`);
-  return parts.length === 0 ? "No change." : `Set ${parts.join(", ")}.`;
+  return parts.length === 0 ? [] : [`set ${parts.join(", ")}`];
 }
+
+const sentence = (parts: readonly string[]) => (parts.length === 0 ? "No change." : `${parts.join("; ").replace(/^./, (c) => c.toUpperCase())}.`);
 
 /** A task write's result: the task as it is now, the batch to undo, and the phases it touched. */
 async function taskResult(ctx: ToolContext, r: Pick<TaskResultDTO, "task" | "batchId" | "phases">) {
@@ -55,19 +73,24 @@ const parentOf = async (tx: Tx, tid: number): Promise<number[]> => {
   return row?.parent_id != null ? [row.parent_id] : [];
 };
 
-/**
- * Tags given to a task tool: existing ones by id, and by name, where a name matching an existing
- * tag (regardless of case) reuses it and any other name creates the tag.
- */
+// ---- Tags ----
+
+const tagByName = z.object({ name: tagName, color: colorTag.optional().describe("Hex colour like #6366f1, only used if the tag is created") }).strict();
+
+const TAG_NAMES = "A name matching one of the workspace's tags (regardless of case) reuses it; any other name creates that tag, so prefer existing names (list_tags).";
+
+/** A task's whole tag set: existing tags by id, and by name. */
 const tagInputs = {
-  tagIds: z.array(id).max(20).optional().describe("Existing tag ids from list_tags"),
-  tags: z
-    .array(z.object({ name: tagName, color: colorTag.optional().describe("Hex colour like #6366f1, only used if the tag is created") }).strict())
-    .max(20)
-    .optional()
-    .describe(
-      "Tags by name. Call list_tags first and prefer the workspace's existing tags: a name matching one (regardless of case) reuses it. A name with no match creates a new tag, so only give one when a new tag is genuinely needed.",
-    ),
+  tagIds: z.array(id).max(20).optional().describe("Existing tag ids (list_tags)"),
+  tags: z.array(tagByName).max(20).optional().describe(`Tags by name. ${TAG_NAMES}`),
+};
+
+/** Tags added to or removed from a task's current ones. */
+const tagChangeInputs = {
+  addTagIds: z.array(id).max(20).optional().describe("Tag ids to add (top-level tasks only)"),
+  addTags: z.array(tagByName).max(20).optional().describe(`Tags to add by name (top-level tasks only). ${TAG_NAMES}`),
+  removeTagIds: z.array(id).max(20).optional().describe("Tag ids to remove"),
+  removeTags: z.array(tagName).max(20).optional().describe("Tag names to remove (regardless of case); ones the task doesn't carry are ignored"),
 };
 
 interface TagInputs {
@@ -75,7 +98,23 @@ interface TagInputs {
   tags?: { name: string; color?: string | undefined }[] | undefined;
 }
 
+interface TagChange {
+  addTagIds?: number[] | undefined;
+  addTags?: { name: string; color?: string | undefined }[] | undefined;
+  removeTagIds?: number[] | undefined;
+  removeTags?: string[] | undefined;
+}
+
 const NO_TAGS: ResolvedTagNames = { tagIds: [], reused: [], created: [] };
+
+const hasTags = (input: TagInputs) => (input.tagIds?.length ?? 0) + (input.tags?.length ?? 0) > 0;
+const hasTagChange = (c: TagChange) => (c.addTagIds?.length ?? 0) + (c.addTags?.length ?? 0) + (c.removeTagIds?.length ?? 0) + (c.removeTags?.length ?? 0) > 0;
+
+/** Splits a call's tag change from the rest of its fields. */
+function splitTagChange<T extends TagChange>(input: T): { change: TagChange; rest: Omit<T, keyof TagChange> } {
+  const { addTagIds, addTags, removeTagIds, removeTags, ...rest } = input;
+  return { change: { addTagIds, addTags, removeTagIds, removeTags }, rest };
+}
 
 /** The ids a call's tags come to, creating named tags that don't exist yet. */
 async function resolveTagInputs(tx: Tx, ctx: ToolContext, projectId: number, input: TagInputs): Promise<ResolvedTagNames & { all: number[] }> {
@@ -89,102 +128,301 @@ const tagReport = (r: ResolvedTagNames) => ({
   created: r.created.map((t) => ({ id: t.id, name: t.name, color: t.color })),
 });
 
+const mergeTagReports = (all: readonly ResolvedTagNames[]): ResolvedTagNames => ({
+  tagIds: all.flatMap((r) => r.tagIds),
+  reused: [...new Map(all.flatMap((r) => r.reused).map((t) => [t.id, t])).values()],
+  created: [...new Map(all.flatMap((r) => r.created).map((t) => [t.id, t])).values()],
+});
+
 async function describeTagInputs(db: DB, input: TagInputs): Promise<string> {
   const parts = [...(input.tagIds?.length ? [await tagNames(db, input.tagIds)] : []), ...(input.tags ?? []).map((t) => t.name)];
   return parts.join(", ");
 }
 
+async function tagChangeParts(db: DB, c: TagChange): Promise<string[]> {
+  const added = await describeTagInputs(db, { tagIds: c.addTagIds, tags: c.addTags });
+  const removed = [...(c.removeTagIds?.length ? [await tagNames(db, c.removeTagIds)] : []), ...(c.removeTags ?? [])].join(", ");
+  return [...(added ? [`add the tags ${added}`] : []), ...(removed ? [`remove the tags ${removed}`] : [])];
+}
+
+/** Adds and removes tags on a task's current set. */
+async function applyTagChange(tx: Tx, ctx: ToolContext, tid: number, c: TagChange) {
+  const current = await taskDTO(tx, tid);
+  const adding = (c.addTagIds?.length ?? 0) + (c.addTags?.length ?? 0) > 0;
+  if (current.parentId !== null && adding) throw badRequest(SUBTASK_TAGS);
+  const resolved = adding ? await resolveTagInputs(tx, ctx, current.projectId, { tagIds: c.addTagIds, tags: c.addTags }) : { ...NO_TAGS, all: [] };
+  const names = await loadNames(tx, { tags: current.tagIds });
+  const removeIds = new Set(c.removeTagIds ?? []);
+  const removeNames = new Set((c.removeTags ?? []).map((n) => n.toLowerCase()));
+  const next = [...new Set([...current.tagIds, ...resolved.all])].filter((t) => !removeIds.has(t) && !removeNames.has(names.tag(t).name.toLowerCase()));
+  return { task: await setTaskTags(tx, ctx.user, tid, { tagIds: next }), resolved };
+}
+
+// ---- Create ----
+
+const subtaskSpec = z
+  .object({
+    title: taskCreateSchema.shape.title,
+    description: taskCreateSchema.shape.description,
+    ownerId: userRef.optional().describe('The owner: a user id or "me" (default: you)'),
+    status: taskCreateSchema.shape.status.describe("todo (default) or done: sub-tasks have no other status"),
+  })
+  .strict();
+
+const taskSpecShape = {
+  ...taskCreateSchema.shape,
+  ownerId: userRef.optional().describe('The owner: a user id or "me" (default: you); giving it to someone else notifies them'),
+  ...tagInputs,
+  subtasks: z.array(subtaskSpec).max(50).optional().describe("Sub-tasks to create under it, in order (top-level tasks only)"),
+};
+
+type TaskSpec = z.output<z.ZodObject<typeof taskSpecShape>>;
+
+const NESTED_SUBTASKS = "A sub-task can't have sub-tasks of its own";
+
+function checkSpec(spec: TaskSpec) {
+  if (spec.parentId === undefined) return;
+  if (hasTags(spec)) throw badRequest(SUBTASK_TAGS);
+  if (spec.subtasks?.length) throw badRequest(NESTED_SUBTASKS);
+}
+
+async function describeSpec(db: DB, spec: TaskSpec): Promise<string> {
+  if (spec.parentId !== undefined) return `the sub-task “${spec.title}” of task ${spec.parentId}`;
+  const tags = hasTags(spec) ? ` with the tags ${await describeTagInputs(db, spec)}` : "";
+  const subs = spec.subtasks?.length ? ` and ${spec.subtasks.length} ${spec.subtasks.length === 1 ? "sub-task" : "sub-tasks"}` : "";
+  return `the task “${spec.title}”${tags}${subs}`;
+}
+
+/** Creates one task with its sub-tasks and tags, inside the call's transaction. */
+async function createFromSpec(tx: Tx, ctx: ToolContext, projectId: number, spec: TaskSpec) {
+  const { tagIds, tags, subtasks, ownerId, ...body } = spec;
+  checkSpec(spec);
+  const created = await createTask(tx, ctx.user, projectId, { ...body, ...(ownerId === undefined ? {} : { ownerId: resolveUser(ctx.user, ownerId) }) });
+  let phases = created.phases;
+  for (const s of subtasks ?? []) {
+    const { ownerId: subOwner, ...sub } = s;
+    const r = await createTask(tx, ctx.user, projectId, {
+      ...sub,
+      phaseId: body.phaseId,
+      parentId: created.task.id,
+      ...(subOwner === undefined ? {} : { ownerId: resolveUser(ctx.user, subOwner) }),
+    });
+    phases = r.phases;
+  }
+  let resolved = NO_TAGS;
+  if (hasTags(spec)) {
+    const r = await resolveTagInputs(tx, ctx, projectId, { tagIds, tags });
+    resolved = r;
+    await setTaskTags(tx, ctx.user, created.task.id, { tagIds: r.all });
+  }
+  const task = subtasks?.length || hasTags(spec) ? await taskDTO(tx, created.task.id) : created.task;
+  return { task, batchId: created.batchId, phases, resolved };
+}
+
 const createTaskTool = defineTool({
   name: "create_task",
   description: describe(
-    "Creates a task in a phase (or a sub-task with parentId), on a project, your My board or the backlog; owner defaults to you, and giving it to someone else notifies them. Top-level tasks can be tagged here (sub-tasks have no tags); call list_tags first and reuse existing tags.",
+    "Creates a task in a phase (or a sub-task with parentId), on a project, your My board or the backlog, optionally with its sub-tasks and tags in the same call; owner defaults to you. Several tasks at once: create_tasks."
   ),
-  input: z
-    .object({ projectId: id.describe("Project id (your My board's and the backlog's ids work too)"), ...taskCreateSchema.shape, ...tagInputs, ...confirmationInput })
-    .strict(),
+  input: z.object({ projectId: id.describe("Project id (your My board's and the backlog's ids work too)"), ...taskSpecShape, ...confirmationInput }).strict(),
   readOnly: false,
-  handler: async (ctx, { projectId, confirmation, tagIds, tags, ...body }) => {
-    const tagged = (tagIds?.length ?? 0) + (tags?.length ?? 0) > 0;
-    if (tagged && body.parentId !== undefined) throw badRequest(SUBTASK_TAGS);
-    const taggedWith = tagged ? ` with the tags ${await describeTagInputs(ctx.db, { tagIds, tags })}` : "";
+  handler: async (ctx, { projectId, confirmation, ...spec }) => {
     let resolved = NO_TAGS;
     return shaped(
       await guarded({
         ctx,
         tool: "create_task",
-        input: { projectId, confirmation, tagIds, tags, ...body },
-        change: body.parentId === undefined ? `Create the task “${body.title}”${taggedWith}.` : `Add the sub-task “${body.title}” to task ${body.parentId}.`,
-        tasks: async () => (body.parentId === undefined ? [] : [body.parentId]),
+        input: { projectId, confirmation, ...spec },
+        change: sentence([`create ${await describeSpec(ctx.db, spec)}`]),
+        tasks: async () => (spec.parentId === undefined ? [] : [spec.parentId]),
         run: async (tx) => {
-          const created = await createTask(tx, ctx.user, projectId, body);
-          if (!tagged) return created;
-          const r = await resolveTagInputs(tx, ctx, projectId, { tagIds, tags });
-          resolved = r;
-          const task = await setTaskTags(tx, ctx.user, created.task.id, { tagIds: r.all });
-          return { ...created, task };
+          const r = await createFromSpec(tx, ctx, projectId, spec);
+          resolved = r.resolved;
+          return r;
         },
       }),
-      async (r) => ({ ...(await taskResult(ctx, r)), ...(tagged ? { tags: tagReport(resolved) } : {}) }),
+      async (r) => ({ ...(await taskResult(ctx, r)), ...(hasTags(spec) ? { tags: tagReport(resolved) } : {}) }),
     );
   },
 });
 
-const updateTaskTool = defineTool({
-  name: "update_task",
+const createTasksTool = defineTool({
+  name: "create_tasks",
   description: describe(
-    "Updates a task or sub-task: title, description, status, owner, pin, reminder (top-level tasks; null clears it), phase or position. Reminders on your own tasks need no approval.",
-  ),
-  input: z.object({ taskId, ...taskUpdateSchema.shape, ...confirmationInput }).strict(),
-  readOnly: false,
-  handler: async (ctx, { taskId: tid, confirmation, ...patch }) =>
-    shaped(
-      await guarded({
-        ctx,
-        tool: "update_task",
-        input: { taskId: tid, confirmation, ...patch },
-        change: await describePatch(ctx.db, patch),
-        tasks: async () => [tid],
-        run: (tx) => updateTask(tx, ctx.user, tid, patch),
-      }),
-      (r) => taskResult(ctx, r),
-    ),
-});
-
-const { orderIndex: _orderIndex, ...bulkFields } = taskUpdateSchema.shape;
-
-const updateTasksTool = defineTool({
-  name: "update_tasks",
-  description: describe(
-    "Applies the same change (status, owner, pin, reminder, phase, title or description) to several tasks at once; other users' tasks among them are summarised as one approval, grouped by owner.",
+    "Creates several tasks in one project at once (each in its own phase, with its own owner, tags and sub-tasks), all or none."
   ),
   input: z
     .object({
-      taskIds: z.array(id).min(1).max(100).describe("The tasks to change (each in a project you can edit)"),
-      changes: z.object(bulkFields).strict().describe("The fields to set on every one of them"),
+      projectId: id.describe("Project id (your My board's and the backlog's ids work too)"),
+      tasks: z.array(z.object(taskSpecShape).strict()).min(1).max(50).describe("The tasks to create, in order"),
       ...confirmationInput,
     })
     .strict(),
   readOnly: false,
+  handler: async (ctx, { projectId, confirmation, tasks }) => {
+    const resolved: ResolvedTagNames[] = [];
+    const described = await Promise.all(tasks.slice(0, 10).map((t) => describeSpec(ctx.db, t)));
+    const more = tasks.length > described.length ? `, and ${tasks.length - described.length} more` : "";
+    return shaped(
+      await guarded({
+        ctx,
+        tool: "create_tasks",
+        input: { projectId, confirmation, tasks },
+        change: sentence([`create ${described.join(", ")}${more}`]),
+        tasks: async () => tasks.flatMap((t) => (t.parentId === undefined ? [] : [t.parentId])),
+        run: async (tx) => {
+          const results = [];
+          for (const spec of tasks) {
+            const r = await createFromSpec(tx, ctx, projectId, spec);
+            resolved.push(r.resolved);
+            results.push(r);
+          }
+          return results;
+        },
+      }),
+      async (results) => ({
+        tasks: await Promise.all(results.map((r) => shapeTask(ctx.db, r.task))),
+        batchIds: results.map((r) => r.batchId),
+        ...(tasks.some(hasTags) ? { tags: tagReport(mergeTagReports(resolved)) } : {}),
+      }),
+    );
+  },
+});
+
+// ---- Update ----
+
+interface Update {
+  taskId: number;
+  patch: Patch;
+  tags: TagChange;
+}
+
+async function describeUpdate(db: DB, u: Omit<Update, "taskId">): Promise<string[]> {
+  return [...(await patchParts(db, u.patch)), ...(await tagChangeParts(db, u.tags))];
+}
+
+/** Applies one task's field changes and tag changes, inside the call's transaction. */
+async function applyUpdate(tx: Tx, ctx: ToolContext, u: Update) {
+  const patching = Object.keys(u.patch).length > 0;
+  const tagging = hasTagChange(u.tags);
+  const updated = patching || !tagging ? await updateTask(tx, ctx.user, u.taskId, u.patch) : null;
+  const tagged = tagging ? await applyTagChange(tx, ctx, u.taskId, u.tags) : null;
+  return {
+    task: tagged?.task ?? updated!.task,
+    batchId: tagged?.task.batchId ?? updated!.batchId,
+    phases: updated?.phases ?? [],
+    resolved: tagged?.resolved ?? NO_TAGS,
+  };
+}
+
+const updateTaskTool = defineTool({
+  name: "update_task",
+  description: describe(
+    "Updates a task or sub-task: title, description, status, owner, pin, reminder (top-level tasks; null clears it), phase or position, and adds or removes tags, in one call. Reminders on your own tasks need no approval. Several tasks at once: update_tasks."
+  ),
+  input: z.object({ taskId, ...updateShape, ...tagChangeInputs, ...confirmationInput }).strict(),
+  readOnly: false,
+  handler: async (ctx, { taskId: tid, confirmation, ...fields }) => {
+    const { change: tags, rest } = splitTagChange(fields);
+    const update: Update = { taskId: tid, patch: resolvePatch(ctx.user, rest), tags };
+    let resolved = NO_TAGS;
+    return shaped(
+      await guarded({
+        ctx,
+        tool: "update_task",
+        input: { taskId: tid, confirmation, ...fields },
+        change: sentence(await describeUpdate(ctx.db, update)),
+        tasks: async () => [tid],
+        run: async (tx) => {
+          const r = await applyUpdate(tx, ctx, update);
+          resolved = r.resolved;
+          return r;
+        },
+      }),
+      async (r) => ({ ...(await taskResult(ctx, r)), ...(hasTagChange(tags) ? { tags: tagReport(resolved) } : {}) }),
+    );
+  },
+});
+
+const updateTasksTool = defineTool({
+  name: "update_tasks",
+  description: describe(
+    "Changes several tasks in one call, all or none: the same change on every task in taskIds (changes), and/or each task its own change (updates, positions included). Fields are those of update_task, tags added or removed included."
+  ),
+  input: z
+    .object({
+      taskIds: z.array(id).min(1).max(100).optional().describe("Tasks that all get `changes`"),
+      changes: z
+        .object({ ...bulkShape, ...tagChangeInputs })
+        .strict()
+        .optional()
+        .describe("The fields to set on every task in taskIds"),
+      updates: z
+        .array(z.object({ taskId, ...updateShape, ...tagChangeInputs }).strict())
+        .min(1)
+        .max(100)
+        .optional()
+        .describe("Per-task changes, applied in order after taskIds"),
+      ...confirmationInput,
+    })
+    .strict()
+    .refine((v) => (v.taskIds === undefined) === (v.changes === undefined), { message: "Give taskIds and changes together", path: ["changes"] })
+    .refine((v) => v.taskIds !== undefined || v.updates !== undefined, { message: "Give taskIds with changes, or updates", path: ["updates"] }),
+  readOnly: false,
   handler: async (ctx, input) => {
-    const ids = [...new Set(input.taskIds)];
+    const updates: Update[] = [];
+    if (input.taskIds && input.changes) {
+      const { change: tags, rest } = splitTagChange(input.changes);
+      const patch = resolvePatch(ctx.user, rest);
+      for (const tid of new Set(input.taskIds)) updates.push({ taskId: tid, patch, tags });
+    }
+    for (const u of input.updates ?? []) {
+      const { taskId: tid, ...fields } = u;
+      const { change: tags, rest } = splitTagChange(fields);
+      updates.push({ taskId: tid, patch: resolvePatch(ctx.user, rest), tags });
+    }
+    const lines: string[] = [];
+    if (input.taskIds && input.changes) {
+      const n = new Set(input.taskIds).size;
+      lines.push(`${sentence(await describeUpdate(ctx.db, updates[0]!))} (on ${n} ${n === 1 ? "task" : "tasks"})`);
+    }
+    const perTask = updates.slice(updates.length - (input.updates?.length ?? 0));
+    for (const u of perTask.slice(0, 10)) lines.push(`Task ${u.taskId}: ${sentence(await describeUpdate(ctx.db, u))}`);
+    if ((input.updates?.length ?? 0) > 10) lines.push(`…and ${input.updates!.length - 10} more per-task changes.`);
+    const resolved: ResolvedTagNames[] = [];
+    const tagging = updates.some((u) => hasTagChange(u.tags));
     return shaped(
       await guarded({
         ctx,
         tool: "update_tasks",
         input,
-        change: `${await describePatch(ctx.db, input.changes)} (on ${ids.length} ${ids.length === 1 ? "task" : "tasks"})`,
-        tasks: async () => ids,
+        change: lines.join(" "),
+        tasks: async () => updates.map((u) => u.taskId),
         run: async (tx) => {
           const results = [];
-          for (const tid of ids) results.push(await updateTask(tx, ctx.user, tid, input.changes));
+          for (const u of updates) {
+            const r = await applyUpdate(tx, ctx, u);
+            resolved.push(r.resolved);
+            results.push(r);
+          }
           return results;
         },
       }),
       async (results) => {
-        const names = await loadNames(ctx.db, { users: results.map((r) => r.task.ownerId) });
+        const names = await namesForTasks(ctx.db, results.map((r) => r.task));
         return {
-          tasks: results.map((r) => ({ id: r.task.id, title: r.task.title, status: r.task.status, owner: names.user(r.task.ownerId), reminderAt: r.task.reminderAt })),
+          tasks: results.map((r) => ({
+            id: r.task.id,
+            title: r.task.title,
+            status: r.task.status,
+            owner: names.user(r.task.ownerId),
+            phase: names.phase(r.task.phaseId),
+            tags: r.task.tagIds.map((t) => names.tag(t)),
+            reminderAt: r.task.reminderAt,
+            orderIndex: r.task.orderIndex,
+          })),
           batchIds: results.map((r) => r.batchId),
+          ...(tagging ? { tags: tagReport(mergeTagReports(resolved)) } : {}),
         };
       },
     );
@@ -248,7 +486,7 @@ const promoteTaskTool = defineTool({
 const setTaskTagsTool = defineTool({
   name: "set_task_tags",
   description: describe(
-    "Replaces a top-level task's tags (sub-tasks have no tags; they are matched through their parent's). Call list_tags first and prefer existing tags: pass their ids in tagIds, or their names in tags, where a name matching an existing tag (regardless of case) reuses it. A name with no match creates that tag (with an optional colour) for the workspace, so give a new name only when a new tag is genuinely needed. Both lists empty removes every tag. The result says which tags were reused and which were created.",
+    "Replaces a top-level task's whole tag set (sub-tasks have no tags). Ids in tagIds, names in tags; both empty removes every tag. To add or remove a few, use update_task's addTags and removeTags instead. The result says which tags were reused and which were created.",
   ),
   input: z.object({ taskId, ...tagInputs, ...confirmationInput }).strict(),
   readOnly: false,
@@ -330,50 +568,41 @@ async function subscribersResult(ctx: ToolContext, r: TaskSubscriberResult) {
 const setTaskSubscriberTool = defineTool({
   name: "set_task_subscriber",
   description: describe(
-    "Sets a task-level subscriber override: a role for a user on this task, or (isExcluded) leaves out a subscriber the task inherits from its project.",
+    "Sets a task-level subscriber override: a role for a user on this task, or (isExcluded) leaves out a subscriber the task inherits from its project; remove: true drops the user's override, so they are back to what the project gives them.",
   ),
   input: z
     .object({
       taskId,
-      userId: id.describe("The user"),
+      userId: userRef.describe('The user: an id or "me"'),
       isExcluded: z.boolean().default(false).describe("true excludes an inherited project subscriber from this task"),
-      role: subscriberRole.optional().describe("Their role on the task (needed unless isExcluded)"),
+      role: subscriberRole.optional().describe("Their role on the task (needed unless isExcluded or remove)"),
+      remove: z.boolean().default(false).describe("true removes the user's task-level override"),
       ...confirmationInput,
     })
     .strict()
-    .refine((v) => v.isExcluded || v.role !== undefined, { message: "Give a role, or isExcluded: true", path: ["role"] }),
+    .refine((v) => v.remove || v.isExcluded || v.role !== undefined, { message: "Give a role, isExcluded: true or remove: true", path: ["role"] }),
   readOnly: false,
-  handler: async (ctx, { taskId: tid, confirmation, userId, isExcluded, role }) =>
-    shaped(
+  handler: async (ctx, { taskId: tid, confirmation, userId: who, isExcluded, role, remove }) => {
+    const userId = resolveUser(ctx.user, who);
+    return shaped(
       await guarded({
         ctx,
         tool: "set_task_subscriber",
-        input: { taskId: tid, confirmation, userId, isExcluded, role },
-        change: isExcluded ? `Exclude user ${userId} from the task's subscribers.` : `Subscribe user ${userId} to the task as ${role}.`,
+        input: { taskId: tid, confirmation, userId: who, isExcluded, role, remove },
+        change: remove
+          ? `Remove user ${userId}'s subscriber override from the task.`
+          : isExcluded
+            ? `Exclude user ${userId} from the task's subscribers.`
+            : `Subscribe user ${userId} to the task as ${role}.`,
         tasks: async () => [tid],
-        run: (tx) => setTaskSubscriber(tx, ctx.user, tid, isExcluded ? { userId, isExcluded: true } : { userId, isExcluded: false, role: role! }),
+        run: (tx) =>
+          remove
+            ? removeTaskSubscriber(tx, ctx.user, tid, userId)
+            : setTaskSubscriber(tx, ctx.user, tid, isExcluded ? { userId, isExcluded: true } : { userId, isExcluded: false, role: role! }),
       }),
       (r) => subscribersResult(ctx, r),
-    ),
-});
-
-const removeTaskSubscriberTool = defineTool({
-  name: "remove_task_subscriber",
-  description: describe("Removes a task-level subscriber override, so the user is back to what the project gives them."),
-  input: z.object({ taskId, userId: id.describe("The user whose override goes"), ...confirmationInput }).strict(),
-  readOnly: false,
-  handler: async (ctx, input) =>
-    shaped(
-      await guarded({
-        ctx,
-        tool: "remove_task_subscriber",
-        input,
-        change: `Remove user ${input.userId}'s subscriber override from the task.`,
-        tasks: async () => [input.taskId],
-        run: (tx) => removeTaskSubscriber(tx, ctx.user, input.taskId, input.userId),
-      }),
-      (r) => subscribersResult(ctx, r),
-    ),
+    );
+  },
 });
 
 const moveToTeamBoardTool = defineTool({
@@ -406,8 +635,10 @@ const moveToTeamBoardTool = defineTool({
 
 const archiveTaskTool = defineTool({
   name: "archive_task",
-  description: describe("Archives a top-level task with its sub-tasks (editors); nothing is deleted, and restore_task brings it back. A linked task is unlinked first."),
-  input: z.object({ taskId, ...confirmationInput }).strict(),
+  description: describe(
+    "Archives a top-level task with its sub-tasks (editors); nothing is deleted and a linked task is unlinked first. restore: true brings an archived task back to the end of its phase.",
+  ),
+  input: z.object({ taskId, restore: z.boolean().default(false).describe("true restores the archived task instead"), ...confirmationInput }).strict(),
   readOnly: false,
   handler: async (ctx, input) =>
     shaped(
@@ -415,35 +646,21 @@ const archiveTaskTool = defineTool({
         ctx,
         tool: "archive_task",
         input,
-        change: `Archive task ${input.taskId} with its sub-tasks.`,
+        change: input.restore ? `Restore task ${input.taskId} from the archive.` : `Archive task ${input.taskId} with its sub-tasks.`,
         tasks: async () => [input.taskId],
-        run: (tx) => archiveTask(tx, ctx.user, input.taskId),
+        run: (tx) => (input.restore ? restoreTask(tx, ctx.user, input.taskId) : archiveTask(tx, ctx.user, input.taskId)),
       }),
-      async (r) => ({ task: await shapeTask(ctx.db, await taskDTO(ctx.db, input.taskId)), archived: true, batchId: r.batchId }),
-    ),
-});
-
-const restoreTaskTool = defineTool({
-  name: "restore_task",
-  description: describe("Restores an archived task (with its sub-tasks) to the end of its phase, as the Archived page does."),
-  input: z.object({ taskId, ...confirmationInput }).strict(),
-  readOnly: false,
-  handler: async (ctx, input) =>
-    shaped(
-      await guarded({
-        ctx,
-        tool: "restore_task",
-        input,
-        change: `Restore task ${input.taskId} from the archive.`,
-        tasks: async () => [input.taskId],
-        run: (tx) => restoreTask(tx, ctx.user, input.taskId),
+      async (r) => ({
+        task: await shapeTask(ctx.db, await taskDTO(ctx.db, input.taskId)),
+        ...(input.restore ? { restored: true } : { archived: true }),
+        batchId: r.batchId,
       }),
-      async (r) => ({ task: await shapeTask(ctx.db, await taskDTO(ctx.db, input.taskId)), restored: true, batchId: r.batchId }),
     ),
 });
 
 export const taskWriteTools: readonly Tool[] = [
   createTaskTool,
+  createTasksTool,
   updateTaskTool,
   updateTasksTool,
   nestTaskTool,
@@ -452,8 +669,6 @@ export const taskWriteTools: readonly Tool[] = [
   linkTasksTool,
   unlinkTasksTool,
   setTaskSubscriberTool,
-  removeTaskSubscriberTool,
   moveToTeamBoardTool,
   archiveTaskTool,
-  restoreTaskTool,
 ];

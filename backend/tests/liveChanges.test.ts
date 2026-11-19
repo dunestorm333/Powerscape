@@ -86,7 +86,7 @@ describe("changes made through MCP", () => {
       ["update_project", { projectId: pid, description: "Notes" }, "project"],
       ["set_task_subscriber", { taskId: task.id, userId: sam.id, role: "notify" }, "task_subscriber"],
       ["archive_task", { taskId: task.id }, "task"],
-      ["restore_task", { taskId: task.id }, "task"],
+      ["archive_task", { taskId: task.id, restore: true }, "task"],
     ];
     for (const [tool, args, kind] of writes) {
       const from = announced.length;

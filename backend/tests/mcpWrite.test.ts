@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PhaseListDTO, TaskDTO } from "@powerscape/shared";
 import { READ_ONLY_KEY_MESSAGE } from "../src/mcp/protocol.js";
+import { taskWriteTools } from "../src/mcp/taskWriteTools.js";
 import { ALL_TOOLS } from "../src/mcp/tools.js";
 import { as, callTool, createApiKey, createPhase, createProject, createUser, mcp, setup, toolOk, value, type TestContext } from "./helpers.js";
 
@@ -73,25 +74,24 @@ const writeTools = ALL_TOOLS.filter((t) => !t.readOnly);
 describe("which write tools exist", () => {
   it("offers the write tools, and none that deletes, undoes or manages people", () => {
     const names = writeTools.map((t) => t.name);
-    for (const name of ["create_project", "update_project", "archive_project", "restore_project", "preview_project_move", "apply_project_move",
-      "add_project_dependency", "remove_project_dependency", "set_project_subscriber", "remove_project_subscriber",
-      "create_phase", "update_phase", "reorder_phases", "preview_phase_move", "apply_phase_move", "add_phase_dependency", "remove_phase_dependency",
-      "create_task", "update_task", "update_tasks", "nest_task", "promote_task", "set_task_tags", "link_tasks", "unlink_tasks",
-      "set_task_subscriber", "remove_task_subscriber", "archive_task", "restore_task", "mark_notifications_read"]) {
+    for (const name of ["create_project", "update_project", "archive_project", "apply_project_move",
+      "add_project_dependency", "remove_project_dependency", "set_project_subscriber",
+      "create_phase", "update_phase", "reorder_phases", "apply_phase_move", "add_phase_dependency", "remove_phase_dependency",
+      "create_task", "create_tasks", "update_task", "update_tasks", "nest_task", "promote_task", "set_task_tags", "link_tasks", "unlink_tasks",
+      "set_task_subscriber", "archive_task", "mark_notifications_read"]) {
       expect(names).toContain(name);
     }
     for (const name of names) expect(name).not.toMatch(/delete|undo|redo|eliminat|purge|member|invit|api_?key|settings|password/);
   });
 
-  it("states the approval rule in every write tool's description, and the date rule in the date tools'", () => {
-    // A comment changes no task, so posting one needs no approval.
-    for (const tool of writeTools.filter((t) => t.name !== "add_task_comment")) {
-      expect(tool.description, tool.name).toContain("never applied on the first call");
-      expect(tool.description, tool.name).toContain("does not count");
+  it("states the approval rule in every task write tool's description, and the date rule in the date tools'", () => {
+    for (const tool of taskWriteTools) {
+      expect(tool.description, tool.name).toContain("approvalRequired");
+      expect(tool.description, tool.name).toContain("only once the user approves it");
     }
     expect(writeTools.find((t) => t.name === "add_task_comment")!.description).toContain("needs no approval");
     for (const name of ["apply_project_move", "apply_phase_move", "create_phase", "add_phase_dependency", "add_project_dependency", "preview_project_move"]) {
-      expect(writeTools.find((t) => t.name === name)!.description).toContain("only the project's owner, a project admin or a system admin");
+      expect(ALL_TOOLS.find((t) => t.name === name)!.description).toContain("only the project's owner, a project admin or a system admin");
     }
   });
 
@@ -134,8 +134,8 @@ describe("same permissions as the user", () => {
     expect(await refusal(editor.key, "archive_project", { projectId: pid })).toBe("You don't have permission to do that");
     expect((await toolOk(ctx, padmin.key, "archive_project", { projectId: pid })).project.status).toBe("archived");
     expect(await value(ctx.db`SELECT status FROM projects WHERE id = ${pid}`)).toBe("archived");
-    expect(await refusal(editor.key, "restore_project", { projectId: pid })).toBe("You don't have permission to do that");
-    expect((await toolOk(ctx, alex.key, "restore_project", { projectId: pid })).project.status).toBe("active");
+    expect(await refusal(editor.key, "archive_project", { projectId: pid, restore: true })).toBe("You don't have permission to do that");
+    expect((await toolOk(ctx, alex.key, "archive_project", { projectId: pid, restore: true })).project.status).toBe("active");
   });
 });
 
@@ -149,7 +149,7 @@ describe("archive and restore tasks", () => {
     expect((await toolOk(ctx, editor.key, "list_archived", { kind: "tasks" })).tasks.items.map((t: { id: number }) => t.id)).toContain(task.id);
     expect(await refusal(editor.key, "archive_task", { taskId: sub.id })).toBe("Archive the parent task instead of a sub-task");
 
-    await toolOk(ctx, editor.key, "restore_task", { taskId: task.id });
+    expect((await toolOk(ctx, editor.key, "archive_task", { taskId: task.id, restore: true })).restored).toBe(true);
     expect(await value(ctx.db`SELECT COUNT(*) FROM tasks WHERE id IN (${task.id}, ${sub.id}) AND archived_at IS NULL`)).toBe(2);
   });
 });

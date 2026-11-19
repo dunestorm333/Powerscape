@@ -202,3 +202,19 @@ export function listedTasks(matching: readonly TaskDTO[]): TaskDTO[] {
   const listed = new Set(matching.filter((t) => t.parentId === null).map((t) => t.id));
   return matching.filter((t) => t.parentId === null || !listed.has(t.parentId));
 }
+
+/** A task with only what a reader usually needs, for lists where size matters. */
+export function compactTask(t: TaskResult) {
+  return {
+    id: t.id,
+    title: t.title,
+    status: t.status,
+    owner: t.owner,
+    project: t.project,
+    phase: t.phase,
+    ...(t.parentId === null ? {} : { parentId: t.parentId }),
+    ...(t.tags.length > 0 ? { tags: t.tags.map((g) => g.name) } : {}),
+    ...(t.reminderAt === null ? {} : { reminderAt: t.reminderAt, dueStatus: t.dueStatus }),
+    ...(t.subtasks?.length ? { subtasks: t.subtasks.map((s) => ({ id: s.id, title: s.title, status: s.status, owner: s.owner?.name ?? null })) } : {}),
+  };
+}

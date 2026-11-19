@@ -120,14 +120,16 @@ through its MCP server, as the user whose personal API key it holds:
   gets only the read tools. There are no tools for users, invitations, password resets, settings,
   SSO, project members or API keys, and nothing deletes or undoes.
 
-Read tools (lists are paged with `limit`/`offset`, or a cursor where the app pages by one):
+Read tools (lists are paged with `limit`/`offset`, or a cursor where the app pages by one). Owner,
+user filter and subscriber fields accept `"me"` for the key's user. The move previews are read
+tools too, so a read-only key can call them:
 
 | Tool | Returns |
 | --- | --- |
-| `whoami` | The key's user and the key |
-| `list_projects`, `get_project` | Roadmap projects (filter by name, status, tags, owner, pinned, archived) and one project with its links and members |
+| `whoami` | The key's user, the key, and your workspaces with the current one |
+| `list_projects`, `get_project` | Roadmap projects (filter by name, status, tags, owner, pinned, archived) and one project with its links and members, plus its phases and tasks with `include` |
 | `list_phases` | A project's phases with dates, progress, blocked state and phase dependencies |
-| `list_tasks`, `get_task` | Tasks by project, phase, owner, tags, status or due status, with sub-tasks, tags and owner; one task in full |
+| `list_tasks`, `get_task` | Tasks by project, phase, owner, tags, status or due status, with sub-tasks, tags and owner (`compact` for leaner results); one task in full, with its latest comments when `includeComments` is set |
 | `get_my_board`, `get_backlog`, `list_pinned_tasks` | Your My board, the shared backlog and your Pinned list |
 | `list_schedule` | Projects, phases and task reminders in a date range |
 | `search` | The Search HUD, with its scopes and filters |
@@ -145,18 +147,19 @@ from the app with the usual Undo (comments aside, which, as in the app, aren't u
 | Tool | Does |
 | --- | --- |
 | `create_project`, `update_project` | Create a project; change its name, description, colour, status, owner, pin or actual end date |
-| `archive_project`, `restore_project` | Archive a project and bring it back (project admins) |
+| `archive_project` | Archive a project, or bring it back with `restore` (project admins) |
 | `preview_project_move`, `apply_project_move` | Move or resize a project, auto-shifting the projects that depend on it |
 | `add_project_dependency`, `remove_project_dependency` | Link projects (FS, SS or FF, with lag) and unlink them |
-| `set_project_subscriber`, `remove_project_subscriber` | Add, change or remove a project's subscribers (project admins) |
+| `set_project_subscriber` | Add, change or (with `remove`) remove a project's subscribers (project admins) |
 | `create_phase`, `update_phase`, `reorder_phases` | Add a phase (or a My board column), rename it, reorder them |
 | `preview_phase_move`, `apply_phase_move` | Move or resize a phase, pushing dependent phases later |
 | `add_phase_dependency`, `remove_phase_dependency` | Make a phase wait on another, or stop |
-| `create_task`, `update_task`, `update_tasks` | Create tasks and sub-tasks; change title, description, status, owner, pin, reminder, phase or position, of one task or several |
+| `create_task`, `create_tasks` | Create a task (or sub-task) with its sub-tasks and tags in one call, or several tasks at once |
+| `update_task`, `update_tasks` | Change title, description, status, owner, pin, reminder, phase or position, and add or remove tags, of one task or several (the same change for all, or each its own) |
 | `nest_task`, `promote_task` | Make a task a sub-task, or a sub-task a task |
 | `set_task_tags`, `link_tasks`, `unlink_tasks` | Tags, and linked sub-task lists |
-| `set_task_subscriber`, `remove_task_subscriber` | Task subscriber overrides |
-| `archive_task`, `restore_task` | Archive a top-level task with its sub-tasks, and restore it |
+| `set_task_subscriber` | Task subscriber overrides, set or (with `remove`) removed |
+| `archive_task` | Archive a top-level task with its sub-tasks, or restore it with `restore` |
 | `mark_notifications_read` | Mark your notifications read or unread |
 | `add_task_comment` | Comment on a task or sub-task, mentioning people by user id (they must be able to see the task) and optionally carrying `!![task:<id>]` references to tasks of the same project; needs no approval, since a comment changes no task, and can't be edited or deleted here |
 
