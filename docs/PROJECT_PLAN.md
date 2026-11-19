@@ -1246,7 +1246,7 @@ fixed schedule.
 
 ### Completed phases
 
-Phases 2 to 6.30 are built, with every item ticked. Their full criteria, tests, deliverables and
+Phases 2 to 6.33 are built, with every item ticked. Their full criteria, tests, deliverables and
 the decisions recorded while building them are in
 [PROJECT_PLAN_ARCHIVE.md](PROJECT_PLAN_ARCHIVE.md), under the same `### Phase N` headings. Read a
 phase there only when its detail is needed; the feature sections (§2 to §8) describe the app as
@@ -1299,95 +1299,9 @@ list are taken, so a new intermediate phase uses the next free decimal.
 - Phase 6.28: Compact header, theme button, workspace switching and Settings tabs
 - Phase 6.29: Rescheduling limited to project owners and admins
 - Phase 6.30: Phase creation rights, move warnings and sub-task polish
-
-### Phase 6.31: Unscheduled phases (short, between Phases 6.30 and 7)
-
-A new phase has no dates until a project's owner or admin schedules it. Today a phase gets dates
-the moment it is added (the working day after the previous phase ends), so adding a phase quietly
-lays out the roadmap. With this phase, adding a phase and scheduling it are separate steps, and
-scheduling stays with the people who may reschedule (Phase 6.29).
-
-- [x] New phases are unscheduled: every phase added to a roadmap project, a new project's first
-      phase included, is created with no start or end date. `POST /api/projects/:id/phases` and
-      the MCP `create_phase` tool no longer take dates and refuse `startDate`/`endDate` with a 400
-      that points to scheduling. A new migration lets `project_phases.start_date` be null and
-      checks that a phase has both dates or neither; existing phases keep their dates. My board
-      columns and the backlog's phase keep their stored placeholder dates and stay undated as
-      before.
-- [x] Scheduling: an unscheduled phase gets its dates only through an explicit schedule by the
-      project's owner or an admin (the Phase 6.29 rule): the project's Schedule dialog, which
-      lists unscheduled phases with an "Unscheduled" label and empty date fields, and the MCP
-      `preview_phase_move` / `apply_phase_move` tools, which need both `startDate` and `endDate`
-      for a phase that has none. Scheduling works like any phase date change: it may offer to
-      extend the project, and it can be undone. Once scheduled, a phase can't be made unscheduled
-      again.
-- [x] Unscheduled phases in the app: the phase header in the focus view and its row on the roadmap
-      say "Unscheduled" where the dates would be, with no sub-bar and no slot on the phase
-      ruler; such a phase is always On track (no escalation badge, no overdue notification) and
-      never moves the project's start or end. A project move or a dependency shift leaves it
-      unscheduled. Its tasks and their reminders work as usual.
-- [x] No chains until scheduled: an unscheduled phase can't depend on, or be depended on by,
-      another phase. Its chain handle is hidden, it isn't offered as a drop target, and
-      `POST /api/phases/:id/dependencies` and MCP `add_phase_dependency` refuse it with a 400
-      ("Schedule this phase before linking it").
-- [x] Tests: on the server, a phase created through the API or MCP has no dates, dates on create
-      are refused with 400, an owner or admin schedules it through the Schedule endpoint and
-      `apply_phase_move` (both dates required) and an editor can't, a dependency to or from an
-      unscheduled phase is refused, a project move, auto-shift and the reminder job skip
-      unscheduled phases, and its escalation is On track; the migration is safe on a fresh
-      install and on an existing database (`backend/tests/postgres.test.ts`); in the app a new
-      phase shows "Unscheduled" in the focus view and on the roadmap with no sub-bar, the
-      Schedule dialog schedules it, and its chain handle is absent
-
-Asked for by the user: phases are always unscheduled when created and have to be explicitly
-scheduled by owners or admins; a new project's first phase is unscheduled too; unscheduled phases
-can't be chained until they are scheduled. Chosen on the user's behalf: dates on create are
-refused rather than silently ignored, so an MCP client learns to schedule separately; scheduling
-uses the existing Schedule dialog and phase move tools rather than a new action; a scheduled phase
-can't be unscheduled again (not asked for); My board and backlog phases keep their placeholder
-dates, as they were never scheduled.
-
-Decided while building: the Schedule dialog lists unscheduled phases under the dated ones with a
-dashed "Unscheduled" row; pinning a day gives the selected one its first dates, and Expand
-includes unscheduled phases, so one click can lay out every phase. On the roadmap an unscheduled
-phase is a dashed "Name · Unscheduled" line from the project's start. The activity log says
-"scheduled phase X for …" (and "unscheduled phase X" when that is undone). The MCP `create_phase`
-tool no longer lists date inputs, so a call with dates is refused as an unknown argument.
-
-**Deliverable**: Adding a phase never lays out the roadmap: new phases wait, marked Unscheduled,
-until an owner or admin schedules them, and only scheduled phases take part in chains, auto-shift
-and escalation.
-
-### Phase 6.32: Team board, task ID and unscheduled styling (short, between Phases 6.31 and 7)
-
-- [x] Team board: each workspace has one hidden project (`projects.is_team_board`, created on first
-      open by `GET /api/team-board`, migration 023) that every workspace member can edit and
-      workspace admins administer. It is laid out like My board (phases as undated columns, any
-      editor can add a phase, no phase links, ruler, Schedule or subscribers) but uses the
-      workspace's tags and members, so every Kanban rule applies (same filter bar, tag and member
-      chips draggable onto tasks). Sidebar page "Team board" in the workspace group, go-to key `m`.
-      It never shows on the roadmap, in project lists, the overview, reminders or overdue-phase
-      notifications, and its project link opens `/team-board`. Its phases are always unscheduled
-      (no dates, from the first one on; migration 024 clears the placeholder start). Its tasks keep
-      their reminders.
-- [x] Team board colour: a workspace's admins choose the colour the board wears (Settings >
-      Workspace, `teamBoardColor` on the workspace settings, `workspaces.team_board_color`); the
-      page and its sidebar link wear it for every member.
-- [x] Moving tasks onto the Team board: the dock's "Team board" target, "Move to Team board" in the
-      task's context menu and in the task sheet (`POST /api/tasks/:id/move-to-team-board`, MCP
-      `move_to_team_board`). The task keeps its owner when they are in the workspace, else the
-      mover owns it; sub-tasks go along; My board tags become the workspace's tags of the same name;
-      it is one undoable batch. A task from another workspace goes through My board first. From the
-      Team board a task moves on to My board, the backlog or the roadmap.
-- [x] Search: "Team board" is the fourth search scope (Alt+4, Ctrl+F on the page starts there).
-- [x] MCP: `get_team_board` (columns and tasks, filterable), `move_to_team_board`, and the
-      `search` tool's `team-board` scope; `list_tasks` and `create_task` work with its projectId.
-- [x] The task sheet shows the task's ID (`#id`) beside its Task / Sub-task label.
-- [x] An unscheduled phase uses the neutral dotted outline of an untagged project: its roadmap line
-      and its focus-view column both have a dashed border.
-- [x] Tests: server (`teamBoard.test.ts`: one board per workspace, hidden from the roadmap, any member
-      edits and reassigns, can't be scheduled, migration upgrade) and the app (Team board canvas has
-      no links or Schedule, the go-to key, the page tab, the unscheduled outline).
+- Phase 6.31: Unscheduled phases
+- Phase 6.32: Team board, task ID and unscheduled styling
+- Phase 6.33: Per-tab live updates and sub-task pins and tags
 
 ### Phase 7: Launch Prep
 
