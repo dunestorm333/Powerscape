@@ -42,6 +42,9 @@ export function subtasksByParent(tasks: readonly TaskDTO[]): Map<number, TaskDTO
 /** A phase with both dates set (every phase of a roadmap project; board phases have none). */
 export type DatedPhase<P extends Pick<PhaseDTO, "startDate" | "endDate"> = PhaseDTO> = P & { startDate: ISODate; endDate: ISODate };
 
+/** Shown where a roadmap phase's dates would be until it is scheduled. */
+export const UNSCHEDULED_LABEL = "Unscheduled";
+
 /** The phases that have dates, typed as such. */
 export function datedPhases<P extends Pick<PhaseDTO, "startDate" | "endDate">>(phases: readonly P[]): DatedPhase<P>[] {
   return phases.filter((p): p is DatedPhase<P> => p.startDate !== null && p.endDate !== null);

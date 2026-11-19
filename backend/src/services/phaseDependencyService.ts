@@ -28,6 +28,8 @@ import {
   dryRun,
   loadPhaseDependencies,
   loadProjectSchedule,
+  placeUnscheduledPhases,
+  unscheduledPhaseIds,
   type PhaseScheduleResult,
 } from "./phaseSchedule.js";
 import { getPhaseRow, type PhaseRow } from "./phaseService.js";
@@ -68,6 +70,26 @@ export async function getPhaseDependencyRow(db: DB, id: number): Promise<PhaseDe
 
 // ---- Moving a phase ----
 
+/** First dates for an unscheduled phase: both are needed, and nothing else moves. */
+async function schedulePhase(
+  tx: DB,
+  user: UserRow,
+  phase: PhaseRow,
+  data: { startDate?: string | undefined; endDate?: string | undefined },
+): Promise<PhaseMoveResult> {
+  if (data.startDate === undefined || data.endDate === undefined) throw badRequest(SCHEDULE_NEEDS_BOTH);
+  requireWorkingDates(await projectCalendar(tx, phase.project_id), "Phases", data.startDate, data.endDate);
+  const batchId = randomUUID();
+  const w = await beginPhaseWrite(tx, user.id, batchId, phase.project_id);
+  await placeUnscheduledPhases(tx, user.id, batchId, [{ id: phase.id, startDate: data.startDate, endDate: data.endDate }]);
+  const result = await completePhaseWrite(w, { touched: [phase.id] });
+  return { ...result, batchId };
+}
+
+export const LINK_NEEDS_SCHEDULE = "Schedule this phase before linking it";
+
+export const SCHEDULE_NEEDS_BOTH = "This phase is unscheduled: give both a start and an end date to schedule it";
+
 /**
  * Sets a phase's start and/or end date (the one left out stays). Its tasks' reminders move with it
  * by the same working days as its start, and dependent phases are pushed later through
@@ -79,6 +101,7 @@ export async function movePhase(db: DB, user: UserRow, phaseId: number, input: u
   return transaction(db, async (tx) => {
     const phase = await getPhaseRow(tx, phaseId);
     await requireReschedule(tx, user, phase.project_id, opts);
+    if (phase.start_date === null) return schedulePhase(tx, user, phase, data);
     const newStart = data.startDate ?? phase.start_date;
     const newEnd = data.endDate ?? phase.end_date ?? phase.start_date;
     if (newEnd < newStart) throw badRequest("End date must be on or after the start date");
@@ -117,19 +140,24 @@ export async function schedulePhases(db: DB, user: UserRow, projectId: number, i
   return transaction(db, async (tx) => {
     await requireReschedule(tx, user, projectId, opts);
     const schedule = await loadProjectSchedule(tx, projectId);
+    const unscheduled = await unscheduledPhaseIds(tx, projectId);
     const known = new Set(schedule.phases.map((p) => p.id));
     // Another project's phase is reported exactly like a missing one.
-    if (data.phases.some((p) => !known.has(p.id))) throw notFound("Phase not found");
+    if (data.phases.some((p) => !known.has(p.id) && !unscheduled.has(p.id))) throw notFound("Phase not found");
+    // Unscheduled phases get their first dates as given; the rest go through the shift engine.
+    const placed = data.phases.filter((p) => unscheduled.has(p.id));
+    const edits = data.phases.filter((p) => known.has(p.id));
     const cal = await projectCalendar(tx, projectId);
     const current = new Map(schedule.phases.map((p) => [p.id, p]));
     requireWorkingDates(
       cal,
       "Phases",
-      ...data.phases.flatMap((p) => changedDates([p.startDate, current.get(p.id)!.startDate], [p.endDate, current.get(p.id)!.endDate])),
+      ...edits.flatMap((p) => changedDates([p.startDate, current.get(p.id)!.startDate], [p.endDate, current.get(p.id)!.endDate])),
+      ...placed.flatMap((p) => [p.startDate, p.endDate]),
     );
     const batchId = randomUUID();
     const w = await beginPhaseWrite(tx, user.id, batchId, projectId);
-    const { blocked, ...shift } = previewPhaseSchedule(data.phases, schedule.phases, schedule.tasks, schedule.dependencies, cal);
+    const { blocked, ...shift } = previewPhaseSchedule(edits, schedule.phases, schedule.tasks, schedule.dependencies, cal);
     if (blocked.length > 0) {
       const names = await tx<{ id: number; name: string }[]>`
         SELECT id, name FROM project_phases WHERE id = ANY(${blocked.map((b) => b.phaseId)}::int[])`;
@@ -161,6 +189,7 @@ export async function schedulePhases(db: DB, user: UserRow, projectId: number, i
     }
 
     await applyPhaseShift(tx, user.id, batchId, shift);
+    await placeUnscheduledPhases(tx, user.id, batchId, placed);
     if (projectChanges.length > 0) {
       await applyDateChanges(tx, user.id, batchId, projectChanges);
       await carryProjectContents(
@@ -172,7 +201,7 @@ export async function schedulePhases(db: DB, user: UserRow, projectId: number, i
       await notifyProjectsDelayed(tx, user.id, projectChanges, await getProjectRow(tx, projectId), projectId);
     }
     const result = await completePhaseWrite(w, {
-      touched: shift.phaseChanges.map((c) => c.phaseId),
+      touched: [...shift.phaseChanges.map((c) => c.phaseId), ...placed.map((p) => p.id)],
       applied: shift,
       keepProjectStart: projectMoved,
     });
@@ -202,6 +231,7 @@ export async function addPhaseDependency(db: DB, user: UserRow, phaseId: number,
     const [predecessor] = await tx<PhaseRow[]>`SELECT * FROM project_phases WHERE id = ${data.predecessorId}`;
     // Another project's phase is reported exactly like a missing one.
     if (!predecessor || predecessor.project_id !== successor.project_id) throw notFound("Phase not found");
+    if (successor.start_date === null || predecessor.start_date === null) throw badRequest(LINK_NEEDS_SCHEDULE);
     const existing = await loadPhaseDependencies(tx, successor.project_id);
     if (existing.some((d) => d.sourcePhaseId === predecessor.id && d.targetPhaseId === successor.id)) {
       throw conflict("These phases are already linked");

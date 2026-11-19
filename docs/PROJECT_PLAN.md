@@ -89,9 +89,9 @@ of tasks that are ticked off as they're done (e.g. "Research", "Design", "Build"
   phases; they are added by hand.
 - **Phases have their own dates.** A phase has a start and an end date, set on the project's
   Schedule calendar (one dialog that shows every phase of the project), and they don't follow
-  its tasks. A first phase starts on the project's start; a later phase starts and ends on the
-  working day after the previous phase ends, until it is scheduled. Phases can't be dragged on
-  the roadmap.
+  its tasks. A new phase is **unscheduled**: it has no dates until the project's owner or an
+  admin schedules it, and until then it shows "Unscheduled", has no sub-bar, is always On track
+  and can't be linked to other phases. Phases can't be dragged on the roadmap.
 - Phases should sit within their project's dates; if a phase would end after the project, the
   user is offered to extend the project (a normal project move, with its own auto-shift and
   confirmation). A phase end that moves later also shifts dependent phases (below), with the
@@ -857,8 +857,8 @@ DEPENDENCIES
 TASK PHASES
   GET    /api/projects/:projectId/phases      → phases in order, with dates, tasks, progress
                                                 (done/total and %), blocked state and dependencies
-  POST   /api/projects/:projectId/phases      → name; its dates default to the working day after
-                                                the previous phase ends
+  POST   /api/projects/:projectId/phases      → name (owner/admin); a roadmap phase is created
+                                                unscheduled, dates are refused (schedule it after)
   PATCH  /api/phases/:id                      → rename, describe
   POST   /api/projects/:projectId/phases/reorder → reorder: the full ordered list of phase ids
                                                 ({phaseIds})
@@ -1243,7 +1243,7 @@ fixed schedule.
 
 ### Completed phases
 
-Phases 2 to 6.29 are built, with every item ticked. Their full criteria, tests, deliverables and
+Phases 2 to 6.30 are built, with every item ticked. Their full criteria, tests, deliverables and
 the decisions recorded while building them are in
 [PROJECT_PLAN_ARCHIVE.md](PROJECT_PLAN_ARCHIVE.md), under the same `### Phase N` headings. Read a
 phase there only when its detail is needed; the feature sections (§2 to §8) describe the app as
@@ -1295,6 +1295,65 @@ list are taken, so a new intermediate phase uses the next free decimal.
 - Phase 6.27: Multiple workspaces
 - Phase 6.28: Compact header, theme button, workspace switching and Settings tabs
 - Phase 6.29: Rescheduling limited to project owners and admins
+- Phase 6.30: Phase creation rights, move warnings and sub-task polish
+
+### Phase 6.31: Unscheduled phases (short, between Phases 6.30 and 7)
+
+A new phase has no dates until a project's owner or admin schedules it. Today a phase gets dates
+the moment it is added (the working day after the previous phase ends), so adding a phase quietly
+lays out the roadmap. With this phase, adding a phase and scheduling it are separate steps, and
+scheduling stays with the people who may reschedule (Phase 6.29).
+
+- [x] New phases are unscheduled: every phase added to a roadmap project, a new project's first
+      phase included, is created with no start or end date. `POST /api/projects/:id/phases` and
+      the MCP `create_phase` tool no longer take dates and refuse `startDate`/`endDate` with a 400
+      that points to scheduling. A new migration lets `project_phases.start_date` be null and
+      checks that a phase has both dates or neither; existing phases keep their dates. My board
+      columns and the backlog's phase keep their stored placeholder dates and stay undated as
+      before.
+- [x] Scheduling: an unscheduled phase gets its dates only through an explicit schedule by the
+      project's owner or an admin (the Phase 6.29 rule): the project's Schedule dialog, which
+      lists unscheduled phases with an "Unscheduled" label and empty date fields, and the MCP
+      `preview_phase_move` / `apply_phase_move` tools, which need both `startDate` and `endDate`
+      for a phase that has none. Scheduling works like any phase date change: it may offer to
+      extend the project, and it can be undone. Once scheduled, a phase can't be made unscheduled
+      again.
+- [x] Unscheduled phases in the app: the phase header in the focus view and its row on the roadmap
+      say "Unscheduled" where the dates would be, with no sub-bar and no slot on the phase
+      ruler; such a phase is always On track (no escalation badge, no overdue notification) and
+      never moves the project's start or end. A project move or a dependency shift leaves it
+      unscheduled. Its tasks and their reminders work as usual.
+- [x] No chains until scheduled: an unscheduled phase can't depend on, or be depended on by,
+      another phase. Its chain handle is hidden, it isn't offered as a drop target, and
+      `POST /api/phases/:id/dependencies` and MCP `add_phase_dependency` refuse it with a 400
+      ("Schedule this phase before linking it").
+- [x] Tests: on the server, a phase created through the API or MCP has no dates, dates on create
+      are refused with 400, an owner or admin schedules it through the Schedule endpoint and
+      `apply_phase_move` (both dates required) and an editor can't, a dependency to or from an
+      unscheduled phase is refused, a project move, auto-shift and the reminder job skip
+      unscheduled phases, and its escalation is On track; the migration is safe on a fresh
+      install and on an existing database (`backend/tests/postgres.test.ts`); in the app a new
+      phase shows "Unscheduled" in the focus view and on the roadmap with no sub-bar, the
+      Schedule dialog schedules it, and its chain handle is absent
+
+Asked for by the user: phases are always unscheduled when created and have to be explicitly
+scheduled by owners or admins; a new project's first phase is unscheduled too; unscheduled phases
+can't be chained until they are scheduled. Chosen on the user's behalf: dates on create are
+refused rather than silently ignored, so an MCP client learns to schedule separately; scheduling
+uses the existing Schedule dialog and phase move tools rather than a new action; a scheduled phase
+can't be unscheduled again (not asked for); My board and backlog phases keep their placeholder
+dates, as they were never scheduled.
+
+Decided while building: the Schedule dialog lists unscheduled phases under the dated ones with a
+dashed "Unscheduled" row; pinning a day gives the selected one its first dates, and Expand
+includes unscheduled phases, so one click can lay out every phase. On the roadmap an unscheduled
+phase is a dashed "Name · Unscheduled" line from the project's start. The activity log says
+"scheduled phase X for …" (and "unscheduled phase X" when that is undone). The MCP `create_phase`
+tool no longer lists date inputs, so a call with dates is refused as an unknown argument.
+
+**Deliverable**: Adding a phase never lays out the roadmap: new phases wait, marked Unscheduled,
+until an owner or admin schedules them, and only scheduled phases take part in chains, auto-shift
+and escalation.
 
 ### Phase 7: Launch Prep
 

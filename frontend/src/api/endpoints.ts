@@ -122,12 +122,8 @@ export interface LinkResultDTO extends TaskWriteResultDTO {
 /** POST /api/phases/:id/move(/preview): the shift, the touched phases as they are (or would be). */
 export type PhaseMoveWriteDTO = Omit<PhaseWriteResultDTO, "batchId"> & { batchId?: string };
 
-/** POST /api/projects/:id/phases: the new phase plus whether it ends after the project. */
-export type PhaseCreateWriteDTO = PhaseDTO & {
-  batchId: string;
-  exceedsProjectEnd: boolean;
-  projectStartChange: { oldStart: string; newStart: string } | null;
-};
+/** POST /api/projects/:id/phases: the new phase, unscheduled (a roadmap phase has no dates yet). */
+export type PhaseCreateWriteDTO = PhaseDTO & { batchId: string };
 
 /** POST /api/phases/:id/dependencies: the link plus what it shifted. */
 export interface PhaseDependencyWriteDTO extends PhaseWriteResultDTO {

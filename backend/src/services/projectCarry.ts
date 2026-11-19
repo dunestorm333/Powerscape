@@ -55,17 +55,19 @@ export async function carryProjectContents(db: DB, userId: number, batchId: stri
       await writeTaskRow(db, after);
       await writeAudit(db, userId, batchId, "task_updated", "task", t.id, t, after);
     }
-    for (const p of phases) {
+    // Unscheduled phases have no dates to carry.
+    const dated = phases.filter((p) => p.start_date !== null);
+    for (const p of dated) {
       const after: PhaseRow = {
         ...p,
-        start_date: shifted(p.start_date, days, cal),
+        start_date: shifted(p.start_date!, days, cal),
         end_date: p.end_date === null ? null : shifted(p.end_date, days, cal),
         updated_at: now,
       };
       await writePhaseRow(db, after);
       await writeAudit(db, userId, batchId, "phase_updated", "phase", p.id, p, after);
     }
-    count.shiftedPhases += phases.length;
+    count.shiftedPhases += dated.length;
     count.shiftedTasks += tasks.length;
   }
   return count;

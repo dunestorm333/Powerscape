@@ -107,13 +107,15 @@ describe("POST /api/tasks/:id/promote", () => {
     expect((await list()).phases[0]).toMatchObject({ startDate: before.startDate, endDate: before.endDate });
   });
 
-  it("keeps the sub-task's tags and subscriber overrides (they were only ever on its own rows)", async () => {
+  it("comes out untagged, as sub-tasks have no tags, and can then be tagged", async () => {
     const tag = (await req("POST", "/api/tags", { name: "bug", color: "#112233" })).json() as { id: number };
     const t = await mk({ title: "P" });
     const sub = await mk({ title: "S", parentId: t.id });
-    await req("PUT", `/api/tasks/${sub.id}/tags`, { tagIds: [tag.id] });
+    expect((await req("PUT", `/api/tasks/${sub.id}/tags`, { tagIds: [tag.id] })).statusCode).toBe(400);
     const res = await promote(sub.id);
     expect(res.statusCode).toBe(200);
+    expect(await get(sub.id)).toMatchObject({ tagIds: [] });
+    expect((await req("PUT", `/api/tasks/${sub.id}/tags`, { tagIds: [tag.id] })).statusCode).toBe(200);
     expect(await get(sub.id)).toMatchObject({ tagIds: [tag.id] });
   });
 

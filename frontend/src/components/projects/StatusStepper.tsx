@@ -40,12 +40,13 @@ export function StatusStepper({
   doneBlockedReason?: string;
   label?: string;
   showLabel?: boolean;
-  /** "lg" is the big one in the task sheet's footer. */
-  size?: "md" | "lg";
+  /** "lg" is the big one in the task sheet's footer; "sm" is a sub-task row's compact toggle. */
+  size?: "sm" | "md" | "lg";
   /** The steps to offer, in order; all four by default. */
   steps?: readonly TaskStatus[];
 }) {
   const lg = size === "lg";
+  const sm = size === "sm";
   const reduced = useReducedMotion() ?? false;
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const index = Math.max(0, steps.indexOf(status));
@@ -111,12 +112,12 @@ export function StatusStepper({
               disabled={disabled || isLocked}
               onClick={() => s !== status && onChange(s)}
               className={`relative z-10 flex items-center justify-center rounded-full transition-colors disabled:cursor-default ${
-                lg ? "h-8 w-11" : "h-6 w-7"
+                lg ? "h-8 w-11" : sm ? "h-5 w-6" : "h-6 w-7"
               } ${
                 s === status ? "" : doneBlocked(s) ? "text-rose-500" : isLocked ? "text-zinc-700" : "text-zinc-500 hover:text-zinc-200"
               }`}
             >
-              <Icon size={lg ? 16 : 14} strokeWidth={s === "done" ? 2.5 : 2} aria-hidden />
+              <Icon size={lg ? 16 : sm ? 12 : 14} strokeWidth={s === "done" ? 2.5 : 2} aria-hidden />
             </button>
           );
         })}

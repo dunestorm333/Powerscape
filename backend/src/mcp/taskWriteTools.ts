@@ -1,11 +1,12 @@
 import { z } from "zod";
-import { subscriberRole, TASK_STATUS_LABEL, tagSetSchema, taskCreateSchema, taskLinkSchema, taskUpdateSchema, type TaskDTO } from "@powerscape/shared";
+import { colorTag, subscriberRole, TASK_STATUS_LABEL, tagName, taskCreateSchema, taskLinkSchema, taskUpdateSchema, type TaskDTO } from "@powerscape/shared";
 import type { DB, Tx } from "../db/postgres.js";
 import { archiveTask, restoreTask } from "../services/archiveService.js";
 import { linkSubtasks, unlinkSubtasks } from "../services/linkedSubtasksService.js";
 import { taskDTO } from "../services/phaseService.js";
 import { removeTaskSubscriber, setTaskSubscriber, type TaskSubscriberResult } from "../services/subscriberService.js";
-import { setTaskTags } from "../services/tagService.js";
+import { resolveTagNames, setTaskTags, SUBTASK_TAGS, type ResolvedTagNames } from "../services/tagService.js";
+import { badRequest } from "../errors.js";
 import { createTask, nestTask, promoteTask, updateTask, type TaskResultDTO } from "../services/taskService.js";
 import { guarded } from "./guard.js";
 import { defineTool, type Tool, type ToolContext } from "./registry.js";
@@ -52,25 +53,78 @@ const parentOf = async (tx: Tx, tid: number): Promise<number[]> => {
   return row?.parent_id != null ? [row.parent_id] : [];
 };
 
+/**
+ * Tags given to a task tool: existing ones by id, and by name, where a name matching an existing
+ * tag (regardless of case) reuses it and any other name creates the tag.
+ */
+const tagInputs = {
+  tagIds: z.array(id).max(20).optional().describe("Existing tag ids from list_tags"),
+  tags: z
+    .array(z.object({ name: tagName, color: colorTag.optional().describe("Hex colour like #6366f1, only used if the tag is created") }).strict())
+    .max(20)
+    .optional()
+    .describe(
+      "Tags by name. Call list_tags first and prefer the workspace's existing tags: a name matching one (regardless of case) reuses it. A name with no match creates a new tag, so only give one when a new tag is genuinely needed.",
+    ),
+};
+
+interface TagInputs {
+  tagIds?: number[] | undefined;
+  tags?: { name: string; color?: string | undefined }[] | undefined;
+}
+
+const NO_TAGS: ResolvedTagNames = { tagIds: [], reused: [], created: [] };
+
+/** The ids a call's tags come to, creating named tags that don't exist yet. */
+async function resolveTagInputs(tx: Tx, ctx: ToolContext, projectId: number, input: TagInputs): Promise<ResolvedTagNames & { all: number[] }> {
+  const named = input.tags?.length ? await resolveTagNames(tx, ctx.user, projectId, input.tags) : NO_TAGS;
+  return { ...named, all: [...new Set([...(input.tagIds ?? []), ...named.tagIds])] };
+}
+
+/** Which named tags were reused and which created, for a result. */
+const tagReport = (r: ResolvedTagNames) => ({
+  reused: r.reused.map((t) => ({ id: t.id, name: t.name })),
+  created: r.created.map((t) => ({ id: t.id, name: t.name, color: t.color })),
+});
+
+async function describeTagInputs(db: DB, input: TagInputs): Promise<string> {
+  const parts = [...(input.tagIds?.length ? [await tagNames(db, input.tagIds)] : []), ...(input.tags ?? []).map((t) => t.name)];
+  return parts.join(", ");
+}
+
 const createTaskTool = defineTool({
   name: "create_task",
   description: describe(
-    "Creates a task in a phase (or a sub-task with parentId), on a project, your My board or the backlog; owner defaults to you, and giving it to someone else notifies them.",
+    "Creates a task in a phase (or a sub-task with parentId), on a project, your My board or the backlog; owner defaults to you, and giving it to someone else notifies them. Top-level tasks can be tagged here (sub-tasks have no tags); call list_tags first and reuse existing tags.",
   ),
-  input: z.object({ projectId: id.describe("Project id (your My board's and the backlog's ids work too)"), ...taskCreateSchema.shape, ...confirmationInput }).strict(),
+  input: z
+    .object({ projectId: id.describe("Project id (your My board's and the backlog's ids work too)"), ...taskCreateSchema.shape, ...tagInputs, ...confirmationInput })
+    .strict(),
   readOnly: false,
-  handler: async (ctx, { projectId, confirmation, ...body }) =>
-    shaped(
+  handler: async (ctx, { projectId, confirmation, tagIds, tags, ...body }) => {
+    const tagged = (tagIds?.length ?? 0) + (tags?.length ?? 0) > 0;
+    if (tagged && body.parentId !== undefined) throw badRequest(SUBTASK_TAGS);
+    const taggedWith = tagged ? ` with the tags ${await describeTagInputs(ctx.db, { tagIds, tags })}` : "";
+    let resolved = NO_TAGS;
+    return shaped(
       await guarded({
         ctx,
         tool: "create_task",
-        input: { projectId, confirmation, ...body },
-        change: body.parentId === undefined ? `Create the task “${body.title}”.` : `Add the sub-task “${body.title}” to task ${body.parentId}.`,
+        input: { projectId, confirmation, tagIds, tags, ...body },
+        change: body.parentId === undefined ? `Create the task “${body.title}”${taggedWith}.` : `Add the sub-task “${body.title}” to task ${body.parentId}.`,
         tasks: async () => (body.parentId === undefined ? [] : [body.parentId]),
-        run: (tx) => createTask(tx, ctx.user, projectId, body),
+        run: async (tx) => {
+          const created = await createTask(tx, ctx.user, projectId, body);
+          if (!tagged) return created;
+          const r = await resolveTagInputs(tx, ctx, projectId, { tagIds, tags });
+          resolved = r;
+          const task = await setTaskTags(tx, ctx.user, created.task.id, { tagIds: r.all });
+          return { ...created, task };
+        },
       }),
-      (r) => taskResult(ctx, r),
-    ),
+      async (r) => ({ ...(await taskResult(ctx, r)), ...(tagged ? { tags: tagReport(resolved) } : {}) }),
+    );
+  },
 });
 
 const updateTaskTool = defineTool({
@@ -191,21 +245,32 @@ const promoteTaskTool = defineTool({
 
 const setTaskTagsTool = defineTool({
   name: "set_task_tags",
-  description: describe("Replaces a task's tags with the given tag ids (an empty list removes them all); list_tags gives the ids."),
-  input: z.object({ taskId, ...tagSetSchema.shape, ...confirmationInput }).strict(),
+  description: describe(
+    "Replaces a top-level task's tags (sub-tasks have no tags; they are matched through their parent's). Call list_tags first and prefer existing tags: pass their ids in tagIds, or their names in tags, where a name matching an existing tag (regardless of case) reuses it. A name with no match creates that tag (with an optional colour) for the workspace, so give a new name only when a new tag is genuinely needed. Both lists empty removes every tag. The result says which tags were reused and which were created.",
+  ),
+  input: z.object({ taskId, ...tagInputs, ...confirmationInput }).strict(),
   readOnly: false,
-  handler: async (ctx, { taskId: tid, confirmation, tagIds }) =>
-    shaped(
+  handler: async (ctx, { taskId: tid, confirmation, tagIds, tags }) => {
+    const wanted = await describeTagInputs(ctx.db, { tagIds, tags });
+    let resolved = NO_TAGS;
+    return shaped(
       await guarded({
         ctx,
         tool: "set_task_tags",
-        input: { taskId: tid, confirmation, tagIds },
-        change: tagIds.length === 0 ? "Remove every tag." : `Set the tags to ${await tagNames(ctx.db, tagIds)}.`,
+        input: { taskId: tid, confirmation, tagIds, tags },
+        change: wanted === "" ? "Remove every tag." : `Set the tags to ${wanted}.`,
         tasks: async () => [tid],
-        run: (tx) => setTaskTags(tx, ctx.user, tid, { tagIds }),
+        run: async (tx) => {
+          const [task] = await tx<{ project_id: number; parent_id: number | null }[]>`SELECT project_id, parent_id FROM tasks WHERE id = ${tid}`;
+          if (task?.parent_id != null && wanted !== "") throw badRequest(SUBTASK_TAGS);
+          const r = task ? await resolveTagInputs(tx, ctx, task.project_id, { tagIds, tags }) : { ...NO_TAGS, all: tagIds ?? [] };
+          resolved = r;
+          return setTaskTags(tx, ctx.user, tid, { tagIds: r.all });
+        },
       }),
-      async (r: TaskDTO & { batchId: string | null }) => ({ task: await shapeTask(ctx.db, r), batchId: r.batchId }),
-    ),
+      async (r: TaskDTO & { batchId: string | null }) => ({ task: await shapeTask(ctx.db, r), batchId: r.batchId, tags: tagReport(resolved) }),
+    );
+  },
 });
 
 const linkTasksTool = defineTool({

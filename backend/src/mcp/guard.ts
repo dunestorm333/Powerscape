@@ -3,8 +3,8 @@ import { forbidden } from "../errors.js";
 import type { AuditRow } from "../services/auditService.js";
 import type { TaskRow } from "../services/phaseService.js";
 import { callHash, describeGroups, groupByOwner, issueConfirmation, othersTasks, useConfirmation, type AffectedTask } from "./approval.js";
-import { dateRuleMessage, projectsWithDateChanges, requireDatePermission } from "./dateRules.js";
-import { RescheduleForbidden } from "../services/accessService.js";
+import { addPhaseMessage, dateRuleMessage, projectsWithDateChanges, requireDatePermission } from "./dateRules.js";
+import { AddPhaseForbidden, RescheduleForbidden } from "../services/accessService.js";
 import { ToolResult, type ToolContext } from "./registry.js";
 
 /**
@@ -80,6 +80,7 @@ export async function guarded<T>(call: GuardedCall<T>): Promise<T | ToolResult> 
     });
   } catch (err) {
     if (err instanceof RescheduleForbidden) throw forbidden(await dateRuleMessage(ctx.db, err.projectId));
+    if (err instanceof AddPhaseForbidden) throw forbidden(await addPhaseMessage(ctx.db, err.projectId));
     if (!(err instanceof ApprovalNeeded)) throw err;
     return approvalResult(call, err);
   }

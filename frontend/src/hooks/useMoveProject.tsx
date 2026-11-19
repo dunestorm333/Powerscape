@@ -2,10 +2,12 @@ import { useMutation } from "@tanstack/react-query";
 import type { ISODate, MoveResultDTO, ProjectDTO } from "@powerscape/shared";
 import { AlertTriangle, ArrowRight, Pin } from "lucide-react";
 import { useState } from "react";
-import { errorMessage } from "../api/client";
+import { ApiError, errorMessage } from "../api/client";
 import { endpoints } from "../api/endpoints";
 import { Button, ErrorText, formatDate, Modal } from "../components/shared/ui";
 import { useApplyDateChanges, useProjects, useUndo } from "../queries/useProjects";
+import { useUsers } from "../queries/useTeam";
+import { canReschedule, moveRefusedMessage } from "../lib/reschedule";
 import { useUiStore } from "../stores/uiStore";
 
 export interface PendingMove {
@@ -28,8 +30,22 @@ export function useMoveProject() {
   const toast = useUiStore((s) => s.toast);
   const setShiftOrder = useUiStore((s) => s.setShiftOrder);
 
+  const { data: users } = useUsers();
   const names = new Map((data?.projects ?? []).map((p) => [p.id, p.name]));
   const nameOf = (id: number) => names.get(id) ?? `Project #${id}`;
+  const ownerOf = (projectId: number) => {
+    const ownerId = data?.projects.find((p) => p.id === projectId)?.ownerId;
+    return users?.find((u) => u.id === ownerId)?.displayName ?? null;
+  };
+
+  /** Tells the user they can't move this project and who can; nothing is written. */
+  function refuseMove(projectId: number) {
+    toast({ message: moveRefusedMessage(ownerOf(projectId)), tone: "error" });
+  }
+
+  /** A refused move reads as the warning, not a bare 403. */
+  const moveError = (projectId: number, err: unknown) =>
+    err instanceof ApiError && err.status === 403 ? refuseMove(projectId) : toast({ message: errorMessage(err), tone: "error" });
 
   const apply = useMutation({
     mutationFn: (move: Omit<PendingMove, "preview">) =>
@@ -52,12 +68,13 @@ export function useMoveProject() {
           : undefined,
       });
     },
-    onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
+    onError: (err, move) => moveError(move.projectId, err),
     onSettled: () => setChecking(null),
   });
 
   async function requestMove(project: ProjectDTO, startDate: ISODate, predictedEndDate: ISODate) {
     if (startDate === project.startDate && predictedEndDate === project.predictedEndDate) return;
+    if (!canReschedule(project)) return refuseMove(project.id);
     const move = { projectId: project.id, startDate, predictedEndDate };
     setChecking(move);
     try {
@@ -69,7 +86,7 @@ export function useMoveProject() {
         setChecking(null);
       }
     } catch (err) {
-      toast({ message: errorMessage(err), tone: "error" });
+      moveError(project.id, err);
       setChecking(null);
     }
   }
@@ -146,5 +163,5 @@ export function useMoveProject() {
   /** Dates the UI should hold a project at while a move is being checked or confirmed. */
   const held = pending ?? checking;
 
-  return { requestMove, dialog, held, busy: checking !== null || apply.isPending };
+  return { requestMove, refuseMove, dialog, held, busy: checking !== null || apply.isPending };
 }

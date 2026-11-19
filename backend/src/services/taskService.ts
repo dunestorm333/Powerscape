@@ -14,7 +14,7 @@ import { entersWorkspace, requireProjectRole, visibleProjectSql } from "./access
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite, requireUnblocked, type PhaseScheduleResult } from "./phaseSchedule.js";
-import { copyTaskTags } from "./tagService.js";
+import { clearTaskTags, copyTaskTags } from "./tagService.js";
 import { notify } from "./notificationService.js";
 import { auditTaskSubscribersRemoved } from "./subscriberService.js";
 import {
@@ -267,8 +267,8 @@ export async function promoteTask(db: DB, user: UserRow, taskId: number, input: 
  * Makes a task a sub-task of another top-level task of the same board, at `orderIndex` of its
  * sub-tasks (the end when omitted), in the new parent's phase. A top-level task loses what a
  * sub-task can't have: In progress and Review become To do (Done stays Done), and its reminder,
- * pin and own sub-tasks (deleted, since sub-tasks are one level deep) are dropped. It keeps its
- * title, description, owner, tags and subscriber overrides. A sub-task given here moves to the
+ * pin, tags and own sub-tasks (deleted, since sub-tasks are one level deep) are dropped. It keeps
+ * its title, description, owner and subscriber overrides. A sub-task given here moves to the
  * other task's list as it is. A linked task, or a sub-task mirrored in one, has to be unlinked
  * first; nesting into a linked task mirrors the new sub-task into its partner's list, as adding
  * one does. A Done parent that gains an open sub-task falls back to Review. One audit batch, so
@@ -320,6 +320,8 @@ export async function nestTask(db: DB, user: UserRow, taskId: number, input: unk
     };
     Object.assign(patch, completionPatch(task, { status }));
     const nested = await saveTask(tx, user.id, batchId, await getTaskRow(tx, taskId), patch);
+    // Tags are for top-level tasks: a sub-task is matched through its parent's.
+    await clearTaskTags(tx, user.id, batchId, taskId, task.project_id);
     await applySiblingOrder(tx, user.id, batchId, moves);
     // The list it left closes the gap: the phase's top-level tasks, or its former parent's sub-tasks.
     await applySiblingOrder(tx, user.id, batchId, (await planOrder(tx, task.phase_id, null, undefined, task.parent_id)).moves);

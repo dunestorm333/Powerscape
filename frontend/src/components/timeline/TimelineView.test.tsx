@@ -15,6 +15,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { ApiError } from "../../api/client";
 import { endpoints } from "../../api/endpoints";
 import { NO_ROADMAP_FILTERS } from "../../lib/roadmapFilters";
 import { useRoadmapFilters } from "../../stores/roadmapFilterStore";
@@ -309,5 +310,53 @@ describe("dropping a chip on a project", () => {
     expect(move).not.toHaveBeenCalled();
     expect(previewMove).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("moving a project the user can't reschedule", () => {
+  const WARNING = "You don't have access to move this project. Only the project owner (Bea) or an admin can reschedule it.";
+
+  it("warns on a drag, names the owner, snaps back and writes nothing", async () => {
+    projects = [project(3, "Gamma", { ownerId: 2, myRole: "editor" })];
+    renderRoadmap();
+    await waitFor(() => expect(bar(3)).toBeTruthy());
+    const target = bar(3)!;
+    target.setPointerCapture = () => {};
+    const before = target.querySelector("[data-project-bar]")!.getAttribute("x");
+    fireEvent.pointerDown(target, { button: 0, clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(target, { clientX: 220, pointerId: 1 });
+    fireEvent.pointerUp(target, { clientX: 220, pointerId: 1 });
+    await waitFor(() => expect(toasts()).toEqual([WARNING]));
+    expect(target.querySelector("[data-project-bar]")!.getAttribute("x")).toBe(before);
+    expect(previewMove).not.toHaveBeenCalled();
+    expect(move).not.toHaveBeenCalled();
+  });
+
+  it("warns on the arrow keys too", async () => {
+    projects = [project(3, "Gamma", { ownerId: 2, myRole: "editor" })];
+    renderRoadmap();
+    await waitFor(() => expect(bar(3)).toBeTruthy());
+    fireEvent.keyDown(bar(3)!, { key: "ArrowRight" });
+    await waitFor(() => expect(toasts()).toEqual([WARNING]));
+    expect(previewMove).not.toHaveBeenCalled();
+  });
+
+  it("says nothing on a plain click, which still opens the project", async () => {
+    projects = [project(3, "Gamma", { ownerId: 2, myRole: "editor" })];
+    renderRoadmap();
+    await waitFor(() => expect(bar(3)).toBeTruthy());
+    bar(3)!.setPointerCapture = () => {};
+    fireEvent.pointerDown(bar(3)!, { button: 0, clientX: 100, pointerId: 1 });
+    fireEvent.pointerUp(bar(3)!, { clientX: 101, pointerId: 1 });
+    expect(toasts()).toEqual([]);
+  });
+
+  it("shows the same warning in place of a bare 403 from the server", async () => {
+    previewMove.mockRejectedValue(new ApiError(403, "Only the project owner or an admin can reschedule"));
+    projects = [project(3, "Gamma", { ownerId: 2, myRole: "admin" })];
+    renderRoadmap();
+    await waitFor(() => expect(bar(3)).toBeTruthy());
+    fireEvent.keyDown(bar(3)!, { key: "ArrowRight" });
+    await waitFor(() => expect(toasts()).toEqual([WARNING]));
   });
 });

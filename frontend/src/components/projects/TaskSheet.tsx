@@ -461,15 +461,18 @@ function TaskSheetBody({
           {!c.personal && !c.backlog && (
             <TaskSubscribers task={task} canEdit={c.canEdit} people={c.owners} projectOwnerId={projectOwnerId} />
           )}
-          <div>
-            <span className="label">Tags</span>
-            {/* Saved straight away, separately from the form's Save. */}
-            <TagPicker value={task.tagIds} onChange={(tagIds) =>
-                setTags.mutate({ taskId: task.id, tagIds }, { onSuccess: (r) => r.batchId && writeToast("Tags updated", { batchId: r.batchId }) })
-              }
-            />
-            <ErrorText error={setTags.error} />
-          </div>
+          {/* Tags are for top-level tasks: a sub-task is matched through its parent's. */}
+          {task.parentId === null && (
+            <div>
+              <span className="label">Tags</span>
+              {/* Saved straight away, separately from the form's Save. */}
+              <TagPicker value={task.tagIds} onChange={(tagIds) =>
+                  setTags.mutate({ taskId: task.id, tagIds }, { onSuccess: (r) => r.batchId && writeToast("Tags updated", { batchId: r.batchId }) })
+                }
+              />
+              <ErrorText error={setTags.error} />
+            </div>
+          )}
         </fieldset>
 
         {task.parentId === null && <SheetSubtasks task={task} blocked={!!phase?.isBlocked} />}

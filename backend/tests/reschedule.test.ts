@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { MoveResultDTO } from "@powerscape/shared";
-import { as, createPhase, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
+import { as, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
 
 let ctx: TestContext;
 let pid: number;
@@ -72,8 +72,6 @@ describe("rescheduling a project or its phases", () => {
       expect((await call(user.cookie, "POST", `/api/phases/${phaseId}/move`, { startDate: "2030-01-14" })).statusCode).toBe(403);
       const schedule = { phases: [{ id: phaseId, startDate: "2030-01-14", endDate: "2030-02-01" }] };
       expect((await call(user.cookie, "POST", `/api/projects/${pid}/phases/schedule`, schedule)).statusCode).toBe(403);
-      // A phase dated before the project starts would move the project's start.
-      expect((await call(user.cookie, "POST", `/api/projects/${pid}/phases`, { name: "Early", startDate: "2029-12-31", endDate: "2030-01-04" })).statusCode).toBe(403);
     }
     expect((await call(editor.cookie, "POST", `/api/projects/${pid}/move`, MOVE)).json()).toMatchObject({
       error: "Only the project owner or an admin can reschedule",
@@ -93,8 +91,6 @@ describe("rescheduling a project or its phases", () => {
   it("keeps an editor's other edits", async () => {
     expect((await call(editor.cookie, "PATCH", `/api/projects/${pid}`, { name: "Alpha 2", description: "Notes" })).statusCode).toBe(200);
     expect((await call(editor.cookie, "PATCH", `/api/phases/${phaseId}`, { name: "Build" })).statusCode).toBe(200);
-    // A phase inside the project's dates moves nothing else.
-    expect((await call(editor.cookie, "POST", `/api/projects/${pid}/phases`, { name: "Ship", startDate: "2030-03-04", endDate: "2030-03-08" })).statusCode).toBe(201);
     expect((await call(editor.cookie, "POST", `/api/projects/${pid}/tasks`, { phaseId, title: "Write it" })).statusCode).toBe(201);
   });
 
@@ -116,9 +112,5 @@ describe("rescheduling a project or its phases", () => {
     await call(owner.cookie, "POST", `/api/projects/${pid}/members`, { userId: projectAdmin.id, role: "editor" });
     expect((await call(projectAdmin.cookie, "POST", `/api/audit/batches/${moved.batchId}/undo`)).statusCode).toBe(403);
     expect((await dates())!.start_date).toBe("2030-01-14");
-  });
-
-  it("is not needed to add a phase inside the project's dates", async () => {
-    expect(await createPhase(ctx, editor.cookie, pid, "Mid", "2030-02-04", "2030-02-08")).toBeGreaterThan(0);
   });
 });

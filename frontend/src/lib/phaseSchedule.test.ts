@@ -1,6 +1,6 @@
 import { defaultCalendar as cal } from "@powerscape/shared";
 import { describe, expect, it } from "vitest";
-import { calendarMonths, changedRows, compactRows, expandRows, neededProjectEnd, phasesOnDay, pinDay, rowErrors, shiftRows, workingDaysOf, type ScheduleRow } from "./phaseSchedule";
+import { calendarMonths, changedRows, compactRows, expandAll, expandRows, neededProjectEnd, phasesOnDay, pinDay, rowErrors, shiftRows, unscheduledOf, workingDaysOf, type ScheduleRow } from "./phaseSchedule";
 
 // 2026-11-02 is a Monday.
 const rows: ScheduleRow[] = [
@@ -15,6 +15,26 @@ describe("schedule rows", () => {
     const draft = rows.map((r) => (r.id === 2 ? { ...r, endDate: "2026-11-24" } : r));
     expect(changedRows(rows, draft)).toEqual([{ id: 2, startDate: "2026-11-09", endDate: "2026-11-24" }]);
     expect(changedRows(rows, rows)).toEqual([]);
+  });
+
+  it("lists an unscheduled phase given dates as changed", () => {
+    const placed = { id: 4, name: "Launch", startDate: "2026-11-30", endDate: "2026-12-04" };
+    expect(changedRows(rows, [...rows, placed])).toEqual([{ id: 4, startDate: "2026-11-30", endDate: "2026-12-04" }]);
+  });
+
+  it("finds the unscheduled phases, and Expand gives them dates in phase order", () => {
+    const phases = [
+      { id: 1, name: "Research", startDate: "2026-11-02" },
+      { id: 4, name: "Launch", startDate: null },
+      { id: 2, name: "Design", startDate: "2026-11-09" },
+    ];
+    expect(unscheduledOf(phases)).toEqual([{ id: 4, name: "Launch" }]);
+    const expanded = expandAll(phases, rows.slice(0, 2), { startDate: "2026-11-02", predictedEndDate: "2026-11-20" }, cal);
+    expect(expanded.map((r) => [r.id, r.startDate, r.endDate])).toEqual([
+      [1, "2026-11-02", "2026-11-06"],
+      [4, "2026-11-09", "2026-11-13"],
+      [2, "2026-11-16", "2026-11-20"],
+    ]);
   });
 
   it("counts working days with both ends", () => {

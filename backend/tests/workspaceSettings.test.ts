@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { MoveResultDTO, PhaseDTO, PhaseListDTO, WorkspaceSettingsDTO } from "@powerscape/shared";
-import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
+import type { MoveResultDTO, PhaseListDTO, WorkspaceSettingsDTO } from "@powerscape/shared";
+import { addUnscheduledPhase, as, createPhase, createProject, createUser, setup, type TestContext } from "./helpers.js";
 
 // 2030-01-07 is a Monday; 2030-01-12 and 2030-01-13 are a weekend.
 let ctx: TestContext;
@@ -51,7 +51,8 @@ describe("workspace settings", () => {
 
 describe("without working weekends", () => {
   it("refuses phases and projects that start or end on a weekend", async () => {
-    const phase = await post(`/api/projects/${pid}/phases`, { name: "Sat", startDate: "2030-01-12", endDate: "2030-01-12" });
+    const sat = await addUnscheduledPhase(ctx, ctx.admin, pid, "Sat");
+    const phase = await post(`/api/phases/${sat}/move`, { startDate: "2030-01-12", endDate: "2030-01-12" });
     expect(phase.statusCode).toBe(400);
     expect(phase.json().error).toMatch(/weekend/);
     const A = (await phases())[0]!.id;
@@ -75,9 +76,8 @@ describe("with working weekends", () => {
   });
 
   it("allows phases and projects on weekends", async () => {
-    const res = await post(`/api/projects/${pid}/phases`, { name: "Sat", startDate: "2030-01-12", endDate: "2030-01-13" });
-    expect(res.statusCode).toBe(201);
-    expect(res.json() as PhaseDTO).toMatchObject({ startDate: "2030-01-12", endDate: "2030-01-13" });
+    const sat = await createPhase(ctx, ctx.admin, pid, "Sat", "2030-01-12", "2030-01-13");
+    expect((await phases()).find((p) => p.id === sat)).toMatchObject({ startDate: "2030-01-12", endDate: "2030-01-13" });
     const project = await post("/api/projects", { name: "Weekend", startDate: "2030-01-12", predictedEndDate: "2030-01-19" });
     expect(project.statusCode).toBe(201);
   });
@@ -85,7 +85,7 @@ describe("with working weekends", () => {
   it("counts every day when shifting", async () => {
     const A = (await phases())[0]!.id;
     await ctx.db`UPDATE project_phases SET end_date = '2030-01-11' WHERE id = ${A}`;
-    const B = ((await post(`/api/projects/${pid}/phases`, { name: "B", startDate: "2030-01-12", endDate: "2030-01-13" })).json() as PhaseDTO).id;
+    const B = await createPhase(ctx, ctx.admin, pid, "B", "2030-01-12", "2030-01-13");
     await post(`/api/phases/${B}/dependencies`, { predecessorId: A });
     // A ends one day later, so B (two days) moves to the Sunday and Monday, not the next week.
     await post(`/api/phases/${A}/move`, { endDate: "2030-01-12" });

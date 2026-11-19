@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { tagCreateSchema, tagSetSchema, tagUpdateSchema, type TagDTO, type TaskDTO } from "@powerscape/shared";
+import { DEFAULT_ACCENT_COLOR, tagCreateSchema, tagSetSchema, tagUpdateSchema, type TagDTO, type TaskDTO } from "@powerscape/shared";
 import { transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, forbidden, notFound } from "../errors.js";
 import { administersWorkspace, entersWorkspace, requireProjectRole } from "./accessService.js";
@@ -191,13 +191,19 @@ async function replaceTaskTags(db: DB, taskId: number, tagIds: readonly number[]
 
 const sameSet = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 
-/** Replaces a task's tag set; one undoable audit batch. `batchId` is null when nothing changed. */
+export const SUBTASK_TAGS = "Sub-tasks don't have tags; tag their parent task instead";
+
+/**
+ * Replaces a task's tag set; one undoable audit batch. `batchId` is null when nothing changed.
+ * Tags are for top-level tasks: a sub-task is matched through its parent's.
+ */
 export async function setTaskTags(db: DB, user: UserRow, taskId: number, input: unknown): Promise<TaskDTO & { batchId: string | null }> {
   const { tagIds } = tagSetSchema.parse(input);
   return transaction(db, async (tx) => {
     const task = await getTaskRow(tx, taskId);
     await requireProjectRole(tx, user, task.project_id, "editor");
     const next = [...new Set(tagIds)].sort((a, b) => a - b);
+    if (task.parent_id !== null && next.length > 0) throw badRequest(SUBTASK_TAGS);
     await requireTagsExist(tx, next, await taskTagScope(tx, task.project_id));
     let batchId: string | null = null;
     const before = await currentTagIds(tx, task.id);
@@ -254,4 +260,60 @@ export async function undoTaskTagsRow(db: DB, user: UserRow, undoBatchId: string
     { ...from, tag_ids: current, tags: await tagRefs(db, current) },
     { ...to, tag_ids: restored, tags: await tagRefs(db, restored) },
   );
+}
+
+/** Drops every tag from a task becoming a sub-task, audited in `batchId` (undone with it). */
+export async function clearTaskTags(db: DB, userId: number, batchId: string, taskId: number, projectId: number): Promise<void> {
+  const ids = await currentTagIds(db, taskId);
+  if (ids.length === 0) return;
+  const old: TaskTagsSnapshot = { project_id: projectId, task_id: taskId, tag_ids: ids, tags: await tagRefs(db, ids) };
+  await replaceTaskTags(db, taskId, []);
+  await writeAudit(db, userId, batchId, "task_tags_updated", "task_tags", taskId, old, { project_id: projectId, task_id: taskId, tag_ids: [], tags: [] });
+}
+
+export interface TagByName {
+  name: string;
+  /** For a tag that has to be created; the app's accent colour when left out. */
+  color?: string | undefined;
+}
+
+export interface ResolvedTagNames {
+  tagIds: number[];
+  /** Existing tags matched by name, regardless of case. */
+  reused: TagDTO[];
+  created: TagDTO[];
+}
+
+/**
+ * Finds each named tag in the list a project's tasks use (regardless of case, so "Bug" reuses
+ * "bug" rather than adding a near duplicate) and creates the ones that are missing. Creating needs
+ * what it needs in the app: membership of the workspace, or the user's own My board.
+ */
+export async function resolveTagNames(db: DB, user: UserRow, projectId: number, tags: readonly TagByName[]): Promise<ResolvedTagNames> {
+  const scope = await taskTagScope(db, projectId);
+  const result: ResolvedTagNames = { tagIds: [], reused: [], created: [] };
+  for (const wanted of tags) {
+    const name = tagCreateSchema.shape.name.parse(wanted.name);
+    const [match] = await db<TagRow[]>`SELECT * FROM tags WHERE ${scopeSql(db, scope)} AND name = ${name}`;
+    if (match) {
+      if (!result.tagIds.includes(match.id)) {
+        result.tagIds.push(match.id);
+        result.reused.push(toDTO(match));
+      }
+      continue;
+    }
+    if ("workspaceId" in scope ? !(await entersWorkspace(db, user, scope.workspaceId)) : scope.ownerUserId !== user.id) {
+      throw forbidden(`Only members of this workspace can create its tags, so “${name}” can't be added. Use an existing tag (list_tags) instead.`);
+    }
+    const color = tagCreateSchema.shape.color.parse(wanted.color ?? DEFAULT_ACCENT_COLOR);
+    const [row] = await db<TagRow[]>`
+      INSERT INTO tags (name, color, created_by, workspace_id, owner_user_id)
+      VALUES (${name}, ${color}, ${user.id},
+              ${"workspaceId" in scope ? scope.workspaceId : null}, ${"ownerUserId" in scope ? scope.ownerUserId : null})
+      RETURNING *`;
+    await announceChange(db, "tag", user.id, tagAudience(row!));
+    result.tagIds.push(row!.id);
+    result.created.push(toDTO(row!));
+  }
+  return result;
 }

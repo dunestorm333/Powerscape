@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { PhaseDTO, PhaseListDTO, TaskDTO } from "@powerscape/shared";
-import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
+import type { PhaseListDTO, TaskDTO } from "@powerscape/shared";
+import { as, createPhase, createProject, createUser, setup, type TestContext } from "./helpers.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 
 /** Reordering sub-tasks within their parent. */
@@ -90,7 +90,7 @@ describe("reordering sub-tasks", () => {
   });
 
   it("works while the phase is blocked", async () => {
-    const next = ((await req("POST", `/api/projects/${pid}/phases`, { name: "Next" })).json() as PhaseDTO).id;
+    const next = await createPhase(ctx, ctx.admin, pid, "Next", "2030-02-04", "2030-02-08");
     const { parent, subs } = await family(next);
     await mk({ title: "Open work" });
     await req("POST", `/api/phases/${next}/dependencies`, { predecessorId: general });

@@ -9,7 +9,7 @@ import type {
   TaskDTO,
   TeamOverviewDTO,
 } from "@powerscape/shared";
-import { as, column, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
+import { as, column, createPhase, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
 
 type User = { cookie: string; id: number };
 type Moved = TaskDTO & { batchId: string | null };
@@ -413,7 +413,7 @@ describe("move to board", () => {
   });
 
   it("recalculates a blocked successor when the last open task leaves", async () => {
-    const second = (await json<PhaseDTO>(ann.cookie, "POST", `/api/projects/${alpha}/phases`, { name: "Next" })).body;
+    const second = { id: await createPhase(ctx, ctx.admin, alpha, "Next", "2030-02-04", "2030-02-08") };
     await json(ann.cookie, "POST", `/api/phases/${second.id}/dependencies`, { predecessorId: general });
     const open = await road("open");
     expect((await phaseOf(alpha, second.id)).isBlocked).toBe(true);
@@ -481,7 +481,7 @@ describe("move to roadmap", () => {
   });
 
   it("keeps the To do gate of a blocked phase", async () => {
-    const next = (await json<PhaseDTO>(ann.cookie, "POST", `/api/projects/${alpha}/phases`, { name: "Next" })).body;
+    const next = { id: await createPhase(ctx, ctx.admin, alpha, "Next", "2030-02-04", "2030-02-08") };
     await json(ann.cookie, "POST", `/api/phases/${next.id}/dependencies`, { predecessorId: general });
     await road("blocker");
     const started = await mine("started", { status: "in_progress" });

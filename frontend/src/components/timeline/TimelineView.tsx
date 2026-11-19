@@ -18,11 +18,11 @@ import { useAddProjectTag, useProjectTags } from "../../queries/useProjectTags";
 import { useRoadmapFilters } from "../../stores/roadmapFilterStore";
 import { barSpring, instant } from "../../lib/animations";
 import { canMoveBar } from "../../lib/moveLock";
-import { canReschedule } from "../../lib/reschedule";
+import { canReschedule, refusesMove } from "../../lib/reschedule";
 import { scheduleStatus, type ScheduleStatus } from "../../lib/timelineProgress";
 import { canChainProject, canLinkProject, chainedTo, projectChainTargets } from "../../lib/projectChain";
 import { cubicAt, sampleCubic, type Cubic, type Point } from "../../lib/phaseChain";
-import { BAR_H, blockHeight, layoutRows, phasesWithDates } from "../../lib/timelineRows";
+import { BAR_H, blockHeight, layoutRows } from "../../lib/timelineRows";
 import { bands, computeRange, Scale, shortDate, ticks, type Zoom } from "../../lib/timelineScale";
 import { useMe } from "../../queries/useAuth";
 import { usePhaseLists, type PhaseListState } from "../../queries/usePhases";
@@ -304,6 +304,8 @@ function TimelineCanvas({
   const [drag, setDrag] = useState<DragState | null>(null);
   const [hoverId, setHoverId] = useState<number | null>(null);
   const justDragged = useRef(false);
+  // A drag started on a bar the user may not reschedule: it never moves, and warns once it travels.
+  const refusedDrag = useRef<{ projectId: number; originX: number; warned: boolean } | null>(null);
   const bodyRef = useRef<SVGSVGElement>(null);
   const toast = useUiStore((s) => s.toast);
   const linkProjects = useLinkProjects();
@@ -353,7 +355,7 @@ function TimelineCanvas({
     () =>
       layoutRows(
         projects.map((p) => p.id),
-        (id) => (expanded.has(id) ? phasesWithDates(phaseLists.get(id)?.data?.phases ?? []).length || 1 : null),
+        (id) => (expanded.has(id) ? phaseLists.get(id)?.data?.phases.length || 1 : null),
       ),
     [projects, expanded, phaseLists],
   );
@@ -615,12 +617,23 @@ function TimelineCanvas({
     h = {
       onPointerDown: (e: PointerEvent<SVGGElement>) => {
         const p = project();
-        if (latest.current.isMobile || !canMoveBar(canReschedule(p), latest.current.locked) || latest.current.move.busy || e.button !== 0) return;
+        if (latest.current.isMobile || latest.current.locked || latest.current.move.busy || e.button !== 0) return;
+        if (refusesMove(p)) {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          refusedDrag.current = { projectId: id, originX: e.clientX, warned: false };
+          return;
+        }
+        if (!canMoveBar(canReschedule(p), latest.current.locked)) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         setDrag({ projectId: id, originX: e.clientX, deltaDays: 0, moved: false });
       },
       onPointerMove: (e: PointerEvent<SVGGElement>) => {
         const { drag, scale } = latest.current;
+        const refused = refusedDrag.current;
+        if (refused?.projectId === id && !refused.warned && Math.abs(e.clientX - refused.originX) > 3) {
+          refused.warned = true;
+          latest.current.move.refuseMove(id);
+        }
         if (drag?.projectId !== id) return;
         const dx = e.clientX - drag.originX;
         const deltaDays = scale.days(dx);
@@ -628,6 +641,11 @@ function TimelineCanvas({
         if (deltaDays !== drag.deltaDays || moved !== drag.moved) setDrag({ ...drag, deltaDays, moved });
       },
       onPointerUp: () => {
+        // A refused drag ends where it began; it opens nothing if it travelled.
+        if (refusedDrag.current?.projectId === id) {
+          if (refusedDrag.current.warned) justDragged.current = true;
+          refusedDrag.current = null;
+        }
         const { drag, move } = latest.current;
         if (drag?.projectId !== id) return;
         setDrag(null);
@@ -639,7 +657,10 @@ function TimelineCanvas({
           if (start !== p.startDate) void move.requestMove(p, start, end);
         }
       },
-      onPointerCancel: () => setDrag(null),
+      onPointerCancel: () => {
+        refusedDrag.current = null;
+        setDrag(null);
+      },
       onClick: () => {
         if (justDragged.current) {
           justDragged.current = false;
@@ -651,6 +672,11 @@ function TimelineCanvas({
         const p = project();
         const { move, locked } = latest.current;
         if (e.key === "Enter") openProject(id);
+        if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !latest.current.isMobile && !locked && refusesMove(p)) {
+          e.preventDefault();
+          move.refuseMove(id);
+          return;
+        }
         if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !latest.current.isMobile && canMoveBar(canReschedule(p), locked) && !move.busy) {
           e.preventDefault();
           const step = (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 7 : 1);
@@ -904,7 +930,8 @@ function TimelineCanvas({
                     <PhaseSubBars
                       projectName={p.name}
                       color={projectColor(p)}
-                      phases={state?.data && phasesWithDates(state.data.phases)}
+                      phases={state?.data?.phases}
+                      projectStart={p.startDate}
                       state={loadState(state)}
                       row={row}
                       scale={scale}

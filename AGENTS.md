@@ -34,9 +34,10 @@ there only when you need how a built feature was specified, and never read that 
   `BacklogPage.tsx` and `PersonalBoardPage.tsx`. Each shows the filters from `KanbanFilters.tsx`:
   the Completion toggle plus the Tags and Members sections. Visibility never depends on the view,
   so a filter added to one is added to all three and My board keeps its Members section. Where the
-  user can edit, every tag and member chip is draggable and every task card section and sub-task
-  row accepts the drop (a tag is added to the task, a member becomes its owner); the task sheet's
-  Tags picker and Owner field stay the keyboard-accessible fallback.
+  user can edit, every tag and member chip is draggable and every task card section accepts the
+  drop (a tag is added to the task, a member becomes its owner); a sub-task row accepts member
+  chips only, since tags belong to top-level tasks. The task sheet's Tags picker and Owner field
+  stay the keyboard-accessible fallback.
 
 - **Every view's header controls share one pill style, stay anchored to the top of the view, and
   a header change in one view is made in the others.** The header toolbars are the roadmap's

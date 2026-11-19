@@ -1,6 +1,6 @@
 import { defaultCalendar, type PhaseDTO } from "@powerscape/shared";
 import { describe, expect, it } from "vitest";
-import { phaseLinks, predecessorOptions, previewDependencyAdd } from "./phaseDependencies";
+import { chainTargets, phaseLinks, predecessorOptions, previewDependencyAdd, UNSCHEDULED_LINK_REASON } from "./phaseDependencies";
 
 function phase(id: number, overrides: Partial<PhaseDTO> = {}): PhaseDTO {
   return {
@@ -41,6 +41,22 @@ describe("predecessor options", () => {
     const deps = [dep(1, 1, 2), dep(2, 2, 3)];
     const options = predecessorOptions(1, [phase(1), phase(2), phase(3)], deps);
     expect(options.every((o) => o.disabledReason !== null)).toBe(true);
+  });
+});
+
+describe("unscheduled phases and links", () => {
+  it("offers no predecessors to an unscheduled phase, and lists unscheduled ones disabled", () => {
+    const phases = [phase(1), phase(2, { startDate: null }), phase(3)];
+    expect(predecessorOptions(2, phases, [])).toEqual([]);
+    const options = predecessorOptions(3, phases, []);
+    expect(options.find((o) => o.phase.id === 2)!.disabledReason).toBe(UNSCHEDULED_LINK_REASON);
+    expect(options.find((o) => o.phase.id === 1)!.disabledReason).toBeNull();
+  });
+
+  it("won't drop a chain on an unscheduled phase", () => {
+    const targets = chainTargets(1, [phase(1), phase(2, { startDate: null }), phase(3)], []);
+    expect(targets.get(2)).toBe(UNSCHEDULED_LINK_REASON);
+    expect(targets.get(3)).toBeNull();
   });
 });
 

@@ -103,6 +103,15 @@ export async function requireReschedule(db: DB, user: UserRow, projectId: number
   if (!opts.preview && role !== "admin") throw new RescheduleForbidden(projectId);
 }
 
+export const ADD_PHASE_FORBIDDEN = "Only the project owner or an admin can add phases";
+
+/** The 403 for adding a phase the user may not add, naming the project so callers can say who can. */
+export class AddPhaseForbidden extends HttpError {
+  constructor(readonly projectId: number) {
+    super(403, ADD_PHASE_FORBIDDEN);
+  }
+}
+
 /** Settings, team, mail, backups and SSO: Global Admins only. */
 export function requireSystemAdmin(user: UserRow): void {
   if (user.system_role !== "global_admin") throw forbidden();

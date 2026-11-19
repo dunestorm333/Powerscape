@@ -48,9 +48,12 @@ export function matchesFilters(task: KanbanFilterable, f: KanbanFilterState): bo
   return matchesTags(task, f.tagIds) && matchesCompletion(task, f.completion) && matchesMembers(task, f.memberIds);
 }
 
-/** A task matches when it does, or when any of its sub-tasks does (so filtering by a sub-task's tag or owner shows its parent). */
+/** A sub-task as the filters see it: tags are its parent's, since sub-tasks have none of their own. */
+const asSubtaskOf = (parent: KanbanFilterable, sub: KanbanFilterable): KanbanFilterable => ({ ...sub, tagIds: parent.tagIds });
+
+/** A task matches when it does, or when any of its sub-tasks does (so filtering by a sub-task's owner shows its parent). */
 export function taskMatches<T extends KanbanFilterable & { id: number }>(task: T, f: KanbanFilterState, subtasks?: ReadonlyMap<number, readonly KanbanFilterable[]>): boolean {
-  return matchesFilters(task, f) || (subtasks?.get(task.id) ?? []).some((s) => matchesFilters(s, f));
+  return matchesFilters(task, f) || (subtasks?.get(task.id) ?? []).some((s) => matchesFilters(asSubtaskOf(task, s), f));
 }
 
 /** A phase's tasks split by the filters: `visible` are the tasks that match, `hidden` counts the others. */
@@ -65,7 +68,7 @@ export function splitHidden<T extends KanbanFilterable & { id: number }>(
 
 /** A sub-task is dimmed under a visible parent when filters are on, it doesn't match, and neither does its parent (a matching parent keeps all its sub-tasks normal). */
 export function isSubtaskDimmed(parent: KanbanFilterable, sub: KanbanFilterable, f: KanbanFilterState): boolean {
-  return hasActiveFilters(f) && !matchesFilters(parent, f) && !matchesFilters(sub, f);
+  return hasActiveFilters(f) && !matchesFilters(parent, f) && !matchesFilters(asSubtaskOf(parent, sub), f);
 }
 
 /**

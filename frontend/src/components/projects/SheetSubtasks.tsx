@@ -64,13 +64,14 @@ export function SheetSubtasks({ task, blocked }: { task: TaskDTO; blocked: boole
         Sub-tasks{subtasks.length > 0 && <span className="ml-1 font-normal text-zinc-500">{done}/{subtasks.length}</span>}
       </h3>
       {subtasks.length > 0 && (
-        <ul aria-label={`Sub-tasks of ${task.title}`} className="space-y-0.5 rounded-lg border border-zinc-800 bg-zinc-950/40 p-1.5">
+        <ul aria-label={`Sub-tasks of ${task.title}`} className="divide-y divide-zinc-800/70 rounded-lg border border-zinc-800 bg-zinc-950/40 px-1.5 py-0.5">
           {subtasks.map((sub) => {
             const owner = c.ownerName(sub.ownerId);
             const isDone = sub.status === "done";
             return (
-              <li key={sub.id} data-sheet-subtask={sub.id} className="flex items-center gap-1.5 rounded-md px-1 py-0.5 hover:bg-zinc-800/60">
-                <SubtaskArrow />
+              /* A long title wraps onto as many lines as it needs; the controls stay on its first line. */
+              <li key={sub.id} data-sheet-subtask={sub.id} className="flex items-start gap-1 px-0.5 py-1 hover:bg-zinc-800/60">
+                <SubtaskArrow compact className="mt-0.5" />
                 <StatusStepper
                   steps={SUBTASK_STEPS}
                   status={sub.status}
@@ -78,17 +79,18 @@ export function SheetSubtasks({ task, blocked }: { task: TaskDTO; blocked: boole
                   lockedReason={blocked ? "This phase is waiting on another phase" : undefined}
                   label={`Status of ${sub.title}`}
                   showLabel={false}
+                  size="sm"
                   onChange={(s) => c.setStatus(sub, s)}
                 />
                 <button
                   type="button"
                   onClick={() => c.openTask(sub)}
                   title={`Open ${sub.title}`}
-                  className={`min-w-0 flex-1 truncate text-left text-[13px] hover:text-indigo-300 ${isDone ? "text-zinc-500 line-through" : "text-zinc-200"}`}
+                  className={`min-w-0 flex-1 py-0.5 text-left text-[13px] leading-5 break-words whitespace-normal hover:text-indigo-300 ${isDone ? "text-zinc-500 line-through" : "text-zinc-200"}`}
                 >
                   {sub.title}
                 </button>
-                <span title={`Owner: ${owner}`}>
+                <span title={`Owner: ${owner}`} className="mt-0.5 shrink-0">
                   <Avatar name={owner} />
                 </span>
               </li>

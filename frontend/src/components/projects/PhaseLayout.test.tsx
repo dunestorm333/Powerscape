@@ -118,6 +118,7 @@ describe("layout toggle in read-only views", () => {
     onToggleDescriptions: () => {},
     onSchedule: () => {},
     onAddPhase: () => {},
+    canAddPhase: false,
   };
 
   // Viewers, archived projects and phones all reach the toolbar with canEdit false; My board is `personal`.
@@ -145,9 +146,21 @@ describe("layout toggle in read-only views", () => {
   }
 
   it("shows the editing actions beside the toggle when the user can edit", () => {
-    render(<CanvasActionsMenu {...props} personal={false} canEdit changeLayoutMode={() => {}} />);
+    render(<CanvasActionsMenu {...props} personal={false} canEdit canAddPhase changeLayoutMode={() => {}} />);
     expect(screen.getByRole("radiogroup", { name: "Phase layout" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Schedule" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Add phase" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Add phase" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("disables Add phase for an editor, saying only the owner or an admin can add phases", () => {
+    const onAddPhase = vi.fn();
+    render(<CanvasActionsMenu {...props} personal={false} canEdit canAddPhase={false} onAddPhase={onAddPhase} changeLayoutMode={() => {}} />);
+    const add = screen.getByRole("button", { name: /^Add phase\./ }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    expect(add.title).toBe("Only the project owner or an admin can add phases.");
+    fireEvent.click(add);
+    expect(onAddPhase).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Canvas actions" }));
+    expect((screen.getByRole("menuitem", { name: "Add phase (owner or admin only)" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

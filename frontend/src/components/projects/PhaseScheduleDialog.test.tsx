@@ -18,11 +18,11 @@ const project = (myRole: ProjectRole) =>
   ({ id: 1, name: "Alpha", status: "active", startDate: "2030-01-07", predictedEndDate: "2030-01-25", myRole }) as ProjectDTO;
 const phases = [{ id: 10, name: "Build", startDate: "2030-01-07", endDate: "2030-01-18", orderIndex: 0 }] as unknown as PhaseDTO[];
 
-function open(myRole: ProjectRole) {
-  const onSave = vi.fn();
+function open(myRole: ProjectRole, list: PhaseDTO[] = phases) {
+  const onSave = vi.fn().mockResolvedValue("applied");
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <PhaseScheduleDialog open onClose={() => {}} project={project(myRole)} phases={phases} onSave={onSave} />
+      <PhaseScheduleDialog open onClose={() => {}} project={project(myRole)} phases={list} onSave={onSave} />
     </QueryClientProvider>,
   );
   return onSave;
@@ -47,5 +47,32 @@ describe("the Schedule dialog", () => {
     fireEvent.click(document.querySelector('[data-day="2030-01-09"]')!);
     expect(screen.getByText("edited")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Save dates/ })).toBeTruthy();
+  });
+});
+
+describe("scheduling an unscheduled phase", () => {
+  const withNew = [...phases, { id: 11, name: "Launch", startDate: null, endDate: null, orderIndex: 1 }] as unknown as PhaseDTO[];
+
+  it("lists it as Unscheduled, and pinning a day gives it its first dates, which Save sends", async () => {
+    const onSave = open("admin", withNew);
+    const row = document.querySelector<HTMLElement>('[data-unscheduled-phase="11"]')!;
+    expect(row.textContent).toContain("Launch");
+    expect(row.textContent).toContain("Unscheduled");
+    fireEvent.click(row.querySelector("button")!);
+    fireEvent.click(document.querySelector('[data-day="2030-01-21"]')!);
+    fireEvent.click(document.querySelector('[data-day="2030-01-23"]')!);
+    expect(document.querySelector('[data-unscheduled-phase="11"]')).toBeNull();
+    expect(screen.getByText("scheduled")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Save dates/ }));
+    await vi.waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0]![0]).toEqual({ phases: [{ id: 11, startDate: "2030-01-21", endDate: "2030-01-23" }] });
+  });
+
+  it("shows it to an editor without letting them schedule it", () => {
+    open("editor", withNew);
+    expect(document.querySelector('[data-unscheduled-phase="11"]')!.textContent).toContain("Unscheduled");
+    fireEvent.click(document.querySelector('[data-unscheduled-phase="11"] button')!);
+    fireEvent.click(document.querySelector('[data-day="2030-01-21"]')!);
+    expect(document.querySelector('[data-unscheduled-phase="11"]')).toBeTruthy();
   });
 });

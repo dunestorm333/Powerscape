@@ -6,18 +6,20 @@ import { rangeLabel } from "../../lib/dateRange";
 import {
   changedRows,
   compactRows,
-  expandRows,
+  expandAll,
   neededProjectEnd,
   pinDay,
   rowErrors,
   scheduleRowsOf,
   shiftRows,
+  unscheduledOf,
   workingDaysOf,
   type PinMode,
   type ScheduleRow,
   type ScheduleSaveInput,
 } from "../../lib/phaseSchedule";
 import { canReschedule, RESCHEDULE_NOTE } from "../../lib/reschedule";
+import { UNSCHEDULED_LABEL } from "../../lib/phaseCanvas";
 import { Button, ErrorText, formatDate, Modal } from "../shared/ui";
 import { useWorkingCalendar, useWorkingWeekends } from "../../queries/useWorkspaceSettings";
 import { colorOf, PinModeToggle, ScheduleCalendar } from "./ScheduleCalendar";
@@ -50,10 +52,12 @@ export function PhaseScheduleDialog({
   onSave: (change: ScheduleSaveInput) => Promise<ShiftOutcome>;
 }) {
   const rows = scheduleRowsOf(phases);
+  const unscheduled = unscheduledOf(phases);
+  const order = phases.map((p) => ({ id: p.id, name: p.name }));
   // Remount (dropping unsaved pins) when the saved dates change underneath, e.g. after an undo.
   // Also when reopened on another phase before the closing animation has finished with this form.
   const readOnly = !canReschedule(project);
-  const key = `${initialPhaseId}|${project.startDate}|${project.predictedEndDate}|${rows.map((r) => `${r.id}:${r.startDate}:${r.endDate}`).join(",")}`;
+  const key = `${initialPhaseId}|${project.startDate}|${project.predictedEndDate}|${rows.map((r) => `${r.id}:${r.startDate}:${r.endDate}`).join(",")}|${unscheduled.map((p) => p.id).join(",")}`;
   return (
     <Modal
       open={open}
@@ -67,7 +71,17 @@ export function PhaseScheduleDialog({
       fill
     >
       {open && (
-        <ScheduleForm key={key} project={project} saved={rows} initialPhaseId={initialPhaseId} readOnly={readOnly} onClose={onClose} onSave={onSave} />
+        <ScheduleForm
+          key={key}
+          project={project}
+          saved={rows}
+          unscheduled={unscheduled}
+          order={order}
+          initialPhaseId={initialPhaseId}
+          readOnly={readOnly}
+          onClose={onClose}
+          onSave={onSave}
+        />
       )}
     </Modal>
   );
@@ -76,6 +90,8 @@ export function PhaseScheduleDialog({
 function ScheduleForm({
   project,
   saved,
+  unscheduled,
+  order,
   initialPhaseId,
   readOnly,
   onClose,
@@ -83,6 +99,10 @@ function ScheduleForm({
 }: {
   project: ProjectDTO;
   saved: ScheduleRow[];
+  /** Phases with no dates yet: pinning a day gives one its first dates. */
+  unscheduled: { id: number; name: string }[];
+  /** Every phase, in phase order (for Expand). */
+  order: { id: number; name: string }[];
   initialPhaseId: number | null;
   readOnly: boolean;
   onClose: () => void;
@@ -92,12 +112,17 @@ function ScheduleForm({
   const workingWeekends = useWorkingWeekends();
   const [draft, setDraft] = useState<ScheduleRow[]>(saved);
   const [projectDraft, setProjectDraft] = useState({ startDate: project.startDate, endDate: project.predictedEndDate });
-  const [selectedId, setSelectedId] = useState<Target>(saved.find((r) => r.id === initialPhaseId)?.id ?? saved[0]?.id ?? "project");
+  const [selectedId, setSelectedId] = useState<Target>(
+    [...saved, ...unscheduled].find((r) => r.id === initialPhaseId)?.id ?? saved[0]?.id ?? unscheduled[0]?.id ?? "project",
+  );
   const [mode, setMode] = useState<PinMode>("start");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
   const selected = typeof selectedId === "number" ? (draft.find((r) => r.id === selectedId) ?? null) : null;
+  // A selected phase that still has no dates in the draft: the next pin gives it its first ones.
+  const placing = typeof selectedId === "number" && !selected ? (unscheduled.find((p) => p.id === selectedId) ?? null) : null;
+  const stillUnscheduled = unscheduled.filter((p) => !draft.some((r) => r.id === p.id));
   const edits = changedRows(saved, draft);
   const errors = rowErrors(draft, { startDate: projectDraft.startDate, predictedEndDate: projectDraft.endDate });
   // A phase ending after the project's pinned end extends it on save; the phase wins, as elsewhere.
@@ -120,6 +145,11 @@ function ScheduleForm({
       setMode(next);
       return;
     }
+    if (placing) {
+      setDraft((rows) => [...rows, { id: placing.id, name: placing.name, startDate: day, endDate: day }]);
+      setMode("end");
+      return;
+    }
     if (!selected) return;
     const { row, next } = pinDay(selected, mode, day);
     setDraft((rows) => rows.map((r) => (r.id === row.id ? row : r)));
@@ -131,7 +161,8 @@ function ScheduleForm({
   }
 
   function expand() {
-    setDraft((rows) => expandRows(rows, { startDate: projectDraft.startDate, predictedEndDate: projectEnd }, cal));
+    // Unscheduled phases are included: Expand gives every phase dates.
+    setDraft((rows) => expandAll(order, rows, { startDate: projectDraft.startDate, predictedEndDate: projectEnd }, cal));
   }
 
   function select(id: Target) {
@@ -173,7 +204,7 @@ function ScheduleForm({
             <Button disabled={draft.length < 2} onClick={compact} className="w-full !px-2 text-xs whitespace-nowrap">
               <Rows3 size={14} aria-hidden /> Compact phases
             </Button>
-            <Button disabled={draft.length === 0} onClick={expand} className="w-full !px-2 text-xs whitespace-nowrap">
+            <Button disabled={order.length === 0} onClick={expand} className="w-full !px-2 text-xs whitespace-nowrap">
               <StretchHorizontal size={14} aria-hidden /> Expand phases
             </Button>
           </div>
@@ -181,7 +212,7 @@ function ScheduleForm({
             <Info size={13} className="mt-0.5 shrink-0 text-zinc-500" aria-hidden />
             <div className="space-y-1">
               <p><strong className="font-medium text-zinc-300">Compact</strong> starts each phase the working day after the previous one ends, keeping its length.</p>
-              <p><strong className="font-medium text-zinc-300">Expand</strong> splits the project's dates evenly between the phases.</p>
+              <p><strong className="font-medium text-zinc-300">Expand</strong> splits the project's dates evenly between the phases, unscheduled ones included.</p>
             </div>
           </div>
         </div>
@@ -208,7 +239,7 @@ function ScheduleForm({
           </li>
           {draft.map((r, i) => {
             const was = saved.find((s) => s.id === r.id);
-            const changed = was !== undefined && (was.startDate !== r.startDate || was.endDate !== r.endDate);
+            const changed = was === undefined || was.startDate !== r.startDate || was.endDate !== r.endDate;
             const problem = errors.get(r.id);
             const active = r.id === selectedId;
             return (
@@ -224,7 +255,7 @@ function ScheduleForm({
                   <span className="flex items-center gap-2 font-medium">
                     <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: colorOf(i) }} aria-hidden />
                     <span className="truncate">{r.name}</span>
-                    {changed && <span className="ml-auto text-xs font-normal text-indigo-300">edited</span>}
+                    {changed && <span className="ml-auto text-xs font-normal text-indigo-300">{was === undefined ? "scheduled" : "edited"}</span>}
                   </span>
                   <span className="mt-0.5 block text-xs text-zinc-400 tabular-nums">
                     {rangeLabel({ start: r.startDate, end: r.endDate })} · {workingDaysOf(r, cal)} working days
@@ -234,7 +265,28 @@ function ScheduleForm({
               </li>
             );
           })}
-          {draft.length === 0 && <li className="text-sm text-zinc-500">This project has no phases yet.</li>}
+          {stillUnscheduled.map((p) => {
+            const active = p.id === selectedId;
+            return (
+              <li key={p.id} data-unscheduled-phase={p.id}>
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => select(p.id)}
+                  className={`w-full rounded-lg border border-dashed px-3 py-2.5 text-left transition-colors ${
+                    active ? "border-indigo-400/70 bg-indigo-400/10" : "border-zinc-700 hover:border-zinc-600 hover:bg-zinc-800/60"
+                  }`}
+                >
+                  <span className="flex items-center gap-2 font-medium">
+                    <span className="size-2.5 shrink-0 rounded-full border border-dashed border-zinc-500" aria-hidden />
+                    <span className="truncate" title={p.name}>{p.name}</span>
+                  </span>
+                  <span className="mt-0.5 block text-xs text-zinc-500">{UNSCHEDULED_LABEL}</span>
+                </button>
+              </li>
+            );
+          })}
+          {order.length === 0 && <li className="text-sm text-zinc-500">This project has no phases yet.</li>}
         </ul>
         </div>
 
@@ -258,6 +310,10 @@ function ScheduleForm({
               ) : selected ? (
                 <>
                   Click a day to pin <strong>{selected.name}</strong>'s <strong>{mode}</strong>.
+                </>
+              ) : placing ? (
+                <>
+                  <strong>{placing.name}</strong> is unscheduled. Click a day to pin its <strong>start</strong>.
                 </>
               ) : (
                 "Pick a phase to pin its dates."

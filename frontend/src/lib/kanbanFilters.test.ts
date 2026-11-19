@@ -75,23 +75,26 @@ describe("splitHidden and toFullIndex", () => {
 
 describe("filters and sub-tasks", () => {
   const task = (id: number, tagIds: number[], ownerId = 10) => ({ id, status: "todo" as const, tagIds, ownerId });
-  const parent = task(1, []);
+  const parent = task(1, [7]);
   const other = task(2, [5]);
-  const child = task(3, [7], 11);
-  const subtasks = new Map([[1, [child]]]);
+  // A stale tag on a sub-task: sub-tasks have none of their own, so it is ignored.
+  const child = task(3, [5], 11);
+  const subtasks = new Map([[1, [child]], [2, []]]);
   const cards = [parent, other];
 
-  it("shows a parent whose sub-task matches the tag or member filter", () => {
-    expect(splitHidden(cards, { ...NO_FILTERS, tagIds: [7] }, subtasks).visible.map((x) => x.id)).toEqual([1]);
+  it("shows a parent whose sub-task matches the member filter, matching tags through the parent", () => {
     expect(splitHidden(cards, { ...NO_FILTERS, memberIds: [11] }, subtasks).visible.map((x) => x.id)).toEqual([1]);
-    expect(splitHidden(cards, { ...NO_FILTERS, tagIds: [7] }).visible).toEqual([]);
+    // Tag 5 and Bea's sub-task: the sub-task takes its parent's tag 7, so neither card has both.
+    expect(splitHidden(cards, { ...NO_FILTERS, tagIds: [5], memberIds: [11] }, subtasks).visible).toEqual([]);
+    expect(splitHidden(cards, { ...NO_FILTERS, tagIds: [7], memberIds: [11] }, subtasks).visible.map((x) => x.id)).toEqual([1]);
   });
 
   it("dims only the sub-tasks that don't match, and none when the parent matches", () => {
-    const sibling = task(4, []);
+    const sibling = task(4, [], 12);
     expect(isSubtaskDimmed(parent, child, { ...NO_FILTERS, tagIds: [7] })).toBe(false);
-    expect(isSubtaskDimmed(parent, sibling, { ...NO_FILTERS, tagIds: [7] })).toBe(true);
-    expect(isSubtaskDimmed(other, sibling, { ...NO_FILTERS, tagIds: [5] })).toBe(false);
+    expect(isSubtaskDimmed(parent, sibling, { ...NO_FILTERS, memberIds: [11] })).toBe(true);
+    expect(isSubtaskDimmed(parent, child, { ...NO_FILTERS, memberIds: [11] })).toBe(false);
+    expect(isSubtaskDimmed(other, child, { ...NO_FILTERS, tagIds: [9] })).toBe(true);
     expect(isSubtaskDimmed(parent, sibling, NO_FILTERS)).toBe(false);
   });
 });

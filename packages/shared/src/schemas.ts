@@ -437,28 +437,15 @@ export const notificationType = z.enum([
 ]);
 
 /**
- * A phase has its own start and end date. They default (see `defaultPhaseDates`) when omitted;
- * a new phase must not end before it starts. Later changes go through the phase move endpoint
- * so dependent phases and reminders shift.
+ * A new phase: a name and description only. A roadmap phase starts unscheduled, with no dates,
+ * until a project owner or admin schedules it (the Schedule dialog or the phase move endpoint).
  */
 export const phaseCreateSchema = z
   .object({
     name: z.string().trim().min(1).max(200),
     description: z.string().max(10_000).default(""),
-    startDate: isoDate.optional(),
-    endDate: isoDate.optional(),
   })
-  .strict()
-  .refine(
-    (v) =>
-      v.startDate === undefined ||
-      v.endDate === undefined ||
-      v.endDate >= v.startDate,
-    {
-      message: "End date must be on or after the start date",
-      path: ["endDate"],
-    },
-  );
+  .strict();
 
 /** Name and description only: date changes go through the phase move endpoint. */
 export const phaseUpdateSchema = z

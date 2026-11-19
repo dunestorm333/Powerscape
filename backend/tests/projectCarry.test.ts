@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { MoveResultDTO, PhaseDTO, PhaseListDTO, TaskDTO } from "@powerscape/shared";
-import { as, createProject, setup, type TestContext } from "./helpers.js";
+import type { MoveResultDTO, PhaseListDTO, TaskDTO } from "@powerscape/shared";
+import { as, createPhase, createProject, setup, type TestContext } from "./helpers.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 
 // 2030-01-07 is a Monday. Project A runs 2030-01-07 .. 2030-03-29 (a Friday).
@@ -20,9 +20,7 @@ async function mkTask(pid: number, phaseId: number, extra: Record<string, unknow
   return (res.json() as TaskResultDTO).task;
 }
 async function mkPhase(pid: number, name: string, startDate: string, endDate: string): Promise<number> {
-  const res = await req("POST", `/api/projects/${pid}/phases`, { name, startDate, endDate });
-  if (res.statusCode !== 201) throw new Error(res.body);
-  return (res.json() as PhaseDTO).id;
+  return createPhase(ctx, ctx.admin, pid, name, startDate, endDate);
 }
 const phases = async (pid: number) => ((await req("GET", `/api/projects/${pid}/phases`)).json() as PhaseListDTO).phases;
 const tasks = async (pid: number) => (await req("GET", `/api/projects/${pid}/tasks`)).json() as TaskDTO[];

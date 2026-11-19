@@ -64,15 +64,6 @@ export function incompleteUpstream(
 }
 
 /**
- * Dates of a new phase: it starts the working day after the previous phase ends and, by default,
- * starts and ends on that same day. The Schedule dialog sets its dates afterwards.
- */
-export function defaultPhaseDates(previousEnd: ISODate, cal: WorkingCalendar): { startDate: ISODate; endDate: ISODate } {
-  const startDate = cal.addWorkingDays(previousEnd, 1);
-  return { startDate, endDate: startDate };
-}
-
-/**
  * A phase is behind when less is done than the share of its date range already elapsed.
  * Phases without tasks, without dates (the personal board) and phases that have not started are
  * never behind.

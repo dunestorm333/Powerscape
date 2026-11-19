@@ -33,10 +33,37 @@ export interface ProjectSchedule {
   dependencies: (PhaseDependency & { id: number })[];
 }
 
+/** The ids of a project's unscheduled phases (no dates yet). */
+export async function unscheduledPhaseIds(db: DB, projectId: number): Promise<Set<number>> {
+  const rows = await db<{ id: number }[]>`SELECT id FROM project_phases WHERE project_id = ${projectId} AND start_date IS NULL`;
+  return new Set(rows.map((r) => r.id));
+}
+
+/**
+ * Gives unscheduled phases their first dates, exactly as given. They have no dependencies and no
+ * dates to shift reminders from, so nothing else moves (and they aren't reported as shifted).
+ * Audited as a phase date change, so undo makes them unscheduled again.
+ */
+export async function placeUnscheduledPhases(
+  db: DB,
+  userId: number,
+  batchId: string,
+  edits: readonly { id: number; startDate: string; endDate: string }[],
+): Promise<void> {
+  const now = nowISO();
+  for (const e of edits) {
+    const before = await getPhaseRow(db, e.id);
+    const after: PhaseRow = { ...before, start_date: e.startDate, end_date: e.endDate, updated_at: now };
+    await writePhaseRow(db, after);
+    await writeAudit(db, userId, batchId, "phase_updated", "phase", e.id, before, after);
+  }
+}
+
 export async function loadProjectSchedule(db: DB, projectId: number): Promise<ProjectSchedule> {
+  // Unscheduled phases take no part: they have no dates to shift and no dependencies.
   const phases = (
-    await db<Pick<PhaseRow, "id" | "start_date" | "end_date">[]>`
-      SELECT id, start_date, end_date FROM project_phases WHERE project_id = ${projectId} ORDER BY id`
+    await db<{ id: number; start_date: string; end_date: string | null }[]>`
+      SELECT id, start_date, end_date FROM project_phases WHERE project_id = ${projectId} AND start_date IS NOT NULL ORDER BY id`
   ).map((p) => ({ id: p.id, startDate: p.start_date, endDate: p.end_date ?? p.start_date }));
   // Open tasks with a reminder: the ones that move with their phase.
   const tasks = (
@@ -44,7 +71,10 @@ export async function loadProjectSchedule(db: DB, projectId: number): Promise<Pr
       SELECT id, phase_id, reminder_at FROM tasks
       WHERE project_id = ${projectId} AND archived_at IS NULL AND reminder_at IS NOT NULL AND status <> 'done' ORDER BY id`
   ).map((t) => ({ id: t.id, phaseId: t.phase_id, reminderAt: t.reminder_at }));
-  return { phases, tasks, dependencies: await loadPhaseDependencies(db, projectId) };
+  // A link to a phase that is unscheduled again (its scheduling undone) waits until it has dates.
+  const dated = new Set(phases.map((p) => p.id));
+  const dependencies = (await loadPhaseDependencies(db, projectId)).filter((d) => dated.has(d.sourcePhaseId) && dated.has(d.targetPhaseId));
+  return { phases, tasks, dependencies };
 }
 
 export async function loadPhaseDependencies(db: DB, projectId: number): Promise<(PhaseDependency & { id: number })[]> {

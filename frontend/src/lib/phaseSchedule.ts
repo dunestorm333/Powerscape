@@ -11,13 +11,16 @@ export interface ScheduleRow {
   endDate: ISODate;
 }
 
-/** The rows that differ from the saved ones, as the request body lists them. */
+/**
+ * The rows that differ from the saved ones, as the request body lists them. A row with no saved
+ * dates is an unscheduled phase being scheduled, so it always counts.
+ */
 export function changedRows(saved: readonly ScheduleRow[], draft: readonly ScheduleRow[]): PhaseDateEdit[] {
   const byId = new Map(saved.map((r) => [r.id, r]));
   return draft
     .filter((r) => {
       const was = byId.get(r.id);
-      return was !== undefined && (was.startDate !== r.startDate || was.endDate !== r.endDate);
+      return was === undefined || was.startDate !== r.startDate || was.endDate !== r.endDate;
     })
     .map((r) => ({ id: r.id, startDate: r.startDate, endDate: r.endDate }));
 }
@@ -116,6 +119,26 @@ export function pinDay(row: ScheduleRow, mode: PinMode, day: ISODate): { row: Sc
 export function neededProjectEnd(rows: readonly ScheduleRow[], project: { predictedEndDate: ISODate }): ISODate | null {
   const latest = rows.reduce((d, r) => (r.endDate > d ? r.endDate : d), project.predictedEndDate);
   return latest > project.predictedEndDate ? latest : null;
+}
+
+/** The phases with no dates yet, in phase order, for the dialog to schedule. */
+export function unscheduledOf<P extends { id: number; name: string; startDate: ISODate | null }>(phases: readonly P[]): { id: number; name: string }[] {
+  return phases.filter((p) => p.startDate === null).map((p) => ({ id: p.id, name: p.name }));
+}
+
+/**
+ * Expand over every phase in phase order, giving unscheduled ones their first dates too: each
+ * phase is the draft row it has, or a fresh one for an unscheduled phase.
+ */
+export function expandAll(
+  order: readonly { id: number; name: string }[],
+  draft: readonly ScheduleRow[],
+  project: { startDate: ISODate; predictedEndDate: ISODate },
+  cal: WorkingCalendar,
+): ScheduleRow[] {
+  const byId = new Map(draft.map((r) => [r.id, r]));
+  const rows = order.map((p) => byId.get(p.id) ?? { id: p.id, name: p.name, startDate: project.startDate, endDate: project.startDate });
+  return expandRows(rows, project, cal);
 }
 
 /** The phases that have dates, as schedule rows. */

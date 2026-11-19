@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import {
-  defaultPhaseDates,
   phaseEscalation,
   incompleteUpstream,
   isPhaseComplete,
@@ -17,23 +16,22 @@ import {
   type TaskStatus,
 } from "@powerscape/shared";
 import { nowISO, readTransaction, single, transaction, type DB } from "../db/postgres.js";
-import { badRequest, conflict, notFound } from "../errors.js";
+import { badRequest, conflict, forbidden, notFound } from "../errors.js";
 import { personalZone, projectZone, workspaceNow, workspaceToday, workspaceZone } from "./workspaceTime.js";
 import { loadCommentSummaries, NO_COMMENTS, type CommentSummary } from "./commentSummary.js";
 import { currentViewerId } from "./requestContext.js";
-import { isPersonalProject, projectWorkspaceId, requireProjectRole, requireReschedule } from "./accessService.js";
+import { AddPhaseForbidden, hasRole, isPersonalProject, projectWorkspaceId, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { deletePhaseDependency, type PhaseDependencyRow } from "./phaseDependencyService.js";
 import {
   beginPhaseWrite,
   completePhaseWrite,
-  extendProjectStart,
   requireUnblocked,
   type PhaseScheduleResult,
 } from "./phaseSchedule.js";
 import { getProjectRow } from "./projectService.js";
-import { loadCalendar, requireWorkingDates } from "./workspaceSettingsService.js";
+import { loadCalendar } from "./workspaceSettingsService.js";
 
 export interface PhaseRow {
   id: number;
@@ -41,7 +39,8 @@ export interface PhaseRow {
   name: string;
   description: string;
   order_index: number;
-  start_date: string;
+  /** Null while a roadmap phase is unscheduled (then the end is null too). */
+  start_date: string | null;
   end_date: string | null;
   unblocked_at: string | null;
   created_at: string;
@@ -330,49 +329,36 @@ async function phaseDTO(db: DB, phase: PhaseRow): Promise<PhaseDTO> {
 /** Start date kept in the (NOT NULL) column for personal-board phases, which have no dates. */
 export const PERSONAL_PHASE_START = "2000-01-01";
 
-export type PhaseCreateResult = PhaseDTO & { batchId: string; exceedsProjectEnd: boolean; projectStartChange: { oldStart: string; newStart: string } | null };
+export type PhaseCreateResult = PhaseDTO & { batchId: string };
 
+export const NEW_PHASE_UNSCHEDULED = "A new phase has no dates: add it, then schedule it with the project's Schedule dialog";
+
+/**
+ * Adds a phase at the end of a project. A roadmap phase starts unscheduled, with no dates, until
+ * the project's owner or an admin schedules it; My board's columns are never dated.
+ */
 export async function createPhase(db: DB, user: UserRow, projectId: number, input: unknown): Promise<PhaseCreateResult> {
+  if (input !== null && typeof input === "object" && ("startDate" in input || "endDate" in input)) throw badRequest(NEW_PHASE_UNSCHEDULED);
   const data = phaseCreateSchema.parse(input);
   return transaction(db, async (tx) => {
-    await requireProjectRole(tx, user, projectId, "editor");
+    const role = await requireProjectRole(tx, user, projectId, "viewer");
     const project = await getProjectRow(tx, projectId);
     if (project.is_backlog) throw badRequest("The shared backlog has no phases to add");
     const personal = await isPersonalProject(tx, projectId);
-    if (personal && (data.startDate !== undefined || data.endDate !== undefined)) {
-      throw badRequest("Phases on your board have no dates");
-    }
+    // A roadmap project's phases are added by its owner and admins; My board's columns by its owner.
+    if (!personal && role !== "admin") throw new AddPhaseForbidden(projectId);
+    if (personal && !hasRole(role, "editor")) throw forbidden();
     const { next } = await single(tx<{ next: number }[]>`
       SELECT COALESCE(MAX(order_index) + 1, 0) AS next FROM project_phases WHERE project_id = ${projectId}`);
-    let startDate = PERSONAL_PHASE_START;
-    let endDate: string | null = null;
-    if (!personal) {
-      // By default a phase starts and ends on the working day after the previous phase ends.
-      const [lastPhase] = await tx<{ end_date: string | null }[]>`
-        SELECT end_date FROM project_phases WHERE project_id = ${projectId} ORDER BY order_index DESC, id DESC LIMIT 1`;
-      const last = lastPhase?.end_date ?? null;
-      const cal = await loadCalendar(tx, project.workspace_id);
-      requireWorkingDates(cal, "Phases", data.startDate, data.endDate);
-      const defaults = defaultPhaseDates(last ?? project.start_date, cal);
-      // A phase dated before the project starts moves the project's start: a reschedule.
-      if (data.startDate !== undefined && data.startDate < project.start_date) await requireReschedule(tx, user, projectId);
-      startDate = data.startDate ?? (last ? defaults.startDate : project.start_date);
-      endDate = data.endDate ?? startDate;
-      if (endDate < startDate) throw badRequest("End date must be on or after the start date");
-    }
+    // My board's columns keep the placeholder start every personal phase has.
+    const startDate = personal ? PERSONAL_PHASE_START : null;
     const [row] = await tx<PhaseRow[]>`
       INSERT INTO project_phases (project_id, name, description, order_index, start_date, end_date)
-      VALUES (${projectId}, ${data.name}, ${data.description}, ${next}, ${startDate}, ${endDate})
+      VALUES (${projectId}, ${data.name}, ${data.description}, ${next}, ${startDate}, NULL)
       RETURNING *`;
     const batchId = randomUUID();
-    const projectStartChange = personal ? null : await extendProjectStart(tx, user.id, batchId, projectId);
     await writeAudit(tx, user.id, batchId, "phase_created", "phase", row!.id, null, row);
-    return {
-      ...(await phaseDTO(tx, row!)),
-      batchId,
-      exceedsProjectEnd: !personal && endDate! > project.predicted_end_date,
-      projectStartChange,
-    };
+    return { ...(await phaseDTO(tx, row!)), batchId };
   });
 }
 

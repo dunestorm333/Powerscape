@@ -327,6 +327,9 @@ function clause(change: ActivityChange, s: Subject): Seg[] {
     case "phase_moved":
       return [t("moved phase "), ref("phase", change.phase), t(` from ${activityDates(change.from)} to ${activityDates(change.to)}`)];
     case "phase_dated":
+      // A new phase has no dates until it is scheduled; undoing that unschedules it again.
+      if (!change.from.start && !change.from.end) return [t("scheduled phase "), ref("phase", change.phase), t(` for ${activityDates(change.to)}`)];
+      if (!change.to.start && !change.to.end) return [t("unscheduled phase "), ref("phase", change.phase)];
       return [
         t("changed the dates of phase "),
         ref("phase", change.phase),

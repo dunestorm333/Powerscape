@@ -50,12 +50,12 @@ describe("phases", () => {
     expect(list.progress.percent).toBeNull();
   });
 
-  it("creates, renames and reorders phases; each starts after the previous one ends", async () => {
+  it("creates unscheduled phases, renames and reorders them", async () => {
     const created = await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "Design" } });
     expect(created.statusCode).toBe(201);
     const design = created.json() as PhaseDTO;
-    // General spans the project (ends Fri 29 Mar), so Design starts and ends the next working day.
-    expect(design).toMatchObject({ startDate: "2030-04-01", endDate: "2030-04-01", orderIndex: 1 });
+    // A new phase waits for an owner or admin to schedule it.
+    expect(design).toMatchObject({ startDate: null, endDate: null, orderIndex: 1, escalation: "on_track" });
 
     const renamed = await as(ctx, ctx.admin, { method: "PATCH", url: `/api/phases/${design.id}`, payload: { name: "Design 2", description: "d" } });
     expect(renamed.json()).toMatchObject({ name: "Design 2", description: "d" });
@@ -68,21 +68,20 @@ describe("phases", () => {
     const reordered = (order.json() as PhaseListDTO).phases;
     expect(reordered.map((p) => p.id)).toEqual([design.id, general]);
     // Each phase keeps its own dates when the order changes.
-    expect(reordered.map((p) => p.startDate)).toEqual(["2030-04-01", "2030-01-07"]);
+    expect(reordered.map((p) => p.startDate)).toEqual([null, "2030-01-07"]);
 
     const bad = await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases/reorder`, payload: { phaseIds: [design.id] } });
     expect(bad.statusCode).toBe(400);
   });
 
-  it("takes optional dates on create, and rejects an end before the start or dates on the plain update", async () => {
+  it("refuses dates on create, pointing to scheduling, and dates on the plain update", async () => {
     const create = (payload: object) => as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload });
-    const dated = await create({ name: "X", startDate: "2030-02-04", endDate: "2030-02-15" });
-    expect(dated.statusCode).toBe(201);
-    expect(dated.json()).toMatchObject({ startDate: "2030-02-04", endDate: "2030-02-15" });
-    // Start only: it starts and ends that day.
-    expect((await create({ name: "Y", startDate: "2030-02-04" })).json()).toMatchObject({ endDate: "2030-02-04" });
-    expect((await create({ name: "Z", startDate: "2030-02-15", endDate: "2030-02-04" })).statusCode).toBe(400);
-    expect((await create({ name: "Z", endDate: "2030-01-02" })).statusCode).toBe(400);
+    for (const dates of [{ startDate: "2030-02-04", endDate: "2030-02-15" }, { startDate: "2030-02-04" }, { endDate: "2030-02-15" }]) {
+      const res = await create({ name: "X", ...dates });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ error: expect.stringContaining("schedule it") });
+    }
+    expect((await phases(pid)).phases).toHaveLength(1);
     expect((await patch2(general, { endDate: "2030-02-01" })).statusCode).toBe(400);
     expect((await patch2(general, { startDate: "2030-02-01" })).statusCode).toBe(400);
   });
@@ -96,8 +95,8 @@ describe("phases", () => {
     expect(moved.statusCode).toBe(200);
     const list = await phases(pid);
     expect(list.phases.map((p) => p.id)).toEqual([other]);
-    // The remaining phase keeps its own dates.
-    expect(list.phases[0]).toMatchObject({ startDate: "2030-04-01", endDate: "2030-04-01", orderIndex: 0 });
+    // The remaining phase keeps its own dates: still none.
+    expect(list.phases[0]).toMatchObject({ startDate: null, endDate: null, orderIndex: 0 });
     expect(list.tasks[0]!.phaseId).toBe(other);
 
     expect((await as(ctx, ctx.admin, { method: "DELETE", url: `/api/phases/${other}` })).statusCode).toBe(409);
@@ -139,7 +138,7 @@ describe("phases", () => {
     const list = await phases(pid);
     expect(list.phases.map((p) => [p.id, p.startDate, p.endDate])).toEqual([
       [general, "2030-01-07", "2030-03-29"],
-      [other, "2030-04-01", "2030-04-01"],
+      [other, null, null],
     ]);
     expect(list.tasks[0]).toMatchObject({ id: t.task.id, phaseId: general });
   });
@@ -154,7 +153,9 @@ describe("phases", () => {
     expect((await phases(pid, viewer.cookie)).phases).toHaveLength(1);
     const post = (cookie: string) => as(ctx, cookie, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "N" } });
     expect((await post(viewer.cookie)).statusCode).toBe(403);
-    expect((await post(editor.cookie)).statusCode).toBe(201);
+    // Adding a phase is for the owner and admins.
+    expect((await post(editor.cookie)).statusCode).toBe(403);
+    expect((await post(ctx.admin)).statusCode).toBe(201);
     expect((await post(outsider.cookie)).statusCode).toBe(404);
     expect((await as(ctx, outsider.cookie, { method: "GET", url: `/api/projects/${pid}/phases` })).statusCode).toBe(404);
     expect((await as(ctx, viewer.cookie, { method: "PATCH", url: `/api/phases/${general}`, payload: { name: "Z" } })).statusCode).toBe(403);
@@ -195,21 +196,27 @@ describe("phase dates", () => {
     const other = await newPhase();
     const t = await mkTask(other);
     await as(ctx, ctx.admin, { method: "DELETE", url: `/api/tasks/${t.task.id}` });
-    expect(await phase(other)).toMatchObject({ startDate: "2030-04-01", endDate: "2030-04-01" });
+    expect(await phase(other)).toMatchObject({ startDate: null, endDate: null });
   });
 
-  it("flags a new phase that ends after the project, and a task-free project start extension", async () => {
-    const created = await post(`/api/projects/${pid}/phases`, { name: "Late" });
-    expect(created.json()).toMatchObject({ exceedsProjectEnd: true, projectStartChange: null });
-    const early = await post(`/api/projects/${pid}/phases`, { name: "Early", startDate: "2029-12-17", endDate: "2029-12-28" });
-    expect(early.json()).toMatchObject({ projectStartChange: { oldStart: "2030-01-07", newStart: "2029-12-17" } });
+  it("flags a scheduled phase that ends after the project, and a task-free project start extension", async () => {
+    const late = await newPhase("Late");
+    expect((await post(`/api/phases/${late}/move`, { startDate: "2030-04-01", endDate: "2030-04-05" })).json()).toMatchObject({
+      exceedsProjectEnd: true,
+      projectStartChange: null,
+    });
+    const early = await newPhase("Early");
+    expect((await post(`/api/phases/${early}/move`, { startDate: "2029-12-17", endDate: "2029-12-28" })).json()).toMatchObject({
+      projectStartChange: { oldStart: "2030-01-07", newStart: "2029-12-17" },
+    });
   });
 
-  it("are restored by undo of a phase create", async () => {
-    const created = (await post(`/api/projects/${pid}/phases`, { name: "Early", startDate: "2029-12-17", endDate: "2029-12-28" })).json() as PhaseDTO & { batchId: string };
-    const undo = await post(`/api/audit/batches/${created.batchId}/undo`);
+  it("are restored by undo of scheduling, which leaves the phase unscheduled again", async () => {
+    const early = await newPhase("Early");
+    const scheduled = (await post(`/api/phases/${early}/move`, { startDate: "2029-12-17", endDate: "2029-12-28" })).json() as { batchId: string };
+    const undo = await post(`/api/audit/batches/${scheduled.batchId}/undo`);
     expect(undo.statusCode).toBe(200);
-    expect((await phases(pid)).phases.map((p) => p.id)).toEqual([general]);
+    expect(await phase(early)).toMatchObject({ startDate: null, endDate: null });
     const project = ((await as(ctx, ctx.admin, { method: "GET", url: `/api/projects/${pid}` })).json() as { project: { startDate: string } }).project;
     expect(project.startDate).toBe("2030-01-07");
   });
@@ -401,8 +408,8 @@ describe("tasks", () => {
       payload: { name: "General" },
     });
     expect(added.statusCode).toBe(201);
-    // The first phase starts and ends on the project's start day.
-    expect((await phases(p2)).phases[0]).toMatchObject({ name: "General", startDate: "2030-05-06", endDate: "2030-05-06" });
+    // The first phase is unscheduled too.
+    expect((await phases(p2)).phases[0]).toMatchObject({ name: "General", startDate: null, endDate: null });
   });
 
   it("re-checks project access on undo and redo", async () => {

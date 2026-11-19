@@ -308,6 +308,22 @@ describe("dragging a chain from a phase handle", () => {
     expect(addDependency).not.toHaveBeenCalled();
   });
 
+  it("has no handle on an unscheduled phase, which says Unscheduled and refuses a dropped chain", async () => {
+    const unscheduled = { ...LAUNCH, startDate: null, endDate: null };
+    phaseList.phases = [DESIGN, BUILD, unscheduled];
+    renderCanvas();
+    await screen.findByRole("region", { name: "Phase Design" });
+    expect(handle(LAUNCH.id)).toBeNull();
+    expect(handle(DESIGN.id)).toBeTruthy();
+    expect(within(column(LAUNCH.id)).getByText(/Unscheduled/)).toBeTruthy();
+    await dragFrom(DESIGN.id, LAUNCH.id);
+    expect(within(column(LAUNCH.id)).getByText("it isn't scheduled yet")).toBeTruthy();
+    await release();
+    await frames(5);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(addDependency).not.toHaveBeenCalled();
+  });
+
   it("dims a phase that already waits on the source, with the reason, and refuses the drop", async () => {
     phaseList.dependencies = [dep(5, DESIGN.id, BUILD.id)];
     renderCanvas();

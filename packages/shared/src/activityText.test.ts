@@ -266,6 +266,9 @@ describe("project changes", () => {
     expect(project([{ type: "phase_dated", phase, from: d1, to: d2 }])).toBe(
       "Sam changed the dates of phase Build from 1 Dec – 5 Dec to 3 Dec – 7 Dec",
     );
+    const none = { start: null, end: null };
+    expect(project([{ type: "phase_dated", phase, from: none, to: d2 }])).toBe("Sam scheduled phase Build for 3 Dec – 7 Dec");
+    expect(project([{ type: "phase_dated", phase, from: d1, to: none }])).toBe("Sam unscheduled phase Build");
     expect(project([{ type: "phase_dependency", action: "added", phase, other: { id: 1, name: "Design" } }])).toBe(
       "Sam made phase Build wait on Design",
     );

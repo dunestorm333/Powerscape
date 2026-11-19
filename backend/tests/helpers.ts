@@ -125,7 +125,10 @@ export async function setWorkspaceZone(ctx: TestContext, timeZone: string): Prom
   if (res.statusCode !== 200) throw new Error(`setWorkspaceZone failed: ${res.body}`);
 }
 
-/** Adds a phase (the app creates none with a project, so tests add the ones they need). */
+/**
+ * Adds a phase and schedules it (the app creates none with a project, and a new phase is
+ * unscheduled until it is given dates, so tests add and date the ones they need).
+ */
 export async function createPhase(
   ctx: TestContext,
   cookie: string,
@@ -134,11 +137,15 @@ export async function createPhase(
   startDate: string,
   endDate: string,
 ): Promise<number> {
-  const res = await as(ctx, cookie, {
-    method: "POST",
-    url: `/api/projects/${projectId}/phases`,
-    payload: { name, startDate, endDate },
-  });
+  const id = await addUnscheduledPhase(ctx, cookie, projectId, name);
+  const scheduled = await as(ctx, cookie, { method: "POST", url: `/api/phases/${id}/move`, payload: { startDate, endDate } });
+  if (scheduled.statusCode !== 200) throw new Error(`scheduling the phase failed: ${scheduled.body}`);
+  return id;
+}
+
+/** Adds a phase as the app does: unscheduled, with no dates. */
+export async function addUnscheduledPhase(ctx: TestContext, cookie: string, projectId: number, name: string): Promise<number> {
+  const res = await as(ctx, cookie, { method: "POST", url: `/api/projects/${projectId}/phases`, payload: { name } });
   if (res.statusCode !== 201) throw new Error(`createPhase failed: ${res.body}`);
   return (res.json() as { id: number }).id;
 }

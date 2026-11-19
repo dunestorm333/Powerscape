@@ -17,7 +17,12 @@ import {
   type WorkingCalendar,
 } from "@powerscape/shared";
 
-type PhaseLike = Pick<PhaseDTO, "id" | "name" | "orderIndex" | "progress">;
+type PhaseLike = Pick<PhaseDTO, "id" | "name" | "orderIndex" | "progress"> & { startDate?: string | null };
+
+/** A roadmap phase without dates yet: it can't be linked until it is scheduled. */
+export const isUnscheduled = (p: { startDate?: string | null }) => p.startDate === null;
+
+export const UNSCHEDULED_LINK_REASON = "it isn't scheduled yet";
 type Dep = Pick<PhaseDependencyDTO, "id" | "sourcePhaseId" | "targetPhaseId">;
 
 const byOrder = (a: Pick<PhaseDTO, "orderIndex" | "id">, b: Pick<PhaseDTO, "orderIndex" | "id">) =>
@@ -39,6 +44,8 @@ export function predecessorOptions<P extends PhaseLike>(
   phases: readonly P[],
   dependencies: readonly Dep[],
 ): PredecessorOption<P>[] {
+  const self = phases.find((p) => p.id === phaseId);
+  if (self && isUnscheduled(self)) return [];
   const existing = new Set(dependencies.filter((d) => d.targetPhaseId === phaseId).map((d) => d.sourcePhaseId));
   const edges = dependencies.map((d) => ({ sourceProjectId: d.sourcePhaseId, targetProjectId: d.targetPhaseId }));
   return [...phases]
@@ -46,7 +53,11 @@ export function predecessorOptions<P extends PhaseLike>(
     .sort(byOrder)
     .map((phase) => ({
       phase,
-      disabledReason: wouldCreateCycle(edges, phase.id, phaseId) ? "it already depends on this phase" : null,
+      disabledReason: isUnscheduled(phase)
+        ? UNSCHEDULED_LINK_REASON
+        : wouldCreateCycle(edges, phase.id, phaseId)
+          ? "it already depends on this phase"
+          : null,
     }));
 }
 
@@ -106,7 +117,7 @@ export function previewDependencyAdd(
  */
 export function chainTargets(
   sourceId: number,
-  phases: readonly Pick<PhaseDTO, "id" | "name">[],
+  phases: readonly (Pick<PhaseDTO, "id" | "name"> & { startDate?: string | null })[],
   dependencies: readonly Dep[],
 ): Map<number, string | null> {
   const source = phases.find((p) => p.id === sourceId);
@@ -118,11 +129,13 @@ export function chainTargets(
       p.id,
       p.id === sourceId
         ? "the chain starts here"
-        : linked.has(p.id)
-          ? `already depends on ${name}`
-          : wouldCreateCycle(edges, sourceId, p.id)
-            ? `${name} already depends on this phase`
-            : null,
+        : isUnscheduled(p)
+          ? UNSCHEDULED_LINK_REASON
+          : linked.has(p.id)
+            ? `already depends on ${name}`
+            : wouldCreateCycle(edges, sourceId, p.id)
+              ? `${name} already depends on this phase`
+              : null,
     ]),
   );
 }

@@ -13,6 +13,7 @@ import { PhaseEscalationBadge } from "./PhaseEscalationBadge";
 import { AddTaskRow } from "./TaskForm";
 import { TaskRow } from "./TaskRow";
 import { ChainHandle } from "./chain/ChainHandle";
+import { UNSCHEDULED_LABEL } from "../../lib/phaseCanvas";
 
 /**
  * Thin insertion marker shown where a dragged task or phase would land. `phase` markers sit in the
@@ -149,7 +150,8 @@ export function PhaseLane({
     else setName(phase.name);
   }
 
-  const dates = phase.startDate && phase.endDate ? `${shortDate(phase.startDate)} – ${shortDate(phase.endDate)}` : null;
+  // A roadmap phase is unscheduled until an owner or admin gives it dates.
+  const dates = phase.startDate && phase.endDate ? `${shortDate(phase.startDate)} – ${shortDate(phase.endDate)}` : UNSCHEDULED_LABEL;
 
   return (
     <section
@@ -258,7 +260,8 @@ export function PhaseLane({
               </h3>
             )}
           </div>
-          {!c.personal && <ChainHandle phaseId={phase.id} />}
+          {/* An unscheduled phase can't be linked until it has dates. */}
+          {!c.personal && phase.startDate !== null && <ChainHandle phaseId={phase.id} />}
           {c.canEdit && (
             <Menu
               label={`Actions for phase ${phase.name}`}
@@ -304,7 +307,7 @@ export function PhaseLane({
               type="button"
               onClick={() => c.openSchedule(phase.id)}
               className="flex items-center gap-1 rounded text-xs text-zinc-400 tabular-nums hover:text-indigo-300"
-              title="Open the project's schedule to set phase dates"
+              title={phase.startDate === null ? "Not scheduled yet: open the project's schedule" : "Open the project's schedule to set phase dates"}
             >
               <CalendarRange size={11} aria-hidden /> {dates}
             </button>

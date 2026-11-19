@@ -2800,3 +2800,76 @@ draggable phase blocks, so only project bars needed the guard.
 **Deliverable**: Only a project's owner and admins (project, workspace or Global) can move a
 project or its phases in time, from the roadmap, the project's Schedule card and dialog, the API or
 the MCP tools; editors see the dates read-only and keep every other edit.
+
+### Phase 6.30: Phase creation rights, move warnings and sub-task polish (short, between Phases 6.29 and 7)
+
+Bug fixes and quality-of-life changes collected from the Powerscape project's "Bugs" phase
+(rollups 0.10.5.1 and 0.10.6.0): who may create phases, a warning for moves a user can't make,
+fuller sub-task titles in the task sheet, a more compact sub-task row, tag handling in MCP and no
+tags on sub-tasks.
+
+- [x] Creating phases: only a project's owner and its admins (effective project role `admin`) can
+      add a phase. Editors, viewers and subscribers can't: the "Add phase" controls in the project
+      view, the roadmap and the Schedule dialog are hidden or disabled with the note "Only the
+      project owner or an admin can add phases.", and `POST /api/projects/:id/phases` and the MCP
+      `create_phase` tool refuse them with 403 (MCP names the project's owner). Renaming a phase,
+      editing its description and every task edit keep their current rights.
+- [x] Move warning: when a user without rescheduling rights tries to move a project (dragging its
+      bar on the roadmap, the arrow keys, or a Reschedule action), the move doesn't start silently
+      into nothing: a short toast says "You don't have access to move this project. Only the
+      project owner or an admin can reschedule it." and names the owner. The bar snaps back and
+      nothing is written. The same warning replaces any bare 403 the user would see from a move
+      made some other way.
+- [x] Sub-tasks in the task sheet wrap and show their full title: a long sub-task title in the
+      task sheet (`TaskSheet.tsx`) wraps onto as many lines as it needs instead of truncating, and
+      the row grows with it. The card's own sub-task rows keep truncating with a `title` tooltip.
+- [x] Compact sub-task rows: the status toggle of a sub-task is smaller and the row's content
+      starts further to the left (less indent and padding), so titles get more room, on the card
+      and in the task sheet. The toggle's hit area stays large enough to click and the focus ring
+      isn't clipped.
+- [x] MCP tags: `set_task_tags` and `create_task` prefer a workspace's existing tags: a tag name
+      that matches an existing one (case-insensitively) uses it instead of creating a near
+      duplicate, and the tool descriptions tell the client to call `list_tags` first. When a new
+      tag is genuinely recommended, the client can create it by passing its name (and optionally a
+      colour); creating a tag is allowed to the same roles that can create one in the app, and a
+      refused user gets the reason. The result says which tags were reused and which were created.
+- [x] No tags on sub-tasks: tags apply to top-level tasks only. The task sheet and the card's
+      menu hide the Tags picker for a sub-task, tag chips dropped onto a sub-task row aren't
+      accepted, `PATCH`/tag endpoints and the MCP tag tools refuse a sub-task with a clear 400, and
+      a sub-task's tags are ignored in filters and search (a sub-task is matched through its
+      parent's tags). Existing tags on sub-tasks are removed by a new migration.
+- [x] Tests: on the server, an editor, a viewer and a subscriber get 403 creating a phase through
+      the API and MCP, while the owner, a project admin, a workspace admin and the Global Admin
+      can; MCP `set_task_tags` reuses a case-insensitive match, creates a new tag when asked and
+      reports both; tagging a sub-task is refused with 400 through the API and MCP; the migration
+      clears tags from existing sub-tasks and is safe on a fresh install and in
+      `backend/tests/postgres.test.ts`; in the app a non-owner's drag of a project bar shows the
+      warning and writes nothing, the add-phase controls are hidden for an editor, a long
+      sub-task title wraps in the task sheet, and the Tags picker and the tag drop target are
+      absent on sub-tasks
+
+Asked for by the user: only project owners may create phases; a warning when moving a project the
+user has no access to; sub-tasks in the task sheet wrap and show the full title; a smaller
+sub-task status toggle shifted left; MCP prefers existing tags and can create a new one when
+recommended; tags disabled on sub-tasks. Chosen on the user's behalf: "owners" includes the
+project's admins, the workspace's admins and the Global Admin, matching Phase 6.29, so an admin
+who can already reschedule isn't locked out of adding a phase; the move warning is a toast rather
+than a dialog; "disabled" means removed and refused rather than greyed out, and existing tags on
+sub-tasks are deleted by migration since a sub-task has no tag display left; MCP tag creation is
+by name on the existing tag tools rather than a new tool; the card's sub-task rows keep their
+single-line truncation while the task sheet wraps.
+
+Decided while building: an editor sees the canvas's "Add phase" toolbar button (and its "…" menu
+entry) disabled, with the note as its tooltip, while the add-phase column is hidden; viewers see
+neither. The app has no add-phase control on the roadmap or in the Schedule dialog, so only the
+project view changed. The move warning names the owner from the team list ("Only the project
+owner (Bea) or an admin…"), and a drag warns once it travels, so a plain click still opens the
+project. MCP `set_task_tags` and `create_task` take `tagIds` and a `tags` list of names (with an
+optional colour, the app's accent when left out); their results carry `tags: { reused, created }`.
+A tag dragged onto a sub-task row is turned away rather than passed to the card. Nesting a task
+under another drops its tags in the same batch, so undo brings them back. Filters and search
+match a sub-task through its parent's tags.
+
+**Deliverable**: Only owners and admins can add phases, a user who can't move a project is told
+why, sub-task titles read in full in the task sheet, sub-task rows are tighter, MCP clients reuse
+or create tags sensibly, and tags live on top-level tasks only.

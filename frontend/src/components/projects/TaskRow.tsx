@@ -1,9 +1,8 @@
 import { useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import type { TaskDTO } from "@powerscape/shared";
-import { Archive, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerDownRight, CornerUpRight, Copy, Ellipsis, Forward, GripVertical, Inbox, KanbanSquare, Link2, Link2Off, MessageSquare, Milestone, Pencil, Pin, Trash2, X } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerDownRight, CornerUpRight, Copy, Ellipsis, Forward, GripVertical, Inbox, KanbanSquare, Link2, Link2Off, MessageSquare, Milestone, Pencil, Pin, Trash2 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { isSubtaskDimmed } from "../../lib/kanbanFilters";
-import { contrastText } from "../../lib/color";
 import { exactTime, relativeTime } from "../../lib/activity";
 import { formatReminder } from "../../lib/reminder";
 import { canNestInto, isMirrored } from "../../lib/nestTask";
@@ -169,11 +168,18 @@ export function TaskRow({
 function useAssignTarget(task: TaskDTO) {
   const c = useCanvas();
   const [over, setOver] = useState(false);
-  const active = c.canEdit && c.drag?.kind === "assign";
+  // Tags are for top-level tasks, so a sub-task row turns a tag away (not passing it to the card).
+  const refusesTag = c.drag?.kind === "assign" && c.drag.what === "tag" && task.parentId !== null;
+  const active = c.canEdit && c.drag?.kind === "assign" && !refusesTag;
   return {
     over: over && active,
     handlers: {
       onDragOver: (e: DragEvent) => {
+        if (refusesTag) {
+          e.stopPropagation();
+          e.dataTransfer.dropEffect = "none";
+          return;
+        }
         if (!active) return;
         e.preventDefault();
         e.stopPropagation();
@@ -184,6 +190,10 @@ function useAssignTarget(task: TaskDTO) {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
       },
       onDrop: (e: DragEvent) => {
+        if (refusesTag) {
+          e.stopPropagation();
+          return;
+        }
         if (!active || c.drag?.kind !== "assign") return;
         e.preventDefault();
         e.stopPropagation();
@@ -477,7 +487,7 @@ function TaskSection({
           data-subtask-area={task.id}
           data-subtask-drop={subDrop.nesting ? "" : undefined}
           {...subDrop.areaHandlers}
-          className={`border-t border-zinc-700 py-1.5 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"} ${
+          className={`border-t border-zinc-700 py-1.5 pr-2 ${c.canEdit ? "pl-4" : "pl-1.5"} ${
             subDrop.nesting ? "bg-indigo-500/10 outline-2 -outline-offset-2 outline-indigo-400" : ""
           }`}
         >
@@ -592,36 +602,6 @@ function SubtaskSlot({ line, children }: { line: boolean; children: ReactNode })
   );
 }
 
-/** A sub-task's tags as small colour dots; hovering one grows it into an X that removes the tag. */
-function SubtaskTags({ task }: { task: TaskDTO }) {
-  const c = useCanvas();
-  const { data: allTags = [] } = useTags();
-  const tags = resolveTags(task.tagIds, allTags);
-  if (tags.length === 0) return null;
-  return (
-    <ul aria-label={`Tags of ${task.title}`} className="flex shrink-0 items-center gap-1">
-      {tags.map((t) => (
-        <li key={t.id} className="flex size-4 items-center justify-center">
-          {c.canEdit ? (
-            <button
-              type="button"
-              aria-label={`Remove tag ${t.name} from ${task.title}`}
-              title={`${t.name} (click to remove)`}
-              onClick={() => c.removeTag(task, t.id)}
-              style={{ backgroundColor: t.color, color: contrastText(t.color) }}
-              className="group/dot flex size-2.5 items-center justify-center rounded-full transition-[width,height] duration-150 hover:size-4 focus-visible:size-4 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-400 motion-reduce:transition-none"
-            >
-              <X size={10} aria-hidden className="scale-0 opacity-0 transition group-hover/dot:scale-100 group-hover/dot:opacity-100 group-focus-visible/dot:scale-100 group-focus-visible/dot:opacity-100 motion-reduce:transition-none" />
-            </button>
-          ) : (
-            <span role="img" aria-label={t.name} title={t.name} className="size-2.5 rounded-full" style={{ backgroundColor: t.color }} />
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /**
  * A sub-task under its parent: the To do / Done stepper, title, owner and a short menu. It drags
  * (by its row, with a grip shown on hover) only within its parent's list.
@@ -691,7 +671,7 @@ function SubtaskRow({
         c.endDrag();
       }}
       {...assignTarget.handlers}
-      className={`group/sub relative flex items-center gap-1.5 rounded-md py-0.5 pr-0.5 hover:bg-zinc-800/60 ${dimmed ? "opacity-45" : ""} ${
+      className={`group/sub relative flex items-center gap-1 rounded-md py-0.5 pr-0.5 hover:bg-zinc-800/60 ${dimmed ? "opacity-45" : ""} ${
         dragging ? "opacity-40" : ""
       } ${selected ? "bg-indigo-500/15 outline-2 -outline-offset-2 outline-indigo-400/60" : ""} ${
         c.canEdit ? "cursor-grab active:cursor-grabbing" : ""
@@ -703,11 +683,11 @@ function SubtaskRow({
         <GripVertical
           size={12}
           data-subtask-grip
-          className="absolute top-1/2 -left-[18px] -translate-y-1/2 text-zinc-600 opacity-0 group-hover/sub:opacity-100"
+          className="absolute top-1/2 -left-[14px] -translate-y-1/2 text-zinc-600 opacity-0 group-hover/sub:opacity-100"
           aria-hidden
         />
       )}
-      <SubtaskArrow />
+      <SubtaskArrow compact />
       <StatusStepper
         steps={SUBTASK_STEPS}
         status={task.status}
@@ -715,6 +695,7 @@ function SubtaskRow({
         lockedReason={blocked ? "This phase is waiting on another phase" : undefined}
         label={`Status of ${task.title}`}
         showLabel={false}
+        size="sm"
         onChange={(s) => c.setStatus(task, s)}
       />
       {/* The sub-task's own unread comments; they don't put a dot on its parent. */}
@@ -729,7 +710,6 @@ function SubtaskRow({
       >
         {task.title}
       </button>
-      <SubtaskTags task={task} />
       <span title={`Owner: ${owner}`}>
         <Avatar name={owner} />
       </span>

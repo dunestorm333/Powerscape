@@ -118,6 +118,8 @@ describe("the 1.0 schema", () => {
       "018_workspaces.sql",
       "019_personal_board_tags.sql",
       "020_user_deletion.sql",
+      "021_no_subtask_tags.sql",
+      "022_unscheduled_phases.sql",
     ]);
   });
 
@@ -178,6 +180,41 @@ describe("the 1.0 schema", () => {
     const list = (await req("GET", "/api/projects")).json() as { projects: { id: number; color: string | null; tagIds: number[]; primaryTagId: number | null }[] };
     expect(list.projects.find((p) => p.id === pid)).toMatchObject({ color: null, tagIds: [], primaryTagId: null });
     expect((await req("POST", "/api/project-tags", { name: "Web", color: "#112233" })).statusCode).toBe(201);
+  });
+
+  it("upgrades a database whose sub-tasks had tags, keeping their parents' tags", async () => {
+    const parent = await mkTask();
+    const sub = await mkTask({ parentId: parent.id });
+    const [{ id: tagId }] = await ctx.db<{ id: number }[]>`
+      INSERT INTO tags (name, color, workspace_id) SELECT 'urgent', '#112233', workspace_id FROM projects WHERE id = ${pid} RETURNING id`;
+    await ctx.db`INSERT INTO task_tags (task_id, tag_id) VALUES (${parent.id}, ${tagId}), (${sub.id}, ${tagId})`;
+    await ctx.db`DELETE FROM schema_migrations WHERE name >= '021'`;
+
+    await migrate(ctx.db);
+
+    expect(await column(ctx.db`SELECT task_id FROM task_tags WHERE tag_id = ${tagId}`)).toEqual([parent.id]);
+    // Running it again on the upgraded database changes nothing.
+    await ctx.db`DELETE FROM schema_migrations WHERE name >= '021'`;
+    await migrate(ctx.db);
+    expect(await column(ctx.db`SELECT task_id FROM task_tags WHERE tag_id = ${tagId}`)).toEqual([parent.id]);
+    expect((await req("GET", `/api/projects/${pid}/phases`)).statusCode).toBe(200);
+  });
+
+  it("upgrades a database whose phases always had a start date, keeping their dates", async () => {
+    await ctx.db`ALTER TABLE project_phases DROP CONSTRAINT project_phases_end_needs_start`;
+    await ctx.db`ALTER TABLE project_phases ALTER COLUMN start_date SET NOT NULL`;
+    await ctx.db`DELETE FROM schema_migrations WHERE name >= '022'`;
+
+    await migrate(ctx.db);
+
+    expect(await column(ctx.db`SELECT start_date FROM project_phases WHERE id = ${general}`)).toEqual(["2030-01-07"]);
+    // A new phase is unscheduled, and an end date still needs a start date.
+    expect((await req("POST", `/api/projects/${pid}/phases`, { name: "Later" })).statusCode).toBe(201);
+    expect((await rejection(ctx.db`UPDATE project_phases SET start_date = NULL WHERE id = ${general}`)).code).toBe("23514");
+    // Running it again on the upgraded database changes nothing.
+    await ctx.db`DELETE FROM schema_migrations WHERE name >= '022'`;
+    await migrate(ctx.db);
+    expect((await req("GET", `/api/projects/${pid}/phases`)).statusCode).toBe(200);
   });
 
   it("upgrades admins who were project viewers or editors to project admins", async () => {

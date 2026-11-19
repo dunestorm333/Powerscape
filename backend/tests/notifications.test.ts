@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { NotificationDTO, NotificationListDTO, PhaseDTO, PhaseListDTO } from "@powerscape/shared";
-import { as, column, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
+import type { NotificationDTO, NotificationListDTO, PhaseListDTO } from "@powerscape/shared";
+import { as, column, createPhase, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
 import { realPostgres } from "./db.js";
 import type { UserRow } from "../src/services/authService.js";
 import { dryRun } from "../src/services/phaseSchedule.js";
@@ -132,7 +132,7 @@ describe("phase unblocked ('you can start') notifications", () => {
   };
   beforeEach(async () => {
     A = ((await req("GET", `/api/projects/${pid}/phases`)).json() as PhaseListDTO).phases[0]!.id;
-    B = ((await req("POST", `/api/projects/${pid}/phases`, ctx.admin, { name: "Build" })).json() as PhaseDTO).id;
+    B = await createPhase(ctx, ctx.admin, pid, "Build", "2030-02-04", "2030-02-08");
     await addMember(pid, sam.id, "editor");
   });
 

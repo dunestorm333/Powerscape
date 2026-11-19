@@ -67,13 +67,6 @@ interface ScaleLike {
   bar(start: ISODate, end: ISODate): { x: number; width: number };
 }
 
-/** The phases the timeline shows: every phase of a roadmap project has dates (board phases have none and aren't listed). */
-export function phasesWithDates<T extends { startDate: ISODate | null; endDate: ISODate | null }>(
-  phases: readonly T[],
-): (T & { startDate: ISODate; endDate: ISODate })[] {
-  return phases.filter((p): p is T & { startDate: ISODate; endDate: ISODate } => p.startDate !== null && p.endDate !== null);
-}
-
 export interface PhaseGeometry {
   x: number;
   width: number;

@@ -37,7 +37,8 @@ export async function projectsWithDateChanges(db: DB, rows: readonly AuditRow[])
         if (row.old_values !== null && row.new_values !== null) projects.add(row.entity_id);
       }
     } else if (row.entity_type === "phase") {
-      if (row.action === "phase_created" && after.project_id !== undefined) projects.add(after.project_id);
+      // New roadmap phases are unscheduled; a dated one (an undone delete coming back) counts.
+      if (row.action === "phase_created" && after.project_id !== undefined && after.start_date != null) projects.add(after.project_id);
       else if (row.old_values !== null && row.new_values !== null && (before.start_date !== after.start_date || before.end_date !== after.end_date)) {
         projects.add(after.project_id!);
       }
@@ -59,11 +60,21 @@ export async function mayChangeDates(db: DB, user: UserRow, projectId: number): 
   return project.owner_id === user.id || (await projectRoleFor(db, user, projectId)) === "admin";
 }
 
-/** The refusal, naming who can make the change. */
-export async function dateRuleMessage(db: DB, projectId: number): Promise<string> {
+/** "the project's owner (Name)", or without the name when the project has no owner. */
+async function ownerPhrase(db: DB, projectId: number): Promise<string> {
   const [row] = await db<{ name: string | null }[]>`
     SELECT u.display_name AS name FROM projects p LEFT JOIN users u ON u.id = p.owner_id WHERE p.id = ${projectId}`;
-  const owner = row?.name ? `the project's owner (${row.name})` : "the project's owner";
+  return row?.name ? `the project's owner (${row.name})` : "the project's owner";
+}
+
+/** The refusal of a new phase, naming who can add one. */
+export async function addPhaseMessage(db: DB, projectId: number): Promise<string> {
+  return `Only ${await ownerPhrase(db, projectId)}, a project admin or a system admin can add phases to this project. Ask one of them to add it.`;
+}
+
+/** The refusal, naming who can make the change. */
+export async function dateRuleMessage(db: DB, projectId: number): Promise<string> {
+  const owner = await ownerPhrase(db, projectId);
   return `Through MCP, only ${owner}, a project admin or a system admin can change project and phase dates. Ask one of them, or make the change in the app.`;
 }
 

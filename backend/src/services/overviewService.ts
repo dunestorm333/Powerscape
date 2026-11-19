@@ -149,7 +149,7 @@ export async function search(db: DB, user: UserRow, workspaceId: number | null, 
                  OR (${backlog}::boolean AND p.is_backlog AND t.project_id IN (${taskProjects(db, user, workspaceId, isAdmin)}))
                  OR (${board}::boolean AND p.personal_owner_id = ${user.id}))
             ${ownerIds.length > 0 ? db`AND t.owner_id = ANY(${ownerIds}::int[])` : db``}
-            ${tagIds.length > 0 ? db`AND EXISTS (SELECT 1 FROM task_tags tt WHERE tt.task_id = t.id AND tt.tag_id = ANY(${tagIds}::int[]))` : db``}
+            ${tagIds.length > 0 ? db`AND EXISTS (SELECT 1 FROM task_tags tt WHERE tt.task_id = COALESCE(t.parent_id, t.id) AND tt.tag_id = ANY(${tagIds}::int[]))` : db``}
             ${projectIds.length > 0 ? db`AND t.project_id = ANY(${projectIds}::int[])` : db``}
             ${phaseIds.length > 0 ? db`AND t.phase_id = ANY(${phaseIds}::int[])` : db``}
           ORDER BY t.title NOT ILIKE ${prefix}, lower(t.title), t.id LIMIT ${SEARCH_LIMIT}`;

@@ -212,7 +212,9 @@ describe("project and phase dates only for owners and admins", () => {
 
     expect(await refusal(editor.key, "apply_project_move", { projectId: pid, startDate: "2030-01-14", predictedEndDate: "2030-04-05" })).toBe(DATE_RULE);
     expect(await refusal(editor.key, "apply_phase_move", { phaseId: general, endDate: "2030-04-05" })).toBe(DATE_RULE);
-    expect(await refusal(editor.key, "create_phase", { projectId: pid, name: "Later" })).toBe(DATE_RULE);
+    expect(await refusal(editor.key, "create_phase", { projectId: pid, name: "Later" })).toBe(
+      "Only the project's owner (alex), a project admin or a system admin can add phases to this project. Ask one of them to add it.",
+    );
     expect(await refusal(editor.key, "update_project", { projectId: pid, actualEndDate: "2030-03-01" })).toBe(DATE_RULE);
     expect(await projectDates(pid)).toEqual({ start_date: "2030-01-07", predicted_end_date: "2030-03-29" });
     expect(await phaseDates(general)).toEqual({ start_date: "2030-01-07", end_date: "2030-03-29" });
@@ -252,8 +254,13 @@ describe("project and phase dates only for owners and admins", () => {
     expect(await projectDates(pid)).toEqual({ start_date: "2030-01-21", predicted_end_date: "2030-04-12" });
     await toolOk(ctx, adminKey, "apply_phase_move", { phaseId: general, endDate: "2030-04-19" });
     expect((await phaseDates(general)).end_date).toBe("2030-04-19");
-    const created = await toolOk(ctx, padmin.key, "create_phase", { projectId: pid, name: "Ship", startDate: "2030-04-22", endDate: "2030-04-26" });
-    expect(created.phase).toMatchObject({ name: "Ship", startDate: "2030-04-22", endDate: "2030-04-26" });
+    const created = await toolOk(ctx, padmin.key, "create_phase", { projectId: pid, name: "Ship" });
+    expect(created.phase).toMatchObject({ name: "Ship", startDate: null, endDate: null });
+    // Scheduling a new phase needs both dates.
+    expect(await refusal(padmin.key, "apply_phase_move", { phaseId: created.phase.id, startDate: "2030-04-22" })).toContain("give both a start and an end date");
+    const scheduled = await toolOk(ctx, padmin.key, "apply_phase_move", { phaseId: created.phase.id, startDate: "2030-04-22", endDate: "2030-04-26" });
+    expect(scheduled.batchId).toBeTruthy();
+    expect(await phaseDates(created.phase.id)).toEqual({ start_date: "2030-04-22", end_date: "2030-04-26" });
     await toolOk(ctx, adminKey, "update_project", { projectId: pid, actualEndDate: "2030-04-26" });
   });
 

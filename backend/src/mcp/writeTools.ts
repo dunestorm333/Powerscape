@@ -321,7 +321,7 @@ const removeProjectSubscriberTool = defineTool({
 const createPhaseTool = defineTool({
   name: "create_phase",
   description: describe(
-    "Adds a phase at the end of a project (dates default to the working day after the last phase) or a column on your My board (no dates).",
+    "Adds a phase at the end of a project, unscheduled (no dates; schedule it afterwards with preview_phase_move and apply_phase_move, giving both dates), or a column on your My board. Only the project's owner, a project admin or a system admin can add a phase to a roadmap project.",
     { dates: true },
   ),
   input: z.object({ projectId, ...phaseCreateSchema.shape }).strict(),
@@ -336,7 +336,7 @@ const createPhaseTool = defineTool({
         dateProjects: async () => [pid],
         run: (tx) => createPhase(tx, ctx.user, pid, body),
       }),
-      (r) => ({ phase: shapePhaseBrief(r), exceedsProjectEnd: r.exceedsProjectEnd, projectStartChange: r.projectStartChange, batchId: r.batchId }),
+      (r) => ({ phase: shapePhaseBrief(r), batchId: r.batchId }),
     ),
 });
 

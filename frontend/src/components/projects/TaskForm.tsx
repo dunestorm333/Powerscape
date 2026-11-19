@@ -222,9 +222,9 @@ export function AddSubtaskRow({ parent }: { parent: TaskDTO }) {
             }
           }}
           {...ESC_LOCAL}
-          className="mt-1 flex items-start gap-1.5"
+          className="mt-1 flex items-start gap-1"
         >
-          <SubtaskArrow className="opacity-60" />
+          <SubtaskArrow compact className="opacity-60" />
           <div className="min-w-0 flex-1 space-y-1">
             <input
               ref={inputRef}
@@ -247,9 +247,9 @@ export function AddSubtaskRow({ parent }: { parent: TaskDTO }) {
           ref={openButton}
           type="button"
           onClick={() => setOpen(true)}
-          className="mt-0.5 flex w-full items-center gap-1.5 rounded-md py-0.5 pr-1 text-left text-xs text-zinc-500 transition-colors hover:bg-zinc-800/70 hover:text-zinc-200 focus-visible:-outline-offset-2"
+          className="mt-0.5 flex w-full items-center gap-1 rounded-md py-0.5 pr-1 text-left text-xs text-zinc-500 transition-colors hover:bg-zinc-800/70 hover:text-zinc-200 focus-visible:-outline-offset-2"
         >
-          <SubtaskArrow className="opacity-60" />
+          <SubtaskArrow compact className="opacity-60" />
           <Plus size={12} /> Add sub-task
         </button>
       }

@@ -15,6 +15,7 @@ import { chainTargets, previewDependencyAdd } from "../../lib/phaseDependencies"
 import { usePhaseLayout, type LayoutMode, type PhaseLayout } from "../../lib/phaseLayout";
 import type { ScheduleSaveInput } from "../../lib/phaseSchedule";
 import { useIsMobile } from "../../lib/responsive";
+import { ADD_PHASE_NOTE, canAddPhase } from "../../lib/reschedule";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../../queries/useAuth";
 import { browserStorage } from "../../lib/expandedProjects";
@@ -171,6 +172,8 @@ export function PhaseCanvas({
   const opener = useRef<HTMLElement | null>(null);
 
   const canEdit = !isMobile && project.myRole !== "viewer" && project.status !== "archived";
+  // Editors can work on tasks but not add phases: those are the owner's and admins'.
+  const addsPhases = canEdit && canAddPhase(project, personal);
   const phases = useMemo(() => list?.phases ?? [], [list]);
   const tasks = useMemo(() => list?.tasks ?? [], [list]);
   // Each phase's top-level tasks, one card each (a linked task is still its own card).
@@ -636,6 +639,7 @@ export function PhaseCanvas({
                   descriptionsOpen={descriptionsOpen}
                   onToggleDescriptions={toggleDescriptions}
                   onSchedule={() => setScheduling({ phaseId: null })}
+                  canAddPhase={addsPhases}
                   onAddPhase={openAddingPhase}
                 />
               </div>
@@ -704,11 +708,13 @@ export function PhaseCanvas({
                       />
                     );
                   })}
+                  {addsPhases && (
                   <AddPhaseColumn
                     open={addingPhase}
                     onOpenChange={setAddingPhase}
                     onCreate={(name) => createPhase.mutateAsync({ name }).then((result) => writeToast(`Added phase ${name}`, result))}
                   />
+                  )}
                   <ChainLinks container={scroller} />
                 </div>
               </CanvasLayoutScope>
@@ -831,6 +837,7 @@ export function CanvasActionsMenu({
   descriptionsOpen,
   onToggleDescriptions,
   onSchedule,
+  canAddPhase,
   onAddPhase,
 }: {
   personal: boolean;
@@ -842,6 +849,8 @@ export function CanvasActionsMenu({
   descriptionsOpen: boolean;
   onToggleDescriptions: () => void;
   onSchedule: () => void;
+  /** The viewer may add a phase; an editor who can't sees the control disabled with the reason. */
+  canAddPhase: boolean;
   onAddPhase: () => void;
 }) {
   const items: MenuEntry[] = [
@@ -863,7 +872,11 @@ export function CanvasActionsMenu({
     items.push({ label: "Schedule…", icon: <CalendarRange size={14} aria-hidden />, onSelect: onSchedule });
   }
   if (canEdit) {
-    items.push({ label: "Add phase…", icon: <Plus size={14} aria-hidden />, onSelect: onAddPhase });
+    items.push(
+      canAddPhase
+        ? { label: "Add phase…", icon: <Plus size={14} aria-hidden />, onSelect: onAddPhase }
+        : { label: "Add phase (owner or admin only)", icon: <Plus size={14} aria-hidden />, onSelect: () => {}, disabled: true },
+    );
   }
 
   return (
@@ -898,7 +911,14 @@ export function CanvasActionsMenu({
         {canEdit && (
           <>
             <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
-            <button type="button" aria-label="Add phase" title="Add phase" onClick={onAddPhase} className={ACTION_CLASS}>
+            <button
+              type="button"
+              aria-label={canAddPhase ? "Add phase" : `Add phase. ${ADD_PHASE_NOTE}`}
+              title={canAddPhase ? "Add phase" : ADD_PHASE_NOTE}
+              onClick={onAddPhase}
+              disabled={!canAddPhase}
+              className={`${ACTION_CLASS} disabled:cursor-not-allowed disabled:opacity-40`}
+            >
               <Plus size={14} aria-hidden />
               <span className="hidden @min-[900px]:inline">Add phase</span>
             </button>

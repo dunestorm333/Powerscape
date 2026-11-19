@@ -8,7 +8,7 @@ vi.mock("../src/services/phaseEvents.js", () => ({
   },
 }));
 import { addDays, type PhaseDTO, type PhaseListDTO, type TaskDTO } from "@powerscape/shared";
-import { as, createProject, createUser, setup, type TestContext } from "./helpers.js";
+import { as, createPhase, createProject, createUser, setup, type TestContext } from "./helpers.js";
 import type { PhaseDependencyResult, PhaseMoveResult } from "../src/services/phaseDependencyService.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 
@@ -49,9 +49,7 @@ async function setDates(id: number, startDate: string, endDate: string) {
 }
 /** A phase running Monday to Friday of the week of `startDate`. */
 async function mkPhase(name: string, startDate: string, projectId = pid): Promise<number> {
-  const res = await post(`/api/projects/${projectId}/phases`, { name, startDate, endDate: addDays(startDate, 4) });
-  if (res.statusCode !== 201) throw new Error(res.body);
-  return (res.json() as PhaseDTO).id;
+  return createPhase(ctx, ctx.admin, projectId, name, startDate, addDays(startDate, 4));
 }
 async function mkTask(phaseId: number, extra: Record<string, unknown> = {}, projectId = pid) {
   const res = await post(`/api/projects/${projectId}/tasks`, { phaseId, title: "T", ...extra });

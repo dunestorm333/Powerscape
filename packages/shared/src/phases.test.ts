@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createWorkingCalendar } from "./calendar.js";
 import {
-  defaultPhaseDates,
   isPhaseBehind,
   isPhaseOverdue,
   earliestPhaseStart,
@@ -64,15 +63,6 @@ describe("progress", () => {
     expect(projectProgress([progressOf(1, 2), progressOf(0, 0)]).percent).toBe(50);
     expect(projectProgress([progressOf(0, 0)]).percent).toBeNull();
     expect(projectProgress([]).percent).toBeNull();
-  });
-});
-
-describe("default phase dates", () => {
-  it("start and end on the working day after the previous phase ends", () => {
-    // Friday 2026-01-16 -> Monday 19th (both start and end).
-    expect(defaultPhaseDates("2026-01-16", cal)).toEqual({ startDate: "2026-01-19", endDate: "2026-01-19" });
-    // Wednesday -> Thursday, the same day.
-    expect(defaultPhaseDates("2026-01-14", cal)).toEqual({ startDate: "2026-01-15", endDate: "2026-01-15" });
   });
 });
 
@@ -289,13 +279,10 @@ describe("shiftDependentPhases", () => {
 });
 
 describe("phase schemas", () => {
-  it("create accepts optional dates, and rejects an end before the start", () => {
+  it("create takes a name and description, never dates", () => {
     expect(phaseCreateSchema.parse({ name: " Design " })).toEqual({ name: "Design", description: "" });
-    expect(phaseCreateSchema.parse({ name: "D", startDate: "2026-02-01", endDate: "2026-02-10" })).toMatchObject({
-      startDate: "2026-02-01",
-      endDate: "2026-02-10",
-    });
-    expect(phaseCreateSchema.safeParse({ name: "D", startDate: "2026-02-10", endDate: "2026-02-01" }).success).toBe(false);
+    // A new phase is unscheduled: dates are set by scheduling it afterwards.
+    expect(phaseCreateSchema.safeParse({ name: "D", startDate: "2026-02-01", endDate: "2026-02-10" }).success).toBe(false);
   });
 
   it("update takes a name and description only", () => {

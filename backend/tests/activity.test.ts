@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { activityText, type ActivityChange, type ActivityEntryDTO, type ActivityPageDTO, type PhaseListDTO, type TagDTO, type TaskDTO } from "@powerscape/shared";
-import { as, createPhase, createProject, createUser, setup, type TestContext } from "./helpers.js";
+import { addUnscheduledPhase, as, createPhase, createProject, createUser, setup, type TestContext } from "./helpers.js";
 
 // 2030-01-07 is a Monday.
 type U = { cookie: string; id: number };
@@ -339,8 +339,11 @@ describe("project activity", () => {
   });
 
   it("logs phase events, folded into the project's entry for their action", async () => {
-    const build = await createPhase(ctx, ctx.admin, pid, "Build", "2030-02-04", "2030-02-15");
+    const build = await addUnscheduledPhase(ctx, ctx.admin, pid, "Build");
     expect(find((await projectLog(pid)).entries[0]!, "phase_added")).toEqual({ type: "phase_added", phase: { id: build, name: "Build" } });
+    // Scheduling it gives it its first dates.
+    await ok(req("POST", `/api/phases/${build}/move`, { startDate: "2030-02-04", endDate: "2030-02-15" }));
+    expect(find((await projectLog(pid)).entries[0]!, "phase_dated")).toMatchObject({ from: { start: null, end: null }, to: { start: "2030-02-04", end: "2030-02-15" } });
     await ok(req("PATCH", `/api/phases/${build}`, { name: "Make", description: "d" }));
     expect((await projectLog(pid)).entries[0]!.changes).toEqual([
       { type: "phase_renamed", phase: { id: build, name: "Make" }, from: "Build", to: "Make" },
