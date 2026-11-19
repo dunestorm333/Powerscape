@@ -13,12 +13,7 @@ there only when you need how a built feature was specified, and never read that 
   belongs in the plan and git. Keep comments short and say what the code does and why. "Phase"
   as a domain term (a project's phases) is fine.
 
-- **Every action in a task's context menu must also be available in the task's focus view.** The
-  focus view of a task is its task sheet (`TaskSheet.tsx`), the panel that opens from the card's
-  title or its "Open…" entry. The context menu is the "..." menu on a task card (`TaskRow.tsx`).
-  When you add, rename or remove an action in one, make the same change in the other in the same
-  change, and note new actions in the plan. Actions that only make sense on the card (such as
-  "Open…" itself) are the only exceptions.
+  
 
 - **Every page in the sidebar must be reachable from the go-to shortcuts.** The sidebar's pages
   are the links in `Sidebar` (`AppShell.tsx`); go-to is the `g` chord: the `ShortcutAction` type
