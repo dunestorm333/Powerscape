@@ -50,8 +50,8 @@ export async function requireWorkspaceAdmin(db: DB, user: UserRow, workspaceId: 
  * workspace the user isn't part of is invisible.
  */
 export async function projectRoleFor(db: DB, user: UserRow, projectId: number): Promise<ProjectRole | null> {
-  const [project] = await db<{ personal_owner_id: number | null; is_backlog: boolean; workspace_id: number | null }[]>`
-    SELECT personal_owner_id, is_backlog, workspace_id FROM projects WHERE id = ${projectId}`;
+  const [project] = await db<{ personal_owner_id: number | null; is_backlog: boolean; is_team_board: boolean; workspace_id: number | null }[]>`
+    SELECT personal_owner_id, is_backlog, is_team_board, workspace_id FROM projects WHERE id = ${projectId}`;
   if (!project) return null;
   // A personal project is private to its owner, admins included. Owners are editors, not
   // admins: there is nobody to manage (no members, subscribers or links).
@@ -59,6 +59,8 @@ export async function projectRoleFor(db: DB, user: UserRow, projectId: number): 
   if (project.workspace_id == null || !(await entersWorkspace(db, user, project.workspace_id))) return null;
   // The shared backlog is visible to, and editable by, every member of its workspace.
   if (project.is_backlog) return "editor";
+  // The Team board is open to the whole workspace too; its admins keep their admin role.
+  if (project.is_team_board && !(await administersWorkspace(db, user, project.workspace_id))) return "editor";
   if (await administersWorkspace(db, user, project.workspace_id)) return "admin";
   const [member] = await db<{ role: ProjectRole }[]>`
     SELECT role FROM project_members WHERE project_id = ${projectId} AND user_id = ${user.id}`;
@@ -122,6 +124,11 @@ export async function isPersonalProject(db: DB, projectId: number): Promise<bool
   return row?.personal === true;
 }
 
+export async function isTeamBoardProject(db: DB, projectId: number): Promise<boolean> {
+  const [row] = await db<{ is_team_board: boolean }[]>`SELECT is_team_board FROM projects WHERE id = ${projectId}`;
+  return row?.is_team_board === true;
+}
+
 export async function isBacklogProject(db: DB, projectId: number): Promise<boolean> {
   const [row] = await db<{ is_backlog: boolean }[]>`SELECT is_backlog FROM projects WHERE id = ${projectId}`;
   return row?.is_backlog === true;
@@ -131,6 +138,7 @@ export async function isBacklogProject(db: DB, projectId: number): Promise<boole
 export async function rejectPersonalProject(db: DB, projectId: number): Promise<void> {
   if (await isPersonalProject(db, projectId)) throw badRequest("Not available on your personal board");
   if (await isBacklogProject(db, projectId)) throw badRequest("Not available in the shared backlog");
+  if (await isTeamBoardProject(db, projectId)) throw badRequest("Not available on the Team board");
 }
 
 /**
@@ -144,7 +152,7 @@ export function visibleProjectSql(db: DB, user: UserRow) {
     OR (p.workspace_id IS NOT NULL
         AND (${isGlobalAdmin}::boolean OR EXISTS (
               SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = p.workspace_id AND wm.user_id = ${user.id}))
-        AND (p.is_backlog OR ${isGlobalAdmin}::boolean
+        AND (p.is_backlog OR p.is_team_board OR ${isGlobalAdmin}::boolean
              OR EXISTS (SELECT 1 FROM workspace_members wa
                         WHERE wa.workspace_id = p.workspace_id AND wa.user_id = ${user.id} AND wa.role = 'admin')
              OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ${user.id})

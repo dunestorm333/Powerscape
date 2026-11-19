@@ -146,6 +146,7 @@ function Backlog() {
   const api: CanvasApi = {
     canEdit: true,
     personal: false,
+    teamBoard: false,
     backlog: true,
     // No single project: the cards come from many projects, so their headers stay neutral.
     projectColor: null,

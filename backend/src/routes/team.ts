@@ -123,7 +123,7 @@ export function teamRoutes(
         if (target.system_role === "global_admin") throw conflict("The Global Admin's account can't be deactivated");
         const { owned } = await single(tx<{ owned: number }[]>`
           SELECT COUNT(*) AS owned FROM projects
-          WHERE owner_id = ${id} AND status <> 'archived' AND personal_owner_id IS NULL AND NOT is_backlog`);
+          WHERE owner_id = ${id} AND status <> 'archived' AND personal_owner_id IS NULL AND NOT is_backlog AND NOT is_team_board`);
         if (owned > 0) throw conflict(`Reassign this user's ${owned} project(s) before deactivating them`);
         await tx`UPDATE users SET is_active = false WHERE id = ${id}`;
         await deleteUserSessions(tx, id);

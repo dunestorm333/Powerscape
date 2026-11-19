@@ -120,6 +120,7 @@ describe("the 1.0 schema", () => {
       "020_user_deletion.sql",
       "021_no_subtask_tags.sql",
       "022_unscheduled_phases.sql",
+      "023_team_board.sql",
     ]);
   });
 
@@ -165,7 +166,8 @@ describe("the 1.0 schema", () => {
 
   it("upgrades a database whose projects had a colour, which goes while projects load untagged", async () => {
     await ctx.db`ALTER TABLE projects DROP COLUMN primary_tag_id`;
-    // Workspaces came later: without them, so the columns come back in their original order.
+    // Workspaces and the Team board came later: without them, so the columns come back in their original order.
+    await ctx.db`ALTER TABLE projects DROP COLUMN is_team_board`;
     await ctx.db`ALTER TABLE projects DROP COLUMN workspace_id`;
     await ctx.db`DROP TABLE project_tag_links`;
     await ctx.db`DROP TABLE project_tags`;
@@ -249,6 +251,7 @@ describe("the 1.0 schema", () => {
     await ctx.db`ALTER TABLE tags DROP COLUMN workspace_id`;
     await ctx.db`ALTER TABLE tags DROP COLUMN owner_user_id`;
     await ctx.db`ALTER TABLE tags ADD CONSTRAINT tags_name_key UNIQUE (name)`;
+    await ctx.db`ALTER TABLE projects DROP COLUMN is_team_board`;
     await ctx.db`ALTER TABLE projects DROP COLUMN workspace_id`;
     await ctx.db`CREATE UNIQUE INDEX idx_projects_backlog ON projects (is_backlog) WHERE is_backlog`;
     await ctx.db`ALTER TABLE users DROP COLUMN current_workspace_id`;

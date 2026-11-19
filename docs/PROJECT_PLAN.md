@@ -600,6 +600,7 @@ startup (`schema_migrations`, one transaction per file, under an advisory lock).
 | **Project Focus** | Opening a project zooms its bar out into a view that fills the window below the header, in the project's colour, covering the roadmap (§5.5). Shows the project's phases laid out across its dates, each with its tasks as a checklist (progress bar and percentage, "Waiting on" badges, phase dependencies, due status), overall project progress, and the project's details, members, **subscribers (project + task level)** and project dependencies. |
 | **My board** | A private board per user, laid out like a project's focus view, without phase links or dates. |
 | **Shared Backlog** | One workspace-wide grid of unscheduled tasks. |
+| **Team board** | One shared board per workspace, laid out like My board (phases as columns, no phase links or dates) but editable by every member of the workspace, with the workspace's tags and members. Reached at `/team-board` and with `g` then `m`. |
 | **Team Overview** | Per-user workload view (open tasks assigned, tasks per project). |
 | **Archived** | Archived projects and tasks, to restore or delete permanently. |
 | **Settings** | Two tabs. Global (the Global Admin only): account, workspaces, mail, the notification template, backups, invitations and team management. Workspace (the Global Admin and the current workspace's admins, who see only this tab): the workspace's working weekends and time zone. |
@@ -1354,6 +1355,25 @@ tool no longer lists date inputs, so a call with dates is refused as an unknown 
 **Deliverable**: Adding a phase never lays out the roadmap: new phases wait, marked Unscheduled,
 until an owner or admin schedules them, and only scheduled phases take part in chains, auto-shift
 and escalation.
+
+### Phase 6.32: Team board, task ID and unscheduled styling (short, between Phases 6.31 and 7)
+
+- [x] Team board: each workspace has one hidden project (`projects.is_team_board`, created on first
+      open by `GET /api/team-board`, migration 023) that every workspace member can edit and
+      workspace admins administer. It is laid out like My board (phases as undated columns, any
+      editor can add a phase, no phase links, ruler, Schedule or subscribers) but uses the
+      workspace's tags and members, so every Kanban rule applies (same filter bar, tag and member
+      chips draggable onto tasks). Sidebar page "Team board" in the workspace group, go-to key `m`.
+      It never shows on the roadmap, in project lists, the overview, reminders or overdue-phase
+      notifications, and its project link opens `/team-board`. Tasks on it can be moved to My board
+      or the backlog like roadmap tasks. Not built: moving a task onto the Team board, and MCP tools
+      for it.
+- [x] The task sheet shows the task's ID (`#id`) beside its Task / Sub-task label.
+- [x] An unscheduled phase uses the neutral dotted outline of an untagged project: its roadmap line
+      and its focus-view column both have a dashed border.
+- [x] Tests: server (`teamBoard.test.ts`: one board per workspace, hidden from the roadmap, any member
+      edits and reassigns, can't be scheduled, migration upgrade) and the app (Team board canvas has
+      no links or Schedule, the go-to key, the page tab, the unscheduled outline).
 
 ### Phase 7: Launch Prep
 

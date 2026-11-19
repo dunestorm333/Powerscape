@@ -64,7 +64,7 @@ export async function deleteArchivedTask(db: DB, user: UserRow, taskId: number):
     const row = await getTaskRow(tx, taskId);
     const role = await requireProjectRole(tx, user, row.project_id, "editor");
     const project = await getProjectRow(tx, row.project_id);
-    if (!canPurge(role, { personal: project.personal_owner_id !== null, backlog: project.is_backlog })) {
+    if (!canPurge(role, { personal: project.personal_owner_id !== null, backlog: project.is_backlog || project.is_team_board })) {
       await requireProjectRole(tx, user, row.project_id, "admin");
     }
     if (row.archived_at === null || row.parent_id !== null) throw conflict("Only archived tasks can be deleted permanently");
@@ -88,7 +88,7 @@ export async function deleteArchivedProject(db: DB, user: UserRow, projectId: nu
   await transaction(db, async (tx) => {
     await requireProjectRole(tx, user, projectId, "admin");
     const project = await getProjectRow(tx, projectId);
-    if (project.status !== "archived" || project.personal_owner_id !== null || project.is_backlog) {
+    if (project.status !== "archived" || project.personal_owner_id !== null || project.is_backlog || project.is_team_board) {
       throw conflict("Only archived projects can be deleted permanently");
     }
     // Tasks first: a task's phase is protected (RESTRICT) while it still has tasks.

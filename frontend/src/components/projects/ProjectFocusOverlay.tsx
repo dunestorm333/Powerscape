@@ -9,6 +9,7 @@ import { NO_FILTERS, type KanbanFilterState } from "../../lib/kanbanFilters";
 import { useLowPower } from "../../lib/lowPower";
 import { progressLabel } from "../../lib/phaseCanvas";
 import { usePersonalProject } from "../../queries/usePersonalBoard";
+import { useTeamBoard } from "../../queries/useTeamBoard";
 import { usePhaseList } from "../../queries/usePhases";
 import { useProject, useProjects } from "../../queries/useProjects";
 import { useFollowWorkspace } from "../../queries/useWorkspaces";
@@ -126,9 +127,15 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
   const listed = list?.projects.some((p) => p.id === projectId) ?? true;
   const personal = usePersonalProject({ enabled: !!detail && !listed });
   const isPersonal = personal.data?.project.id === projectId;
+  // The Team board is hidden from the roadmap too: its links open it on /team-board.
+  const teamBoard = useTeamBoard({ enabled: !!detail && !listed && !isPersonal && personal.isFetched });
+  const isTeamBoard = teamBoard.data?.project.id === projectId;
   useEffect(() => {
     if (isPersonal) void navigate({ to: "/board", search: taskId ? { task: Number(taskId) } : {}, replace: true });
   }, [isPersonal, taskId, navigate]);
+  useEffect(() => {
+    if (isTeamBoard) void navigate({ to: "/team-board", search: taskId ? { task: Number(taskId) } : {}, replace: true });
+  }, [isTeamBoard, taskId, navigate]);
   const wanted = taskId ?? phaseToFocus;
   if (wanted != null && wanted !== shownFor) {
     setShownFor(wanted);

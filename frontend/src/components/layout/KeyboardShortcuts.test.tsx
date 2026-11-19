@@ -82,7 +82,7 @@ describe("go-to shortcuts by role", () => {
     await show("member");
     fireEvent.keyDown(document, { key: "g" });
     const hint = await screen.findByRole("status");
-    expect(hint.getAttribute("aria-label")).toBe("Go mode: press r for Roadmap, b for Board, l for Shared Backlog, t for Team, a for Archived");
+    expect(hint.getAttribute("aria-label")).toBe("Go mode: press r for Roadmap, b for Board, l for Shared Backlog, m for Team board, t for Team, a for Archived");
     expect(hint.textContent).not.toContain("Settings");
   });
 });

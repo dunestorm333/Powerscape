@@ -37,6 +37,8 @@ export interface CanvasApi {
   canEdit: boolean;
   /** The canvas shows the user's personal board: no phase dependencies, dates ruler or project inspector. */
   personal: boolean;
+  /** The canvas shows the workspace's shared Team board: like the personal board, no dependencies, ruler or inspector, and no subscribers. */
+  teamBoard: boolean;
   /** The canvas shows the workspace's shared backlog: no phases, dates or project inspector. */
   backlog: boolean;
   /**

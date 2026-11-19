@@ -142,7 +142,7 @@ function dueRows(tx: DB, stage: Stage, clock: ZoneClock): Promise<DueRow[]> {
     WHERE t.parent_id IS NULL AND t.archived_at IS NULL AND t.status <> 'done' AND t.owner_id IS NOT NULL AND t.reminder_at IS NOT NULL
       AND ${timing}
       AND p.status NOT IN ('archived', 'completed')
-      AND NOT p.is_backlog
+      AND NOT p.is_backlog AND NOT p.is_team_board
     GROUP BY t.id, p.id
     ORDER BY t.reminder_at, t.id`;
 }
@@ -175,7 +175,7 @@ async function notifyOverduePhases(tx: DB, now: Date, clock: ZoneClock, result: 
     WHERE ph.end_date IS NOT NULL AND ph.end_date < (z.local_now::timestamp)::date
       AND ph.overdue_notified_for IS NULL
       AND p.status NOT IN ('archived', 'completed')
-      AND NOT p.is_backlog AND p.personal_owner_id IS NULL
+      AND NOT p.is_backlog AND NOT p.is_team_board AND p.personal_owner_id IS NULL
       -- An open task (or sub-task), the same tasks the phase's progress counts.
       AND EXISTS (SELECT 1 FROM tasks t WHERE t.phase_id = ph.id AND t.archived_at IS NULL AND t.status <> 'done')
     ORDER BY ph.end_date, ph.id`;

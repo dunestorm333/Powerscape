@@ -151,7 +151,8 @@ export function PhaseLane({
   }
 
   // A roadmap phase is unscheduled until an owner or admin gives it dates.
-  const dates = phase.startDate && phase.endDate ? `${shortDate(phase.startDate)} – ${shortDate(phase.endDate)}` : UNSCHEDULED_LABEL;
+  const unscheduled = !(phase.startDate && phase.endDate);
+  const dates = unscheduled ? UNSCHEDULED_LABEL : `${shortDate(phase.startDate!)} – ${shortDate(phase.endDate!)}`;
 
   return (
     <section
@@ -168,7 +169,11 @@ export function PhaseLane({
       className={`relative flex shrink-0 flex-col rounded-xl border bg-zinc-900/70 ${
         vertical ? "w-full" : "max-h-full w-[min(352px,calc(100vw-5rem))]"
       } ${
-        complete ? "border-emerald-500/30" : phase.isBlocked ? "border-zinc-700 border-dashed" : "border-zinc-800"
+        complete
+          ? "border-emerald-500/30"
+          : phase.isBlocked || unscheduled
+            ? "border-zinc-700 border-dashed"
+            : "border-zinc-800"
       } ${c.drag?.kind === "phase" && c.drag.phaseId === phase.id ? "opacity-40" : ""} ${
         chainState === "over"
             ? "ring-2 ring-indigo-400 shadow-lg shadow-indigo-500/20"
@@ -261,7 +266,7 @@ export function PhaseLane({
             )}
           </div>
           {/* An unscheduled phase can't be linked until it has dates. */}
-          {!c.personal && phase.startDate !== null && <ChainHandle phaseId={phase.id} />}
+          {!c.personal && !c.teamBoard && phase.startDate !== null && <ChainHandle phaseId={phase.id} />}
           {c.canEdit && (
             <Menu
               label={`Actions for phase ${phase.name}`}
@@ -276,7 +281,7 @@ export function PhaseLane({
                     setRenaming(true);
                   },
                 },
-                ...(c.personal ? [] : [{ label: "Schedule…", icon: <CalendarRange size={14} />, onSelect: () => c.openSchedule(phase.id) }]),
+                ...(c.personal || c.teamBoard ? [] : [{ label: "Schedule…", icon: <CalendarRange size={14} />, onSelect: () => c.openSchedule(phase.id) }]),
                 {
                   label: moveLabels.back,
                   icon: vertical ? <ArrowUp size={14} /> : <ArrowLeft size={14} />,
@@ -301,7 +306,7 @@ export function PhaseLane({
       <div className={`relative p-2 ${vertical ? "" : "min-h-0 flex-1 overflow-y-auto"}`}>
         {/* Under the title and scrolling with the tasks: dates, progress and dependencies. */}
         <div className={vertical ? "flex flex-wrap items-center gap-x-6 gap-y-2 px-1 pt-1 pb-1" : "space-y-2 px-1 pt-1 pb-4"}>
-        {!c.personal && dates && (
+        {!c.personal && !c.teamBoard && dates && (
           c.canEdit ? (
             <button
               type="button"
@@ -348,7 +353,7 @@ export function PhaseLane({
         </div>
       </div>
 
-      {!c.personal && <PhaseDependencies phase={phase} />}
+      {!c.personal && !c.teamBoard && <PhaseDependencies phase={phase} />}
         </div>
         {/* The list's padding and the gap between cards leave room for the selected card's glow
             (up to ~14px), so the scrolling edge and the neighbouring card never clip it: 16px. In

@@ -170,14 +170,15 @@ export async function deleteWorkspace(db: DB, user: UserRow, id: number): Promis
     const [{ count: workspaces }] = await tx<{ count: number }[]>`SELECT COUNT(*) AS count FROM workspaces`;
     if (workspaces <= 1) throw conflict("The last workspace can't be deleted");
     const [{ count: projects }] = await tx<{ count: number }[]>`
-      SELECT COUNT(*) AS count FROM projects WHERE workspace_id = ${id} AND NOT is_backlog AND personal_owner_id IS NULL`;
+      SELECT COUNT(*) AS count FROM projects WHERE workspace_id = ${id} AND NOT is_backlog AND NOT is_team_board AND personal_owner_id IS NULL`;
     if (projects > 0) throw conflict("This workspace still has projects; archive or move them first");
     const [{ count: backlogTasks }] = await tx<{ count: number }[]>`
       SELECT COUNT(*) AS count FROM tasks t JOIN projects p ON p.id = t.project_id
-      WHERE p.workspace_id = ${id} AND p.is_backlog`;
+      WHERE p.workspace_id = ${id} AND (p.is_backlog OR p.is_team_board)`;
     if (backlogTasks > 0) throw conflict("This workspace still has backlog tasks; move or delete them first");
     const [backlog] = await tx<{ id: number }[]>`SELECT id FROM projects WHERE workspace_id = ${id} AND is_backlog`;
     if (backlog) await tx`DELETE FROM projects WHERE id = ${backlog.id}`;
+    await tx`DELETE FROM projects WHERE workspace_id = ${id} AND is_team_board`;
     await tx`DELETE FROM workspaces WHERE id = ${id}`;
     await writeAudit(tx, user.id, randomUUID(), "workspace_deleted", "workspace", id, { name: row.name }, null);
     await announceChange(tx, "workspace", user.id);

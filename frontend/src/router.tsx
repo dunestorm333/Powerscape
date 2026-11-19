@@ -211,6 +211,13 @@ const backlogRoute = createRoute({
   validateSearch: taskSearch,
 });
 
+/** The workspace's shared Team board: the same optional `task` search param as the board. */
+const teamBoardRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/team-board",
+  validateSearch: taskSearch,
+});
+
 const teamRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/team",
@@ -231,6 +238,7 @@ const routeTree = rootRoute.addChildren([
     roadmapRoute.addChildren([timelineRoute, projectRoute, projectTaskRoute]),
     boardRoute,
     backlogRoute,
+    teamBoardRoute,
     teamRoute,
     archivedRoute,
     settingsRoute,

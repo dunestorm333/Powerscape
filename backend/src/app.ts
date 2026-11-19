@@ -16,6 +16,7 @@ import { activityRoutes } from "./routes/activity.js";
 import { archiveRoutes } from "./routes/archive.js";
 import { commentRoutes } from "./routes/comments.js";
 import { backlogRoutes } from "./routes/backlog.js";
+import { teamBoardRoutes } from "./routes/teamBoard.js";
 import { backupRoutes } from "./routes/backups.js";
 import { imageRoutes } from "./routes/images.js";
 import { mailRoutes } from "./routes/mail.js";
@@ -144,6 +145,7 @@ export async function buildApp(
   personalBoardRoutes(app, { db });
   archiveRoutes(app, { db });
   backlogRoutes(app, { db });
+  teamBoardRoutes(app, { db });
   overviewRoutes(app, { db });
   activityRoutes(app, { db });
   commentRoutes(app, { db });

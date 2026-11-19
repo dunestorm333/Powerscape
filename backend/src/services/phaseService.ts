@@ -345,13 +345,15 @@ export async function createPhase(db: DB, user: UserRow, projectId: number, inpu
     const project = await getProjectRow(tx, projectId);
     if (project.is_backlog) throw badRequest("The shared backlog has no phases to add");
     const personal = await isPersonalProject(tx, projectId);
-    // A roadmap project's phases are added by its owner and admins; My board's columns by its owner.
-    if (!personal && role !== "admin") throw new AddPhaseForbidden(projectId);
-    if (personal && !hasRole(role, "editor")) throw forbidden();
+    // A roadmap project's phases are added by its owner and admins; the columns of My board and
+    // the Team board by anyone who can edit them.
+    const board = personal || project.is_team_board;
+    if (!board && role !== "admin") throw new AddPhaseForbidden(projectId);
+    if (board && !hasRole(role, "editor")) throw forbidden();
     const { next } = await single(tx<{ next: number }[]>`
       SELECT COALESCE(MAX(order_index) + 1, 0) AS next FROM project_phases WHERE project_id = ${projectId}`);
     // My board's columns keep the placeholder start every personal phase has.
-    const startDate = personal ? PERSONAL_PHASE_START : null;
+    const startDate = board ? PERSONAL_PHASE_START : null;
     const [row] = await tx<PhaseRow[]>`
       INSERT INTO project_phases (project_id, name, description, order_index, start_date, end_date)
       VALUES (${projectId}, ${data.name}, ${data.description}, ${next}, ${startDate}, NULL)

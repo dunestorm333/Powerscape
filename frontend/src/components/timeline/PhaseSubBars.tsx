@@ -13,6 +13,7 @@ import { shortDate, type Scale } from "../../lib/timelineScale";
 import { ESCALATION_HINT, ESCALATION_LABEL } from "../projects/PhaseEscalationBadge";
 import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
 import { UNSCHEDULED_LABEL } from "../../lib/phaseCanvas";
+import { NEUTRAL_PROJECT_COLOR } from "../../lib/projectColor";
 
 /** Hatch for blocked phases, defined once in the timeline's <defs>. */
 export const BLOCKED_HATCH_ID = "phase-blocked-hatch";
@@ -265,18 +266,22 @@ function UnscheduledPhaseLine({
           onOpen();
         }
       }}
-      className="cursor-pointer outline-none [&:focus-visible_.phase-shape]:stroke-indigo-300 [&:hover_.phase-shape]:stroke-zinc-50/60"
+      className="cursor-pointer outline-none [&:focus-visible_.phase-shape]:stroke-indigo-300 [&:hover_.phase-shape]:stroke-zinc-400"
     >
       <title>{label}</title>
       <rect
-        className="phase-shape stroke-zinc-600"
+        className="phase-shape"
         x={x}
         y={PHASE_BAR_Y}
         width={textWidth + 16}
         height={PHASE_BAR_H}
         rx={4}
         fill="none"
-        strokeDasharray="3 3"
+        // The same neutral dotted outline an untagged project's bar wears.
+        stroke={NEUTRAL_PROJECT_COLOR}
+        strokeOpacity={0.9}
+        strokeWidth={1.5}
+        strokeDasharray="2 3"
       />
       <text x={x + 8} y={PHASE_ROW_H / 2 + 5} className="pointer-events-none fill-zinc-300 text-[13px]">
         <tspan className="font-medium">{phase.name}</tspan>

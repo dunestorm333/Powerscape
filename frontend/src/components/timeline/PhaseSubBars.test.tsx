@@ -62,6 +62,10 @@ describe("roadmap phase lines", () => {
     expect(unscheduled.getAttribute("aria-label")).toContain("Phase Launch");
     expect(unscheduled.getAttribute("aria-label")).toContain("unscheduled");
     expect(unscheduled.textContent).toContain("Unscheduled");
+    // It wears the dotted neutral outline of an untagged project's bar.
+    const outline = unscheduled.querySelector("rect")!;
+    expect(outline.getAttribute("stroke")).toBe("#52525b");
+    expect(outline.getAttribute("stroke-dasharray")).toBe("2 3");
     fireEvent.click(unscheduled);
     expect(onOpen).toHaveBeenCalledWith(1, 2);
   });

@@ -38,6 +38,7 @@ export interface ProjectRow {
   actual_end_date: string | null;
   personal_owner_id: number | null;
   is_backlog: boolean;
+  is_team_board: boolean;
   is_pinned: boolean;
   workspace_id: number | null;
   created_at: string;
@@ -105,7 +106,7 @@ export async function listProjects(db: DB, user: UserRow, includeArchived: boole
       FROM projects p
       LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = ${user.id}
       LEFT JOIN subscribers s ON s.project_id = p.id AND s.user_id = ${user.id}
-      WHERE p.personal_owner_id IS NULL AND NOT p.is_backlog AND p.workspace_id = ${workspaceId}
+      WHERE p.personal_owner_id IS NULL AND NOT p.is_backlog AND NOT p.is_team_board AND p.workspace_id = ${workspaceId}
         AND (${isAdmin}::boolean OR m.role IS NOT NULL OR s.id IS NOT NULL)
         AND (${includeArchived}::boolean OR p.status <> 'archived')
       ORDER BY p.start_date, p.id`;

@@ -292,6 +292,9 @@ function TaskSheetBody({
         <div className="min-w-0">
           <div className="text-xs font-semibold tracking-wide text-zinc-500 uppercase">
             {parent ? "Sub-task" : "Task"}{phase ? ` · ${phase.name}` : ""}
+            <span className="ml-2 font-mono tracking-normal normal-case text-zinc-400 select-all" title="Task ID" data-task-id={task.id}>
+              #{task.id}
+            </span>
           </div>
           {parent && (
             <button
@@ -458,7 +461,7 @@ function TaskSheetBody({
             )}
           </div>
           {/* Who hears about the task, next to who owns it: below Owner and Phase, above Tags. */}
-          {!c.personal && !c.backlog && (
+          {!c.personal && !c.backlog && !c.teamBoard && (
             <TaskSubscribers task={task} canEdit={c.canEdit} people={c.owners} projectOwnerId={projectOwnerId} />
           )}
           {/* Tags are for top-level tasks: a sub-task is matched through its parent's. */}

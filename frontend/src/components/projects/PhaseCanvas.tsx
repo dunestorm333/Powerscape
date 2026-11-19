@@ -90,6 +90,7 @@ function CanvasLayoutScope({ layout, children }: { layout: PhaseLayout; children
 export function PhaseCanvas({
   detail,
   personal = false,
+  teamBoard = false,
   filters,
   onFiltersChange,
 }: {
@@ -99,6 +100,8 @@ export function PhaseCanvas({
    * ruler or the subscribers/project inspector; the task sheet follows `?task=` instead of the project URL.
    */
   personal?: boolean;
+  /** The workspace's shared Team board (/team-board): the personal board's canvas, shared by the workspace. */
+  teamBoard?: boolean;
   /** Held by the caller so they survive switching tabs in the focus view. */
   filters: KanbanFilterState;
   onFiltersChange: (next: KanbanFilterState) => void;
@@ -120,7 +123,7 @@ export function PhaseCanvas({
   // The layout switch is a cheap crossfade, so it only respects the OS reduced-motion preference.
   const motionReduced = useReducedMotion() ?? false;
   const { data: list, error, isLoading } = usePhaseList(projectId);
-  const { data: subscribers = [] } = useProjectSubscribers(projectId, !personal);
+  const { data: subscribers = [] } = useProjectSubscribers(projectId, !personal && !teamBoard);
   const { data: users = [] } = useUsers();
   const toast = useUiStore((s) => s.toast);
   const writeToast = useWriteToast(projectId);
@@ -168,12 +171,12 @@ export function PhaseCanvas({
   // The task sheet follows the URL (/projects/:id/tasks/:taskId); focus returns to what opened it.
   const { taskId: taskParam } = useParams({ strict: false }) as { taskId?: string };
   const { task: taskSearch } = useSearch({ strict: false }) as { task?: number };
-  const sheetTaskId = personal ? (taskSearch ?? null) : taskParam ? Number(taskParam) : null;
+  const sheetTaskId = personal || teamBoard ? (taskSearch ?? null) : taskParam ? Number(taskParam) : null;
   const opener = useRef<HTMLElement | null>(null);
 
   const canEdit = !isMobile && project.myRole !== "viewer" && project.status !== "archived";
   // Editors can work on tasks but not add phases: those are the owner's and admins'.
-  const addsPhases = canEdit && canAddPhase(project, personal);
+  const addsPhases = canEdit && canAddPhase(project, personal || teamBoard);
   const phases = useMemo(() => list?.phases ?? [], [list]);
   const tasks = useMemo(() => list?.tasks ?? [], [list]);
   // Each phase's top-level tasks, one card each (a linked task is still its own card).
@@ -212,7 +215,10 @@ export function PhaseCanvas({
     return personal && options.length === 0 ? [{ id: me.id, name: me.displayName }] : options;
   }, [detail.members, subscribers, personal, me.id, me.displayName]);
   const names = useMemo(() => new Map(users.map((u) => [u.id, u.displayName])), [users]);
-  const dependencies = useMemo(() => (personal ? [] : (list?.dependencies ?? [])), [list, personal]);
+  // Neither My board nor the Team board has dates: no ruler, schedule or phase links.
+  const dateless = personal || teamBoard;
+  const boardPath = teamBoard ? "/team-board" : "/board";
+  const dependencies = useMemo(() => (dateless ? [] : (list?.dependencies ?? [])), [list, dateless]);
   const phaseName = (id: number) => phases.find((p) => p.id === id)?.name ?? "another phase";
   const fail = (err: unknown) => toast({ message: errorMessage(err), tone: "error" });
   const shift = usePhaseShift(project, phases);
@@ -252,7 +258,7 @@ export function PhaseCanvas({
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     // Jump again even when the sheet is already open at this part (the URL won't change).
     if (at !== undefined) useUiStore.getState().bumpSheetJump();
-    if (personal) void navigate({ to: "/board", search: (prev) => ({ ...prev, task: task.id, ...sheetSearch(at) }) });
+    if (personal || teamBoard) void navigate({ to: boardPath, search: (prev) => ({ ...prev, task: task.id, ...sheetSearch(at) }) });
     else
       void navigate({
         to: "/projects/$projectId/tasks/$taskId",
@@ -263,8 +269,8 @@ export function PhaseCanvas({
 
   function closeTask() {
     const taskId = sheetTaskId;
-    const closed = personal
-      ? navigate({ to: "/board", search: (prev) => ({ ...prev, task: undefined, comment: undefined, section: undefined }) })
+    const closed = personal || teamBoard
+      ? navigate({ to: boardPath, search: (prev) => ({ ...prev, task: undefined, comment: undefined, section: undefined }) })
       : navigate({ to: "/projects/$projectId", params: { projectId: String(projectId) } });
     void closed.then(() =>
       // After the canvas stops being inert: back to what opened the sheet, else the task's row.
@@ -346,6 +352,7 @@ export function PhaseCanvas({
   const api: CanvasApi = {
     canEdit,
     personal,
+    teamBoard,
     backlog: false,
     // My board is the user's own, not a team project: the card headers wear their profile colour.
     projectColor: personal ? me.accentColor : projectColor(project),
@@ -627,11 +634,11 @@ export function PhaseCanvas({
                 value={filters}
                 onChange={onFiltersChange}
                 members={personal ? undefined : owners}
-                addMember={!personal && project.myRole === "admin" && project.status !== "archived" ? { projectId, memberIds: detail.members.map((m) => m.userId) } : undefined}
+                addMember={!dateless && project.myRole === "admin" && project.status !== "archived" ? { projectId, memberIds: detail.members.map((m) => m.userId) } : undefined}
               />
               <div className="flex h-[34px] shrink-0 items-center">
                 <CanvasActionsMenu
-                  personal={personal}
+                  personal={dateless}
                   canEdit={canEdit}
                   layoutMode={layoutMode}
                   changeLayoutMode={changeLayoutMode}
@@ -645,7 +652,7 @@ export function PhaseCanvas({
               </div>
             </div>
           </div>
-          {!personal && (
+          {!dateless && (
             <PhaseRuler
               phases={phases}
               projectStart={project.startDate}
@@ -786,7 +793,7 @@ export function PhaseCanvas({
             .then((result) => writeToast(`Deleted phase ${phase.name}`, result))
         }
       />
-      {!personal && (
+      {!dateless && (
         <PhaseScheduleDialog
           open={scheduling !== null}
           initialPhaseId={scheduling?.phaseId ?? null}

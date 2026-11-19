@@ -10,7 +10,7 @@ const SEARCH_LIMIT = 8;
 function accessibleProjects(db: DB, user: UserRow, workspaceId: number | null, isAdmin: boolean) {
   return db`
     SELECT p.id FROM projects p
-    WHERE p.status <> 'archived' AND p.workspace_id = ${workspaceId}::int AND NOT p.is_backlog
+    WHERE p.status <> 'archived' AND p.workspace_id = ${workspaceId}::int AND NOT p.is_backlog AND NOT p.is_team_board
       AND (${isAdmin}::boolean
            OR EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id = ${user.id})
            OR EXISTS (SELECT 1 FROM subscribers s WHERE s.project_id = p.id AND s.user_id = ${user.id}))`;
@@ -20,7 +20,7 @@ function accessibleProjects(db: DB, user: UserRow, workspaceId: number | null, i
 function taskProjects(db: DB, user: UserRow, workspaceId: number | null, isAdmin: boolean) {
   return db`
     SELECT p.id FROM projects p
-    WHERE p.status <> 'archived' AND p.workspace_id = ${workspaceId}::int
+    WHERE p.status <> 'archived' AND p.workspace_id = ${workspaceId}::int AND NOT p.is_team_board
       AND (p.is_backlog
            OR ${isAdmin}::boolean
            OR EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id = ${user.id})

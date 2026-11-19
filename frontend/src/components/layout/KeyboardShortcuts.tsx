@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Archive, GanttChart, Inbox, KanbanSquare, Settings, Users, type LucideIcon } from "lucide-react";
+import { Archive, GanttChart, Inbox, KanbanSquare, LayoutDashboard, Settings, Users, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useIsWorkspaceAdmin } from "../../queries/useWorkspaces";
 import { CHORD_TIMEOUT_MS, createShortcutMatcher } from "../../lib/shortcuts";
@@ -27,6 +27,7 @@ const DESTINATIONS: Destination[] = [
   { k: "r", label: "Roadmap", icon: GanttChart },
   { k: "b", label: "Board", icon: KanbanSquare },
   { k: "l", label: "Shared Backlog", icon: Inbox },
+  { k: "m", label: "Team board", icon: LayoutDashboard },
   { k: "t", label: "Team", icon: Users },
   { k: "a", label: "Archived", icon: Archive },
   { k: "s", label: "Settings", icon: Settings, adminOnly: true },
@@ -108,6 +109,9 @@ export function KeyboardShortcuts() {
           break;
         case "backlog":
           void navigate({ to: "/backlog" });
+          break;
+        case "team-board":
+          void navigate({ to: "/team-board" });
           break;
         case "team":
           void navigate({ to: "/team" });

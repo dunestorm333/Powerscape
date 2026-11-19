@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { APP_VERSION, type AppEnv, type PinnedTaskDTO } from "@powerscape/shared";
 import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
-import { Archive, ChevronRight, GanttChart, Inbox, KanbanSquare, LogOut, PanelLeftClose, PanelLeftOpen, Pin, Settings, Users } from "lucide-react";
+import { Archive, ChevronRight, GanttChart, Inbox, KanbanSquare, LayoutDashboard, LogOut, PanelLeftClose, PanelLeftOpen, Pin, Settings, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { crossFade, pageIn, pageOut } from "../../lib/animations";
@@ -17,6 +17,7 @@ import { workspaceInitials } from "../workspaces/WorkspaceSwitcher";
 import { NotificationBell } from "../notifications/NotificationBell";
 import { PersonalBoardPage } from "../board/PersonalBoardPage";
 import { BacklogPage } from "../backlog/BacklogPage";
+import { TeamBoardPage } from "../board/TeamBoardPage";
 import { ArchivedPage } from "../archive/ArchivedPage";
 import { TeamOverviewPage } from "../overview/TeamOverviewPage";
 import { SETTINGS_TABS, SettingsPage, useSettingsTabs } from "../settings/SettingsPage";
@@ -49,6 +50,7 @@ const PAGES: Record<ReturnType<typeof pageTab>, React.ComponentType> = {
   roadmap: RoadmapPage,
   board: PersonalBoardPage,
   backlog: BacklogPage,
+  "team-board": TeamBoardPage,
   team: TeamOverviewPage,
   archived: ArchivedPage,
   settings: SettingsPage,
@@ -498,6 +500,7 @@ function Sidebar() {
     { to: "/", label: "Roadmap", icon: GanttChart, exact: true },
     { to: "/board", label: "My board", icon: KanbanSquare },
     { to: "/backlog", label: "Shared Backlog", icon: Inbox },
+    { to: "/team-board", label: "Team board", icon: LayoutDashboard },
     { to: "/team", label: "Team", icon: Users },
     { to: "/archived", label: "Archived", icon: Archive },
     { to: "/settings", label: "Settings", icon: Settings, adminOnly: true },
@@ -505,7 +508,7 @@ function Sidebar() {
   // Settings is an admin page: members don't see its link.
   const items = allItems.filter((item) => canOpenSettings || !("adminOnly" in item));
   // The workspace's pages sit in a group under its badge; My board is outside it, at the bottom.
-  const GROUPED = new Set<string>(["/", "/backlog", "/team", "/archived"]);
+  const GROUPED = new Set<string>(["/", "/backlog", "/team-board", "/team", "/archived"]);
   const grouped = items.filter((item) => GROUPED.has(item.to));
   const outside = items.filter((item) => !GROUPED.has(item.to) && item.to !== "/board");
   const board = items.filter((item) => item.to === "/board");

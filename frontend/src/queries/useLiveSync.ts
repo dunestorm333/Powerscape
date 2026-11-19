@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { invalidateActivity } from "./useActivity";
 import { backlogKey } from "./useBacklog";
+import { teamBoardKey } from "./useTeamBoard";
 import { overviewKeys } from "./useOverview";
 import { personalProjectKey } from "./usePersonalBoard";
 import { phaseKeys } from "./usePhases";
@@ -55,6 +56,7 @@ const EVERYWHERE: readonly (readonly unknown[])[] = [
   personalTasksKey,
   personalProjectKey,
   backlogKey,
+  teamBoardKey,
   phaseKeys.all,
   projectKeys.all,
   searchKey,

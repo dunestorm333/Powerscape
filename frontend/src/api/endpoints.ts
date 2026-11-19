@@ -324,6 +324,8 @@ export const endpoints = {
     api<ProjectTagsResult>(`/api/projects/${projectId}/tags`, { method: "POST", body }),
   setTaskTags: (taskId: number, tagIds: number[]) => api<TaskDTO & { batchId: string | null }>(`/api/tasks/${taskId}/tags`, { method: "PUT", body: { tagIds } }),
   personalProject: () => api<ProjectDetailDTO>("/api/personal-project"),
+  /** The current workspace's shared Team board: a hidden project every member edits. */
+  teamBoard: () => api<ProjectDetailDTO>("/api/team-board"),
   // ---- The shared backlog ----
   backlog: () => api<BacklogDTO>("/api/backlog"),
   createBacklogTask: (body: BacklogTaskCreateInput) =>
