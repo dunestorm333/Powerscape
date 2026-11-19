@@ -27,17 +27,18 @@ export function useProject(id: number) {
 }
 
 /**
- * Ids of each project's owners, for the roadmap's expanded projects. Under projectKeys.all, so a
- * member change refreshes them. Undefined while a project's members load or fail to.
+ * Each project's members with edit rights (editors and admins, owners marked), for the roadmap's
+ * expanded projects. Under projectKeys.all, so a member change refreshes them. Undefined while a
+ * project's members load or fail to.
  */
-export function useProjectOwnerIds(projectIds: readonly number[]): (number[] | undefined)[] {
+export function useProjectEditors(projectIds: readonly number[]): ({ id: number; isOwner: boolean }[] | undefined)[] {
   return useQueries({
     queries: projectIds.map((id) => ({
       queryKey: projectKeys.members(id),
       queryFn: () => endpoints.members(id),
       staleTime: 30_000,
     })),
-    combine: combineOwnerIds,
+    combine: combineEditors,
   });
 }
 
@@ -59,8 +60,10 @@ function combineMemberIds(results: { data?: MemberDTO[] }[]): (number[] | undefi
 }
 
 // Module-level so TanStack Query keeps the combined result stable until a query changes.
-function combineOwnerIds(results: { data?: MemberDTO[] }[]): (number[] | undefined)[] {
-  return results.map((r) => r.data?.filter((m) => m.isOwner).map((m) => m.userId));
+function combineEditors(results: { data?: MemberDTO[] }[]): ({ id: number; isOwner: boolean }[] | undefined)[] {
+  return results.map((r) =>
+    r.data?.filter((m) => m.isOwner || m.role === "editor" || m.role === "admin").map((m) => ({ id: m.userId, isOwner: m.isOwner })),
+  );
 }
 
 function useInvalidateProjects() {

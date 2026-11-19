@@ -28,7 +28,7 @@ import { useMe } from "../../queries/useAuth";
 import { usePhaseLists, type PhaseListState } from "../../queries/usePhases";
 import { useUsers } from "../../queries/useTeam";
 import { taskMembers } from "../../lib/taskMembers";
-import { useAddProjectMember, useLinkProjects, useProjectMemberIds, useProjectOwnerIds, useProjects, useUndo, useUnlinkProjects } from "../../queries/useProjects";
+import { useAddProjectMember, useLinkProjects, useProjectMemberIds, useProjectEditors, useProjects, useUndo, useUnlinkProjects } from "../../queries/useProjects";
 import { useQueryClient } from "@tanstack/react-query";
 import { projectKeys } from "../../queries/useProjects";
 import { errorMessage } from "../../api/client";
@@ -336,18 +336,18 @@ function TimelineCanvas({
   const phaseStates = usePhaseLists(expandedIds);
   const phaseLists = useMemo(() => new Map(expandedIds.map((id, i) => [id, phaseStates[i]])), [expandedIds, phaseStates]);
   const users = useUsers();
-  const ownerIds = useProjectOwnerIds(expandedIds);
-  // Each expanded project's owners and task owners, from the phase lists already loaded for the sub-bars.
+  const editors = useProjectEditors(expandedIds);
+  // Each expanded project's members with edit rights and their task counts, from the phase lists already loaded for the sub-bars.
   const members = useMemo(
     () =>
       new Map(
         expandedIds.map((id, i) => {
           const tasks = phaseLists.get(id)?.data?.tasks;
-          const owners = ownerIds[i];
-          return [id, tasks && owners && users.data ? taskMembers(tasks, users.data, owners) : undefined];
+          const withEdit = editors[i];
+          return [id, tasks && withEdit && users.data ? taskMembers(tasks, users.data, withEdit) : undefined];
         }),
       ),
-    [expandedIds, phaseLists, ownerIds, users.data],
+    [expandedIds, phaseLists, editors, users.data],
   );
 
   // Every vertical position below comes from this layout.
