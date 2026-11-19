@@ -1306,20 +1306,33 @@ list are taken, so a new intermediate phase uses the next free decimal.
 
 ### Phase 7: Launch Prep
 
-- [ ] E2E tests (Playwright) against the Docker image
-- [ ] Performance audit (Lighthouse; auto-shift benchmark with 100+ projects)
-- [ ] Accessibility audit (axe-core, keyboard nav)
-- [ ] Backup/restore drill (`pg_dump` / `pg_restore`, Phase 6.5)
+- [ ] E2E tests (Playwright) against the Docker image, covering the key flows: sign-in and
+      invitations, switching workspaces, creating and moving projects and phases on the roadmap,
+      tasks and sub-tasks on the phase canvas, the backlog, My board and the Team board, dragging tag
+      and member chips onto tasks, comments and mentions, and a second tab receiving live updates
+- [ ] Performance audit: Lighthouse on the roadmap and a large phase canvas, and an auto-shift
+      benchmark with 100+ projects whose phases are chained by dependencies, including working
+      weekends and unscheduled phases, run under the move lock
+- [ ] Accessibility audit (axe-core, keyboard nav): every page from the `g` go-to shortcuts, dialogs
+      and portalled popovers, and the keyboard fallbacks for drag and drop (the task sheet's Tags
+      picker and Owner field)
+- [ ] Backup/restore drill: restore a pair of app-made backups (`powerscape-db-<timestamp>.zip` and
+      `powerscape-attachments-<timestamp>.zip`) into a fresh Compose stack by following the README's
+      restore steps, and check that the data and attachments come back; fix the README where it is
+      wrong
 - [x] Compose runs the whole stack: `docker-compose.yml` brings up the `app` service (built from the
       `Dockerfile`, published on 8080, `depends_on` Postgres healthy, `SESSION_SECRET` and
       `PUBLIC_URL` from the environment) alongside `postgres` on a named volume, so one
       `docker compose up` serves the app and its database; `docker-compose.prod.yml` layers on
       resource limits, log rotation, a required password and secret, and stops publishing Postgres
       outside the Compose network
-- [ ] Tests: the Compose stack comes up from a clean checkout and `/api/health` reports a healthy
-      database, the app exits with a clear message when `SESSION_SECRET` is missing or too short,
-      and the prod override leaves Postgres unpublished
-- [ ] Documentation (README, API docs, deployment guide, user guide)
+- [ ] Tests: the app exits with a clear message when `SESSION_SECRET` is missing or too short, and
+      the prod override leaves Postgres unpublished. *(The CI smoke test already brings the prod
+      stack up from a clean checkout and `/api/health` queries the database, which covers the
+      healthy-stack case)*
+- [ ] Documentation: REST API docs and a user guide. *(The README already covers features, the MCP
+      server, Docker deployment, backups, email and Entra setup; review it for accuracy rather than
+      rewriting it)*
 
 **Deliverable**: Production-ready app with tests, docs, and a single `docker compose up` command that runs everything.
 
