@@ -37,7 +37,7 @@ function project(color: string | null): ProjectListItemDTO {
 
 const handlers = { onPointerDown: vi.fn(), onPointerMove: vi.fn(), onPointerUp: vi.fn(), onPointerCancel: vi.fn(), onKeyDown: vi.fn(), onClick: vi.fn() };
 
-function bar(color: string | null) {
+function bar(color: string | null, editable = true) {
   return render(
     <svg>
       <ProjectBar
@@ -52,7 +52,7 @@ function bar(color: string | null) {
         following={false}
         shiftOrder={undefined}
         reduced
-        editable
+        editable={editable}
         locked={false}
         blockHeight={28}
         status={{ behind: false, reason: null } as never}
@@ -92,6 +92,23 @@ describe("project bar", () => {
     expect(rect.getAttribute("fill")).toBe(NEUTRAL_PROJECT_COLOR);
     expect(rect.getAttribute("data-neutral")).toBe("true");
     expect(container.querySelector('rect[stroke-dasharray="2 3"]')).not.toBeNull();
+  });
+});
+
+describe("project bar for someone who can't reschedule", () => {
+  it("can be opened but not moved, and says who can move it", () => {
+    const { container } = bar("#ec4899", false);
+    const item = container.querySelector('[role="listitem"]')!;
+    expect(item.getAttribute("aria-label")).toContain("only the project owner or an admin can reschedule");
+    expect(item.getAttribute("aria-label")).not.toContain("Use arrow keys to move");
+    expect(item.getAttribute("class")).toContain("cursor-pointer");
+    expect(item.getAttribute("class")).not.toContain("cursor-grab");
+  });
+
+  it("is movable for someone who can", () => {
+    const item = bar("#ec4899").container.querySelector('[role="listitem"]')!;
+    expect(item.getAttribute("aria-label")).toContain("Use arrow keys to move");
+    expect(item.getAttribute("aria-label")).not.toContain("can reschedule");
   });
 });
 

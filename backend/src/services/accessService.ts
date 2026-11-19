@@ -1,6 +1,6 @@
 import type { ProjectRole, WorkspaceRole } from "@powerscape/shared";
 import type { DB } from "../db/postgres.js";
-import { badRequest, forbidden, notFound } from "../errors.js";
+import { badRequest, forbidden, HttpError, notFound } from "../errors.js";
 import type { UserRow } from "./authService.js";
 
 const RANK: Record<ProjectRole, number> = { viewer: 1, editor: 2, admin: 3 };
@@ -80,6 +80,27 @@ export async function requireProjectRole(db: DB, user: UserRow, projectId: numbe
   if (!role) throw notFound("Project not found");
   if (!hasRole(role, minimum)) throw forbidden();
   return role;
+}
+
+export const RESCHEDULE_FORBIDDEN = "Only the project owner or an admin can reschedule";
+
+/** The 403 for a reschedule the user may not make, naming the project so callers can say who can. */
+export class RescheduleForbidden extends HttpError {
+  constructor(readonly projectId: number) {
+    super(403, RESCHEDULE_FORBIDDEN);
+  }
+}
+
+/**
+ * Throws unless the user may change a roadmap project's dates or its phases' dates: its owner and
+ * project admins, its workspace's admins and the Global Admin (all an effective `admin`). Editors
+ * keep every other edit, and may still preview a move, which writes nothing. 404 when the project
+ * is hidden, 400 for My board and the backlog.
+ */
+export async function requireReschedule(db: DB, user: UserRow, projectId: number, opts: { preview?: boolean } = {}): Promise<void> {
+  const role = await requireProjectRole(db, user, projectId, opts.preview ? "editor" : "viewer");
+  await rejectPersonalProject(db, projectId);
+  if (!opts.preview && role !== "admin") throw new RescheduleForbidden(projectId);
 }
 
 /** Settings, team, mail, backups and SSO: Global Admins only. */

@@ -273,10 +273,14 @@ describe("dependencies and auto-shift", () => {
       return { alice, bob, a, b, demote, remove };
     }
 
-    it("refuses to undo or redo a project move once the author is a viewer or removed", async () => {
+    it("refuses to undo or redo a project move once the author can't reschedule it or is removed", async () => {
       for (const how of ["demote", "remove"] as const) {
-        const { alice, bob, a, b, demote, remove } = await team(how);
+        const { alice, bob, a, b, remove } = await team(how);
+        const promote = () => post(alice.cookie, `/api/projects/${b}/members`, { userId: bob.id, role: "admin" });
+        // An editor can no longer reschedule, so losing admin is enough.
+        const demote = () => post(alice.cookie, `/api/projects/${b}/members`, { userId: bob.id, role: "editor" });
         const lose = how === "demote" ? demote : remove;
+        await promote();
         const moved = (await post(bob.cookie, `/api/projects/${b}/move`, { startDate: "2026-02-09", predictedEndDate: "2026-02-13" })).json() as MoveResultDTO;
         const stuck = how === "demote" ? 403 : 404;
         // Undo path.
@@ -284,7 +288,7 @@ describe("dependencies and auto-shift", () => {
         expect((await post(bob.cookie, undoUrl(moved.batchId!))).statusCode).toBe(stuck);
         expect((await getProject(alice.cookie, b)).startDate).toBe("2026-02-09");
         // Redo path: restore access, undo, lose access again.
-        await post(alice.cookie, `/api/projects/${b}/members`, { userId: bob.id, role: "editor" });
+        await promote();
         const undone = await post(bob.cookie, undoUrl(moved.batchId!));
         expect(undone.statusCode).toBe(200);
         await lose();
@@ -323,8 +327,9 @@ describe("dependencies and auto-shift", () => {
       }
     });
 
-    it("still lets a system admin and a current editor undo a project move", async () => {
-      const { bob, b } = await team();
+    it("still lets a system admin undo a project move made by a project admin", async () => {
+      const { alice, bob, b } = await team();
+      await post(alice.cookie, `/api/projects/${b}/members`, { userId: bob.id, role: "admin" });
       const moved = (await post(bob.cookie, `/api/projects/${b}/move`, { startDate: "2026-02-09", predictedEndDate: "2026-02-13" })).json() as MoveResultDTO;
       expect((await post(ctx.admin, undoUrl(moved.batchId!))).statusCode).toBe(200);
       expect((await getProject(ctx.admin, b)).startDate).toBe("2026-02-02");

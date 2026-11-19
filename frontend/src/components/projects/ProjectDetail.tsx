@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { useMoveProject } from "../../hooks/useMoveProject";
 import { scheduleRowsOf } from "../../lib/phaseSchedule";
+import { canReschedule, RESCHEDULE_NOTE } from "../../lib/reschedule";
 import { chainedTo } from "../../lib/projectChain";
 import { usePhaseList } from "../../queries/usePhases";
 import {
@@ -48,7 +49,7 @@ export function ProjectSections({ detail }: { detail: ProjectDetailDTO }) {
           <DependenciesCard detail={detail} canEdit={canEdit} />
         </div>
         <div className="space-y-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          <ScheduleCard project={project} canEdit={canEdit} />
+          <ScheduleCard project={project} canReschedule={canReschedule(project)} />
           <MembersCard detail={detail} isAdmin={isAdmin && project.status !== "archived"} />
           <ProjectSubscribersCard detail={detail} />
         </div>
@@ -185,7 +186,7 @@ function DetailsCard({ project, canEdit, isAdmin }: { project: ProjectDTO; canEd
   );
 }
 
-function ScheduleCard({ project, canEdit }: { project: ProjectDTO; canEdit: boolean }) {
+function ScheduleCard({ project, canReschedule }: { project: ProjectDTO; canReschedule: boolean }) {
   const move = useMoveProject();
   const [start, setStart] = useState(project.startDate);
   const [end, setEnd] = useState(project.predictedEndDate);
@@ -210,9 +211,11 @@ function ScheduleCard({ project, canEdit }: { project: ProjectDTO; canEdit: bool
     >
       <div>
         <h2 className="font-semibold">Schedule</h2>
-        <p className="text-xs text-zinc-500">Changing dates shifts dependent projects. You'll see what moves before it happens.</p>
+        <p className="text-xs text-zinc-500">
+          {canReschedule ? "Changing dates shifts dependent projects. You'll see what moves before it happens." : `${RESCHEDULE_NOTE}.`}
+        </p>
       </div>
-      <fieldset disabled={!canEdit}>
+      <fieldset disabled={!canReschedule}>
         <ProjectDatesField
           value={{ startDate: start, endDate: end }}
           onChange={(v) => {
@@ -223,7 +226,7 @@ function ScheduleCard({ project, canEdit }: { project: ProjectDTO; canEdit: bool
           scrollTo={project.startDate}
         />
       </fieldset>
-      {canEdit && (
+      {canReschedule && (
         <div className="flex justify-end">
           <Button type="submit" variant="primary" disabled={!dirty || end < start || move.busy}>
             {move.busy ? "Checking…" : "Reschedule"}

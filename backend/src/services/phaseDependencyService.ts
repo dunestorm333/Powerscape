@@ -15,7 +15,7 @@ import {
 } from "@powerscape/shared";
 import { transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, notFound } from "../errors.js";
-import { rejectPersonalProject, requireProjectRole } from "./accessService.js";
+import { rejectPersonalProject, requireProjectRole, requireReschedule } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { notifyProjectsDelayed } from "./notificationService.js";
@@ -74,12 +74,11 @@ export async function getPhaseDependencyRow(db: DB, id: number): Promise<PhaseDe
  * finish -> start (each keeping its length, carrying its own reminders). A phase can't start
  * before its predecessors end: that is refused with the earliest allowed start. One audit batch.
  */
-export async function movePhase(db: DB, user: UserRow, phaseId: number, input: unknown): Promise<PhaseMoveResult> {
+export async function movePhase(db: DB, user: UserRow, phaseId: number, input: unknown, opts: { preview?: boolean } = {}): Promise<PhaseMoveResult> {
   const data = phaseMoveSchema.parse(input);
   return transaction(db, async (tx) => {
     const phase = await getPhaseRow(tx, phaseId);
-    await requireProjectRole(tx, user, phase.project_id, "editor");
-    await rejectPersonalProject(tx, phase.project_id);
+    await requireReschedule(tx, user, phase.project_id, opts);
     const newStart = data.startDate ?? phase.start_date;
     const newEnd = data.endDate ?? phase.end_date ?? phase.start_date;
     if (newEnd < newStart) throw badRequest("End date must be on or after the start date");
@@ -103,7 +102,7 @@ export async function movePhase(db: DB, user: UserRow, phaseId: number, input: u
 
 /** Dry run of movePhase: the same changes, nothing written (the UI's "this will move N phases"). */
 export async function previewPhaseShift(db: DB, user: UserRow, phaseId: number, input: unknown): Promise<PhaseMoveResult> {
-  const { batchId: _batchId, ...result } = await dryRun(db, (tx) => movePhase(tx, user, phaseId, input));
+  const { batchId: _batchId, ...result } = await dryRun(db, (tx) => movePhase(tx, user, phaseId, input, { preview: true }));
   return result;
 }
 
@@ -113,11 +112,10 @@ export async function previewPhaseShift(db: DB, user: UserRow, phaseId: number, 
  * violated, never an edited one: edits that break a dependency among themselves are refused with
  * the earliest start allowed. Reminders move with their phases. One audit batch.
  */
-export async function schedulePhases(db: DB, user: UserRow, projectId: number, input: unknown): Promise<PhaseMoveResult> {
+export async function schedulePhases(db: DB, user: UserRow, projectId: number, input: unknown, opts: { preview?: boolean } = {}): Promise<PhaseMoveResult> {
   const data = phaseScheduleSchema.parse(input);
   return transaction(db, async (tx) => {
-    await requireProjectRole(tx, user, projectId, "editor");
-    await rejectPersonalProject(tx, projectId);
+    await requireReschedule(tx, user, projectId, opts);
     const schedule = await loadProjectSchedule(tx, projectId);
     const known = new Set(schedule.phases.map((p) => p.id));
     // Another project's phase is reported exactly like a missing one.
@@ -184,7 +182,7 @@ export async function schedulePhases(db: DB, user: UserRow, projectId: number, i
 
 /** Dry run of schedulePhases: the same changes, nothing written. */
 export async function previewPhaseSchedulePlan(db: DB, user: UserRow, projectId: number, input: unknown): Promise<PhaseMoveResult> {
-  const { batchId: _batchId, ...result } = await dryRun(db, (tx) => schedulePhases(tx, user, projectId, input));
+  const { batchId: _batchId, ...result } = await dryRun(db, (tx) => schedulePhases(tx, user, projectId, input, { preview: true }));
   return result;
 }
 

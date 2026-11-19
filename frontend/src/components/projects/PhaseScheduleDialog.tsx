@@ -17,6 +17,7 @@ import {
   type ScheduleRow,
   type ScheduleSaveInput,
 } from "../../lib/phaseSchedule";
+import { canReschedule, RESCHEDULE_NOTE } from "../../lib/reschedule";
 import { Button, ErrorText, formatDate, Modal } from "../shared/ui";
 import { useWorkingCalendar, useWorkingWeekends } from "../../queries/useWorkspaceSettings";
 import { colorOf, PinModeToggle, ScheduleCalendar } from "./ScheduleCalendar";
@@ -29,7 +30,8 @@ type Target = number | "project";
  * project with every phase drawn on it as a coloured band. Pick a phase or the project's own
  * dates, then click days to pin its start and its end. Moving the project's start carries its
  * phases with it. Nothing is saved until Save dates, which applies every pin (and the project's
- * dates) as one step, through the shift confirmation when phases or other projects move.
+ * dates) as one step, through the shift confirmation when phases or other projects move. A viewer
+ * who can't reschedule sees the same calendar read-only.
  */
 export function PhaseScheduleDialog({
   open,
@@ -50,16 +52,23 @@ export function PhaseScheduleDialog({
   const rows = scheduleRowsOf(phases);
   // Remount (dropping unsaved pins) when the saved dates change underneath, e.g. after an undo.
   // Also when reopened on another phase before the closing animation has finished with this form.
+  const readOnly = !canReschedule(project);
   const key = `${initialPhaseId}|${project.startDate}|${project.predictedEndDate}|${rows.map((r) => `${r.id}:${r.startDate}:${r.endDate}`).join(",")}`;
   return (
     <Modal
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title={`Schedule of ${project.name}`}
-      description="Pin each phase's start and end on the calendar, or the project's own dates. Phases that wait on a phase you change are pushed later if needed; their reminders move with them."
+      description={
+        readOnly
+          ? "Each phase's dates and the project's own dates on the calendar."
+          : "Pin each phase's start and end on the calendar, or the project's own dates. Phases that wait on a phase you change are pushed later if needed; their reminders move with them."
+      }
       fill
     >
-      {open && <ScheduleForm key={key} project={project} saved={rows} initialPhaseId={initialPhaseId} onClose={onClose} onSave={onSave} />}
+      {open && (
+        <ScheduleForm key={key} project={project} saved={rows} initialPhaseId={initialPhaseId} readOnly={readOnly} onClose={onClose} onSave={onSave} />
+      )}
     </Modal>
   );
 }
@@ -68,12 +77,14 @@ function ScheduleForm({
   project,
   saved,
   initialPhaseId,
+  readOnly,
   onClose,
   onSave,
 }: {
   project: ProjectDTO;
   saved: ScheduleRow[];
   initialPhaseId: number | null;
+  readOnly: boolean;
   onClose: () => void;
   onSave: (change: ScheduleSaveInput) => Promise<ShiftOutcome>;
 }) {
@@ -99,6 +110,7 @@ function ScheduleForm({
   const focusStart = selectedId === "project" ? project.startDate : saved.find((r) => r.id === selectedId)?.startDate;
 
   function pin(day: ISODate) {
+    if (readOnly) return;
     if (selectedId === "project") {
       const { row, next } = pinDay({ id: 0, name: "Project", startDate: projectDraft.startDate, endDate: projectDraft.endDate }, mode, day);
       const days = cal.workingDaysBetween(projectDraft.startDate, row.startDate);
@@ -129,7 +141,7 @@ function ScheduleForm({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!dirty || errors.size > 0) return;
+    if (readOnly || !dirty || errors.size > 0) return;
     setBusy(true);
     setError(null);
     try {
@@ -150,6 +162,12 @@ function ScheduleForm({
     <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="grid min-h-0 flex-1 gap-4 md:grid-cols-[17rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]">
         <div className="flex min-h-0 flex-col gap-3">
+        {readOnly ? (
+          <p role="note" className="flex items-start gap-2 rounded-lg bg-zinc-800/40 px-3 py-2 text-xs text-zinc-400">
+            <Info size={13} className="mt-0.5 shrink-0 text-zinc-500" aria-hidden />
+            {RESCHEDULE_NOTE}.
+          </p>
+        ) : (
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-2">
             <Button disabled={draft.length < 2} onClick={compact} className="w-full !px-2 text-xs whitespace-nowrap">
@@ -167,6 +185,7 @@ function ScheduleForm({
             </div>
           </div>
         </div>
+        )}
         <ul className="min-h-0 flex-1 space-y-2 md:overflow-y-auto" aria-label="Phases and the project">
           <li>
             <button
@@ -222,7 +241,17 @@ function ScheduleForm({
         <div className="flex min-h-0 min-w-0 flex-col gap-3">
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-zinc-300" aria-live="polite">
-              {selectedId === "project" ? (
+              {readOnly ? (
+                selectedId === "project" ? (
+                  <>The <strong>project</strong>'s dates.</>
+                ) : selected ? (
+                  <>
+                    <strong>{selected.name}</strong>'s dates.
+                  </>
+                ) : (
+                  "Pick a phase to see its dates."
+                )
+              ) : selectedId === "project" ? (
                 <>
                   Click a day to pin the <strong>project</strong>'s <strong>{mode}</strong>.
                 </>
@@ -234,7 +263,7 @@ function ScheduleForm({
                 "Pick a phase to pin its dates."
               )}
             </p>
-            <PinModeToggle mode={mode} onChange={setMode} />
+            {!readOnly && <PinModeToggle mode={mode} onChange={setMode} />}
           </div>
           <ScheduleCalendar
             className="min-h-0 flex-1 max-md:max-h-[55vh]"
@@ -245,6 +274,7 @@ function ScheduleForm({
             onPin={pin}
             scrollTo={focusStart}
             scrollKey={selectedId}
+            readOnly={readOnly}
           />
           {extension && (
             <p role="status" className="flex shrink-0 items-start gap-1.5 rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
@@ -254,15 +284,22 @@ function ScheduleForm({
               </span>
             </p>
           )}
+          {!readOnly && (
           <p className="shrink-0 text-xs text-zinc-500">
             Phases can't be pinned before the project starts ({formatDate(projectDraft.startDate)}). Pinning the project's own
             start moves its phases by the same working days.
             {workingWeekends ? " Weekends are working days." : " Weekends are shaded and can't be a start or an end."}
           </p>
+          )}
         </div>
       </div>
 
       <ErrorText error={error} />
+      {readOnly ? (
+        <div className="flex shrink-0 justify-end">
+          <Button onClick={onClose}>Close</Button>
+        </div>
+      ) : (
       <div className="flex shrink-0 items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-xs text-zinc-500">
           <CalendarRange size={13} aria-hidden />{" "}
@@ -279,6 +316,7 @@ function ScheduleForm({
           </Button>
         </div>
       </div>
+      )}
     </form>
   );
 }

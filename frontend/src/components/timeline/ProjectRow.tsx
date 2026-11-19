@@ -14,6 +14,7 @@ import { useUiStore } from "../../stores/uiStore";
 import { useMemberRemoval } from "../projects/RemoveMemberDialog";
 import { Avatar } from "../projects/TaskRow";
 import { TagChip } from "../tags/TagChip";
+import { RESCHEDULE_NOTE } from "../../lib/reschedule";
 
 /** Tag chips shown in an expanded label; a "+n" covers the rest. */
 const MAX_TAGS = 2;
@@ -388,6 +389,7 @@ export const ProjectBar = memo(function ProjectBar({
   following: boolean;
   shiftOrder: number | undefined;
   reduced: boolean;
+  /** The viewer may reschedule the project (its owner or an admin), so the bar can be dragged. */
   editable: boolean;
   /** The roadmap's move lock is on: the bar can be opened but not moved. */
   locked: boolean;
@@ -413,6 +415,7 @@ export const ProjectBar = memo(function ProjectBar({
     status.reason ? `behind: ${status.reason}` : null,
     p.isPinned ? "pinned" : null,
     editable && locked ? "roadmap is locked" : null,
+    !editable && canEdit(p) ? RESCHEDULE_NOTE.toLowerCase() : null,
   ]
     .filter(Boolean)
     .join(", ");

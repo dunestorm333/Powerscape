@@ -1,6 +1,7 @@
 import { ArrowRight, CalendarPlus, TriangleAlert } from "lucide-react";
 import { confirmLabel, type ShiftConfirmation, type ShiftKind } from "../../lib/shiftConfirm";
 import { shortDate } from "../../lib/timelineScale";
+import { RESCHEDULE_NOTE } from "../../lib/reschedule";
 import { Button, ErrorText, formatDate, Modal } from "../shared/ui";
 
 function range(start: string, end: string | null): string {
@@ -19,6 +20,7 @@ export function ShiftConfirmDialog({
   confirmation,
   extend,
   onExtendChange,
+  canExtend = true,
   busy,
   error,
   onConfirm,
@@ -31,6 +33,8 @@ export function ShiftConfirmDialog({
   confirmation: ShiftConfirmation | null;
   extend: boolean;
   onExtendChange: (extend: boolean) => void;
+  /** The viewer may reschedule the project, so the extension is offered; otherwise only noted. */
+  canExtend?: boolean;
   busy: boolean;
   error: unknown;
   onConfirm: () => void;
@@ -89,7 +93,12 @@ export function ShiftConfirmDialog({
             </ul>
           )}
 
-          {confirmation.extension && (
+          {confirmation.extension && !canExtend && (
+            <p role="note" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-200">
+              A phase will end after the project ({formatDate(confirmation.extension.from)}). {RESCHEDULE_NOTE}, so ask one to extend it.
+            </p>
+          )}
+          {confirmation.extension && canExtend && (
             <label className="flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-amber-200">
               <input
                 type="checkbox"

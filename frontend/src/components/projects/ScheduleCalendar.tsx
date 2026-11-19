@@ -41,7 +41,7 @@ export function PinModeToggle({ mode, onChange }: { mode: PinMode; onChange: (mo
  * The scheduling calendar: whole months in one scrolling list from the project's start to its end,
  * with every phase drawn as a coloured band and the project's and the selected phase's start and
  * end marked. Renders the list and its "show more months" buttons as siblings, so the parent can
- * lay them out; `className` sizes the list. Clicks go to `onPin`.
+ * lay them out; `className` sizes the list. Clicks go to `onPin`, unless `readOnly`.
  */
 export function ScheduleCalendar({
   className = "",
@@ -52,6 +52,7 @@ export function ScheduleCalendar({
   onPin,
   scrollTo,
   scrollKey,
+  readOnly = false,
 }: {
   className?: string;
   rows: readonly ScheduleRow[];
@@ -64,6 +65,8 @@ export function ScheduleCalendar({
   /** The list scrolls to this date's month when this or `scrollKey` changes. */
   scrollTo?: ISODate | undefined;
   scrollKey?: unknown;
+  /** Days can be browsed but not pinned (the viewer can't reschedule). */
+  readOnly?: boolean;
 }) {
   const [laterMonths, setLaterMonths] = useState(3);
   const [earlierMonths, setEarlierMonths] = useState(0);
@@ -92,6 +95,7 @@ export function ScheduleCalendar({
             projectRange={projectRange}
             today={today}
             onPin={onPin}
+            readOnly={readOnly}
           />
         ))}
       </div>
@@ -215,6 +219,7 @@ function MonthBlock({
   projectRange,
   today,
   onPin,
+  readOnly,
 }: {
   month: ISODate;
   rows: readonly ScheduleRow[];
@@ -225,6 +230,7 @@ function MonthBlock({
   projectRange: { startDate: ISODate; endDate: ISODate };
   today: ISODate;
   onPin: (day: ISODate) => void;
+  readOnly: boolean;
 }) {
   const cal = useWorkingCalendar();
   const [focusDay, setFocusDay] = useState<ISODate | null>(null);
@@ -290,11 +296,11 @@ function MonthBlock({
                   aria-current={day === today ? "date" : undefined}
                   onClick={() => {
                     setFocusDay(day);
-                    onPin(day);
+                    if (!readOnly) onPin(day);
                   }}
                   onKeyDown={(e) => onKeyDown(e, day)}
                   className={`relative flex h-12 items-center justify-center rounded-md text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 disabled:cursor-not-allowed ${
-                    outside ? "opacity-25" : weekend ? "" : "hover:bg-zinc-700/60"
+                    outside ? "opacity-25" : weekend || readOnly ? "cursor-default" : "hover:bg-zinc-700/60"
                   } ${weekend ? "bg-zinc-800/40 text-zinc-500" : "text-zinc-200"} ${afterEnd ? "border border-dashed border-amber-400/30" : ""} ${
                     inSelected ? "!bg-indigo-500/20" : inProject ? "bg-emerald-500/10" : ""
                   } ${isProjectStart || isProjectEnd ? "ring-1 ring-inset ring-emerald-400/70" : ""} ${day === today ? "ring-1 ring-inset ring-zinc-400" : ""}`}

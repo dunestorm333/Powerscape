@@ -18,6 +18,7 @@ import { useAddProjectTag, useProjectTags } from "../../queries/useProjectTags";
 import { useRoadmapFilters } from "../../stores/roadmapFilterStore";
 import { barSpring, instant } from "../../lib/animations";
 import { canMoveBar } from "../../lib/moveLock";
+import { canReschedule } from "../../lib/reschedule";
 import { scheduleStatus, type ScheduleStatus } from "../../lib/timelineProgress";
 import { canChainProject, canLinkProject, chainedTo, projectChainTargets } from "../../lib/projectChain";
 import { cubicAt, sampleCubic, type Cubic, type Point } from "../../lib/phaseChain";
@@ -39,7 +40,7 @@ import { centreOf, ChainBreak, ChainDrag, idUnder, type ChainTargeting } from ".
 import { curveFor, DependencyChain } from "./DependencyChain";
 import { ChainLinkGlyph, ProjectChainHandle, ProjectChainTarget } from "./ProjectChains";
 import { BlockedHatch, PhaseSubBars } from "./PhaseSubBars";
-import { canEdit, ProjectBar, ProjectLabel, type BarHandlers } from "./ProjectRow";
+import { ProjectBar, ProjectLabel, type BarHandlers } from "./ProjectRow";
 import { canDropOnProject, chipFromEvent, type ChipDrag } from "./chipDrag";
 import { RoadmapFilters } from "./RoadmapFilters";
 import { ZoomPill } from "./ZoomPill";
@@ -614,7 +615,7 @@ function TimelineCanvas({
     h = {
       onPointerDown: (e: PointerEvent<SVGGElement>) => {
         const p = project();
-        if (latest.current.isMobile || !canMoveBar(canEdit(p), latest.current.locked) || latest.current.move.busy || e.button !== 0) return;
+        if (latest.current.isMobile || !canMoveBar(canReschedule(p), latest.current.locked) || latest.current.move.busy || e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         setDrag({ projectId: id, originX: e.clientX, deltaDays: 0, moved: false });
       },
@@ -650,7 +651,7 @@ function TimelineCanvas({
         const p = project();
         const { move, locked } = latest.current;
         if (e.key === "Enter") openProject(id);
-        if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !latest.current.isMobile && canMoveBar(canEdit(p), locked) && !move.busy) {
+        if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !latest.current.isMobile && canMoveBar(canReschedule(p), locked) && !move.busy) {
           e.preventDefault();
           const step = (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 7 : 1);
           const { start, end } = moveRange(p.startDate, p.predictedEndDate, step, latest.current.cal);
@@ -891,7 +892,7 @@ function TimelineCanvas({
                     following={isDragging}
                     shiftOrder={shiftOrder.get(p.id)}
                     reduced={paused}
-                    editable={canEdit(p)}
+                    editable={canReschedule(p)}
                     locked={locked || isMobile}
                     blockHeight={blockHeight(row)}
                     status={statuses.get(p.id)!}

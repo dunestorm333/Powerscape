@@ -27,13 +27,22 @@ const CHANGED = "Some of these phases or tasks have changed since, so this can't
  * the undo works as redo. Rows store full snapshots, so a revert restores them exactly; the
  * row must still match what the original change left behind. Touched phases are collected for the caller.
  */
-export async function undoPhaseTaskRow(db: DB, user: UserRow, undoBatchId: string, row: AuditRow, touched: Set<number>): Promise<void> {
+export async function undoPhaseTaskRow(
+  db: DB,
+  user: UserRow,
+  undoBatchId: string,
+  row: AuditRow,
+  touched: Set<number>,
+  /** Projects a project move shifted, whose phases and reminders follow its undo on a view. */
+  followers: ReadonlySet<number> = new Set(),
+): Promise<void> {
   const userId = user.id;
   const oldValues = row.old_values;
   const newValues = row.new_values;
   // Access is re-checked now: a user demoted or removed since can no longer undo (or redo) there.
   // The enclosing transaction rolls back any rows already reverted in this batch.
-  await requireProjectRole(db, user, (oldValues ?? newValues).project_id as number, "editor");
+  const projectId = (oldValues ?? newValues).project_id as number;
+  await requireProjectRole(db, user, projectId, followers.has(projectId) ? "viewer" : "editor");
   const isTask = row.entity_type === "task";
   const table = db(isTask ? "tasks" : "project_phases");
   const select = async () => (await db<(TaskRow & PhaseRow)[]>`SELECT * FROM ${table} WHERE id = ${row.entity_id}`)[0];

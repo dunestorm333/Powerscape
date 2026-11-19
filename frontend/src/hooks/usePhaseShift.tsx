@@ -1,6 +1,7 @@
 import type { ISODate, PhaseDTO, ProjectDTO } from "@powerscape/shared";
 import { useRef, useState } from "react";
 import { ShiftConfirmDialog } from "../components/projects/ShiftConfirmDialog";
+import { canReschedule } from "../lib/reschedule";
 import { shiftConfirmation, type ShiftConfirmation, type ShiftKind, type ShiftPreview } from "../lib/shiftConfirm";
 import { useProjects } from "../queries/useProjects";
 import { useMoveProject } from "./useMoveProject";
@@ -105,7 +106,7 @@ export function usePhaseShift(defaultProject?: ProjectDTO, defaultPhases: readon
       setPending(null);
       pending.request.onApplied(result);
       pending.resolve("applied");
-      if (extension && extend) void moveProject.requestMove(pending.project, pending.project.startDate, extension.to);
+      if (extension && extend && canReschedule(pending.project)) void moveProject.requestMove(pending.project, pending.project.startDate, extension.to);
     } catch (err) {
       setError(err);
     } finally {
@@ -128,6 +129,7 @@ export function usePhaseShift(defaultProject?: ProjectDTO, defaultPhases: readon
         confirmation={pending?.confirmation ?? null}
         extend={extend}
         onExtendChange={setExtend}
+        canExtend={pending ? canReschedule(pending.project) : true}
         busy={applying}
         error={error}
         onConfirm={() => void confirm()}

@@ -12,7 +12,7 @@ import {
 } from "@powerscape/shared";
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, forbidden, notFound } from "../errors.js";
-import { administersProjectWorkspace, rejectPersonalProject, requireProjectRole } from "./accessService.js";
+import { administersProjectWorkspace, rejectPersonalProject, requireProjectRole, requireReschedule, RESCHEDULE_FORBIDDEN } from "./accessService.js";
 import { markUndo, writeAudit, type AuditRow } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { carryProjectContents, countCarried } from "./projectCarry.js";
@@ -28,8 +28,7 @@ import { SUBSCRIBER_ACTIONS, undoSubscriberRow } from "./subscriberService.js";
 export async function previewProjectMove(db: DB, user: UserRow, projectId: number, input: unknown): Promise<MoveResultDTO> {
   const data = moveSchema.parse(input);
   return readTransaction(db, async (tx) => {
-    await requireProjectRole(tx, user, projectId, "editor");
-    await rejectPersonalProject(tx, projectId);
+    await requireReschedule(tx, user, projectId, { preview: true });
     const { projects, dependencies } = await loadSchedule(tx);
     const cal = await projectCalendar(tx, projectId);
     const current = projects.get(projectId);
@@ -40,11 +39,11 @@ export async function previewProjectMove(db: DB, user: UserRow, projectId: numbe
   });
 }
 
-export async function moveProject(db: DB, user: UserRow, projectId: number, input: unknown): Promise<MoveResultDTO> {
+/** `preview` is for a move run only to be rolled back: editors may run it too. */
+export async function moveProject(db: DB, user: UserRow, projectId: number, input: unknown, opts: { preview?: boolean } = {}): Promise<MoveResultDTO> {
   const data = moveSchema.parse(input);
   return transaction(db, async (tx) => {
-    await requireProjectRole(tx, user, projectId, "editor");
-    await rejectPersonalProject(tx, projectId);
+    await requireReschedule(tx, user, projectId, opts);
     const { projects, dependencies } = await loadSchedule(tx);
     const cal = await projectCalendar(tx, projectId);
     const current = projects.get(projectId);
@@ -167,6 +166,22 @@ const SUBSCRIBER_ENTITIES = new Set(["subscriber", "task_subscriber"]);
 const PHASE_ENTITIES = new Set(["phase", "task", "phase_dependency"]);
 
 /**
+ * A batch of project moves (one move plus the dependents it shifted) is undone by someone who may
+ * still reschedule at least one of its projects, the one they moved: dependents they only view
+ * follow, just as they did in the move.
+ */
+async function requireRescheduleBatch(db: DB, user: UserRow, rows: AuditRow[]): Promise<Set<number>> {
+  const moved = [...new Set(rows.filter((r) => r.action === "project_moved").map((r) => r.entity_id))];
+  if (moved.length === 0) return new Set();
+  let mayReschedule = false;
+  for (const id of moved) {
+    if ((await requireProjectRole(db, user, id, "viewer")) === "admin") mayReschedule = true;
+  }
+  if (!mayReschedule) throw forbidden(RESCHEDULE_FORBIDDEN);
+  return new Set(moved);
+}
+
+/**
  * Reverts one audit batch (e.g. a move plus all of its auto-shifts) and records the
  * reversal as a new batch, so undoing the undo works as redo.
  */
@@ -176,6 +191,8 @@ export async function undoBatch(db: DB, user: UserRow, batchId: string): Promise
     if (rows.length === 0) throw notFound("Nothing to undo");
     if (rows[0]!.user_id !== user.id && !(await administersBatch(tx, user, rows))) throw forbidden("You can only undo your own changes");
     if (rows.some((r) => !UNDOABLE.has(r.action))) throw badRequest("This change can't be undone");
+
+    const followers = await requireRescheduleBatch(tx, user, rows);
 
     const undoBatchId = randomUUID();
     const changes: ProjectChangeDTO[] = [];
@@ -202,13 +219,13 @@ export async function undoBatch(db: DB, user: UserRow, batchId: string): Promise
       } else if (row.entity_type === "task_tags") {
         await undoTaskTagsRow(tx, user, undoBatchId, row);
       } else if (row.entity_type === "phase" || row.entity_type === "task") {
-        await undoPhaseTaskRow(tx, user, undoBatchId, row, touchedPhases);
+        await undoPhaseTaskRow(tx, user, undoBatchId, row, touchedPhases, followers);
       } else if (row.entity_type === "phase_dependency") {
         await undoPhaseDependencyRow(tx, user, undoBatchId, row, (projectId, predecessorId) => {
           restoredLinks.set(projectId, (restoredLinks.get(projectId) ?? new Set<number>()).add(predecessorId));
         });
       } else if (row.action === "project_start_extended") {
-        await requireProjectRole(tx, user, row.entity_id, "editor");
+        await requireReschedule(tx, user, row.entity_id);
         const from = row.new_values as { startDate: string };
         const to = row.old_values as { startDate: string };
         const current = await getProjectRow(tx, row.entity_id);
@@ -216,8 +233,9 @@ export async function undoBatch(db: DB, user: UserRow, batchId: string): Promise
         await tx`UPDATE projects SET start_date = ${to.startDate}, updated_at = ${nowISO()} WHERE id = ${row.entity_id}`;
         await writeAudit(tx, user.id, undoBatchId, "project_start_extended", "project", row.entity_id, from, to);
       } else if (row.action === "project_moved") {
-        // Access is re-checked now; the enclosing transaction rolls back the batch on rejection.
-        await requireProjectRole(tx, user, row.entity_id, "editor");
+        // Access is re-checked now (see requireRescheduleBatch); the enclosing transaction rolls
+        // back the batch on rejection.
+        await requireProjectRole(tx, user, row.entity_id, "viewer");
         const from = row.new_values as { startDate: string; predictedEndDate: string };
         const to = row.old_values as { startDate: string; predictedEndDate: string };
         const current = await getProjectRow(tx, row.entity_id);

@@ -21,7 +21,7 @@ import { badRequest, conflict, notFound } from "../errors.js";
 import { personalZone, projectZone, workspaceNow, workspaceToday, workspaceZone } from "./workspaceTime.js";
 import { loadCommentSummaries, NO_COMMENTS, type CommentSummary } from "./commentSummary.js";
 import { currentViewerId } from "./requestContext.js";
-import { isPersonalProject, projectWorkspaceId, requireProjectRole } from "./accessService.js";
+import { isPersonalProject, projectWorkspaceId, requireProjectRole, requireReschedule } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { deletePhaseDependency, type PhaseDependencyRow } from "./phaseDependencyService.js";
@@ -354,6 +354,8 @@ export async function createPhase(db: DB, user: UserRow, projectId: number, inpu
       const cal = await loadCalendar(tx, project.workspace_id);
       requireWorkingDates(cal, "Phases", data.startDate, data.endDate);
       const defaults = defaultPhaseDates(last ?? project.start_date, cal);
+      // A phase dated before the project starts moves the project's start: a reschedule.
+      if (data.startDate !== undefined && data.startDate < project.start_date) await requireReschedule(tx, user, projectId);
       startDate = data.startDate ?? (last ? defaults.startDate : project.start_date);
       endDate = data.endDate ?? startDate;
       if (endDate < startDate) throw badRequest("End date must be on or after the start date");

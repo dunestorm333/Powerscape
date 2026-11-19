@@ -182,7 +182,7 @@ const projectMoveInput = z
 async function projectMoveShiftedTaskIds(db: DB, user: UserRow, pid: number, dates: { startDate: string; predictedEndDate: string }): Promise<number[]> {
   return dryRun(db, async (tx) => {
     const { mark } = await single(tx<{ mark: number }[]>`SELECT COALESCE(MAX(id), 0) AS mark FROM audit_log`);
-    await moveProject(tx, user, pid, dates);
+    await moveProject(tx, user, pid, dates, { preview: true });
     const rows = await tx<Pick<AuditRow, "entity_id" | "old_values" | "new_values">[]>`
       SELECT entity_id, old_values, new_values FROM audit_log WHERE id > ${mark} AND entity_type = 'task' ORDER BY id`;
     return rows.filter((r) => r.old_values?.reminder_at !== r.new_values?.reminder_at).map((r) => r.entity_id);

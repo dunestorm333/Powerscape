@@ -1,8 +1,10 @@
 import { single, transaction, type Tx } from "../db/postgres.js";
+import { forbidden } from "../errors.js";
 import type { AuditRow } from "../services/auditService.js";
 import type { TaskRow } from "../services/phaseService.js";
 import { callHash, describeGroups, groupByOwner, issueConfirmation, othersTasks, useConfirmation, type AffectedTask } from "./approval.js";
-import { projectsWithDateChanges, requireDatePermission } from "./dateRules.js";
+import { dateRuleMessage, projectsWithDateChanges, requireDatePermission } from "./dateRules.js";
+import { RescheduleForbidden } from "../services/accessService.js";
 import { ToolResult, type ToolContext } from "./registry.js";
 
 /**
@@ -77,6 +79,7 @@ export async function guarded<T>(call: GuardedCall<T>): Promise<T | ToolResult> 
       return value;
     });
   } catch (err) {
+    if (err instanceof RescheduleForbidden) throw forbidden(await dateRuleMessage(ctx.db, err.projectId));
     if (!(err instanceof ApprovalNeeded)) throw err;
     return approvalResult(call, err);
   }
