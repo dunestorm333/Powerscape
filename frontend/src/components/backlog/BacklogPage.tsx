@@ -9,6 +9,7 @@ import { splitHidden, toFullIndex, NO_FILTERS, type KanbanFilterState } from "..
 import { readSheetWidth, writeSheetWidth } from "../../lib/sheetWidth";
 import { browserStorage } from "../../lib/expandedProjects";
 import { useMe } from "../../queries/useAuth";
+import { useMoveToTeamBoard } from "../../queries/usePersonalBoard";
 import { backlogKey, invalidateBacklog, useBacklog, useBacklogToast, useCreateBacklogTask, useReorderBacklog } from "../../queries/useBacklog";
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
@@ -76,6 +77,7 @@ function Backlog() {
   const [delegating, setDelegating] = useState<TaskDTO | null>(null);
   const [linking, setLinking] = useState<TaskDTO | null>(null);
   const [boarding, setBoarding] = useState<TaskDTO | null>(null);
+  const moveToTeam = useMoveToTeamBoard();
   const [roadmapping, setRoadmapping] = useState<TaskDTO | null>(null);
   const [backlogging, setBacklogging] = useState<TaskDTO | null>(null);
   // Any drag on the grid: a task being reordered, or a tag/member chip from the filter bar.
@@ -202,6 +204,7 @@ function Backlog() {
       void remove(target, `Eliminated “${target.title}”`).then(() => opts?.onDeleted?.());
     },
     moveToBoard: setBoarding,
+    moveToTeamBoard: (target) => moveToTeam.mutate({ id: target.id }),
     moveToRoadmap: setRoadmapping,
     duplicateTask: (target) => {
       endpoints.duplicateTask(target.id).then((r) => backlogToast(`Duplicated “${target.title}”`, r.batchId)).catch((err) => toast({ message: errorMessage(err), tone: "error" })).finally(() => void invalidateBacklog(qc));

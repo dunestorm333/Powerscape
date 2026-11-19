@@ -272,6 +272,7 @@ export async function loadPhaseList(db: DB, projectId: number, viewerId: number 
     const today = workspaceToday(await projectZone(db, projectId));
     const cal = await loadCalendar(db, await projectWorkspaceId(db, projectId));
 
+    const scheduled = new Set(phaseRows.filter((p) => p.start_date !== null).map((p) => p.id));
     const phases: PhaseDTO[] = phaseRows.map((p) => {
       const progress = progressByPhase.get(p.id)!;
       const waiting = waitingOn(p.id, dependencies, info);
@@ -299,7 +300,8 @@ export async function loadPhaseList(db: DB, projectId: number, viewerId: number 
       phases,
       dependencies,
       tasks: await toTaskDTOs(db, taskRows, viewerId),
-      progress: projectProgress(phases.map((p) => p.progress)),
+      // Tasks in an unscheduled phase don't count towards the project's progress.
+      progress: projectProgress(phases.filter((p) => scheduled.has(p.id)).map((p) => p.progress)),
     };
   });
 }
@@ -352,8 +354,9 @@ export async function createPhase(db: DB, user: UserRow, projectId: number, inpu
     if (board && !hasRole(role, "editor")) throw forbidden();
     const { next } = await single(tx<{ next: number }[]>`
       SELECT COALESCE(MAX(order_index) + 1, 0) AS next FROM project_phases WHERE project_id = ${projectId}`);
-    // My board's columns keep the placeholder start every personal phase has.
-    const startDate = board ? PERSONAL_PHASE_START : null;
+    // My board's columns keep the placeholder start every personal phase has; the Team board's
+    // phases are always unscheduled, like a new roadmap phase.
+    const startDate = personal ? PERSONAL_PHASE_START : null;
     const [row] = await tx<PhaseRow[]>`
       INSERT INTO project_phases (project_id, name, description, order_index, start_date, end_date)
       VALUES (${projectId}, ${data.name}, ${data.description}, ${next}, ${startDate}, NULL)

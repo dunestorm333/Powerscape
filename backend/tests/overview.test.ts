@@ -146,6 +146,7 @@ describe("search", () => {
         phaseName: expect.any(String),
         isPersonal: false,
         isBacklog: false,
+        isTeamBoard: false,
       },
     ]);
     expect(res.tags).toMatchObject([{ name: "Alphabet", color: "#112233" }]);

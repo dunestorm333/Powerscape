@@ -121,6 +121,7 @@ describe("the 1.0 schema", () => {
       "021_no_subtask_tags.sql",
       "022_unscheduled_phases.sql",
       "023_team_board.sql",
+      "024_team_board_colour.sql",
     ]);
   });
 

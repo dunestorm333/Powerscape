@@ -56,7 +56,10 @@ export function withDerived(list: PhaseListDTO): PhaseListDTO {
     const mine = list.tasks.filter((t) => t.phaseId === p.id);
     return { ...p, progress: progressOf(mine.filter((t) => t.status === "done").length, mine.length) };
   });
-  return { ...list, phases, progress: progressOf(list.tasks.filter((t) => t.status === "done").length, list.tasks.length) };
+  // Tasks in an unscheduled phase don't count towards the project's progress.
+  const counted = new Set(phases.filter((p) => p.startDate !== null).map((p) => p.id));
+  const tasks = list.tasks.filter((t) => counted.has(t.phaseId));
+  return { ...list, phases, progress: progressOf(tasks.filter((t) => t.status === "done").length, tasks.length) };
 }
 
 /** Applies a task edit to the cached list (optimistic update). */

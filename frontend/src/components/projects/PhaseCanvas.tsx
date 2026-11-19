@@ -18,6 +18,7 @@ import { useIsMobile } from "../../lib/responsive";
 import { ADD_PHASE_NOTE, canAddPhase } from "../../lib/reschedule";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../../queries/useAuth";
+import { useMoveToTeamBoard } from "../../queries/usePersonalBoard";
 import { browserStorage } from "../../lib/expandedProjects";
 import { readSheetWidth, writeSheetWidth } from "../../lib/sheetWidth";
 import { MoveToBoardDialog } from "../board/MoveToBoardButton";
@@ -123,6 +124,7 @@ export function PhaseCanvas({
   // The layout switch is a cheap crossfade, so it only respects the OS reduced-motion preference.
   const motionReduced = useReducedMotion() ?? false;
   const { data: list, error, isLoading } = usePhaseList(projectId);
+  const moveToTeam = useMoveToTeamBoard();
   const { data: subscribers = [] } = useProjectSubscribers(projectId, !personal && !teamBoard);
   const { data: users = [] } = useUsers();
   const toast = useUiStore((s) => s.toast);
@@ -286,6 +288,8 @@ export function PhaseCanvas({
 
   // The done burst wears the project's colour; My board has no project, so it keeps the shared palette.
   const burstColor = personal ? undefined : projectColor(project);
+  // My board wears the user's profile colour, the Team board its workspace's colour.
+  const accent = teamBoard ? projectColor(project) : me.accentColor;
 
   /** Saves a task from its sheet (one undoable batch); a failure is shown in the sheet. */
   function saveTask(task: TaskDTO, changes: TaskUpdateInput) {
@@ -517,6 +521,7 @@ export function PhaseCanvas({
         .catch(fail)
         .finally(() => void invalidateProject(qc, projectId)),
     moveToBoard: setBoarding,
+    moveToTeamBoard: (task) => moveToTeam.mutate({ id: task.id }, { onSuccess: () => sheetTaskId === task.id && closeTask() }),
     moveToRoadmap: setRoadmapping,
     deleteTask: (task, opts) => {
       if (!opts?.confirmed && !window.confirm(`Delete “${task.title}”? You can undo this from the notification.`)) return;
@@ -617,10 +622,10 @@ export function PhaseCanvas({
           selected card's glow, the sheet's divider, primary buttons like Save, focus rings and form
           ticks — reads in the accent. Portals (dialogs, popovers) sit outside, as in the focus view. */}
       <div
-        className={`flex h-full min-h-0 ${personal ? "project-accent" : ""}`}
+        className={`flex h-full min-h-0 ${personal || teamBoard ? "project-accent" : ""}`}
         style={
-          personal
-            ? ({ "--project-color": me.accentColor, "--on-accent": contrastText(me.accentColor) } as CSSProperties)
+          personal || teamBoard
+            ? ({ "--project-color": accent, "--on-accent": contrastText(accent) } as CSSProperties)
             : undefined
         }
       >

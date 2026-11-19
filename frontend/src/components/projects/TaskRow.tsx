@@ -1,6 +1,6 @@
 import { useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import type { TaskDTO } from "@powerscape/shared";
-import { Archive, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerDownRight, CornerUpRight, Copy, Ellipsis, Forward, GripVertical, Inbox, KanbanSquare, Link2, Link2Off, MessageSquare, Milestone, Pencil, Pin, Trash2 } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerDownRight, CornerUpRight, Copy, Ellipsis, Forward, GripVertical, Inbox, KanbanSquare, LayoutDashboard, Link2, Link2Off, MessageSquare, Milestone, Pencil, Pin, Trash2 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { isSubtaskDimmed } from "../../lib/kanbanFilters";
 import { exactTime, relativeTime } from "../../lib/activity";
@@ -42,8 +42,10 @@ export function Avatar({ name }: { name: string }) {
 function moveEntries(task: TaskDTO, c: CanvasApi): MenuEntry[] {
   const roadmap: MenuEntry = { label: "Move to roadmap…", icon: <Milestone size={14} />, onSelect: () => c.moveToRoadmap(task) };
   const board: MenuEntry = { label: "Move to my board…", icon: <KanbanSquare size={14} />, onSelect: () => c.moveToBoard(task) };
-  if (c.backlog) return [board, roadmap];
-  return c.personal ? [roadmap] : [board];
+  const team: MenuEntry = { label: "Move to Team board", icon: <LayoutDashboard size={14} />, onSelect: () => c.moveToTeamBoard(task) };
+  if (c.backlog) return [board, team, roadmap];
+  if (c.personal) return [team, roadmap];
+  return c.teamBoard ? [board, roadmap] : [board, team];
 }
 
 /**

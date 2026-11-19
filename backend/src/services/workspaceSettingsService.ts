@@ -24,10 +24,10 @@ export async function projectCalendar(db: DB, projectId: number): Promise<Workin
  * email switch stays app-wide in `workspace_settings`.
  */
 export async function getWorkspaceSettings(db: DB, workspaceId: number): Promise<WorkspaceSettingsDTO> {
-  const [ws] = await db<{ working_weekends: boolean; time_zone: string }[]>`
-    SELECT working_weekends, time_zone FROM workspaces WHERE id = ${workspaceId}`;
+  const [ws] = await db<{ working_weekends: boolean; time_zone: string; team_board_color: string }[]>`
+    SELECT working_weekends, time_zone, team_board_color FROM workspaces WHERE id = ${workspaceId}`;
   if (!ws) throw notFound("Workspace not found");
-  return { workingWeekends: ws.working_weekends, timeZone: ws.time_zone, emailNotifications: await getEmailNotifications(db) };
+  return { workingWeekends: ws.working_weekends, timeZone: ws.time_zone, teamBoardColor: ws.team_board_color, emailNotifications: await getEmailNotifications(db) };
 }
 
 /** The app-wide master email switch, read wherever a notification decides whether to mail. */
@@ -45,14 +45,15 @@ export async function updateWorkspaceSettings(db: DB, user: UserRow, workspaceId
   if (data.emailNotifications !== undefined) requireSystemAdmin(user);
   if (!(await administersWorkspace(db, user, workspaceId))) throw forbidden();
   return transaction(db, async (tx) => {
-    if (data.workingWeekends !== undefined || data.timeZone !== undefined) {
-      const [current] = await tx<{ working_weekends: boolean; time_zone: string }[]>`
-        SELECT working_weekends, time_zone FROM workspaces WHERE id = ${workspaceId} FOR UPDATE`;
+    if (data.workingWeekends !== undefined || data.timeZone !== undefined || data.teamBoardColor !== undefined) {
+      const [current] = await tx<{ working_weekends: boolean; time_zone: string; team_board_color: string }[]>`
+        SELECT working_weekends, time_zone, team_board_color FROM workspaces WHERE id = ${workspaceId} FOR UPDATE`;
       if (!current) throw notFound("Workspace not found");
       await tx`
         UPDATE workspaces
         SET working_weekends = ${data.workingWeekends ?? current.working_weekends},
-            time_zone = ${data.timeZone ?? current.time_zone}
+            time_zone = ${data.timeZone ?? current.time_zone},
+            team_board_color = ${data.teamBoardColor?.toLowerCase() ?? current.team_board_color}
         WHERE id = ${workspaceId}`;
       // The calendar shows up in every view's dates, so this change asks everyone to refetch all.
       await announceChange(tx, "workspace", user.id, { workspaceId });

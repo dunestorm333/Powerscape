@@ -71,6 +71,7 @@ import type {
   TaskDTO,
   TaskMoveToBacklogInput,
   TaskMoveToBoardInput,
+  TaskMoveToTeamBoardInput,
   TaskMoveToRoadmapInput,
   TaskLinkInput,
   TaskNestInput,
@@ -336,6 +337,8 @@ export const endpoints = {
     api<TaskDTO & { batchId: string }>(`/api/tasks/${taskId}/move-to-backlog`, { method: "POST", body }),
   moveTaskToBoard: (taskId: number, body: TaskMoveToBoardInput = {}) =>
     api<TaskDTO & { batchId: string | null }>(`/api/tasks/${taskId}/move-to-board`, { method: "POST", body }),
+  moveTaskToTeamBoard: (taskId: number, body: TaskMoveToTeamBoardInput = {}) =>
+    api<TaskDTO & { batchId: string }>(`/api/tasks/${taskId}/move-to-team-board`, { method: "POST", body }),
   moveTaskToRoadmap: (taskId: number, body: TaskMoveToRoadmapInput) =>
     api<TaskDTO & { batchId: string | null }>(`/api/tasks/${taskId}/move-to-roadmap`, { method: "POST", body }),
   teamOverview: () => api<TeamOverviewDTO>("/api/overview/team"),

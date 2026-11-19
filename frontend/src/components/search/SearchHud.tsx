@@ -59,7 +59,7 @@ export function SearchHud() {
   const setPhaseToFocus = useUiStore((s) => s.setPhaseToFocus);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // A search starts in the current view when opened with Ctrl+F, on All when opened with "/"; the
-  // crumbs or Alt+0-3 change it for this search.
+  // crumbs or Alt+0-4 change it for this search.
   const [scope, setScope] = useState<SearchScope>(() => defaultScopeFor(pathname));
   const narrow = useNarrowTitlebar();
   // Whether the narrow titlebar's box is unfolded; it starts folded whenever the width crosses.
@@ -156,7 +156,7 @@ export function SearchHud() {
     setInput("");
     inputRef.current?.blur();
     if (t.to === "/projects/$projectId" && t.phaseId !== undefined) setPhaseToFocus(t.phaseId);
-    if (t.to === "/board" || t.to === "/backlog") void navigate({ to: t.to, search: t.search ?? {} });
+    if (t.to === "/board" || t.to === "/backlog" || t.to === "/team-board") void navigate({ to: t.to, search: t.search ?? {} });
     else void navigate({ to: t.to, params: t.params });
   }
 
@@ -264,7 +264,7 @@ export function SearchHud() {
               aria-activedescendant={expanded && flat[active] ? `${uid}-opt-${flat[active]!.key}` : undefined}
               autoComplete="off"
               placeholder="Search"
-              title="Ctrl+F to search this view, / to search All. Alt+0-3 to change where. Tab adds the highlighted member, tag, project or phase as a filter, ` takes the last one off. Start with @ for members, & for tags, % for projects, ! for tasks"
+              title="Ctrl+F to search this view, / to search All. Alt+0-4 to change where. Tab adds the highlighted member, tag, project or phase as a filter, ` takes the last one off. Start with @ for members, & for tags, % for projects, ! for tasks"
               value={input}
               onChange={(e) => {
                 setInput(e.target.value);
@@ -282,12 +282,12 @@ export function SearchHud() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
                 transition={{ duration: reduce ? 0 : 0.12 }}
-                className="search-panel absolute top-full right-0 z-30 w-full max-w-[calc(100vw-2rem)] mt-1 max-h-96 overflow-y-auto p-1"
+                className="search-panel absolute top-full right-0 z-30 w-full min-w-[min(34rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] mt-1 max-h-96 overflow-y-auto p-1"
               >
-                <nav aria-label="Search scope (Alt+0 to 3 to change)" className="flex items-center gap-0.5 border-b border-zinc-800 px-2 py-1.5 text-xs whitespace-nowrap text-zinc-400">
+                <nav aria-label="Search scope (Alt+0 to 4 to change)" className="flex flex-wrap items-center gap-x-0.5 gap-y-1 border-b border-zinc-800 px-2 py-1.5 text-xs text-zinc-400">
                   <span className="mr-1">Search in</span>
                   {SEARCH_SCOPES.map((s, i) => (
-                    <span key={s.scope} className="flex items-center gap-0.5">
+                    <span key={s.scope} className="flex items-center gap-0.5 whitespace-nowrap">
                       {i > 0 && <span aria-hidden>/</span>}
                       <button
                         type="button"

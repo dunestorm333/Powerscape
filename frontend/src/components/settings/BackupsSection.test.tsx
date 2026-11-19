@@ -56,7 +56,7 @@ const status: BackupStatusDTO = {
 };
 
 beforeEach(() => {
-  vi.spyOn(endpoints, "workspaceSettings").mockResolvedValue({ workingWeekends: false, timeZone: "UTC", emailNotifications: true });
+  vi.spyOn(endpoints, "workspaceSettings").mockResolvedValue({ workingWeekends: false, timeZone: "UTC", teamBoardColor: "#6366f1", emailNotifications: true });
   vi.spyOn(endpoints, "notificationTemplate").mockResolvedValue({ settings: { ...NOTIFICATION_SETTING_DEFAULTS }, customised: {} });
   vi.spyOn(endpoints, "invitations").mockResolvedValue([]);
   vi.spyOn(endpoints, "users").mockResolvedValue([]);

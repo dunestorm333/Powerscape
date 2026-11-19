@@ -121,7 +121,9 @@ export async function listProjects(db: DB, user: UserRow, includeArchived: boole
     const counts = new Map(
       (
         await db<{ project_id: number; total: number; done: number }[]>`
-          SELECT project_id, COUNT(*) AS total, COUNT(*) FILTER (WHERE status = 'done') AS done FROM tasks WHERE archived_at IS NULL GROUP BY project_id`
+          SELECT t.project_id, COUNT(*) AS total, COUNT(*) FILTER (WHERE t.status = 'done') AS done
+          FROM tasks t JOIN project_phases ph ON ph.id = t.phase_id
+          WHERE t.archived_at IS NULL AND ph.start_date IS NOT NULL GROUP BY t.project_id`
       ).map((c) => [c.project_id, { ...c }]),
     );
     const tagInfo = await loadProjectTagInfo(db, rows);

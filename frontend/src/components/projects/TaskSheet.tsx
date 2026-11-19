@@ -585,7 +585,12 @@ function TaskSheetBody({
               <Link2Off size={14} aria-hidden /> Unlink sub-tasks
             </Button>
           )}
-          {c.canEdit && (c.personal || c.backlog) && task.parentId === null && <MoveToRoadmapButton task={task} onMoved={onClose} />}
+          {c.canEdit && (c.personal || c.backlog || c.teamBoard) && task.parentId === null && <MoveToRoadmapButton task={task} onMoved={onClose} />}
+          {c.canEdit && !c.teamBoard && task.parentId === null && (
+            <Button onClick={() => c.moveToTeamBoard(task)} disabled={busy}>
+              Move to Team board
+            </Button>
+          )}
           {c.canEdit && !c.personal && task.parentId === null && (
             <MoveToBoardButton
               task={task}

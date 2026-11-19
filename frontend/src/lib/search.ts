@@ -15,6 +15,8 @@ export interface SearchItem {
   isPersonal?: boolean;
   /** A task in the shared backlog (opens on /backlog). */
   isBacklog?: boolean;
+  /** A task on the workspace's Team board (opens on /team-board). */
+  isTeamBoard?: boolean;
   color?: string;
 }
 
@@ -38,6 +40,7 @@ export type SearchTarget =
   | { to: "/projects/$projectId"; params: { projectId: string }; phaseId?: number }
   | { to: "/board"; search?: { task: number } }
   | { to: "/backlog"; search?: { task: number } }
+  | { to: "/team-board"; search?: { task: number } }
   /** A member, tag, project or phase picked in the search panel: toggles its filter chip and stays open. */
   | { to: "chip" };
 
@@ -87,7 +90,7 @@ export function lastChip(chips: readonly SearchChip[], scope: SearchScope): Sear
  */
 export function scopeChips(chips: readonly SearchChip[], scope: SearchScope): SearchChip[] {
   if (scope === "board") return chips.filter((c) => c.kind === "tags");
-  if (scope === "backlog") return chips.filter((c) => c.kind === "members" || c.kind === "tags");
+  if (scope === "backlog" || scope === "team-board") return chips.filter((c) => c.kind === "members" || c.kind === "tags");
   return [...chips];
 }
 
@@ -97,6 +100,7 @@ export const SEARCH_SCOPES: { scope: SearchScope; label: string; key: string }[]
   { scope: "roadmap", label: "Roadmap", key: "1" },
   { scope: "board", label: "My board", key: "2" },
   { scope: "backlog", label: "Shared Backlog", key: "3" },
+  { scope: "team-board", label: "Team board", key: "4" },
 ];
 
 /**
@@ -107,6 +111,7 @@ export const SEARCH_SCOPES: { scope: SearchScope; label: string; key: string }[]
 export function defaultScopeFor(pathname: string): SearchScope {
   if (pathname === "/board" || pathname.startsWith("/board/")) return "board";
   if (pathname === "/backlog" || pathname.startsWith("/backlog/")) return "backlog";
+  if (pathname === "/team-board" || pathname.startsWith("/team-board/")) return "team-board";
   if (pathname === "/" || pathname.startsWith("/projects")) return "roadmap";
   return "all";
 }
@@ -126,7 +131,8 @@ export function limitToScope(r: SearchResultsDTO, scope: SearchScope): SearchRes
   if (scope === "all") return r;
   if (scope === "backlog") return { ...r, tasks: r.tasks.filter((t) => t.isBacklog), projects: [], phases: [] };
   if (scope === "board") return { tasks: r.tasks.filter((t) => t.isPersonal), tags: r.tags, projects: [], phases: [], members: [] };
-  return { ...r, tasks: r.tasks.filter((t) => !t.isPersonal && !t.isBacklog) };
+  if (scope === "team-board") return { ...r, tasks: r.tasks.filter((t) => t.isTeamBoard), projects: [], phases: [] };
+  return { ...r, tasks: r.tasks.filter((t) => !t.isPersonal && !t.isBacklog && !t.isTeamBoard) };
 }
 
 /** Trailing-edge debounce with cancel. */
@@ -158,10 +164,11 @@ export function groupResults(r: SearchResultsDTO | undefined): SearchGroup[] {
         group: "tasks",
         id: t.id,
         label: t.title,
-        detail: t.isBacklog ? "Shared Backlog" : t.isPersonal ? "My board" : `${t.projectName} / ${t.phaseName}`,
+        detail: t.isBacklog ? "Shared Backlog" : t.isPersonal ? "My board" : t.isTeamBoard ? "Team board" : `${t.projectName} / ${t.phaseName}`,
         projectId: t.projectId,
         isPersonal: t.isPersonal,
         isBacklog: t.isBacklog,
+        isTeamBoard: t.isTeamBoard,
       })),
     },
     {
@@ -205,6 +212,7 @@ export function targetFor(item: SearchItem): SearchTarget {
     case "tasks":
       if (item.isBacklog) return { to: "/backlog", search: { task: item.id } };
       if (item.isPersonal) return { to: "/board", search: { task: item.id } };
+      if (item.isTeamBoard) return { to: "/team-board", search: { task: item.id } };
       return { to: "/projects/$projectId/tasks/$taskId", params: { projectId: String(item.projectId), taskId: String(item.id) } };
     case "phases":
       return { to: "/projects/$projectId", params: { projectId: String(item.projectId) }, phaseId: item.id };

@@ -10,5 +10,9 @@ export const taskMoveToRoadmapSchema = z
   })
   .strict();
 
+/** Moves a task onto its workspace's Team board; the phase defaults to the first. */
+export const taskMoveToTeamBoardSchema = z.object({ phaseId: z.number().int().positive().optional() }).strict();
+
+export type TaskMoveToTeamBoardInput = z.input<typeof taskMoveToTeamBoardSchema>;
 export type TaskMoveToBoardInput = z.input<typeof taskMoveToBoardSchema>;
 export type TaskMoveToRoadmapInput = z.input<typeof taskMoveToRoadmapSchema>;

@@ -7,7 +7,7 @@ import {
 } from "@powerscape/shared";
 import { transaction, type DB } from "../db/postgres.js";
 import { badRequest } from "../errors.js";
-import { isBacklogProject, isPersonalProject, projectWorkspaceId, requireProjectRole } from "./accessService.js";
+import { isBacklogProject, isPersonalProject, isTeamBoardProject, projectWorkspaceId, requireProjectRole } from "./accessService.js";
 import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite, requireUnblocked } from "./phaseSchedule.js";
 import { PERSONAL_PHASE_START, getPhaseRow, getTaskRow, taskDTO, type TaskRow } from "./phaseService.js";
@@ -115,8 +115,8 @@ export async function moveToRoadmap(db: DB, user: UserRow, taskId: number, input
     const first = await getTaskRow(tx, taskId);
     await requireProjectRole(tx, user, first.project_id, "editor");
     const fromBoard = await isPersonalProject(tx, first.project_id);
-    if (!fromBoard && !(await isBacklogProject(tx, first.project_id))) {
-      throw badRequest("Only tasks on your board or in the backlog can be moved to the roadmap");
+    if (!fromBoard && !(await isBacklogProject(tx, first.project_id)) && !(await isTeamBoardProject(tx, first.project_id))) {
+      throw badRequest("Only tasks on a board or in the backlog can be moved to the roadmap");
     }
     if (first.parent_id !== null) throw badRequest("Move the parent task; sub-tasks go with it");
     await requireProjectRole(tx, user, data.projectId, "editor");

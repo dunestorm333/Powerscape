@@ -107,6 +107,14 @@ describe("phase canvas logic", () => {
     expect(next.phases[0]!.endDate).toBe("2026-11-13");
   });
 
+  it("leaves the tasks of an unscheduled phase out of the project's progress", () => {
+    const l = list();
+    const unscheduled = { ...l, phases: [...l.phases, phase(99, { startDate: null, endDate: null })], tasks: [...l.tasks, task(90, 99, 0), task(91, 99, 1)] };
+    const next = patchTask(unscheduled, 10, { status: "done" });
+    expect(next.progress).toEqual({ done: 2, total: 4, percent: 50 });
+    expect(next.phases.find((p) => p.id === 99)!.progress.total).toBe(2);
+  });
+
   it("moves a task between phases, renumbering both and recomputing progress", () => {
     const next = moveTaskInList(list(), 11, 2, 0);
     expect(order(next, 1)).toEqual([10, 12]);

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { TaskMoveToBoardInput, TaskMoveToRoadmapInput } from "@powerscape/shared";
+import type { TaskMoveToBoardInput, TaskMoveToRoadmapInput, TaskMoveToTeamBoardInput } from "@powerscape/shared";
 import { errorMessage } from "../api/client";
 import { endpoints } from "../api/endpoints";
 import { useUiStore } from "../stores/uiStore";
@@ -64,6 +64,20 @@ export function useMoveToBoard() {
   return useMutation({
     mutationFn: ({ id, input }: { id: number; input?: TaskMoveToBoardInput }) => endpoints.moveTaskToBoard(id, input),
     onSuccess: (task) => toast(`Moved "${task.title}" to your board`, task.batchId, () => void navigate({ to: "/board", search: { task: task.id } })),
+    onSettled: () => invalidateMoves(qc),
+  });
+}
+
+/** Moves a task (with its sub-tasks) onto the current workspace's Team board. */
+export function useMoveToTeamBoard() {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const toast = useMoveToast();
+  const showError = useUiStore((s) => s.toast);
+  return useMutation({
+    mutationFn: ({ id, input }: { id: number; input?: TaskMoveToTeamBoardInput }) => endpoints.moveTaskToTeamBoard(id, input),
+    onSuccess: (task) => toast(`Moved "${task.title}" to the Team board`, task.batchId, () => void navigate({ to: "/team-board", search: { task: task.id } })),
+    onError: (err) => showError({ message: errorMessage(err), tone: "error" }),
     onSettled: () => invalidateMoves(qc),
   });
 }

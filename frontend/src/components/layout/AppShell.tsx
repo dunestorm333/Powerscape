@@ -12,6 +12,7 @@ import { useAppEnv } from "../../queries/useAppConfig";
 import { usePinnedTasks } from "../../queries/usePhases";
 import { useProjects } from "../../queries/useProjects";
 import { useCurrentWorkspace, useIsWorkspaceAdmin, useWorkspaces } from "../../queries/useWorkspaces";
+import { useWorkspaceSettings } from "../../queries/useWorkspaceSettings";
 import { useOpenInWorkspace } from "../../hooks/useWorkspaceNavigation";
 import { workspaceInitials } from "../workspaces/WorkspaceSwitcher";
 import { NotificationBell } from "../notifications/NotificationBell";
@@ -517,10 +518,13 @@ function Sidebar() {
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
 
+  const teamColor = useWorkspaceSettings().data?.teamBoardColor;
   const renderLink = (item: (typeof items)[number]) => {
     const { to, label, icon: Icon } = item;
-    // My board is the user's own page, so its highlight wears their profile colour.
-    const personal = to === "/board";
+    // My board is the user's own page, so its highlight wears their profile colour; the Team board's
+    // wears the colour its workspace's admins chose.
+    const accent = to === "/board" ? me.accentColor : to === "/team-board" ? teamColor : undefined;
+    const personal = accent !== undefined;
     return (
       <Link
         key={to}
@@ -528,7 +532,7 @@ function Sidebar() {
         aria-label={collapsed ? label : undefined}
         title={collapsed ? label : undefined}
         className={`${personal ? navLinkBase : navLink} ${collapsed ? "justify-center px-0" : ""}`}
-        style={personal ? ({ "--nav-accent": me.accentColor } as React.CSSProperties) : undefined}
+        style={personal ? ({ "--nav-accent": accent } as React.CSSProperties) : undefined}
         activeProps={{ className: personal ? navAccentActive : navActive }}
         inactiveProps={personal ? { className: navAccentHover } : undefined}
         activeOptions={"exact" in item ? { exact: true } : undefined}

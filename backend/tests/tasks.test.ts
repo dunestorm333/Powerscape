@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type PhaseDTO, type PhaseListDTO, type ProjectListDTO, type TaskDTO } from "@powerscape/shared";
-import { as, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
+import { as, createPhase, createProject, createUser, setup, value, type TestContext } from "./helpers.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 
 let ctx: TestContext;
@@ -341,7 +341,7 @@ describe("tasks", () => {
   });
 
   it("reports progress per phase and rolls it up across the project", async () => {
-    const other = ((await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "B" } })).json() as PhaseDTO).id;
+    const other = await createPhase(ctx, ctx.admin, pid, "B", "2030-02-04", "2030-02-15");
     const ids: number[] = [];
     for (let i = 0; i < 10; i++) ids.push((await mkTask(general)).task.id);
     for (let i = 0; i < 10; i++) await mkTask(other);
@@ -604,9 +604,7 @@ describe("project start follows its earliest phase", () => {
 
 describe("roadmap progress roll-up", () => {
   it("includes each project's done ÷ all tasks across its phases in the project list, for viewers too", async () => {
-    const design = (
-      await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${pid}/phases`, payload: { name: "Design" } })
-    ).json() as PhaseDTO;
+    const design = { id: await createPhase(ctx, ctx.admin, pid, "Design", "2030-02-04", "2030-02-15") };
     const a = await mkTask(general);
     await mkTask(general);
     const c = await mkTask(design.id);

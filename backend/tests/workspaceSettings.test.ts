@@ -23,14 +23,14 @@ const phases = async () =>
 
 describe("workspace settings", () => {
   it("default to weekdays only, and only system admins change them", async () => {
-    expect((await settings()).json()).toEqual({ workingWeekends: false, timeZone: "UTC", emailNotifications: true });
+    expect((await settings()).json()).toEqual({ workingWeekends: false, timeZone: "UTC", teamBoardColor: "#6366f1", emailNotifications: true });
     const member = await createUser(ctx, "m@example.com");
-    expect((await settings(member.cookie)).json()).toEqual({ workingWeekends: false, timeZone: "UTC", emailNotifications: true });
+    expect((await settings(member.cookie)).json()).toEqual({ workingWeekends: false, timeZone: "UTC", teamBoardColor: "#6366f1", emailNotifications: true });
     expect((await setWeekends(true, member.cookie)).statusCode).toBe(403);
     const res = await setWeekends(true);
     expect(res.statusCode).toBe(200);
-    expect(res.json() as WorkspaceSettingsDTO).toEqual({ workingWeekends: true, timeZone: "UTC", emailNotifications: true });
-    expect((await settings(member.cookie)).json()).toEqual({ workingWeekends: true, timeZone: "UTC", emailNotifications: true });
+    expect(res.json() as WorkspaceSettingsDTO).toEqual({ workingWeekends: true, timeZone: "UTC", teamBoardColor: "#6366f1", emailNotifications: true });
+    expect((await settings(member.cookie)).json()).toEqual({ workingWeekends: true, timeZone: "UTC", teamBoardColor: "#6366f1", emailNotifications: true });
   });
 
   it("keep the email master switch across changes, and only admins turn it", async () => {
@@ -41,9 +41,9 @@ describe("workspace settings", () => {
     expect((await patch({ emailNotifications: "no" })).statusCode).toBe(400);
     const off = await patch({ emailNotifications: false });
     expect(off.statusCode).toBe(200);
-    expect(off.json()).toEqual({ workingWeekends: false, timeZone: "UTC", emailNotifications: false });
+    expect(off.json()).toEqual({ workingWeekends: false, timeZone: "UTC", teamBoardColor: "#6366f1", emailNotifications: false });
     // Other changes leave it off; members can read it.
-    expect((await setWeekends(true)).json()).toEqual({ workingWeekends: true, timeZone: "UTC", emailNotifications: false });
+    expect((await setWeekends(true)).json()).toEqual({ workingWeekends: true, timeZone: "UTC", teamBoardColor: "#6366f1", emailNotifications: false });
     expect((await settings(member.cookie)).json().emailNotifications).toBe(false);
     expect((await patch({ emailNotifications: true })).json().emailNotifications).toBe(true);
   });

@@ -4,6 +4,8 @@ import type { DB, Tx } from "../db/postgres.js";
 import { archiveTask, restoreTask } from "../services/archiveService.js";
 import { linkSubtasks, unlinkSubtasks } from "../services/linkedSubtasksService.js";
 import { taskDTO } from "../services/phaseService.js";
+import { moveToTeamBoard } from "../services/teamBoardService.js";
+import { requireWorkspace } from "../services/workspaceService.js";
 import { removeTaskSubscriber, setTaskSubscriber, type TaskSubscriberResult } from "../services/subscriberService.js";
 import { resolveTagNames, setTaskTags, SUBTASK_TAGS, type ResolvedTagNames } from "../services/tagService.js";
 import { badRequest } from "../errors.js";
@@ -374,6 +376,34 @@ const removeTaskSubscriberTool = defineTool({
     ),
 });
 
+const moveToTeamBoardTool = defineTool({
+  name: "move_to_team_board",
+  description: describe(
+    "Moves a task (with its sub-tasks; a sub-task alone becomes a top-level task) onto its workspace's Team board, to the end of column phaseId (default: the first). It keeps its owner when that person is in the workspace, else you become its owner; tags of My board become the workspace's tags of the same name. A task from another workspace goes through My board first. Undoable in the app.",
+  ),
+  input: z
+    .object({
+      taskId,
+      phaseId: id.optional().describe("The Team board column it lands in (get_team_board); the first by default"),
+      workspaceId: id.optional().describe("The workspace (list_workspaces); your current one when omitted"),
+      ...confirmationInput,
+    })
+    .strict(),
+  readOnly: false,
+  handler: async (ctx, { taskId: tid, confirmation, workspaceId, phaseId }) =>
+    shaped(
+      await guarded({
+        ctx,
+        tool: "move_to_team_board",
+        input: { taskId: tid, confirmation, workspaceId, phaseId },
+        change: `Move task ${tid} with its sub-tasks to the Team board.`,
+        tasks: async () => [tid],
+        run: async (tx) => moveToTeamBoard(tx, ctx.user, tid, await requireWorkspace(tx, ctx.user, workspaceId), phaseId === undefined ? {} : { phaseId }),
+      }),
+      async (r) => ({ task: await shapeTask(ctx.db, await taskDTO(ctx.db, tid)), batchId: r.batchId }),
+    ),
+});
+
 const archiveTaskTool = defineTool({
   name: "archive_task",
   description: describe("Archives a top-level task with its sub-tasks (editors); nothing is deleted, and restore_task brings it back. A linked task is unlinked first."),
@@ -423,6 +453,7 @@ export const taskWriteTools: readonly Tool[] = [
   unlinkTasksTool,
   setTaskSubscriberTool,
   removeTaskSubscriberTool,
+  moveToTeamBoardTool,
   archiveTaskTool,
   restoreTaskTool,
 ];

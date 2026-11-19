@@ -113,3 +113,22 @@ describe("an unscheduled phase", () => {
     expect((await phaseOf(id)).escalation).toBe("on_track");
   });
 });
+
+describe("project progress", () => {
+  it("leaves out the tasks of an unscheduled phase, in a project's phases and in the project list", async () => {
+    const id = await addUnscheduledPhase(ctx, owner.cookie, pid, "Build");
+    const add = (phaseId: number, status: string) => call(owner.cookie, "POST", `/api/projects/${pid}/tasks`, { phaseId, title: "T", status });
+    await add(general, "done");
+    await add(general, "todo");
+    await add(id, "todo");
+    await add(id, "todo");
+
+    const phases = (await call(owner.cookie, "GET", `/api/projects/${pid}/phases`)).json() as PhaseListDTO;
+    expect(phases.progress).toMatchObject({ done: 1, total: 2, percent: 50 });
+    // The unscheduled phase still reports its own tasks.
+    expect(phases.phases.find((p) => p.id === id)!.progress.total).toBe(2);
+    const list = (await call(owner.cookie, "GET", "/api/projects")).json() as { projects: { id: number; progress: { done: number; total: number } }[] };
+    expect(list.projects.find((p) => p.id === pid)!.progress).toMatchObject({ done: 1, total: 2 });
+  });
+});
+

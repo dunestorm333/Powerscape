@@ -1,12 +1,12 @@
 import type { TaskDTO } from "@powerscape/shared";
-import { Archive, CalendarRange, Forward, Inbox, KanbanSquare, Pin, Trash2, type LucideIcon } from "lucide-react";
+import { Archive, CalendarRange, Forward, Inbox, KanbanSquare, LayoutDashboard, Pin, Trash2, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
 import { barSpring, crossFade } from "../../lib/animations";
 import { useUiStore } from "../../stores/uiStore";
 import { useCanvas, type CanvasApi } from "./canvasContext";
 
-type Target = "pin" | "backlog" | "delegate" | "mine" | "roadmap" | "archive" | "eliminate";
+type Target = "pin" | "backlog" | "delegate" | "mine" | "team" | "roadmap" | "archive" | "eliminate";
 
 interface TargetSpec {
   label: string;
@@ -65,6 +65,15 @@ const TARGETS: Record<Target, TargetSpec> = {
     dataAttr: "board",
     run: (c, task) => c.moveToBoard(task),
   },
+  team: {
+    label: "Team board",
+    dragAction: "Move",
+    icon: LayoutDashboard,
+    title: "Team board: move the task to the workspace's shared Team board",
+    className: "border-violet-500/40 bg-violet-500/10 text-violet-300",
+    dataAttr: null,
+    run: (c, task) => c.moveToTeamBoard(task),
+  },
   roadmap: {
     label: "Roadmap",
     dragAction: "Move",
@@ -101,15 +110,16 @@ const TARGETS: Record<Target, TargetSpec> = {
 type Entry = Target | "divider";
 
 /** The target order per surface. The backlog has no Backlog target, and both it and the board offer Roadmap. */
-const DOCK_ORDER: Record<"roadmap" | "board" | "backlog", Entry[]> = {
-  roadmap: ["pin", "backlog", "delegate", "mine", "divider", "archive"],
-  board: ["pin", "backlog", "delegate", "roadmap", "divider", "archive"],
-  backlog: ["pin", "delegate", "mine", "roadmap", "divider", "archive"],
+const DOCK_ORDER: Record<"roadmap" | "board" | "backlog" | "team", Entry[]> = {
+  roadmap: ["pin", "backlog", "delegate", "mine", "team", "divider", "archive"],
+  board: ["pin", "backlog", "delegate", "team", "roadmap", "divider", "archive"],
+  backlog: ["pin", "delegate", "mine", "team", "roadmap", "divider", "archive"],
+  team: ["pin", "backlog", "delegate", "mine", "roadmap", "divider", "archive"],
 };
 
 /** The last target is Archive; holding Alt/Option swaps it for Eliminate. */
 function orderFor(c: CanvasApi, alt: boolean): Entry[] {
-  const order = c.backlog ? DOCK_ORDER.backlog : c.personal ? DOCK_ORDER.board : DOCK_ORDER.roadmap;
+  const order = c.backlog ? DOCK_ORDER.backlog : c.personal ? DOCK_ORDER.board : c.teamBoard ? DOCK_ORDER.team : DOCK_ORDER.roadmap;
   return alt ? order.map((e) => (e === "archive" ? "eliminate" : e)) : order;
 }
 
@@ -159,7 +169,7 @@ export function TaskDock() {
       <div
         role="group"
         aria-label="Task actions"
-        className={`pointer-events-auto flex max-w-full items-stretch gap-1.5 rounded-2xl border border-zinc-700 bg-zinc-900/95 p-1.5 backdrop-blur transition-all duration-200 motion-reduce:transition-none ${
+        className={`dock-palette pointer-events-auto flex max-w-full items-stretch gap-1.5 rounded-2xl border border-zinc-700 bg-zinc-900/95 p-1.5 backdrop-blur transition-all duration-200 motion-reduce:transition-none ${
           dragging ? "-translate-y-2 scale-[1.04] shadow-2xl shadow-black/60" : "shadow-lg shadow-black/40"
         }`}
       >

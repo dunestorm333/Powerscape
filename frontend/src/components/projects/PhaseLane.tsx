@@ -151,8 +151,9 @@ export function PhaseLane({
   }
 
   // A roadmap phase is unscheduled until an owner or admin gives it dates.
-  const unscheduled = !(phase.startDate && phase.endDate);
-  const dates = unscheduled ? UNSCHEDULED_LABEL : `${shortDate(phase.startDate!)} – ${shortDate(phase.endDate!)}`;
+  // My board's columns have no dates either, but they aren't "unscheduled": only a roadmap phase is.
+  const unscheduled = phase.startDate === null && !c.personal;
+  const dates = phase.startDate && phase.endDate ? `${shortDate(phase.startDate)} – ${shortDate(phase.endDate)}` : UNSCHEDULED_LABEL;
 
   return (
     <section
@@ -321,6 +322,8 @@ export function PhaseLane({
           )
         )}
       <div className={vertical ? "w-56 shrink-0" : undefined}>
+        {/* An unscheduled phase has no bar: its tasks don't count towards the project's progress. */}
+        {!unscheduled && (
         <div
           className="h-1.5 overflow-hidden rounded-full bg-zinc-800"
           role="progressbar"
@@ -337,7 +340,8 @@ export function PhaseLane({
             transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 200, damping: 30 }}
           />
         </div>
-        <div className="mt-1 flex items-center justify-between gap-2 text-xs">
+        )}
+        <div className={`${unscheduled ? "" : "mt-1 "}flex items-center justify-between gap-2 text-xs`}>
           <span className="text-zinc-400 tabular-nums">
             {progressLabel(progress)}
             {hidden > 0 && <span className="text-zinc-500"> · {hidden} hidden</span>}

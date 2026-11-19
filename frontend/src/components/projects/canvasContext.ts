@@ -90,7 +90,9 @@ export interface CanvasApi {
   archive: (task: TaskDTO, opts?: { onArchived?: () => void }) => void;
   /** Opens the "Move to your board?" confirmation for a task. */
   moveToBoard: (task: TaskDTO) => void;
-  /** Opens the "Move to roadmap" dialog for a task of the personal board. */
+  /** Moves a task (with its sub-tasks) onto the workspace's Team board, with an Undo toast. */
+  moveToTeamBoard: (task: TaskDTO) => void;
+  /** Opens the "Move to roadmap" dialog for a task of a board or the backlog. */
   moveToRoadmap: (task: TaskDTO) => void;
   /** Duplicates a task with its sub-tasks, placed after it; shows an Undo toast. */
   duplicateTask: (task: TaskDTO) => void;

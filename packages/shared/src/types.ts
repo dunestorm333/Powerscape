@@ -539,6 +539,8 @@ export interface WorkspaceSettingsDTO {
    * The IANA time zone of the CURRENT workspace: what "today" and reminder times are read in.
    */
   timeZone: string;
+  /** The colour the CURRENT workspace's Team board wears; its admins choose it. */
+  teamBoardColor: string;
   /**
    * The master switch for notification emails (Settings > Email), app-wide. Off, no notification
    * is emailed to anyone, whatever people's own Email switches say, until an admin turns it back

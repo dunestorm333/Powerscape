@@ -32,6 +32,7 @@ import {
   useWorkspaces,
 } from "../../queries/useWorkspaces";
 import { useUiStore } from "../../stores/uiStore";
+import { SwatchPicker } from "../tags/TagPicker";
 import { useUpdateWorkspaceSettings, useWorkspaceSettings } from "../../queries/useWorkspaceSettings";
 import { BackupsSection } from "./BackupsSection";
 import { NotificationPreferences } from "./NotificationPreferences";
@@ -242,6 +243,27 @@ export function GeneralSection() {
           title={isAdmin ? undefined : "Only admins can change this"}
           onChange={(on) => update.mutate({ workingWeekends: on }, { onError })}
         />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-56 flex-1">
+          <span className="font-medium">Team board colour</span>
+          <span className="block text-xs text-zinc-500">The colour this workspace's Team board wears for everyone.</span>
+        </div>
+        {isAdmin ? (
+          <SwatchPicker
+            value={(settings?.teamBoardColor ?? "#6366f1").toLowerCase()}
+            onChange={(teamBoardColor) => update.mutate({ teamBoardColor }, { onError })}
+            label="Team board colour"
+          />
+        ) : (
+          <span
+            role="img"
+            aria-label="Team board colour"
+            title="Only admins can change this"
+            className="size-5 rounded-full border border-zinc-600"
+            style={{ backgroundColor: settings?.teamBoardColor ?? "#6366f1" }}
+          />
+        )}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-56 flex-1">

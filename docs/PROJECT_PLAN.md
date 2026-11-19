@@ -1365,9 +1365,21 @@ and escalation.
       workspace's tags and members, so every Kanban rule applies (same filter bar, tag and member
       chips draggable onto tasks). Sidebar page "Team board" in the workspace group, go-to key `m`.
       It never shows on the roadmap, in project lists, the overview, reminders or overdue-phase
-      notifications, and its project link opens `/team-board`. Tasks on it can be moved to My board
-      or the backlog like roadmap tasks. Not built: moving a task onto the Team board, and MCP tools
-      for it.
+      notifications, and its project link opens `/team-board`. Its phases are always unscheduled
+      (no dates, from the first one on; migration 024 clears the placeholder start). Its tasks keep
+      their reminders.
+- [x] Team board colour: a workspace's admins choose the colour the board wears (Settings >
+      Workspace, `teamBoardColor` on the workspace settings, `workspaces.team_board_color`); the
+      page and its sidebar link wear it for every member.
+- [x] Moving tasks onto the Team board: the dock's "Team board" target, "Move to Team board" in the
+      task's context menu and in the task sheet (`POST /api/tasks/:id/move-to-team-board`, MCP
+      `move_to_team_board`). The task keeps its owner when they are in the workspace, else the
+      mover owns it; sub-tasks go along; My board tags become the workspace's tags of the same name;
+      it is one undoable batch. A task from another workspace goes through My board first. From the
+      Team board a task moves on to My board, the backlog or the roadmap.
+- [x] Search: "Team board" is the fourth search scope (Alt+4, Ctrl+F on the page starts there).
+- [x] MCP: `get_team_board` (columns and tasks, filterable), `move_to_team_board`, and the
+      `search` tool's `team-board` scope; `list_tasks` and `create_task` work with its projectId.
 - [x] The task sheet shows the task's ID (`#id`) beside its Task / Sub-task label.
 - [x] An unscheduled phase uses the neutral dotted outline of an untagged project: its roadmap line
       and its focus-view column both have a dashed border.

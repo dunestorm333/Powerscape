@@ -58,7 +58,7 @@ const TEAM: TeamUserDTO[] = [
 ];
 
 beforeEach(() => {
-  vi.spyOn(endpoints, "workspaceSettings").mockResolvedValue({ workingWeekends: false, timeZone: "Europe/Berlin", emailNotifications: true });
+  vi.spyOn(endpoints, "workspaceSettings").mockResolvedValue({ workingWeekends: false, timeZone: "Europe/Berlin", teamBoardColor: "#6366f1", emailNotifications: true });
   vi.spyOn(endpoints, "notificationTemplate").mockResolvedValue({ settings: { ...NOTIFICATION_SETTING_DEFAULTS }, customised: {} });
   vi.spyOn(endpoints, "invitations").mockResolvedValue([]);
   vi.spyOn(endpoints, "backups").mockResolvedValue({ enabled: false, backups: [], lastRun: null } as never);
@@ -193,7 +193,7 @@ describe("Settings for a workspace admin", () => {
   const workspaceAdmin: MeDTO = { ...me, id: 2, systemRole: "member", currentWorkspaceId: 1 };
 
   it("shows only the current workspace's settings, with no tabs, and lets them change them", async () => {
-    const update = vi.spyOn(endpoints, "updateWorkspaceSettings").mockResolvedValue({ workingWeekends: true, timeZone: "Europe/Berlin", emailNotifications: true });
+    const update = vi.spyOn(endpoints, "updateWorkspaceSettings").mockResolvedValue({ workingWeekends: true, timeZone: "Europe/Berlin", teamBoardColor: "#6366f1", emailNotifications: true });
     await show(workspaceAdmin, "General");
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.queryByRole("heading", { name: "People" })).toBeNull();
@@ -213,7 +213,7 @@ describe("Settings for a workspace admin", () => {
 
 describe("Settings > General", () => {
   it("edits the current workspace's time zone", async () => {
-    const update = vi.spyOn(endpoints, "updateWorkspaceSettings").mockResolvedValue({ workingWeekends: false, timeZone: "UTC", emailNotifications: true });
+    const update = vi.spyOn(endpoints, "updateWorkspaceSettings").mockResolvedValue({ workingWeekends: false, timeZone: "UTC", teamBoardColor: "#6366f1", emailNotifications: true });
     await show();
     fireEvent.click(await screen.findByRole("tab", { name: "Workspace" }));
     const zone = (await screen.findByLabelText("Time zone")) as HTMLSelectElement;

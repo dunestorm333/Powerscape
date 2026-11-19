@@ -280,6 +280,28 @@ describe("project and phase dates only for owners and admins", () => {
   });
 });
 
+describe("the Team board", () => {
+  it("is read, written and searched through MCP, and a task is moved onto it", async () => {
+    const board = await toolOk(ctx, editor.key, "get_team_board", {});
+    expect(board.columns).toHaveLength(1);
+    expect(board.tasks).toEqual([]);
+    // Its columns are unscheduled, and anyone in the workspace can create tasks and columns there.
+    const created = await toolOk(ctx, editor.key, "create_task", { projectId: board.projectId, phaseId: board.columns[0].id, title: "Zebra offsite" });
+    expect(created.task.project.id).toBe(board.projectId);
+    expect((await toolOk(ctx, editor.key, "create_phase", { projectId: board.projectId, name: "Doing" })).phase).toMatchObject({ name: "Doing" });
+
+    const task = await mkTask({ title: "Move me" }, editor.cookie);
+    const moved = await toolOk(ctx, editor.key, "move_to_team_board", { taskId: task.id });
+    expect(moved.task.project.id).toBe(board.projectId);
+    const after = await toolOk(ctx, editor.key, "get_team_board", {});
+    expect(after.tasks.map((t: { title: string }) => t.title).sort()).toEqual(["Move me", "Zebra offsite"]);
+
+    const found = await toolOk(ctx, editor.key, "search", { query: "zebra", scope: "team-board" });
+    expect(found.tasks.map((t: { title: string }) => t.title)).toEqual(["Zebra offsite"]);
+    expect((await toolOk(ctx, editor.key, "search", { query: "zebra", scope: "roadmap" })).tasks).toEqual([]);
+  });
+});
+
 describe("attributed and auditable", () => {
   it("records the key on the audit rows and shows the change via the key's name", async () => {
     const task = await mkTask({}, editor.cookie);

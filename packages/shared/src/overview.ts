@@ -30,6 +30,8 @@ export interface SearchTaskHit {
   isPersonal: boolean;
   /** In the workspace's shared backlog (project/phase are the hidden backlog ones). */
   isBacklog: boolean;
+  /** On the workspace's Team board (project/phase are the hidden Team board ones). */
+  isTeamBoard: boolean;
 }
 
 /** The shared backlog view: the one hidden project's phase and every task in it. */
@@ -67,8 +69,8 @@ export interface SearchMemberHit {
 /** The kinds of result a search returns; a search can be limited to some of them. */
 export type SearchKind = "tasks" | "members" | "tags" | "projects" | "phases";
 
-/** Where a search runs: everywhere, the shared roadmap, the user's own private board, or the shared backlog. */
-export type SearchScope = "all" | "roadmap" | "board" | "backlog";
+/** Where a search runs: everywhere, the shared roadmap, the user's own private board, the shared backlog, or the workspace's Team board. */
+export type SearchScope = "all" | "roadmap" | "board" | "backlog" | "team-board";
 
 /** Results of GET /api/search?q=, limited to what the signed-in user can access. */
 export interface SearchResultsDTO {

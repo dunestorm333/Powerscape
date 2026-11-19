@@ -272,6 +272,7 @@ export const workspaceSettingsUpdateSchema = z
   .object({
     workingWeekends: z.boolean(),
     timeZone: timeZoneName,
+    teamBoardColor: colorTag,
     emailNotifications: z.boolean(),
   })
   .partial()

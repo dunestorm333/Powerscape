@@ -21,6 +21,7 @@ import { getBacklog } from "../services/backlogService.js";
 import { listNotifications } from "../services/notificationService.js";
 import { search } from "../services/overviewService.js";
 import { getPersonalProject } from "../services/personalBoardService.js";
+import { getTeamBoard } from "../services/teamBoardService.js";
 import { getPhaseRow, listPhases } from "../services/phaseService.js";
 import { getProjectDetail, listProjectMembers, listProjects } from "../services/projectService.js";
 import { listProjectSubscribers, listTaskSubscribers } from "../services/subscriberService.js";
@@ -342,6 +343,32 @@ const getMyBoard = defineTool({
   },
 });
 
+const getTeamBoardTool = defineTool({
+  name: "get_team_board",
+  description:
+    "A workspace's Team board (your current workspace's unless workspaceId is given): one shared board every workspace member edits, its columns (phases, always unscheduled) and tasks, filterable and paged. Its projectId works with list_tasks and create_task; move_to_team_board puts a task on it.",
+  input: z
+    .object({
+      workspaceId: id.optional().describe("The workspace (list_workspaces); your current one when omitted"),
+      ...taskFilterInput,
+      phaseId: id.optional().describe("Only this column's tasks"),
+      ...pageInput,
+    })
+    .strict(),
+  readOnly: true,
+  handler: async ({ db, user }, input) => {
+    const workspaceId = await requireWorkspace(db, user, input.workspaceId);
+    const { project } = await getTeamBoard(db, user, workspaceId);
+    const list = await listPhases(db, user, project.id);
+    return {
+      workspaceId,
+      projectId: project.id,
+      columns: list.phases.map((p) => ({ id: p.id, name: p.name, orderIndex: p.orderIndex, progress: p.progress })),
+      ...(await taskPage(db, list.tasks, input, input)),
+    };
+  },
+});
+
 const getBacklogTool = defineTool({
   name: "get_backlog",
   description: "A workspace's shared backlog (your current workspace's unless workspaceId is given), in its shared order; filterable and paged.",
@@ -452,7 +479,7 @@ const searchTool = defineTool({
   input: z
     .object({
       query: z.string().max(300).default("").describe("Text to match (case-insensitive); may be empty when kinds or filters are given"),
-      scope: z.enum(["all", "roadmap", "board", "backlog"]).optional().describe("Where to search: everywhere (default), the roadmap, your My board, or the backlog"),
+      scope: z.enum(["all", "roadmap", "board", "backlog", "team-board"]).optional().describe("Where to search: everywhere (default), the roadmap, your My board, the backlog, or the workspace's Team board"),
       kinds: z.array(z.enum(["tasks", "members", "tags", "projects", "phases"])).optional().describe("Only these kinds of result"),
       ownerIds: z.array(id).optional().describe("Only tasks owned by any of these users"),
       tagIds: z.array(id).optional().describe("Only tasks with any of these tags"),
@@ -630,6 +657,7 @@ export const readTools: readonly Tool[] = [
   listTasksTool,
   getTaskTool,
   getMyBoard,
+  getTeamBoardTool,
   getBacklogTool,
   listPinned,
   listSchedule,

@@ -142,7 +142,7 @@ function dueRows(tx: DB, stage: Stage, clock: ZoneClock): Promise<DueRow[]> {
     WHERE t.parent_id IS NULL AND t.archived_at IS NULL AND t.status <> 'done' AND t.owner_id IS NOT NULL AND t.reminder_at IS NOT NULL
       AND ${timing}
       AND p.status NOT IN ('archived', 'completed')
-      AND NOT p.is_backlog AND NOT p.is_team_board
+      AND NOT p.is_backlog
     GROUP BY t.id, p.id
     ORDER BY t.reminder_at, t.id`;
 }
