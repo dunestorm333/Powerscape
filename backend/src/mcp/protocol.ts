@@ -1,7 +1,7 @@
 import { ZodError } from "zod";
 import { HttpError } from "../errors.js";
 import { runWithApiKey } from "../services/requestContext.js";
-import { inputJsonSchema, ToolResult, type ToolContext, type ToolRegistry } from "./registry.js";
+import { inputJsonSchema, ToolResult, type ContentBlock, type ToolContext, type ToolRegistry } from "./registry.js";
 
 /**
  * JSON-RPC 2.0 for MCP, hand-rolled: the server is stateless and only answers
@@ -34,7 +34,7 @@ export interface ServerInfo {
 }
 
 export interface CallToolResult {
-  content: { type: "text"; text: string }[];
+  content: ContentBlock[];
   structuredContent: Record<string, unknown>;
   isError?: boolean;
 }
@@ -75,7 +75,7 @@ function toErrorResult(err: unknown, ctx: ToolContext, toolName: string): CallTo
 function toSuccessResult(value: unknown): CallToolResult {
   if (value instanceof ToolResult) {
     return {
-      content: [{ type: "text", text: value.options.text ?? JSON.stringify(value.structured) }],
+      content: [{ type: "text", text: value.options.text ?? JSON.stringify(value.structured) }, ...(value.options.content ?? [])],
       structuredContent: value.structured,
       ...(value.options.isError ? { isError: true } : {}),
     };

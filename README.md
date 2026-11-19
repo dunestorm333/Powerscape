@@ -138,6 +138,7 @@ tools too, so a read-only key can call them:
 | `list_notifications` | Your notifications |
 | `list_archived` | The Archived page's projects and tasks |
 | `get_task_activity`, `get_project_activity` | Activity logs with undone state and source, Include tasks and a since/until range |
+| `get_task_images` | The images in a task's description (and its sub-tasks'), as image content the model can look at, paged; images over 3.75 MB are listed by URL instead |
 | `list_task_comments` | A task's comments — on a parent, the merged timeline with its non-archived sub-tasks', each entry saying where it was written — latest page first (oldest first within it), with mentions, `!!` task references and the "via" key |
 
 Write tools (not offered to a read-only key). Each runs the same service as the app, so validation,

@@ -26,16 +26,20 @@ export interface ToolContext {
   log: FastifyBaseLogger;
 }
 
+/** A content block a tool result may carry after its text: more text, or an image (base64). */
+export type ContentBlock = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+
 /**
  * A handler's result when the default (the value as `structuredContent`, and the same value as JSON
- * text) isn't enough: custom `text` for the model to read, or `isError` for a refusal that isn't
- * an HttpError. A write tool's "approval required" summary is an ordinary (non-error) result, so it
- * returns its summary as a plain object, or a `ToolResult` when it wants a readable `text`.
+ * text) isn't enough: custom `text` for the model to read, `content` blocks that follow it (such as
+ * images), or `isError` for a refusal that isn't an HttpError. A write tool's "approval required"
+ * summary is an ordinary (non-error) result, so it returns its summary as a plain object, or a
+ * `ToolResult` when it wants a readable `text`.
  */
 export class ToolResult {
   constructor(
     readonly structured: Record<string, unknown>,
-    readonly options: { text?: string; isError?: boolean } = {},
+    readonly options: { text?: string; content?: ContentBlock[]; isError?: boolean } = {},
   ) {}
 }
 

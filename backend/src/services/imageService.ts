@@ -78,12 +78,17 @@ export async function uploadTaskImage(
  * The bytes of an image by its storage key, for a signed-in member of its project (an image's URL
  * only renders for people who could see the description anyway).
  */
-export async function readTaskImage(db: DB, user: UserRow, storageDir: string, key: string): Promise<{ bytes: Buffer; mime: string }> {
+export async function readTaskImage(
+  db: DB,
+  user: UserRow,
+  storageDir: string,
+  key: string,
+): Promise<{ bytes: Buffer; mime: string; fileName: string }> {
   const [row] = await db<AttachmentRow[]>`SELECT * FROM attachments WHERE storage_key = ${key}`;
   if (!row) throw notFound("Image not found");
   await requireProjectRole(db, user, row.project_id, "viewer");
   try {
-    return { bytes: await readFile(join(storageDir, row.storage_key)), mime: row.mime_type };
+    return { bytes: await readFile(join(storageDir, row.storage_key)), mime: row.mime_type, fileName: row.file_name };
   } catch {
     throw notFound("Image not found");
   }
