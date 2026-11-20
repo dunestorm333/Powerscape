@@ -341,7 +341,7 @@ export function sampleCubic(curve: Cubic, step: number): Point[] {
   return samplePolyline(fine, step);
 }
 
-/** Where a phase row sits in the canvas content in the Vertical layout (px, relative to the scrolling container). */
+/** Where a phase row sits in the canvas content in the rows layout (px, relative to the scrolling container). */
 export interface RowBox {
   left: number;
   right: number;
@@ -355,7 +355,7 @@ export interface RowBox {
 const ROW_ANCHOR_X = 28;
 
 /**
- * The compact connector between phase rows (Vertical layout), the transpose of `routeLink`:
+ * The compact connector between phase rows (rows layout), the transpose of `routeLink`:
  * neighbouring rows get a short straight link down the gap between them (predecessor's bottom edge
  * to the dependent's top edge); other pairs run out of the predecessor's left edge, down the gutter
  * beside the rows in between, and into the dependent's left edge. `lane` stacks routed links.

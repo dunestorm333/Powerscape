@@ -3,10 +3,11 @@ import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { LAYOUT_MODES, modeForKey, type LayoutMode } from "../../lib/phaseLayout";
 import { PILL_ITEM } from "../shared/ui";
 
+// Each option is named for the shape of its phases: Horizontal is wide rows, Vertical is tall columns.
 const OPTIONS: Record<LayoutMode, { label: string; hint: string; icon: ReactNode }> = {
-  auto: { label: "Auto", hint: "Auto: columns in a wide window, rows in a tall one", icon: <WandSparkles size={14} aria-hidden /> },
-  horizontal: { label: "Horizontal", hint: "Horizontal: phases as columns", icon: <Columns3 size={14} aria-hidden /> },
-  vertical: { label: "Vertical", hint: "Vertical: phases as rows", icon: <Rows3 size={14} aria-hidden /> },
+  auto: { label: "Auto", hint: "Auto: horizontal in a wide window, vertical in a tall one", icon: <WandSparkles size={14} aria-hidden /> },
+  rows: { label: "Horizontal", hint: "Horizontal: phases as rows", icon: <Rows3 size={14} aria-hidden /> },
+  columns: { label: "Vertical", hint: "Vertical: phases as columns", icon: <Columns3 size={14} aria-hidden /> },
 };
 
 /** The mode labels and icons, shared with the collapsed "…" menu that carries the same actions. */

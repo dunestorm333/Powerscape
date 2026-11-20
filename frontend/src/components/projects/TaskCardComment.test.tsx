@@ -74,7 +74,7 @@ function canvas(tasks: TaskDTO[], over: Partial<CanvasApi>): CanvasApi {
     personal: false,
     backlog: false,
     projectColor: "#6366f1",
-    layout: "horizontal",
+    layout: "columns",
     phases: [],
     tasks,
     dependencies: [],

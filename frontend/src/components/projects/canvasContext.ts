@@ -47,7 +47,7 @@ export interface CanvasApi {
    * Null on the shared backlog, where tasks come from many projects.
    */
   projectColor: string | null;
-  /** Phases as columns with stacked cards (horizontal) or as rows with their cards left to right (vertical). */
+  /** Phases as rows with their cards left to right, or as columns with stacked cards. */
   layout: PhaseLayout;
   /** How many of a phase's tasks the filters hide. */
   hiddenCount: (phaseId: number) => number;

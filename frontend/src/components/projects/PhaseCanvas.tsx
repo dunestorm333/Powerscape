@@ -120,7 +120,7 @@ export function PhaseCanvas({
   // Auto / Horizontal / Vertical, kept per user in this browser; Auto follows the window (not the panel).
   // Every role gets the toggle, read-only ones included (viewers, archived projects, phones).
   const { mode: layoutMode, setMode: changeLayoutMode, layout } = usePhaseLayout(browserStorage(), me.id);
-  const vertical = layout === "vertical";
+  const asRows = layout === "rows";
   // The layout switch is a cheap crossfade, so it only respects the OS reduced-motion preference.
   const motionReduced = useReducedMotion() ?? false;
   const { data: list, error, isLoading } = usePhaseList(projectId);
@@ -208,7 +208,7 @@ export function PhaseCanvas({
   const openAddingPhase = () => {
     setAddingPhase(true);
     requestAnimationFrame(() =>
-      scrollRef.current?.scrollTo(vertical ? { top: scrollRef.current.scrollHeight, behavior: "smooth" } : { left: scrollRef.current.scrollWidth, behavior: "smooth" }),
+      scrollRef.current?.scrollTo(asRows ? { top: scrollRef.current.scrollHeight, behavior: "smooth" } : { left: scrollRef.current.scrollWidth, behavior: "smooth" }),
     );
   };
   const owners = useMemo(() => {
@@ -595,7 +595,7 @@ export function PhaseCanvas({
       const header = document.querySelector(`[data-phase-col="${id}"] header`);
       if (!header) return null;
       const r = header.getBoundingClientRect();
-      if (vertical) {
+      if (asRows) {
         // Rows are linked top to bottom: snap to the header's top edge below the handle, the row's bottom
         // edge above it, at the handle's own x so the chain hangs straight down (or up) rather than slanting.
         const rowBottom = header.parentElement?.getBoundingClientRect().bottom ?? r.bottom;
@@ -693,7 +693,7 @@ export function PhaseCanvas({
                   }}
                   data-phase-layout={layout}
                   className={`relative flex h-full gap-6 ${
-                    vertical
+                    asRows
                       ? /* pb keeps the last element one row gap (24px) above the floating dock (it sits 16px up and is ~44px tall) */
                         `flex-col overflow-x-hidden overflow-y-auto scroll-py-6 pr-6 pt-6 pb-21 ${skipsColumns ? "pl-12" : "pl-6"}`
                       : /* h-scroll keeps a grabbable sideways bar in the pb-3 */

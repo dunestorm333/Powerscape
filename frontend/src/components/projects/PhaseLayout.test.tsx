@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { LAYOUT_KEY, usePhaseLayout } from "../../lib/phaseLayout";
+import { LayoutToggle } from "./LayoutToggle";
 import { CanvasActionsMenu } from "./PhaseCanvas";
 
 /**
@@ -29,54 +30,56 @@ afterEach(() => {
 });
 
 describe("layout state", () => {
-  it("starts at Vertical even in a wide window, never at Auto", () => {
+  it("starts at Auto: rows (Horizontal) in a wide window, columns (Vertical) in a tall one", () => {
     resizeWindow(1440, 900);
     const { result } = renderHook(() => usePhaseLayout(memoryStorage(), 1));
-    expect(result.current).toMatchObject({ mode: "vertical", layout: "vertical" });
+    expect(result.current).toMatchObject({ mode: "auto", layout: "rows" });
+    resizeWindow(390, 844);
+    expect(result.current).toMatchObject({ mode: "auto", layout: "columns" });
   });
 
-  it("once Auto is chosen, lands on Horizontal in a wide window, Vertical in a tall one and Horizontal when square", () => {
+  it("once Auto is chosen, lands on rows in a wide window, columns in a tall one and rows when square", () => {
     resizeWindow(1440, 900);
     const { result } = renderHook(() => usePhaseLayout(memoryStorage(), 1));
     act(() => result.current.setMode("auto"));
     expect(result.current.mode).toBe("auto");
-    expect(result.current.layout).toBe("horizontal");
+    expect(result.current.layout).toBe("rows");
     resizeWindow(390, 844);
-    expect(result.current.layout).toBe("vertical");
+    expect(result.current.layout).toBe("columns");
     resizeWindow(900, 900);
-    expect(result.current.layout).toBe("horizontal");
+    expect(result.current.layout).toBe("rows");
   });
 
   it("follows orientation changes in Auto", () => {
     resizeWindow(844, 390);
     const { result } = renderHook(() => usePhaseLayout(memoryStorage(), 1));
     act(() => result.current.setMode("auto"));
-    expect(result.current.layout).toBe("horizontal");
+    expect(result.current.layout).toBe("rows");
     act(() => {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
       Object.defineProperty(window, "innerHeight", { configurable: true, value: 844 });
       window.dispatchEvent(new Event("orientationchange"));
     });
-    expect(result.current.layout).toBe("vertical");
+    expect(result.current.layout).toBe("columns");
   });
 
   it("keeps an explicit Horizontal or Vertical whatever the window does", () => {
     resizeWindow(1440, 900);
     const { result } = renderHook(() => usePhaseLayout(memoryStorage(), 1));
-    act(() => result.current.setMode("vertical"));
-    expect(result.current.layout).toBe("vertical");
+    act(() => result.current.setMode("rows"));
+    expect(result.current.layout).toBe("rows");
     resizeWindow(390, 844);
-    expect(result.current.layout).toBe("vertical");
+    expect(result.current.layout).toBe("rows");
     resizeWindow(1440, 900);
-    expect(result.current.layout).toBe("vertical");
+    expect(result.current.layout).toBe("rows");
 
-    act(() => result.current.setMode("horizontal"));
+    act(() => result.current.setMode("columns"));
     resizeWindow(390, 844);
-    expect(result.current.layout).toBe("horizontal");
+    expect(result.current.layout).toBe("columns");
 
     // Back to Auto: the window's shape decides again.
     act(() => result.current.setMode("auto"));
-    expect(result.current.layout).toBe("vertical");
+    expect(result.current.layout).toBe("columns");
   });
 
   it("remembers the choice per user and opens with it next time", () => {
@@ -86,11 +89,11 @@ describe("layout state", () => {
     act(() => first.result.current.setMode("auto"));
     first.unmount();
 
-    expect(renderHook(() => usePhaseLayout(storage, 1)).result.current).toMatchObject({ mode: "auto", layout: "horizontal" });
-    expect(renderHook(() => usePhaseLayout(storage, 2)).result.current).toMatchObject({ mode: "vertical", layout: "vertical" });
+    expect(renderHook(() => usePhaseLayout(storage, 1)).result.current).toMatchObject({ mode: "auto", layout: "rows" });
+    expect(renderHook(() => usePhaseLayout(storage, 2)).result.current).toMatchObject({ mode: "auto", layout: "rows" });
   });
 
-  it("falls back to Vertical and still switches when storage is unavailable, throws or holds garbage", () => {
+  it("falls back to Auto and still switches when storage is unavailable, throws or holds garbage", () => {
     resizeWindow(1440, 900);
     const throwing = {
       getItem: () => {
@@ -102,17 +105,28 @@ describe("layout state", () => {
     };
     for (const storage of [undefined, throwing, memoryStorage({ [LAYOUT_KEY]: "{nope" })]) {
       const { result, unmount } = renderHook(() => usePhaseLayout(storage, 1));
-      expect(result.current).toMatchObject({ mode: "vertical", layout: "vertical" });
-      act(() => result.current.setMode("horizontal"));
-      expect(result.current).toMatchObject({ mode: "horizontal", layout: "horizontal" });
+      expect(result.current).toMatchObject({ mode: "auto", layout: "rows" });
+      act(() => result.current.setMode("rows"));
+      expect(result.current).toMatchObject({ mode: "rows", layout: "rows" });
+      act(() => result.current.setMode("columns"));
+      expect(result.current).toMatchObject({ mode: "columns", layout: "columns" });
       unmount();
     }
   });
 });
 
+describe("layout toggle icons", () => {
+  it("draws horizontal bars for Horizontal and vertical bars for Vertical", () => {
+    render(<LayoutToggle mode="auto" onChange={() => {}} />);
+    const iconOf = (name: string) => screen.getByRole("radio", { name }).querySelector("svg")?.getAttribute("class") ?? "";
+    expect(iconOf("Horizontal")).toMatch(/rows/);
+    expect(iconOf("Vertical")).toMatch(/columns/);
+  });
+});
+
 describe("layout toggle in read-only views", () => {
   const props = {
-    layoutMode: "vertical" as const,
+    layoutMode: "columns" as const,
     expandable: false,
     descriptionsOpen: false,
     onToggleDescriptions: () => {},
@@ -141,7 +155,7 @@ describe("layout toggle in read-only views", () => {
       const items = screen.getAllByRole("menuitem").map((i) => i.textContent);
       expect(items).toEqual(["Auto", "Horizontal", "✓ Vertical"]);
       fireEvent.click(screen.getByRole("menuitem", { name: "Horizontal" }));
-      expect(changeLayoutMode).toHaveBeenLastCalledWith("horizontal");
+      expect(changeLayoutMode).toHaveBeenLastCalledWith("rows");
     });
   }
 

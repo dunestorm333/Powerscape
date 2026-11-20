@@ -211,8 +211,8 @@ export function AddPhaseColumn({
   }
 
   return (
-    /* One 280px column in both layouts: the width of the Horizontal canvas's column, and a compact
-       control under the last row in Vertical (never the full row width). `min()` guards narrow windows. */
+    /* One 280px column in both layouts: the width of a column in the columns layout, and a compact
+       control under the last row in the rows layout (never the full row width). `min()` guards narrow windows. */
     <div className="w-[min(280px,calc(100vw-5rem))] shrink-0">
       {open ? (
         <form
@@ -241,13 +241,13 @@ export function AddPhaseColumn({
           </div>
         </form>
       ) : (
-        /* In vertical layout this sits below full-width rows: a compact column-width strip (h-12)
+        /* In the rows layout this sits below full-width rows: a compact column-width strip (h-12)
            rather than a slab reserving a whole band of height. */
         <button
           type="button"
           onClick={() => onOpenChange(true)}
           className={`flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-zinc-700 text-zinc-400 transition-colors hover:border-zinc-500 hover:bg-zinc-900/50 hover:text-zinc-100 ${
-            c.layout === "vertical" ? "h-12 shrink-0" : "h-24"
+            c.layout === "rows" ? "h-12 shrink-0" : "h-24"
           }`}
         >
           <Plus size={16} /> Add phase

@@ -152,7 +152,7 @@ function Backlog() {
     backlog: true,
     // No single project: the cards come from many projects, so their headers stay neutral.
     projectColor: null,
-    layout: "horizontal",
+    layout: "columns",
     phases: [phase],
     tasks,
     dependencies: [] as PhaseDependencyDTO[],

@@ -27,7 +27,7 @@ interface DrawnLink {
 }
 
 /**
- * Column (or, in the Vertical layout, row) positions in the scrolling canvas's content, from layout offsets (unaffected by the
+ * Column (or, in the rows layout, row) positions in the scrolling canvas's content, from layout offsets (unaffected by the
  * columns' entrance animation or by scrolling), re-measured whenever the canvas resizes.
  */
 function useColumnBoxes(container: HTMLElement | null, deps: unknown[]): Map<number, RowBox> {
@@ -67,7 +67,7 @@ function useColumnBoxes(container: HTMLElement | null, deps: unknown[]): Map<num
 export function ChainLinks({ container }: { container: HTMLElement | null }) {
   const c = useCanvas();
   const reduced = useReducedMotion() ?? false;
-  const vertical = c.layout === "vertical";
+  const asRows = c.layout === "rows";
   const boxes = useColumnBoxes(container, [c.phases, c.dependencies, c.layout]);
   const [hot, setHot] = useState<number | null>(null);
 
@@ -105,12 +105,12 @@ export function ChainLinks({ container }: { container: HTMLElement | null }) {
       dep,
       source,
       target,
-      route: (vertical ? routeLinkVertical : routeLink)(sb, tb, adjacent, lanes.get(dep.id) ?? 0),
+      route: (asRows ? routeLinkVertical : routeLink)(sb, tb, adjacent, lanes.get(dep.id) ?? 0),
       waiting: !isPhaseComplete(source.progress),
     });
   }
   // Keyboard order follows the canvas: left to right, then top to bottom (top to bottom in rows).
-  links.sort((a, b) => (vertical ? a.route.glyph.y - b.route.glyph.y || a.route.glyph.x - b.route.glyph.x : a.route.glyph.x - b.route.glyph.x || a.route.glyph.y - b.route.glyph.y));
+  links.sort((a, b) => (asRows ? a.route.glyph.y - b.route.glyph.y || a.route.glyph.x - b.route.glyph.x : a.route.glyph.x - b.route.glyph.x || a.route.glyph.y - b.route.glyph.y));
 
   // A link removed while both its phases remain (Remove link, a chip's remove, an undo) breaks
   // apart where it was drawn. Links that go with a deleted phase just disappear.
@@ -145,7 +145,7 @@ export function ChainLinks({ container }: { container: HTMLElement | null }) {
       <motion.div
         className={`pointer-events-none absolute top-0 left-0 z-10 h-full transition-opacity duration-200 ${dragging ? "opacity-40" : ""}`}
         // Only the width follows the content. Matching scrollHeight too would hold the canvas at its tallest ever height and make it scroll.
-        style={{ width: vertical ? "100%" : container.scrollWidth }}
+        style={{ width: asRows ? "100%" : container.scrollWidth }}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1, transition: { delay: reduced ? 0 : 0.5, duration: 0.3 } }}
       >

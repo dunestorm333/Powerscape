@@ -1,32 +1,32 @@
 /*
- * The phase canvas's layout: phases as columns (Horizontal) or as
- * full-width rows with their cards running left to right (Vertical). The viewer picks Auto,
- * Horizontal or Vertical; Auto follows the window's shape. Vertical is the default, as in most
- * project and task tools; Auto is only ever the user's own choice. The choice is remembered per user
- * in this browser, like the roadmap's move lock: storage can be missing or throw, in which case reads
- * say "vertical" (the default) and writes are dropped.
+ * The phase canvas's layout: phases as full-width rows with their cards running left to right
+ * (shown as Horizontal) or as columns with their cards stacked (shown as Vertical). The viewer picks
+ * Auto, Horizontal or Vertical. Auto, the default, follows the window's shape: rows in a wide window,
+ * columns in a tall one. A locked choice overrides it. The choice is remembered per user in this
+ * browser, like the roadmap's move lock: storage can be missing or throw, in which case reads say
+ * Auto and writes are dropped.
  */
 import { useEffect, useState } from "react";
 import type { Store } from "./expandedProjects";
 import { insertionIndex } from "./phaseCanvas";
 
-export type LayoutMode = "auto" | "horizontal" | "vertical";
-export type PhaseLayout = "horizontal" | "vertical";
+export type LayoutMode = "auto" | "columns" | "rows";
+export type PhaseLayout = "columns" | "rows";
 
-export const LAYOUT_MODES: readonly LayoutMode[] = ["auto", "horizontal", "vertical"];
-export const DEFAULT_LAYOUT_MODE: LayoutMode = "vertical";
+export const LAYOUT_MODES: readonly LayoutMode[] = ["auto", "rows", "columns"];
+export const DEFAULT_LAYOUT_MODE: LayoutMode = "auto";
 export const LAYOUT_KEY = "powerscape-phase-layout";
 
 export function isLayoutMode(value: unknown): value is LayoutMode {
-  return value === "auto" || value === "horizontal" || value === "vertical";
+  return value === "auto" || value === "columns" || value === "rows";
 }
 
-/** The layout Auto picks for a window: Horizontal when it is at least as wide as it is tall (a square too), Vertical when taller than wide. */
+/** The layout Auto picks for a window: rows when it is at least as wide as it is tall (a square too), columns when taller than wide. */
 export function autoLayout(width: number, height: number): PhaseLayout {
-  return width >= height ? "horizontal" : "vertical";
+  return width >= height ? "rows" : "columns";
 }
 
-/** The layout to show: Auto follows the window's shape; a locked Horizontal or Vertical is kept as is, whatever the size. */
+/** The layout to show: Auto follows the window's shape; a locked choice is kept as is, whatever the size. */
 export function resolveLayout(mode: LayoutMode, width: number, height: number): PhaseLayout {
   return mode === "auto" ? autoLayout(width, height) : mode;
 }
@@ -41,10 +41,14 @@ function readAll(storage: Store | undefined): Record<string, unknown> {
   }
 }
 
-/** The user's remembered mode; Vertical (the default) when nothing (or something invalid) is stored. */
+/** Choices saved under the earlier names, which named the direction the phases run rather than their shape. */
+const LEGACY_MODES: Record<string, LayoutMode> = { horizontal: "columns", vertical: "rows" };
+
+/** The user's remembered mode; Auto (the default) when nothing (or something invalid) is stored. */
 export function readLayoutMode(storage: Store | undefined, userId: number): LayoutMode {
   const stored = readAll(storage)[String(userId)];
-  return isLayoutMode(stored) ? stored : DEFAULT_LAYOUT_MODE;
+  if (isLayoutMode(stored)) return stored;
+  return (typeof stored === "string" && LEGACY_MODES[stored]) || DEFAULT_LAYOUT_MODE;
 }
 
 export function writeLayoutMode(storage: Store | undefined, userId: number, mode: LayoutMode): void {
@@ -53,7 +57,7 @@ export function writeLayoutMode(storage: Store | undefined, userId: number, mode
     all[String(userId)] = mode;
     storage?.setItem(LAYOUT_KEY, JSON.stringify(all));
   } catch {
-    // Not fatal: the canvas just starts at Vertical next time.
+    // Not fatal: the canvas just starts at Auto next time.
   }
 }
 
@@ -76,7 +80,7 @@ export function modeForKey(current: LayoutMode, key: string): LayoutMode | null 
   }
 }
 
-/** The window's size (not the panel's), following resizes and orientation changes. A landscape size outside a DOM. */
+/** The window's size, following resizes and orientation changes. A landscape size outside a DOM. */
 export function useWindowShape(): { width: number; height: number } {
   const read = () => (typeof window === "undefined" ? { width: 1, height: 0 } : { width: window.innerWidth, height: window.innerHeight });
   const [shape, setShape] = useState(read);
@@ -100,7 +104,7 @@ export function useWindowShape(): { width: number; height: number } {
 /**
  * The canvas's layout state for one user: the remembered mode (read once, written on every change)
  * and the layout it resolves to. In Auto the layout follows the window as it is resized or rotated;
- * a locked Horizontal or Vertical stays put.
+ * a locked choice stays put.
  */
 export function usePhaseLayout(storage: Store | undefined, userId: number): {
   mode: LayoutMode;
@@ -125,26 +129,26 @@ export interface Rect {
 
 /**
  * Where a dragged task lands among a phase's other cards: the card whose midpoint it passes, by
- * X in Vertical (cards run left to right) and Y in Horizontal (cards stack). Counts the cards in
+ * X in rows (cards run left to right) and Y in columns (cards stack). Counts the cards in
  * `rects` only, so callers leave out the dragged one and filtered-out ones.
  */
 export function taskSlot(layout: PhaseLayout, rects: readonly Rect[], pointer: { x: number; y: number }): number {
-  return layout === "vertical"
+  return layout === "rows"
     ? insertionIndex(rects.map((r) => r.left + r.width / 2), pointer.x)
     : insertionIndex(rects.map((r) => r.top + r.height / 2), pointer.y);
 }
 
 /**
  * The phase slot a dragged phase would take when held over `over`: before or after it by the
- * pointer's Y against its midpoint in Vertical (rows), or X in Horizontal (columns).
+ * pointer's Y against its midpoint in rows, or X in columns.
  * `overIndex` is the phase's index among the other phases.
  */
 export function phaseSlot(layout: PhaseLayout, overIndex: number, over: Rect, pointer: { x: number; y: number }): number {
-  const after = layout === "vertical" ? pointer.y > over.top + over.height / 2 : pointer.x > over.left + over.width / 2;
+  const after = layout === "rows" ? pointer.y > over.top + over.height / 2 : pointer.x > over.left + over.width / 2;
   return overIndex + (after ? 1 : 0);
 }
 
 /** The phase menu's two move entries: left and right across, up and down in rows. */
 export function phaseMoveLabels(layout: PhaseLayout): { back: string; forward: string } {
-  return layout === "vertical" ? { back: "Move up", forward: "Move down" } : { back: "Move left", forward: "Move right" };
+  return layout === "rows" ? { back: "Move up", forward: "Move down" } : { back: "Move left", forward: "Move right" };
 }
