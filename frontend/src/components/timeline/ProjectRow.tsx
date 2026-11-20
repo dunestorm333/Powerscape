@@ -233,7 +233,7 @@ function MemberSummary({
           }`}
           title={named ? undefined : `${m.name}${m.isOwner ? " (owner)" : ""}`}
         >
-          <Avatar name={m.name} />
+          <Avatar name={m.name} userId={m.id} />
           {named ? <span className="truncate">{m.name}</span> : <span className="sr-only">{m.name}</span>}
           {canRemove && !m.isOwner && (
             <button
@@ -329,7 +329,7 @@ function MemberOverflow({ members, rest, canRemove, onRemove }: { members: TaskM
     <LabelOverflow rest={rest} noun="members">
       {members.map((m) => (
         <div key={m.id} className={`flex w-full items-center gap-2 rounded-full border py-px pr-2 pl-px ${m.isOwner ? "border-amber-400" : "border-zinc-700"}`}>
-          <Avatar name={m.name} />
+          <Avatar name={m.name} userId={m.id} />
           <span className="min-w-0 flex-1 truncate">
             {m.name}
             {m.isOwner ? " (owner)" : ""}

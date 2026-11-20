@@ -1,10 +1,11 @@
 import type { TagDTO } from "@powerscape/shared";
 import { Crown, X } from "lucide-react";
-import { contrastText } from "../../lib/color";
+import { tagChipStyle } from "../../lib/tagStyle";
 
 /**
- * A tag pill: solid tag colour with black or white text, whichever reads better. The name is
- * always shown, so colour is never the only signal. With `onRemove` it has a remove button.
+ * A tag pill: a soft gradient of the tag colour with a fine rim, and black or white text,
+ * whichever reads better. The name is always shown, so colour is never the only signal. With
+ * `onRemove` it has a remove button.
  */
 export function TagChip({
   tag,
@@ -22,7 +23,6 @@ export function TagChip({
   /** Shows a "make primary" crown button (project tags, for someone who can edit). */
   onMakePrimary?: () => void;
 }) {
-  const fg = contrastText(tag.color);
   if (muted) {
     return (
       <span className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-zinc-700 bg-zinc-800/60 px-2 py-0.5 text-xs leading-snug font-medium text-zinc-500">
@@ -34,7 +34,7 @@ export function TagChip({
   return (
     <span
       className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs leading-snug font-medium"
-      style={{ backgroundColor: tag.color, color: fg }}
+      style={tagChipStyle(tag.color)}
     >
       {primary && !onMakePrimary && <Crown size={11} fill="currentColor" aria-label="Primary tag" role="img" className="shrink-0" />}
       <span className="truncate">{tag.name}</span>

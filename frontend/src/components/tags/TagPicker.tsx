@@ -2,6 +2,7 @@ import type { TagDTO } from "@powerscape/shared";
 import { Check, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { errorMessage } from "../../api/client";
+import { tagGradient } from "../../lib/tagStyle";
 import { creatableName, filterTags, resolveTags, TAG_NAME_MAX, TAG_SWATCHES, toggleId } from "../../lib/tags";
 import { useCreateTag, useTags } from "../../queries/useTags";
 import { ESC_LOCAL } from "../shared/Menu";
@@ -30,7 +31,7 @@ export interface TagPickerBaseProps extends TagPickerProps {
   readOnly?: boolean;
 }
 
-/** Colour choice for a new tag: a radio group of swatches. */
+/** Colour choice for a new tag: a radio group of swatches, each drawn as the gradient its tags wear. */
 export function SwatchPicker({ value, onChange, label }: { value: string; onChange: (color: string) => void; label: string }) {
   return (
     <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-2">
@@ -43,7 +44,7 @@ export function SwatchPicker({ value, onChange, label }: { value: string; onChan
           aria-label={color}
           onClick={() => onChange(color)}
           className="inline-flex size-5 items-center justify-center rounded-full ring-offset-1 ring-offset-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 aria-checked:ring-2 aria-checked:ring-zinc-200"
-          style={{ backgroundColor: color }}
+          style={{ backgroundColor: color, backgroundImage: tagGradient(color) }}
         />
       ))}
     </div>

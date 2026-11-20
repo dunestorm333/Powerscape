@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { InvitationCreateInput, UserUpdateInput } from "@powerscape/shared";
 import { endpoints } from "../api/endpoints";
@@ -6,6 +7,12 @@ import { teamKey } from "./useWorkspaces";
 
 export function useUsers() {
   return useQuery({ queryKey: ["users"], queryFn: endpoints.users, staleTime: 60_000 });
+}
+
+/** Each user's profile colour by id, for drawing member badges in it. */
+export function useProfileColors(): ReadonlyMap<number, string> {
+  const { data: users } = useUsers();
+  return useMemo(() => new Map((users ?? []).map((u) => [u.id, u.accentColor])), [users]);
 }
 
 export function useUpdateUser() {

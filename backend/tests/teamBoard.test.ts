@@ -88,7 +88,7 @@ describe("Team board", () => {
 
   it("wears the colour the workspace's admins choose in Settings, and only they can change it", async () => {
     const before = await board(ann.cookie);
-    expect(before.project.color).toBe("#6366f1");
+    expect(before.project.color).toBe("#10b981");
     expect((await req(ann.cookie, "PATCH", "/api/workspace/settings", { teamBoardColor: "#10b981" })).statusCode).toBe(403);
     const changed = await req(ctx.admin, "PATCH", "/api/workspace/settings", { teamBoardColor: "#10B981" });
     expect(changed.statusCode).toBe(200);

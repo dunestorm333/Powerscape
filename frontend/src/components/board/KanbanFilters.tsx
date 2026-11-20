@@ -4,7 +4,9 @@ import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { barSpring } from "../../lib/animations";
+import { tagChipStyle } from "../../lib/tagStyle";
 import { useTags } from "../../queries/useTags";
+import { useProfileColors } from "../../queries/useTeam";
 import { hasActiveFilters, NO_FILTERS, toggleId, type CompletionFilter, type KanbanFilterState } from "../../lib/kanbanFilters";
 import { Button } from "../shared/ui";
 import { AddMemberButton, AddTagButton } from "./FilterAdders";
@@ -24,6 +26,12 @@ const chipClass = (on: boolean, draggable: boolean) =>
     on ? "border-zinc-500 text-zinc-100" : "border-zinc-700 text-zinc-500 hover:border-zinc-600 hover:text-zinc-200"
   }`;
 
+// A coloured chip draws its colour in a backdrop behind the label, so it has no border of its own.
+const tagChipClass = (on: boolean, draggable: boolean) =>
+  `group relative mx-0.5 rounded-full border border-transparent px-2.5 py-0.5 text-xs font-medium transition-colors ${
+    draggable ? "cursor-grab active:cursor-grabbing" : ""
+  } ${on ? "" : "text-zinc-200 hover:text-white"}`;
+
 /** The toggle's highlight, behind a selected chip. */
 function SelectedBackdrop() {
   return <motion.span aria-hidden initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={barSpring} className="absolute inset-0 rounded-full bg-zinc-800" />;
@@ -39,7 +47,7 @@ export interface Chip {
   key: string;
   id: number;
   name: string;
-  /** A tag's colour, drawn as a dot. */
+  /** A tag's colour or a member's profile colour: the chip wears it as a gradient. */
   color?: string;
   on: boolean;
   title: (on: boolean) => string;
@@ -48,13 +56,32 @@ export interface Chip {
 }
 
 function ChipButton({ chip, draggable }: { chip: Chip; draggable: boolean }) {
+  // A tag or member chip wears its colour's gradient, faded until it is selected; other chips get the plain highlight.
+  const tag = chip.color ? tagChipStyle(chip.color) : null;
   return (
-    <button type="button" data-chip={chip.key} aria-pressed={chip.on} title={chip.title(chip.on)} {...chip.drag} onClick={chip.toggle} className={chipClass(chip.on, draggable)}>
-      {chip.on && <SelectedBackdrop />}
-      <span className="relative inline-flex items-center gap-1.5">
-        {chip.color && <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: chip.color }} />}
-        {chip.name}
-      </span>
+    <button
+      type="button"
+      data-chip={chip.key}
+      aria-pressed={chip.on}
+      title={chip.title(chip.on)}
+      {...chip.drag}
+      onClick={chip.toggle}
+      className={tag ? tagChipClass(chip.on, draggable) : chipClass(chip.on, draggable)}
+      style={tag && chip.on ? { color: tag.color, textShadow: tag.textShadow } : undefined}
+    >
+      {tag ? (
+        <span
+          aria-hidden
+          data-tag-backdrop
+          className={`absolute inset-0 rounded-full transition-opacity duration-200 motion-reduce:transition-none ${
+            chip.on ? "opacity-100" : "opacity-30 group-hover:opacity-50"
+          }`}
+          style={{ backgroundColor: tag.backgroundColor, backgroundImage: tag.backgroundImage, boxShadow: tag.boxShadow }}
+        />
+      ) : (
+        chip.on && <SelectedBackdrop />
+      )}
+      <span className="relative inline-flex items-center gap-1.5">{chip.name}</span>
     </button>
   );
 }
@@ -219,6 +246,7 @@ export function KanbanFilters({
   addMember?: { projectId: number; memberIds: readonly number[] };
 }) {
   const { data: tags = [] } = useTags();
+  const profileColors = useProfileColors();
   const pillId = useId();
   // On the canvas, a chip can also be dragged onto a task to tag it or assign it.
   const canvas = useContext(CanvasContext);
@@ -250,6 +278,7 @@ export function KanbanFilters({
     key: `member-${m.id}`,
     id: m.id,
     name: m.name,
+    color: profileColors.get(m.id),
     on: value.memberIds.includes(m.id),
     title: (on) => (on ? `Stop filtering by ${m.name}` : `Show only ${m.name}'s tasks. Drag onto a task to assign it`),
     toggle: () => onChange({ ...value, memberIds: toggleId(value.memberIds, m.id) }),

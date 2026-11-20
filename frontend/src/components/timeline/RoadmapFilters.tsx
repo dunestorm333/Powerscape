@@ -61,6 +61,7 @@ export function RoadmapFilters({
       key: `member-${u.id}`,
       id: u.id,
       name: u.displayName,
+      color: u.accentColor,
       on: value.memberIds.includes(u.id),
       title: (on) => (on ? `Stop filtering by ${u.displayName}` : `Show only ${u.displayName}'s projects${canDragMembers ? ". Drag onto a project to add them" : ""}`),
       toggle: () => onChange({ ...value, memberIds: toggleId(value.memberIds, u.id) }),

@@ -122,6 +122,7 @@ describe("the 1.0 schema", () => {
       "022_unscheduled_phases.sql",
       "023_team_board.sql",
       "024_team_board_colour.sql",
+      "025_team_board_green.sql",
     ]);
   });
 

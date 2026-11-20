@@ -91,7 +91,7 @@ export function SheetSubtasks({ task, blocked }: { task: TaskDTO; blocked: boole
                   {sub.title}
                 </button>
                 <span title={`Owner: ${owner}`} className="mt-0.5 shrink-0">
-                  <Avatar name={owner} />
+                  <Avatar name={owner} userId={sub.ownerId} />
                 </span>
               </li>
             );

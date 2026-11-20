@@ -11,6 +11,8 @@ import { resolveTags } from "../../lib/tags";
 import { useMe } from "../../queries/useAuth";
 import { useBoardScope } from "../../lib/boardScope";
 import { useTags } from "../../queries/useTags";
+import { useProfileColors } from "../../queries/useTeam";
+import { contrastText } from "../../lib/color";
 import { useUiStore } from "../../stores/uiStore";
 import { Menu, useContextMenu, type MenuEntry } from "../shared/Menu";
 import { RichText } from "../shared/RichText";
@@ -27,10 +29,13 @@ function initials(name: string): string {
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts.at(-1)?.[0] ?? "") : "")).toUpperCase() || "?";
 }
 
-export function Avatar({ name }: { name: string }) {
+/** A member's initials, on their profile colour (grey for nobody or someone unknown). */
+export function Avatar({ name, userId }: { name: string; userId?: number | null }) {
+  const color = useProfileColors().get(userId ?? -1);
   return (
     <span
       className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-zinc-700 text-[9px] font-semibold text-zinc-100"
+      style={color ? { backgroundColor: color, color: contrastText(color) } : undefined}
       aria-hidden
     >
       {initials(name)}
@@ -477,7 +482,7 @@ function TaskSection({
         )}
         <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-zinc-500">
           <span className="flex min-w-0 items-center gap-1.5" title={`Owner: ${owner}`}>
-            <Avatar name={owner} />
+            <Avatar name={owner} userId={task.ownerId} />
             <span className="truncate text-zinc-400">{owner}</span>
           </span>
           <ReminderChip task={task} />
@@ -722,7 +727,7 @@ function SubtaskRow({
       </button>
       {pinnedForMe && <PinnedIndicator size={12} />}
       <span title={`Owner: ${owner}`}>
-        <Avatar name={owner} />
+        <Avatar name={owner} userId={task.ownerId} />
       </span>
       {c.canEdit && (
         <Menu

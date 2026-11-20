@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { APP_VERSION, type AppEnv, type PinnedTaskDTO } from "@powerscape/shared";
+import { APP_VERSION, DEFAULT_TEAM_BOARD_COLOR, type AppEnv, type PinnedTaskDTO } from "@powerscape/shared";
 import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { Archive, ChevronRight, GanttChart, Inbox, KanbanSquare, LayoutDashboard, LogOut, PanelLeftClose, PanelLeftOpen, Pin, Settings, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -514,7 +514,7 @@ function Sidebar() {
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
 
-  const teamColor = useWorkspaceSettings().data?.teamBoardColor;
+  const teamColor = useWorkspaceSettings().data?.teamBoardColor ?? DEFAULT_TEAM_BOARD_COLOR;
   const renderLink = (item: (typeof items)[number]) => {
     const { to, label, icon: Icon } = item;
     // My board is the user's own page, so its highlight wears their profile colour; the Team board's

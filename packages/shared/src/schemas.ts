@@ -55,6 +55,8 @@ export const colorTag = z
 
 /** The app's accent colour: the profile colour of users who have not picked their own. */
 export const DEFAULT_ACCENT_COLOR = "#6366f1";
+/** The Team board's colour until a workspace admin picks another (emerald-500). */
+export const DEFAULT_TEAM_BOARD_COLOR = "#10b981";
 
 export const PASSWORD_MIN_LENGTH = 12;
 

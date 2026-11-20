@@ -1,4 +1,4 @@
-import { SYSTEM_ROLE_LABELS, type TeamUserDTO, type WorkspaceDTO } from "@powerscape/shared";
+import { DEFAULT_TEAM_BOARD_COLOR, SYSTEM_ROLE_LABELS, type TeamUserDTO, type WorkspaceDTO } from "@powerscape/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { Crown, KeyRound, Pencil, RotateCw, Send, Trash2 } from "lucide-react";
@@ -272,7 +272,7 @@ export function GeneralSection() {
         </div>
         {isAdmin ? (
           <SwatchPicker
-            value={(settings?.teamBoardColor ?? "#6366f1").toLowerCase()}
+            value={(settings?.teamBoardColor ?? DEFAULT_TEAM_BOARD_COLOR).toLowerCase()}
             onChange={(teamBoardColor) => update.mutate({ teamBoardColor }, { onError })}
             label="Team board colour"
           />
@@ -282,7 +282,7 @@ export function GeneralSection() {
             aria-label="Team board colour"
             title="Only admins can change this"
             className="size-5 rounded-full border border-zinc-600"
-            style={{ backgroundColor: settings?.teamBoardColor ?? "#6366f1" }}
+            style={{ backgroundColor: settings?.teamBoardColor ?? DEFAULT_TEAM_BOARD_COLOR }}
           />
         )}
       </div>

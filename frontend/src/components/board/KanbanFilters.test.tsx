@@ -36,6 +36,39 @@ describe("Kanban filter bar", () => {
     expect(onChange).toHaveBeenCalledWith({ ...NO_FILTERS, completion: "done" });
   });
 
+  it("draws tag chips in their tag's gradient, faded until selected", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(tagKeys.all, [
+      { id: 1, name: "Bug", color: "#ef4444" },
+      { id: 2, name: "Docs", color: "#6366f1" },
+    ]);
+    render(
+      <QueryClientProvider client={qc}>
+        <KanbanFilters value={{ ...NO_FILTERS, tagIds: [1] }} onChange={() => {}} />
+      </QueryClientProvider>,
+    );
+    const backdrop = (name: string) => screen.getByRole("button", { name }).querySelector<HTMLElement>("[data-tag-backdrop]")!;
+    expect(backdrop("Bug").style.backgroundImage).toContain("linear-gradient(90deg");
+    expect(backdrop("Bug").className).toContain("opacity-100");
+    expect(screen.getByRole("button", { name: "Bug" }).style.color).toBe("rgb(255, 255, 255)");
+    expect(backdrop("Docs").style.backgroundImage).toContain("linear-gradient(90deg");
+    expect(backdrop("Docs").className).toContain("opacity-30");
+  });
+
+  it("draws member chips in their profile colour's gradient", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(tagKeys.all, []);
+    qc.setQueryData(["users"], [{ id: 2, displayName: "Bea", accentColor: "#10b981", isActive: true }]);
+    render(
+      <QueryClientProvider client={qc}>
+        <KanbanFilters value={{ ...NO_FILTERS, memberIds: [2] }} onChange={() => {}} members={[{ id: 2, name: "Bea" }]} />
+      </QueryClientProvider>,
+    );
+    const backdrop = screen.getByRole("button", { name: "Bea" }).querySelector<HTMLElement>("[data-tag-backdrop]")!;
+    expect(backdrop.style.backgroundImage).toContain("linear-gradient(90deg");
+    expect(backdrop.style.backgroundImage).toContain("rgb(16, 185, 129) 50%");
+  });
+
   it("uses the personal tags on My board and keeps the Members section", () => {
     const qc = new QueryClient();
     qc.setQueryData(tagKeys.all, [{ id: 1, name: "Bug", color: "#ef4444" }]);
