@@ -12,7 +12,7 @@ import { useMe } from "../../queries/useAuth";
 import { useBoardScope } from "../../lib/boardScope";
 import { useTags } from "../../queries/useTags";
 import { useUiStore } from "../../stores/uiStore";
-import { Menu, type MenuEntry } from "../shared/Menu";
+import { Menu, useContextMenu, type MenuEntry } from "../shared/Menu";
 import { RichText } from "../shared/RichText";
 import { TagChip } from "../tags/TagChip";
 import { SUBTASK_DRAG_TYPE, TASK_DRAG_TYPE, useCanvas, type CanvasApi } from "./canvasContext";
@@ -98,6 +98,15 @@ export function ReminderChip({ task }: { task: Pick<TaskDTO, "reminderAt" | "due
       <Bell size={11} aria-hidden />
       <span className="sr-only">Reminder </span>
       {formatReminder(task.reminderAt)}
+    </span>
+  );
+}
+
+/** Shown on a card or sub-task row pinned for you; pinning itself is in the card's menu. */
+function PinnedIndicator({ size }: { size: number }) {
+  return (
+    <span data-pinned-indicator title="Pinned for you" className="inline-flex shrink-0 p-0.5 text-red-400">
+      <Pin size={size} role="img" aria-label="Pinned" fill="currentColor" />
     </span>
   );
 }
@@ -241,8 +250,8 @@ function TaskSection({
     commentEntry(task, c),
     ...(c.canEdit
       ? [
-          // A completed task can't be pinned.
-          ...(task.status === "done"
+          // A completed task can't be pinned, but one still pinned can be unpinned.
+          ...(task.status === "done" && !pinnedForMe
             ? []
             : [
                 {
@@ -298,6 +307,8 @@ function TaskSection({
     { label: "Eliminate task…", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.eliminate(task) },
   ];
 
+  const contextMenu = useContextMenu(`Actions for ${task.title}`, items, c.canEdit);
+
   // The header's expand button opens or closes the whole board: every description, every sub-task list.
   const descriptionsOpen = c.descriptionsOpen;
   // The card's own expand button flips just this card's. The flip is dropped when the whole board
@@ -335,6 +346,7 @@ function TaskSection({
       data-task-selected={selected ? "" : undefined}
       aria-current={selected ? "true" : undefined}
       {...assignTarget.handlers}
+      onContextMenu={contextMenu.onContextMenu}
       className={`${selected ? "bg-indigo-500/10" : ""} ${assignTarget.over ? "bg-indigo-500/15 outline-2 -outline-offset-2 outline-indigo-400" : ""}`}
     >
       {/* The header: title and status on a band tinted with the board's colour — the canvas is one
@@ -380,20 +392,7 @@ function TaskSection({
             {cardOpen ? <ChevronsDownUp size={16} aria-hidden /> : <ChevronsUpDown size={16} aria-hidden />}
           </button>
         )}
-        {c.canEdit && task.status !== "done" && (
-          <button
-            type="button"
-            aria-pressed={pinnedForMe}
-            aria-label={pinnedForMe ? `Unpin ${task.title}` : `Pin ${task.title} for you`}
-            title={pinnedForMe ? "Pinned for you. Click to unpin" : "Pin for you: takes the task over and pins it"}
-            onClick={() => c.setPinned(task, !pinnedForMe)}
-            className={`shrink-0 rounded p-0.5 hover:bg-zinc-800 ${
-              pinnedForMe ? "text-red-400 hover:text-red-300" : "text-zinc-500 opacity-70 hover:text-zinc-200 group-hover:opacity-100 focus-visible:opacity-100"
-            }`}
-          >
-            <Pin size={16} aria-hidden fill={pinnedForMe ? "currentColor" : "none"} />
-          </button>
-        )}
+        {pinnedForMe && <PinnedIndicator size={16} />}
         {c.canEdit && (
           <Menu
             label={`Actions for ${task.title}`}
@@ -526,6 +525,7 @@ function TaskSection({
           {!folded && <AddSubtaskRow parent={task} />}
         </div>
       )}
+      {contextMenu.menu}
     </div>
   );
 }
@@ -635,8 +635,8 @@ function SubtaskRow({
   const items: MenuEntry[] = [
     { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
     commentEntry(task, c),
-    // A completed sub-task can't be pinned.
-    ...(c.canEdit && !done
+    // A completed sub-task can't be pinned, but one still pinned can be unpinned.
+    ...(c.canEdit && (!done || pinnedForMe)
       ? [{ label: pinnedForMe ? "Unpin" : "Pin for you", icon: <Pin size={14} />, onSelect: () => c.setPinned(task, !pinnedForMe) }]
       : []),
     ...(c.canEdit
@@ -659,10 +659,12 @@ function SubtaskRow({
     ...(c.canEdit && !c.personal && !c.backlog ? [moveEntries(task, c)[0]!] : []),
     { label: "Delete sub-task", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.deleteTask(task) },
   ];
+  const contextMenu = useContextMenu(`Actions for ${task.title}`, items, c.canEdit);
   return (
     <div
       data-task-row={task.id}
       data-subtask-row={task.id}
+      onContextMenu={contextMenu.onContextMenu}
       data-task-selected={selected ? "" : undefined}
       aria-current={selected ? "true" : undefined}
       draggable={c.canEdit}
@@ -718,21 +720,7 @@ function SubtaskRow({
       >
         {task.title}
       </button>
-      {pinnedForMe &&
-        (c.canEdit ? (
-          <button
-            type="button"
-            aria-pressed
-            aria-label={`Unpin ${task.title}`}
-            title="Pinned for you. Click to unpin"
-            onClick={() => c.setPinned(task, false)}
-            className="shrink-0 rounded p-0.5 text-red-400 hover:bg-zinc-800 hover:text-red-300"
-          >
-            <Pin size={12} aria-hidden fill="currentColor" />
-          </button>
-        ) : (
-          <Pin size={12} aria-label="Pinned for you" role="img" fill="currentColor" className="shrink-0 text-red-400" />
-        ))}
+      {pinnedForMe && <PinnedIndicator size={12} />}
       <span title={`Owner: ${owner}`}>
         <Avatar name={owner} />
       </span>
@@ -744,6 +732,7 @@ function SubtaskRow({
           className="shrink-0 rounded p-0.5 text-zinc-500 opacity-70 hover:bg-zinc-800 hover:text-zinc-200 group-hover/sub:opacity-100 focus-visible:opacity-100"
         />
       )}
+      {contextMenu.menu}
     </div>
   );
 }

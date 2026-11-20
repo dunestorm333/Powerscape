@@ -1,9 +1,8 @@
 import { BACKLOG_REMINDER_NOTE, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
-import { Archive, ArrowDown, ArrowUp, CornerDownRight, CornerUpRight, Copy, Forward, Inbox, Link2, Link2Off, Lock, Pin, Trash2, X } from "lucide-react";
+import { Archive, Lock, Pin, X } from "lucide-react";
 import { useSearch } from "@tanstack/react-router";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { subtaskPosition } from "../../lib/phaseCanvas";
 import { uploadTaskImage } from "../../api/endpoints";
 import { useWindowShape } from "../../lib/phaseLayout";
 import { clampSheetWidth, SHEET_FULLSCREEN_BELOW } from "../../lib/sheetWidth";
@@ -14,8 +13,6 @@ import { useUiStore } from "../../stores/uiStore";
 import { TaskActivity } from "../shared/ActivitySection";
 import { ESC_LOCAL } from "../shared/Menu";
 import { Button, ErrorText, Field } from "../shared/ui";
-import { MoveToBoardButton } from "../board/MoveToBoardButton";
-import { MoveToRoadmapButton } from "../board/MoveToRoadmapDialog";
 import { useMe } from "../../queries/useAuth";
 import { TagPicker } from "../tags/TagPicker";
 import { TagChip } from "../tags/TagChip";
@@ -261,8 +258,6 @@ function TaskSheetBody({
   const phase = c.phases.find((p) => p.id === task.phaseId);
   const parent = task.parentId === null ? undefined : c.findTask(task.parentId);
   const owner = c.ownerName(task.ownerId);
-  const position = c.cardPosition(task);
-  const subPosition = subtaskPosition(c.tasks, task);
   // Pinned for you: flagged and yours (the sidebar's Pinned list).
   const pinnedForMe = task.isPinned && task.ownerId === me.id;
 
@@ -497,42 +492,6 @@ function TaskSheetBody({
 
         {task.parentId === null && <SheetSubtasks task={task} blocked={!!phase?.isBlocked} />}
 
-        {c.canEdit && (
-          <section aria-label="Task actions" className="flex flex-wrap items-center gap-2 border-t border-zinc-800 pt-4">
-            {task.parentId === null ? (
-              <>
-                <Button onClick={() => c.moveTask(task, task.phaseId, position.index - 1)} disabled={position.index <= 0}>
-                  <ArrowUp size={14} aria-hidden /> Move up
-                </Button>
-                <Button onClick={() => c.moveTask(task, task.phaseId, position.index + 1)} disabled={position.index < 0 || position.index >= position.count - 1}>
-                  <ArrowDown size={14} aria-hidden /> Move down
-                </Button>
-              </>
-            ) : (
-              // A sub-task moves among its parent's sub-tasks, as in its "..." menu on the card.
-              <>
-                <Button onClick={() => c.moveSubtask(task, subPosition.index - 1)} disabled={subPosition.index <= 0}>
-                  <ArrowUp size={14} aria-hidden /> Move up
-                </Button>
-                <Button
-                  onClick={() => c.moveSubtask(task, subPosition.index + 1)}
-                  disabled={subPosition.index < 0 || subPosition.index >= subPosition.count - 1}
-                >
-                  <ArrowDown size={14} aria-hidden /> Move down
-                </Button>
-              </>
-            )}
-            {task.parentId === null && (
-              <Button className="ml-auto" onClick={() => c.archive(task, { onArchived: onClose })} disabled={busy}>
-                <Archive size={14} aria-hidden /> Archive task
-              </Button>
-            )}
-            <Button variant="danger" className={task.parentId === null ? undefined : "ml-auto"} onClick={() => c.eliminate(task, { onDeleted: onClose })} disabled={busy}>
-              <Trash2 size={14} aria-hidden /> Eliminate task…
-            </Button>
-          </section>
-        )}
-
         {/* Comments, just above the history: open by default, with the composer
             at the bottom (none while the task is archived). On a parent this is the merged timeline of
             its own and its non-archived sub-tasks' comments; a chip on a rolled-up comment opens that
@@ -559,67 +518,15 @@ function TaskSheetBody({
         <ErrorText error={error} />
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2 text-center">
-          {c.canEdit && task.parentId === null && (
-            <>
-              <Button onClick={() => c.delegate(task)} disabled={busy}>
-                <Forward size={14} aria-hidden /> Delegate…
-              </Button>
-              {!task.isBacklog && (
-                <Button onClick={() => c.moveToBacklog(task)} disabled={busy}>
-                  <Inbox size={14} aria-hidden /> Move to backlog…
-                </Button>
-              )}
-            </>
-          )}
-          {c.canEdit && task.parentId !== null && (c.findTask(task.parentId)?.linkedWithId ?? null) === null && (
-            <>
-              <Button onClick={() => c.promoteTask(task)} disabled={busy}>
-                <CornerUpRight size={14} aria-hidden /> Make this a task
-              </Button>
-              <Button onClick={() => c.pickParent(task)} disabled={busy}>
-                <CornerDownRight size={14} aria-hidden /> Move to another task…
-              </Button>
-            </>
-          )}
-          {/* A linked task shares its list, so it is unlinked before it can become a sub-task. */}
-          {c.canEdit && task.parentId === null && task.linkedWithId === null && (
-            <Button onClick={() => c.pickParent(task)} disabled={busy}>
-              <CornerDownRight size={14} aria-hidden /> Make sub-task of…
-            </Button>
-          )}
-          {c.canEdit && (
-            <Button onClick={() => c.duplicateTask(task)} disabled={busy}>
-              <Copy size={14} aria-hidden /> Duplicate
-            </Button>
-          )}
-          {c.canEdit && task.parentId === null && task.linkedWithId === null && (
-            <Button onClick={() => c.linkSubtasks(task)} disabled={busy}>
-              <Link2 size={14} aria-hidden /> Link sub-tasks…
-            </Button>
-          )}
-          {c.canEdit && task.parentId === null && task.linkedWithId !== null && (
-            <Button onClick={() => c.unlinkSubtasks(task)} disabled={busy}>
-              <Link2Off size={14} aria-hidden /> Unlink sub-tasks
-            </Button>
-          )}
-          {c.canEdit && (c.personal || c.backlog || c.teamBoard) && task.parentId === null && <MoveToRoadmapButton task={task} onMoved={onClose} />}
-          {c.canEdit && !c.teamBoard && task.parentId === null && (
-            <Button onClick={() => c.moveToTeamBoard(task)} disabled={busy}>
-              Move to Team board
-            </Button>
-          )}
-          {c.canEdit && !c.personal && task.parentId === null && (
-            <MoveToBoardButton
-              task={task}
-              ownerName={owner}
-              isOwner={task.ownerId === me.id}
-              subtaskCount={c.tasks.filter((t) => t.parentId === task.id).length}
-              onMoved={onClose}
-            />
-          )}
           {c.canEdit && dirty && (
             <Button onClick={() => setForm(current)} disabled={busy}>
               Discard changes
+            </Button>
+          )}
+          {/* Sub-tasks aren't archived on their own, as in the card's menu. */}
+          {c.canEdit && task.parentId === null && (
+            <Button onClick={() => c.archive(task, { onArchived: onClose })} disabled={busy}>
+              <Archive size={14} aria-hidden /> Archive
             </Button>
           )}
           {c.canEdit ? (

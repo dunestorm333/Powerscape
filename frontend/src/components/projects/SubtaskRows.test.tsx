@@ -145,10 +145,10 @@ describe("sub-task rows on the card", () => {
     expect(within(row()).queryByText("Bug")).toBeNull();
   });
 
-  it("offer Pin for you in their menu, and show an unpin button once pinned", () => {
+  it("offer Pin for you in their menu, and once pinned show a pin that is only an indicator", () => {
     const setPinned = vi.fn();
     showCard({ setPinned });
-    expect(within(row()).queryByRole("button", { name: `Unpin ${LONG}` })).toBeNull();
+    expect(within(row()).queryByRole("img", { name: "Pinned" })).toBeNull();
     fireEvent.click(within(row()).getByRole("button", { name: `Actions for ${LONG}` }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Pin for you" }));
     expect(setPinned).toHaveBeenCalledWith(sub, true);
@@ -162,7 +162,14 @@ describe("sub-task rows on the card", () => {
       </ul>,
       c,
     );
-    fireEvent.click(within(row()).getByRole("button", { name: `Unpin ${LONG}` }));
+    const pin = within(row()).getByRole("img", { name: "Pinned" });
+    expect(pin.closest("button")).toBeNull();
+    expect(within(row()).queryByRole("button", { name: `Unpin ${LONG}` })).toBeNull();
+    setPinned.mockClear();
+    fireEvent.click(pin);
+    expect(setPinned).not.toHaveBeenCalled();
+    fireEvent.click(within(row()).getByRole("button", { name: `Actions for ${LONG}` }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Unpin" }));
     expect(setPinned).toHaveBeenCalledWith(pinnedSub, false);
   });
 
