@@ -9,14 +9,16 @@ import {
   type ProjectListItemDTO,
   type ShiftResult,
 } from "@powerscape/shared";
-import { CalendarDays, ChevronsDownUp, ChevronsUpDown, Lock, LockOpen, Plus } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { CalendarDays, ChevronsDownUp, ChevronsUpDown, Lock, LockOpen, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { useMoveProject } from "../../hooks/useMoveProject";
 import { hasRoadmapFilters, matchesRoadmapFilters, NO_ROADMAP_FILTERS, type RoadmapFilterState } from "../../lib/roadmapFilters";
 import { useAddProjectTag, useProjectTags } from "../../queries/useProjectTags";
 import { useRoadmapFilters } from "../../stores/roadmapFilterStore";
-import { barSpring, instant } from "../../lib/animations";
+import { barSpring, crossFade, instant } from "../../lib/animations";
+import { browserStorage } from "../../lib/expandedProjects";
+import { shownLabelWidth, useLabelColumn } from "../../lib/roadmapLabel";
 import { canMoveBar } from "../../lib/moveLock";
 import { canReschedule, refusesMove } from "../../lib/reschedule";
 import { scheduleStatus, type ScheduleStatus } from "../../lib/timelineProgress";
@@ -44,6 +46,7 @@ import { ProjectBar, ProjectLabel, type BarHandlers } from "./ProjectRow";
 import { canDropOnProject, chipFromEvent, type ChipDrag } from "./chipDrag";
 import { RoadmapFilters } from "./RoadmapFilters";
 import { ZoomPill } from "./ZoomPill";
+import { LabelColumnHandle } from "./LabelColumnHandle";
 import type { DropHandlers, DropState } from "./ProjectRow";
 
 export const HEADER_H = 56;
@@ -56,7 +59,6 @@ const GRID = {
   minor: "stroke-zinc-800",
   row: "stroke-zinc-800/70",
 };
-export const LABEL_W = 240;
 
 interface DragState {
   projectId: number;
@@ -706,15 +708,29 @@ function TimelineCanvas({
     : null;
   const activeRow = active ? layout.byId.get(active.project.id) : undefined;
 
+  // The project column: resizable by its right edge (to a minimum) and collapsible to a strip. Its
+  // width eases on collapse and reset, but follows the pointer without lag while its edge is dragged.
+  const { column: labelColumn, resize: resizeLabels, toggle: toggleLabels } = useLabelColumn(browserStorage(), useMe().id);
+  const [resizingLabels, setResizingLabels] = useState(false);
+  const labelW = shownLabelWidth(labelColumn);
+  const labelSlide = resizingLabels ? "" : "transition-[width,min-width] duration-200 ease-out motion-reduce:transition-none";
+  const labelHandle = {
+    width: labelColumn.width,
+    collapsed: labelColumn.collapsed,
+    onResize: resizeLabels,
+    onToggle: toggleLabels,
+    onDragging: setResizingLabels,
+  };
+
   // Sideways keyboard scrolling for the region: only when the region itself has focus,
   // so the arrow keys keep their meanings on the bars, labels and steppers inside it. The step is
   // instant — no smooth scroll, so there is nothing for prefers-reduced-motion to damp.
   function scrollWithKeys(e: KeyboardEvent<HTMLDivElement>) {
     if (e.target !== e.currentTarget) return;
-    const page = Math.max(LABEL_W, e.currentTarget.clientWidth - LABEL_W);
+    const page = Math.max(labelW, e.currentTarget.clientWidth - labelW);
     const dx =
-      e.key === "ArrowLeft" ? -LABEL_W
-      : e.key === "ArrowRight" ? LABEL_W
+      e.key === "ArrowLeft" ? -labelW
+      : e.key === "ArrowRight" ? labelW
       : e.key === "PageUp" ? -page
       : e.key === "PageDown" ? page
       : null;
@@ -737,14 +753,27 @@ function TimelineCanvas({
       onKeyDown={scrollWithKeys}
       className={`h-scroll relative flex-1 overflow-auto pb-3 ${drag?.moved ? "cursor-grabbing select-none" : ""}`}
     >
-      <div className="relative" style={{ width: LABEL_W + scale.width, minHeight: "100%" }}>
+      <div className="relative" style={{ width: labelW + scale.width, minHeight: "100%" }}>
         {/* Header */}
         <div className="sticky top-0 z-20 flex" style={{ height: HEADER_H }}>
           <div
-            className="sticky left-0 z-30 flex items-end border-r border-b border-zinc-700 bg-zinc-950 px-4 pb-2 text-xs font-medium tracking-wide text-zinc-400 uppercase"
-            style={{ width: LABEL_W, minWidth: LABEL_W }}
+            className={`sticky left-0 z-30 flex items-end border-r border-b border-zinc-700 bg-zinc-950 pb-2 text-xs font-medium tracking-wide text-zinc-400 uppercase ${labelSlide} ${
+              labelColumn.collapsed ? "justify-center px-1" : "justify-between pr-2 pl-4"
+            }`}
+            style={{ width: labelW, minWidth: labelW }}
           >
-            Project
+            {!labelColumn.collapsed && <span className="truncate">Project</span>}
+            <button
+              type="button"
+              onClick={toggleLabels}
+              aria-expanded={!labelColumn.collapsed}
+              aria-label={labelColumn.collapsed ? "Show project column" : "Collapse project column"}
+              title={labelColumn.collapsed ? "Show project column" : "Collapse project column"}
+              className="-mb-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md text-zinc-500 normal-case transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+            >
+              {labelColumn.collapsed ? <PanelLeftOpen size={14} aria-hidden /> : <PanelLeftClose size={14} aria-hidden />}
+            </button>
+            <LabelColumnHandle {...labelHandle} />
           </div>
           <svg width={scale.width} height={HEADER_H} className="shrink-0 border-b border-zinc-700 bg-zinc-950" aria-hidden>
             {periodBands.map((b) =>
@@ -795,8 +824,28 @@ function TimelineCanvas({
 
         {/* Body */}
         <div className="flex">
-          <div className="sticky left-0 z-10 border-r border-zinc-800 bg-zinc-950" style={{ width: LABEL_W, minWidth: LABEL_W }}>
-            {projects.map((p) => {
+          <div
+            data-roadmap-labels
+            className={`sticky left-0 z-10 border-r border-zinc-800 bg-zinc-950 ${labelSlide} ${labelColumn.collapsed ? "overflow-hidden" : ""}`}
+            style={{ width: labelW, minWidth: labelW }}
+          >
+            {/* Collapsing swaps the labels for a dot per project; each set fades out before the other fades in. */}
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={labelColumn.collapsed ? "dots" : "labels"}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={crossFade}
+              >
+                {labelColumn.collapsed
+                  ? projects.map((p) => (
+                      <div key={p.id} className="flex justify-center pt-4" style={{ height: layout.byId.get(p.id)!.height }}>
+                        <span aria-hidden title={p.name} className="size-2.5 rounded-full" style={{ backgroundColor: projectColor(p) }} />
+                        <span className="sr-only">{p.name}</span>
+                      </div>
+                    ))
+                  : projects.map((p) => {
               const row = layout.byId.get(p.id)!;
               const state = phaseLists.get(p.id);
               return (
@@ -815,7 +864,10 @@ function TimelineCanvas({
                   onOpen={openProject}
                 />
               );
-            })}
+                    })}
+              </motion.div>
+            </AnimatePresence>
+            <LabelColumnHandle {...labelHandle} focusable={false} />
           </div>
 
           <svg ref={bodyRef} width={scale.width} height={bodyHeight} className="shrink-0 overflow-visible" role="list" aria-label="Project timeline">

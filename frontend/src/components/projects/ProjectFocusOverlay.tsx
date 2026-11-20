@@ -18,7 +18,7 @@ import { MenuPortal } from "../shared/Menu";
 import { useUiStore } from "../../stores/uiStore";
 import { ErrorText, formatDate, STATUS_LABEL } from "../shared/ui";
 import { PhaseCanvas } from "./PhaseCanvas";
-import { HEADER_H, LABEL_W } from "../timeline/TimelineView";
+import { HEADER_H } from "../timeline/TimelineView";
 import { ArchiveButton, ProjectSections } from "./ProjectDetail";
 import { NEUTRAL_PROJECT_COLOR, projectColor } from "../../lib/projectColor";
 
@@ -54,8 +54,9 @@ function barRect(projectId: number): Rect | null {
   if (!bar || !scroller) return null;
   const r = bar.getBoundingClientRect();
   const b = scroller.getBoundingClientRect();
-  // The sticky label column and header cover the edges of the scroll area.
-  const left = Math.max(r.left, b.left + LABEL_W);
+  // The sticky label column (resizable, so measured) and header cover the edges of the scroll area.
+  const labels = scroller.querySelector("[data-roadmap-labels]")?.getBoundingClientRect().width ?? 0;
+  const left = Math.max(r.left, b.left + labels);
   const right = Math.min(r.right, b.right);
   const top = Math.max(r.top, b.top + HEADER_H);
   const bottom = Math.min(r.bottom, b.bottom);

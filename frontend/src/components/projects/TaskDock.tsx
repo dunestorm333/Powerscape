@@ -1,7 +1,7 @@
 import type { TaskDTO } from "@powerscape/shared";
-import { Archive, CalendarRange, Forward, Inbox, KanbanSquare, LayoutDashboard, Pin, Trash2, type LucideIcon } from "lucide-react";
+import { Archive, ArrowRight, CalendarRange, Forward, Inbox, KanbanSquare, LayoutDashboard, Pin, Trash2, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { barSpring, crossFade } from "../../lib/animations";
 import { useUiStore } from "../../stores/uiStore";
 import { useCanvas, type CanvasApi } from "./canvasContext";
@@ -23,7 +23,7 @@ interface TargetSpec {
   takesSubtask?: (c: CanvasApi) => boolean;
 }
 
-/** Every possible dock target, defined once. The per-view order is `DOCK_ORDER` below. */
+/** Every dock target, defined once, in the order the dock shows them on every view. */
 const TARGETS: Record<Target, TargetSpec> = {
   pin: {
     label: "Pin",
@@ -113,20 +113,17 @@ const TARGETS: Record<Target, TargetSpec> = {
   },
 };
 
-type Entry = Target | "divider";
+/**
+ * The same targets on every view, so each one keeps its place whichever view is open: the task
+ * actions, then the boards a task can move to (always shown as one group, never folded away), then
+ * Archive, which holding Alt/Option swaps for Eliminate.
+ */
+const ACTIONS: readonly Target[] = ["pin", "delegate"];
+const MOVE_TARGETS: readonly Target[] = ["backlog", "mine", "team", "roadmap"];
 
-/** The target order per surface. The backlog has no Backlog target, and both it and the board offer Roadmap. */
-const DOCK_ORDER: Record<"roadmap" | "board" | "backlog" | "team", Entry[]> = {
-  roadmap: ["pin", "backlog", "delegate", "mine", "team", "divider", "archive"],
-  board: ["pin", "backlog", "delegate", "team", "roadmap", "divider", "archive"],
-  backlog: ["pin", "delegate", "mine", "team", "roadmap", "divider", "archive"],
-  team: ["pin", "backlog", "delegate", "mine", "roadmap", "divider", "archive"],
-};
-
-/** The last target is Archive; holding Alt/Option swaps it for Eliminate. */
-function orderFor(c: CanvasApi, alt: boolean): Entry[] {
-  const order = c.backlog ? DOCK_ORDER.backlog : c.personal ? DOCK_ORDER.board : c.teamBoard ? DOCK_ORDER.team : DOCK_ORDER.roadmap;
-  return alt ? order.map((e) => (e === "archive" ? "eliminate" : e)) : order;
+/** The target for the view that is open: it is shown greyed out, since a task is already there. */
+function currentView(c: CanvasApi): Target {
+  return c.backlog ? "backlog" : c.personal ? "mine" : c.teamBoard ? "team" : "roadmap";
 }
 
 /** Whether Alt/Option is currently held down. */
@@ -152,10 +149,12 @@ function useAltKey(): [boolean, (v: boolean) => void] {
 
 /**
  * The floating dock at the bottom centre of the focus view, the board and the backlog. Its targets
- * are actions, not quadrants. The same component and config drive every surface: the CanvasApi
- * flags `personal` and `backlog` pick the target order, and each target's drop behaviour lives in
- * one place (`TARGETS`). The card menu is the keyboard route. While the `g` chord's go-to hint is up (`uiStore.goMode`) the dock slides
- * off screen to make room for it, and slides back once the hint is gone.
+ * are actions, not quadrants. Every surface shows the same targets in the same order, with the
+ * boards a task can move to in one group; the one for the view that is open (picked from the
+ * CanvasApi flags) is greyed out and takes no drop. Each target's drop behaviour lives in one place
+ * (`TARGETS`). The card menu is the keyboard route.
+ * While the `g` chord's go-to hint is up (`uiStore.goMode`) the dock slides off screen
+ * to make room for it, and slides back once the hint is gone.
  */
 export function TaskDock() {
   const c = useCanvas();
@@ -165,6 +164,85 @@ export function TaskDock() {
   const reduce = useReducedMotion();
   const subtask = c.drag?.kind === "subtask";
   const dragging = (c.drag?.kind === "task" || subtask) && c.canEdit;
+  const here = currentView(c);
+  const moveLabelId = useId();
+
+  // One drop target; `grouped` ones sit inside the board group, so their corners step in to match it.
+  const renderTarget = (entry: Target, grouped = false) => {
+    const spec = TARGETS[entry];
+    // The open view's own target is greyed out: the task is already there.
+    const current = entry === here;
+    // A sub-task drag dims the targets that don't apply to a sub-task, and they refuse the drop.
+    const refuses = current || (subtask && !(spec.takesSubtask?.(c) ?? false));
+    const attr =
+      spec.dataAttr === "board"
+        ? { "data-board-target": true }
+        : spec.dataAttr === "roadmap"
+          ? { "data-roadmap-target": true }
+          : spec.dataAttr === "delete"
+            ? { "data-delete-target": true }
+            : spec.dataAttr === "archive"
+              ? { "data-archive-target": true }
+              : { "data-action-target": entry };
+    return (
+      <motion.div
+        // Archive and Eliminate share one slot, so it keeps its element and the colours transition.
+        key={entry === "eliminate" ? "archive" : entry}
+        layout={!reduce}
+        transition={barSpring}
+        {...attr}
+        aria-disabled={refuses || undefined}
+        onDragOver={(e) => {
+          if (!dragging) return;
+          // Alt/Option still has to be tracked here, so the Archive slot can turn into Eliminate.
+          if (e.altKey !== alt) setAlt(e.altKey);
+          if (refuses) return;
+          e.preventDefault();
+          // macOS narrows a drag to "copy" while Option is held, so a "move" drop would be refused.
+          e.dataTransfer.dropEffect = e.altKey ? "copy" : "move";
+          if (over !== entry) setOver(entry);
+          if (c.drop) c.setDrop(null);
+        }}
+        onDragLeave={() => setOver((o) => (o === entry ? null : o))}
+        onDrop={(e) => {
+          if ((c.drag?.kind !== "task" && c.drag?.kind !== "subtask") || refuses) return;
+          e.preventDefault();
+          const task = c.findTask(c.drag.taskId);
+          setOver(null);
+          c.endDrag();
+          if (task) spec.run(c, task);
+        }}
+        aria-current={current ? "page" : undefined}
+        title={current ? `${spec.label}: you are here` : refuses ? `${spec.label}: not for sub-tasks` : spec.title}
+        className={`flex flex-col items-center justify-center ${grouped ? "rounded-lg" : "rounded-xl"} border text-xs font-medium transition-all duration-200 motion-reduce:transition-none ${
+          current ? "border-zinc-700 bg-zinc-800/40 text-zinc-500" : spec.className
+        } ${
+          dragging ? "min-w-24 border-dashed px-4 py-3 max-sm:min-w-14 max-sm:px-2" : "px-3 py-1.5"
+        } ${over === entry ? "scale-105 ring-2 ring-current" : ""} ${refuses && !current ? "opacity-35" : ""}`}
+      >
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.span
+            key={entry}
+            className="flex flex-col items-center"
+            initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
+            transition={crossFade}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <spec.icon size={dragging ? 16 : 13} aria-hidden />
+              <span className="max-sm:sr-only">{spec.label}</span>
+            </span>
+            {dragging && (
+              <span className="mt-0.5 text-[11px] font-semibold tracking-wide uppercase opacity-90 max-sm:hidden">
+                {spec.dragAction}
+              </span>
+            )}
+          </motion.span>
+        </AnimatePresence>
+      </motion.div>
+    );
+  };
 
   return (
     <div
@@ -180,79 +258,30 @@ export function TaskDock() {
           dragging ? "-translate-y-2 scale-[1.04] shadow-2xl shadow-black/60" : "shadow-lg shadow-black/40"
         }`}
       >
-        {orderFor(c, alt).map((entry) => {
-          if (entry === "divider") {
-            return <div key="divider" role="separator" aria-orientation="vertical" className="mx-0.5 w-px self-stretch bg-zinc-700" />;
-          }
-          const spec = TARGETS[entry];
-          // A sub-task drag dims the targets that don't apply to a sub-task, and they refuse the drop.
-          const refuses = subtask && !(spec.takesSubtask?.(c) ?? false);
-          const attr =
-            spec.dataAttr === "board"
-              ? { "data-board-target": true }
-              : spec.dataAttr === "roadmap"
-                ? { "data-roadmap-target": true }
-                : spec.dataAttr === "delete"
-                  ? { "data-delete-target": true }
-                  : spec.dataAttr === "archive"
-                    ? { "data-archive-target": true }
-                    : { "data-action-target": entry };
-          return (
-            <motion.div
-              // Archive and Eliminate share one slot, so it keeps its element and the colours transition.
-              key={entry === "eliminate" ? "archive" : entry}
-              layout={!reduce}
-              transition={barSpring}
-              {...attr}
-              aria-disabled={refuses || undefined}
-              onDragOver={(e) => {
-                if (!dragging) return;
-                // Alt/Option still has to be tracked here, so the Archive slot can turn into Eliminate.
-                if (e.altKey !== alt) setAlt(e.altKey);
-                if (refuses) return;
-                e.preventDefault();
-                // macOS narrows a drag to "copy" while Option is held, so a "move" drop would be refused.
-                e.dataTransfer.dropEffect = e.altKey ? "copy" : "move";
-                if (over !== entry) setOver(entry);
-                if (c.drop) c.setDrop(null);
-              }}
-              onDragLeave={() => setOver((o) => (o === entry ? null : o))}
-              onDrop={(e) => {
-                if ((c.drag?.kind !== "task" && c.drag?.kind !== "subtask") || refuses) return;
-                e.preventDefault();
-                const task = c.findTask(c.drag.taskId);
-                setOver(null);
-                c.endDrag();
-                if (task) spec.run(c, task);
-              }}
-              title={refuses ? `${spec.label}: not for sub-tasks` : spec.title}
-              className={`flex flex-col items-center justify-center rounded-xl border text-xs font-medium transition-all duration-200 motion-reduce:transition-none ${spec.className} ${
-                dragging ? "min-w-24 border-dashed px-4 py-3 max-sm:min-w-14 max-sm:px-2" : "px-3 py-1.5"
-              } ${over === entry ? "scale-105 ring-2 ring-current" : ""} ${refuses ? "opacity-35" : ""}`}
-            >
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.span
-                  key={entry}
-                  className="flex flex-col items-center"
-                  initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
-                  transition={crossFade}
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <spec.icon size={dragging ? 16 : 13} aria-hidden />
-                    <span className="max-sm:sr-only">{spec.label}</span>
-                  </span>
-                  {dragging && (
-                    <span className="mt-0.5 text-[11px] font-semibold tracking-wide uppercase opacity-90 max-sm:hidden">
-                      {spec.dragAction}
-                    </span>
-                  )}
-                </motion.span>
-              </AnimatePresence>
-            </motion.div>
-          );
-        })}
+        {ACTIONS.map((t) => renderTarget(t))}
+        <div
+          role="group"
+          aria-labelledby={moveLabelId}
+          className="flex items-stretch gap-1 rounded-xl border border-zinc-700/80 bg-zinc-950/50 p-1"
+        >
+          {/* The label stands to the left: MOVE in stacked letters with an arrow pointing at the
+              targets, so it is narrow and no taller than they are. */}
+          <span
+            id={moveLabelId}
+            aria-label="Move to"
+            className="flex items-center gap-0.5 pr-0.5 pl-1 text-[8px] leading-[8px] font-semibold text-zinc-500"
+          >
+            <span aria-hidden className="flex flex-col items-center">
+              {[..."MOVE"].map((letter, i) => (
+                <span key={i}>{letter}</span>
+              ))}
+            </span>
+            <ArrowRight size={10} aria-hidden />
+          </span>
+          {MOVE_TARGETS.map((t) => renderTarget(t, true))}
+        </div>
+        <div role="separator" aria-orientation="vertical" className="mx-0.5 w-px self-stretch bg-zinc-700" />
+        {renderTarget(alt ? "eliminate" : "archive")}
       </div>
     </div>
   );
