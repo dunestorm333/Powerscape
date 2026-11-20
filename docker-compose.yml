@@ -1,3 +1,5 @@
+# Development stack. docker-compose.prod.yml and docker-compose.stg.yml are standalone copies of
+# it (not overrides), so a change to a service here is made in them too.
 services:
   postgres:
     image: postgres:18-alpine

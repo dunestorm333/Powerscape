@@ -1,17 +1,26 @@
-# Production overrides: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# Production: a complete stack on its own, no base file needed.
+#   docker compose -f docker-compose.prod.yml up -d --build
 # The app's only state is the database and the uploaded images (the app-images volume), so it can
 # run as several replicas behind a load balancer when they share that volume (one host, or shared
-# storage). With BACKUPS_ENABLED=true the app backs both up to the app-backups volume (the base
-# file's volume, kept here), which replicas share too; see the README, or use your provider's
-# managed backups.
+# storage). With BACKUPS_ENABLED=true the app backs both up to the app-backups volume, which
+# replicas share too; see the README, or use your provider's managed backups.
 services:
   postgres:
+    image: postgres:18-alpine
     environment:
       - POSTGRES_USER=powerscape
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       - POSTGRES_DB=powerscape
     # Not published outside the Compose network.
-    ports: !reset []
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U powerscape -d powerscape"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
     deploy:
       resources:
         limits:
@@ -25,10 +34,15 @@ services:
         max-file: "5"
 
   app:
+    build: .
+    ports:
+      - "8080:8080"
     environment:
       - DATABASE_URL=postgres://powerscape:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/powerscape
       - SESSION_SECRET=${SESSION_SECRET:?Set SESSION_SECRET (at least 32 characters)}
       - DATABASE_POOL_SIZE=${DATABASE_POOL_SIZE:-10}
+      - PUBLIC_URL=${PUBLIC_URL:-http://localhost:8080}
+      - INITIAL_ADMIN_EMAIL=${INITIAL_ADMIN_EMAIL:-}
       # production by default; a staging deployment sets APP_ENV=staging and the UI says so in red.
       - APP_ENV=${APP_ENV:-production}
       # Optional mail. The provider's SMTP relay (see the README's email section);
@@ -52,6 +66,21 @@ services:
       - BACKUP_KEEP_N_VERSIONS=${BACKUP_KEEP_N_VERSIONS:-}
       - BACKUP_SCHEDULE=${BACKUP_SCHEDULE:-}
       - BACKUP_DIR=${BACKUP_DIR:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Uploaded description images and the backups, kept across container rebuilds.
+    volumes:
+      - app-images:/app/data/images
+      - app-backups:/app/backups
+    restart: unless-stopped
+    healthcheck:
+      # 127.0.0.1, not localhost: BusyBox wget tries ::1 first, which the IPv4-only server refuses.
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/api/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
     deploy:
       resources:
         limits:
@@ -63,3 +92,8 @@ services:
       options:
         max-size: "10m"
         max-file: "5"
+
+volumes:
+  postgres-data:
+  app-images:
+  app-backups:

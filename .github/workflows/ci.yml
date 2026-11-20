@@ -48,9 +48,9 @@ jobs:
           SESSION_SECRET: ci-only-secret-0123456789abcdef0123456789abcdef
           POSTGRES_PASSWORD: ci-only-password
         run: |
-          docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait
+          docker compose -f docker-compose.prod.yml up -d --build --wait
           curl -fs http://localhost:8080/api/health || { docker compose logs; exit 1; }
           # A second replica shares the database.
-          docker compose -f docker-compose.yml -f docker-compose.prod.yml run -d --no-deps --name ps2 -p 8081:8080 app
+          docker compose -f docker-compose.prod.yml run -d --no-deps --name ps2 -p 8081:8080 app
           for i in $(seq 1 30); do curl -fs http://localhost:8081/api/health && exit 0; sleep 1; done
           docker compose logs; docker logs ps2; exit 1

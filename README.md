@@ -275,7 +275,7 @@ Stops the Compose stack and starts it again with a fresh image build (`docker co
 
 ```bash
 SESSION_SECRET=$(openssl rand -hex 32) POSTGRES_PASSWORD=$(openssl rand -hex 16) INITIAL_ADMIN_EMAIL=you@example.com \
-  docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+  docker compose -f docker-compose.prod.yml up -d --build
 ```
 
 This starts Postgres (in the `postgres-data` volume) and the app, which waits for the database to
@@ -361,7 +361,7 @@ docker compose run --rm --no-deps app unzip -o /app/backups/powerscape-attachmen
 docker compose up -d app
 ```
 
-Add `-f docker-compose.yml -f docker-compose.prod.yml` to each command on a production deployment.
+Add `-f docker-compose.prod.yml` to each command on a production deployment.
 Anywhere else, unzip the two files and run `pg_restore --clean --if-exists -d <database url>
 powerscape.dump`, then unzip the attachments into `STORAGE_DIR`. Files already in `STORAGE_DIR`
 that are not in the archive stay; empty it first for an exact copy.

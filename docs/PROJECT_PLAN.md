@@ -398,7 +398,7 @@ volumes:
   postgres-data:
 ```
 
-`docker-compose.prod.yml` adds resource limits and log rotation on top of this file, requires
+`docker-compose.prod.yml` is a complete copy of this file that adds resource limits and log rotation, requires
 `POSTGRES_PASSWORD`, and stops publishing the database port.
 
 ---
@@ -1206,7 +1206,7 @@ powerscape/
 │
 ├── Dockerfile                   # Single multi-stage image (§3.3)
 ├── docker-compose.yml
-├── docker-compose.prod.yml      # Production overrides (resource limits, log rotation)
+├── docker-compose.prod.yml      # Production stack, standalone (resource limits, log rotation)
 ├── package.json                 # Workspace root
 ├── package-lock.json            # Committed
 ├── tsconfig.base.json
