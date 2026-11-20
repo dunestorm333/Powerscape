@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  colorTag,
   dependencyType,
   phaseCreateSchema,
   phaseMoveSchema,
@@ -7,13 +8,15 @@ import {
   projectCreateSchema,
   projectUpdateSchema,
   subscriberRole,
+  tagName,
   type ProjectChangeDTO,
   type ProjectDTO,
 } from "@powerscape/shared";
-import { dryRun, single, type DB } from "../db/postgres.js";
+import { dryRun, single, type DB, type Tx } from "../db/postgres.js";
 import { badRequest } from "../errors.js";
 import { restoreProject } from "../services/archiveService.js";
 import type { AuditRow } from "../services/auditService.js";
+import { rejectPersonalProject, requireProjectRole } from "../services/accessService.js";
 import type { UserRow } from "../services/authService.js";
 import { addDependency, moveProject, previewProjectMove, removeDependency } from "../services/moveService.js";
 import { markAllNotificationsRead, markNotification } from "../services/notificationService.js";
@@ -21,12 +24,12 @@ import { addPhaseDependency, movePhase, previewPhaseShift, removePhaseDependency
 import { createPhase, getPhaseRow, reorderPhases, updatePhase } from "../services/phaseService.js";
 import { createProject, getProjectDetail, updateProject } from "../services/projectService.js";
 import { requireWorkspace } from "../services/workspaceService.js";
-import { setProjectTags } from "../services/projectTagService.js";
+import { resolveProjectTagNames, setProjectTags, type ResolvedProjectTagNames } from "../services/projectTagService.js";
 import { removeProjectSubscriber, setProjectSubscriber } from "../services/subscriberService.js";
 import { requireDatePermission } from "./dateRules.js";
 import { guarded } from "./guard.js";
 import { shapeProject } from "./readTools.js";
-import { defineTool, type Tool } from "./registry.js";
+import { defineTool, type Tool, type ToolContext } from "./registry.js";
 import { loadNames } from "./shape.js";
 import { datePermission, describe, id, projectRefs, resolveUser, shaped, shapePhaseBrief, shiftedTasks, userRef } from "./writeShared.js";
 
@@ -52,57 +55,168 @@ async function shapeChanges(db: DB, user: UserRow, changes: readonly ProjectChan
   return changes.map((c) => ({ project: refs.get(c.projectId)!, oldStart: c.oldStart, oldEnd: c.oldEnd, newStart: c.newStart, newEnd: c.newEnd }));
 }
 
+// ---- Project tags ----
+
+const projectTagByName = z
+  .object({ name: tagName, color: colorTag.optional().describe("Hex colour like #6366f1, only used if the tag is created") })
+  .strict();
+
+const PROJECT_TAG_NAMES =
+  "A name matching one of the workspace's project tags (regardless of case) reuses it; any other name creates that project tag, so prefer existing names (list_project_tags).";
+
+/** A project's whole tag set: existing project tags by id, and by name. */
+const projectTagInputs = {
+  tagIds: z.array(id).max(20).optional().describe("Existing project tag ids (list_project_tags)"),
+  tags: z.array(projectTagByName).max(20).optional().describe(`Project tags by name. ${PROJECT_TAG_NAMES}`),
+};
+
+/** Project tags added to or removed from a project's current ones. */
+const projectTagChangeInputs = {
+  addTagIds: z.array(id).max(20).optional().describe("Project tag ids to add"),
+  addTags: z.array(projectTagByName).max(20).optional().describe(`Project tags to add by name. ${PROJECT_TAG_NAMES}`),
+  removeTagIds: z.array(id).max(20).optional().describe("Project tag ids to remove"),
+  removeTags: z.array(tagName).max(20).optional().describe("Project tag names to remove (regardless of case); ones the project doesn't carry are ignored"),
+};
+
+interface ProjectTagInputs {
+  tagIds?: number[] | undefined;
+  tags?: { name: string; color?: string | undefined }[] | undefined;
+}
+
+interface ProjectTagChange {
+  addTagIds?: number[] | undefined;
+  addTags?: { name: string; color?: string | undefined }[] | undefined;
+  removeTagIds?: number[] | undefined;
+  removeTags?: string[] | undefined;
+}
+
+const NO_PROJECT_TAGS: ResolvedProjectTagNames = { tagIds: [], reused: [], created: [] };
+
+const hasProjectTags = (t: ProjectTagInputs) => (t.tagIds?.length ?? 0) + (t.tags?.length ?? 0) > 0;
+const hasProjectTagChange = (c: ProjectTagChange) =>
+  (c.addTagIds?.length ?? 0) + (c.addTags?.length ?? 0) + (c.removeTagIds?.length ?? 0) + (c.removeTags?.length ?? 0) > 0;
+
+/**
+ * The ids a call's project tags come to, creating named tags that don't exist yet. The project's
+ * tags are checked first, so someone who can't tag the project gets the app's refusal rather than
+ * new tags.
+ */
+async function resolveProjectTagInputs(tx: Tx, ctx: ToolContext, pid: number, input: ProjectTagInputs): Promise<ResolvedProjectTagNames & { all: number[] }> {
+  let named = NO_PROJECT_TAGS;
+  if (input.tags?.length) {
+    await requireProjectRole(tx, ctx.user, pid, "admin");
+    await rejectPersonalProject(tx, pid);
+    const [project] = await tx<{ workspace_id: number }[]>`SELECT workspace_id FROM projects WHERE id = ${pid}`;
+    named = await resolveProjectTagNames(tx, ctx.user, project!.workspace_id, input.tags);
+  }
+  return { ...named, all: [...new Set([...(input.tagIds ?? []), ...named.tagIds])] };
+}
+
+/** Which named project tags were reused and which created, for a result. */
+const projectTagReport = (r: ResolvedProjectTagNames) => ({
+  reused: r.reused.map((t) => ({ id: t.id, name: t.name })),
+  created: r.created.map((t) => ({ id: t.id, name: t.name, color: t.color })),
+});
+
+async function projectTagNames(db: DB, tagIds: readonly number[]): Promise<string> {
+  const names = await loadNames(db, { projectTags: tagIds });
+  return tagIds.map((t) => names.projectTag(t).name || `#${t}`).join(", ");
+}
+
+async function describeProjectTags(db: DB, input: ProjectTagInputs): Promise<string> {
+  return [...(input.tagIds?.length ? [await projectTagNames(db, input.tagIds)] : []), ...(input.tags ?? []).map((t) => t.name)].join(", ");
+}
+
+/** The id of the project tag among `tagIds` named `name` (regardless of case); 400 when there is none. */
+async function primaryByName(db: DB, tagIds: readonly number[], name: string): Promise<number> {
+  const names = await loadNames(db, { projectTags: tagIds });
+  const found = tagIds.find((t) => names.projectTag(t).name.toLowerCase() === name.trim().toLowerCase());
+  if (found === undefined) throw badRequest("The primary tag must be one of the project's tags");
+  return found;
+}
+
 // ---- Projects ----
 
 const createProjectTool = defineTool({
   name: "create_project",
   description: describe(
-    "Creates a roadmap project in your current workspace, or the one workspaceId names (you become a project admin; give ownerId to make someone else its owner).",
+    "Creates a roadmap project in your current workspace, or the one workspaceId names (you become a project admin; give ownerId to make someone else its owner), optionally with its project tags (the first becomes the primary tag, which sets its colour).",
   ),
   input: z
     .object({
       ...projectCreateSchema.shape,
       ownerId: id.optional().describe("The owner (default: you); must be a member of the workspace"),
       workspaceId: id.optional().describe("The workspace (list_workspaces); your current one when omitted"),
+      ...projectTagInputs,
     })
     .strict(),
   readOnly: false,
-  handler: async (ctx, { workspaceId, ...input }) =>
-    shaped(
+  handler: async (ctx, { workspaceId, tagIds, tags, ...input }) => {
+    let resolved = NO_PROJECT_TAGS;
+    const tagging = hasProjectTags({ tagIds, tags });
+    const tagText = tagging ? ` with the tags ${await describeProjectTags(ctx.db, { tagIds, tags })}` : "";
+    return shaped(
       await guarded({
         ctx,
         tool: "create_project",
-        input: { ...input, ...(workspaceId === undefined ? {} : { workspaceId }) },
-        change: `Create the project “${input.name}”.`,
-        run: async (tx) => createProject(tx, ctx.user, input, workspaceId === undefined ? undefined : await requireWorkspace(tx, ctx.user, workspaceId)),
+        input: { ...input, ...(workspaceId === undefined ? {} : { workspaceId }), tagIds, tags },
+        change: `Create the project “${input.name}”${tagText}.`,
+        run: async (tx) => {
+          const project = await createProject(tx, ctx.user, input, workspaceId === undefined ? undefined : await requireWorkspace(tx, ctx.user, workspaceId));
+          if (!tagging) return project;
+          const r = await resolveProjectTagInputs(tx, ctx, project.id, { tagIds, tags });
+          resolved = r;
+          await setProjectTags(tx, ctx.user, project.id, { tagIds: r.all });
+          return (await getProjectDetail(tx, ctx.user, project.id)).project;
+        },
       }),
-      (p) => projectResult(ctx.db, ctx.user, p),
-    ),
+      async (p) => ({ ...(await projectResult(ctx.db, ctx.user, p)), ...(tags?.length ? { tags: projectTagReport(resolved) } : {}) }),
+    );
+  },
 });
 
 const updateProjectTool = defineTool({
   name: "update_project",
   description: describe(
-    "Updates a project's name, description, status, owner (project admins), pin or actual end date. Start and end dates change through preview_project_move and apply_project_move.",
+    "Updates a project's name, description, status, owner (project admins), pin or actual end date, and adds or removes its project tags (project admins), in one call. Start and end dates change through preview_project_move and apply_project_move.",
     { dates: true },
   ),
-  input: z.object({ projectId, ...projectUpdateSchema.shape, ownerId: userRef.optional().describe('The owner: a user id or "me"') }).strict(),
+  input: z
+    .object({ projectId, ...projectUpdateSchema.shape, ownerId: userRef.optional().describe('The owner: a user id or "me"'), ...projectTagChangeInputs })
+    .strict(),
   readOnly: false,
-  handler: async (ctx, { projectId: pid, ownerId, ...rest }) => {
+  handler: async (ctx, { projectId: pid, ownerId, addTagIds, addTags, removeTagIds, removeTags, ...rest }) => {
     const patch = { ...rest, ...(ownerId === undefined ? {} : { ownerId: resolveUser(ctx.user, ownerId) }) };
+    const change: ProjectTagChange = { addTagIds, addTags, removeTagIds, removeTags };
+    const tagging = hasProjectTagChange(change);
+    const patching = Object.keys(patch).length > 0;
+    let resolved = NO_PROJECT_TAGS;
+    const added = await describeProjectTags(ctx.db, { tagIds: addTagIds, tags: addTags });
+    const removed = [...(removeTagIds?.length ? [await projectTagNames(ctx.db, removeTagIds)] : []), ...(removeTags ?? [])].join(", ");
+    const tagText = [...(added ? [` add the tags ${added}`] : []), ...(removed ? [` remove the tags ${removed}`] : [])].join(";");
     return shaped(
       await guarded({
         ctx,
         tool: "update_project",
-        input: { projectId: pid, ownerId, ...rest },
-        change: `Update project ${pid}.`,
+        input: { projectId: pid, ownerId, addTagIds, addTags, removeTagIds, removeTags, ...rest },
+        change: `Update project ${pid}${tagText ? `:${tagText}` : ""}.`,
         run: async (tx) => {
           // The actual end date is a project end date too.
           if (patch.actualEndDate !== undefined) await requireDatePermission(tx, ctx.user, [pid]);
-          return updateProject(tx, ctx.user, pid, patch);
+          const updated = patching || !tagging ? await updateProject(tx, ctx.user, pid, patch) : null;
+          if (!tagging) return updated!;
+          const r = await resolveProjectTagInputs(tx, ctx, pid, { tagIds: addTagIds, tags: addTags });
+          resolved = r;
+          const current = (await getProjectDetail(tx, ctx.user, pid)).project.tagIds;
+          const names = await loadNames(tx, { projectTags: current });
+          const removeIds = new Set(removeTagIds ?? []);
+          const removeNames = new Set((removeTags ?? []).map((n) => n.toLowerCase()));
+          const next = [...new Set([...current, ...r.all])].filter((t) => !removeIds.has(t) && !removeNames.has(names.projectTag(t).name.toLowerCase()));
+          await setProjectTags(tx, ctx.user, pid, { tagIds: next });
+          return (await getProjectDetail(tx, ctx.user, pid)).project;
         },
       }),
-      (p) => projectResult(ctx.db, ctx.user, p),
+      async (p) => ({ ...(await projectResult(ctx.db, ctx.user, p)), ...(addTags?.length ? { tags: projectTagReport(resolved) } : {}) }),
     );
   },
 });
@@ -110,30 +224,39 @@ const updateProjectTool = defineTool({
 const setProjectTagsTool = defineTool({
   name: "set_project_tags",
   description: describe(
-    "Replaces a project's tags with the given project tag ids (project editors; an empty list removes them all); list_project_tags gives the ids. The first tag becomes the primary tag, which sets the project's colour; primaryTagId picks another of the given tags.",
+    "Replaces a project's whole tag set (project admins): existing project tags by id in tagIds, and by name in tags; both empty removes them all. To add or remove a few, use update_project's addTags and removeTags. The first tag becomes the primary tag, which sets the project's colour; primaryTagId or primaryTag picks another of the given tags. The result says which named tags were reused and which were created.",
   ),
   input: z
     .object({
       projectId,
-      tagIds: z.array(id).max(20).describe("The project's whole tag set"),
-      primaryTagId: id.nullable().optional().describe("One of tagIds; omitted keeps the current primary tag"),
+      ...projectTagInputs,
+      primaryTagId: id.nullable().optional().describe("One of the given tags, by id; omitted keeps the current primary tag"),
+      primaryTag: tagName.optional().describe("One of the given tags, by name (instead of primaryTagId)"),
     })
-    .strict(),
+    .strict()
+    .refine((v) => v.tagIds !== undefined || v.tags !== undefined, { message: "Give tagIds and/or tags (empty lists remove every tag)", path: ["tagIds"] })
+    .refine((v) => v.primaryTagId === undefined || v.primaryTag === undefined, { message: "Give primaryTagId or primaryTag, not both", path: ["primaryTag"] }),
   readOnly: false,
-  handler: async (ctx, { projectId: pid, ...body }) =>
-    shaped(
+  handler: async (ctx, { projectId: pid, tagIds, tags, primaryTagId, primaryTag }) => {
+    let resolved = NO_PROJECT_TAGS;
+    const tagging = hasProjectTags({ tagIds, tags });
+    return shaped(
       await guarded({
         ctx,
         tool: "set_project_tags",
-        input: { projectId: pid, ...body },
-        change: body.tagIds.length === 0 ? `Remove every tag from project ${pid}.` : `Set the tags of project ${pid}.`,
+        input: { projectId: pid, tagIds, tags, primaryTagId, primaryTag },
+        change: tagging ? `Set the tags of project ${pid} to ${await describeProjectTags(ctx.db, { tagIds, tags })}.` : `Remove every tag from project ${pid}.`,
         run: async (tx) => {
-          await setProjectTags(tx, ctx.user, pid, body);
+          const r = await resolveProjectTagInputs(tx, ctx, pid, { tagIds, tags });
+          resolved = r;
+          const primary = primaryTag === undefined ? primaryTagId : await primaryByName(tx, r.all, primaryTag);
+          await setProjectTags(tx, ctx.user, pid, { tagIds: r.all, ...(primary === undefined ? {} : { primaryTagId: primary }) });
           return (await getProjectDetail(tx, ctx.user, pid)).project;
         },
       }),
-      (p) => projectResult(ctx.db, ctx.user, p),
-    ),
+      async (p) => ({ ...(await projectResult(ctx.db, ctx.user, p)), ...(tags?.length ? { tags: projectTagReport(resolved) } : {}) }),
+    );
+  },
 });
 
 const archiveProjectTool = defineTool({

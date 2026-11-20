@@ -121,7 +121,7 @@ const taskFilterInput = {
   compact: z
     .boolean()
     .default(false)
-    .describe("Leaner results: each task's id, title, status, owner, project, phase, tags, reminder and sub-tasks only"),
+    .describe("Leaner results: each task's id, title, status, owner, project, phase, tags, reminder and sub-tasks only, with hasDescription on those that have a description (get_task reads it)"),
 };
 
 interface TaskFilter {
@@ -337,7 +337,7 @@ const listTasksTool = defineTool({
 const getTaskTool = defineTool({
   name: "get_task",
   description:
-    "One task in full: description, status, owner, tags, reminder, sub-tasks and subscribers; includeComments adds its latest comments (as list_task_comments) in the same call.",
+    "One task in full: description, status, owner, tags, reminder, sub-tasks (each with its description) and subscribers; includeComments adds its latest comments (as list_task_comments) in the same call.",
   input: z
     .object({
       ...taskIdInput,
@@ -355,7 +355,7 @@ const getTaskTool = defineTool({
     const subscribers = await listTaskSubscribers(db, user, taskId);
     const names = await namesForTasks(db, [task, ...subtasks]);
     return {
-      task: shapeTasks([task], names, { all: subtasks, withDescription: true })[0]!,
+      task: shapeTasks([task], names, { all: subtasks, withDescription: true, withSubtaskDescriptions: true })[0]!,
       subscribers: subscribers.effective.map((s) => ({ id: s.userId, name: s.displayName, role: s.role, inherited: s.inherited })),
       ...(includeComments ? { comments: await commentPage(db, user, taskId, { limit: GET_TASK_COMMENTS }) } : {}),
     };

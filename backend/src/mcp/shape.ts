@@ -111,6 +111,10 @@ export interface SubtaskSummary {
   status: TaskDTO["status"];
   owner: Ref | null;
   orderIndex: number;
+  /** In full (get_task): the sub-task's description, Markdown. */
+  description?: string;
+  /** Elsewhere: present when the sub-task has a description, which get_task returns. */
+  hasDescription?: true;
 }
 
 /** A task as MCP results show it: the DTO's fields with names beside the ids. */
@@ -118,6 +122,8 @@ export interface TaskResult {
   id: number;
   title: string;
   description?: string;
+  /** Where the description is left out: present when the task has one, which get_task returns. */
+  hasDescription?: true;
   status: TaskDTO["status"];
   /** The task's workspace; null on My board. */
   workspaceId: number | null;
@@ -152,21 +158,31 @@ export function namesForTasks(db: DB, tasks: readonly TaskDTO[]): Promise<Names>
   });
 }
 
+/** A description, or a flag saying there is one to read, so a reader doesn't take a task as undescribed. */
+const descriptionOf = (t: TaskDTO, full: boolean): { description?: string; hasDescription?: true } =>
+  full ? { description: t.description } : t.description.trim() !== "" ? { hasDescription: true } : {};
+
 /**
  * Shapes `tasks` for a result. `all` is where sub-tasks are found (usually the same list, before
- * any filter), so a top-level task lists every sub-task it has.
+ * any filter), so a top-level task lists every sub-task it has. `withDescription` includes the
+ * tasks' descriptions, `withSubtaskDescriptions` their sub-tasks'; otherwise each is flagged by
+ * `hasDescription`.
  */
 export function shapeTasks(
   tasks: readonly TaskDTO[],
   names: Names,
-  { all = tasks, withDescription = false }: { all?: readonly TaskDTO[]; withDescription?: boolean } = {},
+  {
+    all = tasks,
+    withDescription = false,
+    withSubtaskDescriptions = false,
+  }: { all?: readonly TaskDTO[]; withDescription?: boolean; withSubtaskDescriptions?: boolean } = {},
 ): TaskResult[] {
   const children = new Map<number, TaskDTO[]>();
   for (const t of all) if (t.parentId !== null) children.set(t.parentId, [...(children.get(t.parentId) ?? []), t]);
   return tasks.map((t) => ({
     id: t.id,
     title: t.title,
-    ...(withDescription ? { description: t.description } : {}),
+    ...descriptionOf(t, withDescription),
     status: t.status,
     workspaceId: t.workspaceId,
     project: names.project(t.projectId),
@@ -188,7 +204,14 @@ export function shapeTasks(
       ? {
           subtasks: (children.get(t.id) ?? [])
             .sort((a, b) => a.orderIndex - b.orderIndex || a.id - b.id)
-            .map((s) => ({ id: s.id, title: s.title, status: s.status, owner: names.user(s.ownerId), orderIndex: s.orderIndex })),
+            .map((s) => ({
+              id: s.id,
+              title: s.title,
+              status: s.status,
+              owner: names.user(s.ownerId),
+              orderIndex: s.orderIndex,
+              ...descriptionOf(s, withSubtaskDescriptions),
+            })),
         }
       : {}),
   }));
@@ -203,11 +226,14 @@ export function listedTasks(matching: readonly TaskDTO[]): TaskDTO[] {
   return matching.filter((t) => t.parentId === null || !listed.has(t.parentId));
 }
 
+const described = (t: { description?: string; hasDescription?: true }) => (t.hasDescription || t.description?.trim() ? { hasDescription: true as const } : {});
+
 /** A task with only what a reader usually needs, for lists where size matters. */
 export function compactTask(t: TaskResult) {
   return {
     id: t.id,
     title: t.title,
+    ...described(t),
     status: t.status,
     owner: t.owner,
     project: t.project,
@@ -215,6 +241,8 @@ export function compactTask(t: TaskResult) {
     ...(t.parentId === null ? {} : { parentId: t.parentId }),
     ...(t.tags.length > 0 ? { tags: t.tags.map((g) => g.name) } : {}),
     ...(t.reminderAt === null ? {} : { reminderAt: t.reminderAt, dueStatus: t.dueStatus }),
-    ...(t.subtasks?.length ? { subtasks: t.subtasks.map((s) => ({ id: s.id, title: s.title, status: s.status, owner: s.owner?.name ?? null })) } : {}),
+    ...(t.subtasks?.length
+      ? { subtasks: t.subtasks.map((s) => ({ id: s.id, title: s.title, status: s.status, owner: s.owner?.name ?? null, ...described(s) })) }
+      : {}),
   };
 }

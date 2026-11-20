@@ -182,7 +182,8 @@ describe("read tools", () => {
   it("lists tasks by phase, owner, tag, status and due status, with sub-tasks, and reads one", async () => {
     const build = await createPhase(ctx, ctx.admin, pid, "Build", "2030-02-04", "2030-02-22");
     const a = await mkTask({ title: "A", ownerId: editor.id, description: "Details" });
-    const sub = await mkTask({ title: "A.1", parentId: a.id });
+    const sub = await mkTask({ title: "A.1", parentId: a.id, description: "## Steps\n- one" });
+    const bare = await mkTask({ title: "A.2", parentId: a.id });
     const b = await mkTask({ title: "B", status: "done" }, pid, build);
     const tag = (await ok<{ id: number }>(req("POST", "/api/tags", { name: "urgent", color: "#ff0000" }))).id;
     await ok(req("PUT", `/api/tasks/${a.id}/tags`, { tagIds: [tag] }));
@@ -197,7 +198,7 @@ describe("read tools", () => {
     expect(await titles({ due: "overdue" })).toEqual(["B"]);
     expect(await titles({ status: ["todo"], projectId: pid })).toEqual(["A", "B"]);
     // A matching sub-task whose parent doesn't match is listed on its own.
-    expect(await titles({ ownerId: (await toolOk(ctx, adminKey, "whoami")).user.id })).toEqual(["A.1", "B"]);
+    expect(await titles({ ownerId: (await toolOk(ctx, adminKey, "whoami")).user.id })).toEqual(["A.1", "A.2", "B"]);
     expect(await refusal(viewer.key, "list_tasks", { projectId: 9999, phaseId: build })).toBe("That phase isn't in that project");
 
     const listed = (await toolOk(ctx, viewer.key, "list_tasks", { projectId: pid, limit: 1 }));
@@ -208,12 +209,33 @@ describe("read tools", () => {
       phase: { id: general, name: "General" },
       owner: { id: editor.id, name: "ed" },
       tags: [{ id: tag, name: "urgent" }],
-      subtasks: [{ id: sub.id, title: "A.1", status: "todo" }],
+      hasDescription: true,
+      subtasks: [
+        { id: sub.id, title: "A.1", status: "todo", hasDescription: true },
+        { id: bare.id, title: "A.2" },
+      ],
     });
     expect(listed.tasks[0]).not.toHaveProperty("description");
+    expect(listed.tasks[0].subtasks[0]).not.toHaveProperty("description");
+    expect(listed.tasks[0].subtasks[1]).not.toHaveProperty("hasDescription");
 
+    // Compact lists stay lean but still say which tasks and sub-tasks have a description to read.
+    const compact = (await toolOk(ctx, viewer.key, "list_tasks", { projectId: pid, compact: true })).tasks[0];
+    expect(compact).toMatchObject({ id: a.id, hasDescription: true, subtasks: [{ id: sub.id, hasDescription: true }, { id: bare.id }] });
+    expect(compact.subtasks[1]).not.toHaveProperty("hasDescription");
+    expect(compact.subtasks[0]).not.toHaveProperty("description");
+
+    // get_task reads every sub-task's description, so a parent's detail held in its sub-tasks isn't missed.
     const one = await toolOk(ctx, viewer.key, "get_task", { taskId: a.id });
-    expect(one.task).toMatchObject({ id: a.id, description: "Details", subtasks: [{ id: sub.id }] });
+    expect(one.task).toMatchObject({
+      id: a.id,
+      description: "Details",
+      subtasks: [
+        { id: sub.id, description: "## Steps\n- one" },
+        { id: bare.id, description: "" },
+      ],
+    });
+    expect(one.task).not.toHaveProperty("hasDescription");
     expect(one.subscribers).toEqual([]);
   });
 

@@ -1,4 +1,5 @@
 import {
+  DEFAULT_ACCENT_COLOR,
   projectTagAddSchema,
   projectTagCreateSchema,
   projectTagSetSchema,
@@ -96,6 +97,45 @@ export async function deleteProjectTag(db: DB, user: UserRow, id: number): Promi
     await tx`DELETE FROM project_tags WHERE id = ${id}`;
     await announceChange(tx, "project_tag", user.id, { workspaceId: tag.workspace_id });
   });
+}
+
+export interface ResolvedProjectTagNames {
+  tagIds: number[];
+  /** Existing tags matched by name, regardless of case. */
+  reused: ProjectTagDTO[];
+  created: ProjectTagDTO[];
+}
+
+/**
+ * Finds each named tag among the project tags of a workspace (regardless of case, so "Client"
+ * reuses "client") and creates the missing ones as the app does, which any member of the
+ * workspace may.
+ */
+export async function resolveProjectTagNames(
+  db: DB,
+  user: UserRow,
+  workspaceId: number,
+  tags: readonly { name: string; color?: string | undefined }[],
+): Promise<ResolvedProjectTagNames> {
+  const result: ResolvedProjectTagNames = { tagIds: [], reused: [], created: [] };
+  for (const wanted of tags) {
+    const name = projectTagCreateSchema.shape.name.parse(wanted.name);
+    const [match] = await db<TagRow[]>`SELECT * FROM project_tags WHERE workspace_id = ${workspaceId} AND name = ${name}`;
+    if (match) {
+      if (!result.tagIds.includes(match.id)) {
+        result.tagIds.push(match.id);
+        result.reused.push(toDTO(match));
+      }
+      continue;
+    }
+    if (!(await entersWorkspace(db, user, workspaceId))) {
+      throw forbidden(`Only members of this workspace can create its project tags, so “${name}” can't be added. Use an existing tag (list_project_tags) instead.`);
+    }
+    const tag = await createProjectTag(db, user, workspaceId, { name, color: wanted.color ?? DEFAULT_ACCENT_COLOR });
+    result.tagIds.push(tag.id);
+    result.created.push(tag);
+  }
+  return result;
 }
 
 // ---- A project's tags ----

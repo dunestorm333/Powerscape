@@ -29,8 +29,17 @@ const describe = (line: string) => describeTool(line, { approval: true });
 
 const taskId = id.describe("Task id (from list_tasks, get_task or search)");
 
+/** Task and sub-task descriptions are Markdown, which the app renders. */
+const MARKDOWN =
+  "Markdown, shown formatted in the app: use headings, bullet points, checkboxes (- [ ]), **bold**, `code` and ``` code blocks where they make it clearer; a short line needs none.";
+const createDescription = taskCreateSchema.shape.description.describe(`The description: ${MARKDOWN}`);
+
 /** A task update's fields, with "me" accepted for the owner. */
-const updateShape = { ...taskUpdateSchema.shape, ownerId: userRef.nullable().optional().describe('The owner: a user id, "me", or null for nobody') };
+const updateShape = {
+  ...taskUpdateSchema.shape,
+  description: taskUpdateSchema.shape.description.describe(`The whole new description: ${MARKDOWN}`),
+  ownerId: userRef.nullable().optional().describe('The owner: a user id, "me", or null for nobody'),
+};
 const { orderIndex: _orderIndex, ...bulkShape } = updateShape;
 
 type Patch = z.output<typeof taskUpdateSchema>;
@@ -163,7 +172,7 @@ async function applyTagChange(tx: Tx, ctx: ToolContext, tid: number, c: TagChang
 const subtaskSpec = z
   .object({
     title: taskCreateSchema.shape.title,
-    description: taskCreateSchema.shape.description,
+    description: createDescription,
     ownerId: userRef.optional().describe('The owner: a user id or "me" (default: you)'),
     status: taskCreateSchema.shape.status.describe("todo (default) or done: sub-tasks have no other status"),
   })
@@ -171,6 +180,7 @@ const subtaskSpec = z
 
 const taskSpecShape = {
   ...taskCreateSchema.shape,
+  description: createDescription,
   ownerId: userRef.optional().describe('The owner: a user id or "me" (default: you); giving it to someone else notifies them'),
   ...tagInputs,
   subtasks: z.array(subtaskSpec).max(50).optional().describe("Sub-tasks to create under it, in order (top-level tasks only)"),

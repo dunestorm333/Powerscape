@@ -101,6 +101,75 @@ describe("which write tools exist", () => {
     expect(init.result.instructions).toContain("does not count");
     expect(init.result.instructions).toContain("project or phase start and end dates");
   });
+
+  it("tells the client that task descriptions are Markdown and that sub-task descriptions hold detail", async () => {
+    const init = (await mcp(ctx, alex.key, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })).json();
+    expect(init.result.instructions).toContain("descriptions are Markdown");
+    expect(init.result.instructions).toContain("read them before summarising");
+    const tools = (await mcp(ctx, alex.key, { jsonrpc: "2.0", id: 2, method: "tools/list" })).json().result.tools as {
+      name: string;
+      inputSchema: { properties: Record<string, any> };
+    }[];
+    const schema = (name: string) => tools.find((t) => t.name === name)!.inputSchema.properties;
+    expect(schema("create_task").description.description).toContain("Markdown");
+    expect(schema("create_task").subtasks.items.properties.description.description).toContain("Markdown");
+    expect(schema("update_task").description.description).toContain("Markdown");
+    expect(schema("create_tasks").tasks.items.properties.description.description).toContain("Markdown");
+    expect(schema("update_tasks").changes.properties.description.description).toContain("Markdown");
+    expect(schema("update_tasks").updates.items.properties.description.description).toContain("Markdown");
+  });
+});
+
+describe("project tags by name", () => {
+  const projectTags = () => ctx.db<{ id: number; name: string; color: string }[]>`SELECT id, name::text AS name, color FROM project_tags ORDER BY id`;
+  const tagNamesOf = (r: { project: { tags: { name: string }[] } }) => r.project.tags.map((t) => t.name);
+
+  it("reuses a project tag whose name matches regardless of case and creates the others", async () => {
+    const client = await ok<{ id: number }>(req("POST", "/api/project-tags", { name: "Client", color: "#ff0000" }, alex.cookie));
+    const r = await toolOk(ctx, alex.key, "set_project_tags", {
+      projectId: pid,
+      tags: [{ name: "client" }, { name: "Internal", color: "#00ff00" }],
+      primaryTag: "internal",
+    });
+    expect(tagNamesOf(r)).toEqual(["Client", "Internal"]);
+    expect(r.tags.reused).toEqual([{ id: client.id, name: "Client" }]);
+    expect(r.tags.created).toMatchObject([{ name: "Internal", color: "#00ff00" }]);
+    expect(r.project.primaryTag.name).toBe("Internal");
+    expect((await projectTags()).map((t) => t.name)).toEqual(["Client", "Internal"]);
+
+    // Ids and names mix; empty lists remove every tag.
+    const both = await toolOk(ctx, alex.key, "set_project_tags", { projectId: pid, tagIds: [client.id], tags: [{ name: "Partner" }] });
+    expect(tagNamesOf(both)).toEqual(["Client", "Partner"]);
+    expect((await toolOk(ctx, alex.key, "set_project_tags", { projectId: pid, tagIds: [] })).project.tags).toEqual([]);
+    expect(await refusal(alex.key, "set_project_tags", { projectId: pid })).toContain("Give tagIds and/or tags");
+  });
+
+  it("creates a project with tags and adds or removes them with update_project", async () => {
+    await ok(req("POST", "/api/project-tags", { name: "Q3", color: "#123456" }, alex.cookie));
+    const created = await toolOk(ctx, alex.key, "create_project", {
+      name: "Beta",
+      startDate: "2030-01-07",
+      predictedEndDate: "2030-02-01",
+      tags: [{ name: "q3" }, { name: "Launch" }],
+    });
+    expect(tagNamesOf(created)).toEqual(["Q3", "Launch"]);
+    expect(created.project.primaryTag.name).toBe("Q3");
+    expect(created.tags.created.map((t: { name: string }) => t.name)).toEqual(["Launch"]);
+
+    const beta = created.project.id;
+    const updated = await toolOk(ctx, alex.key, "update_project", { projectId: beta, name: "Beta 2", addTags: [{ name: "Risk" }], removeTags: ["LAUNCH"] });
+    expect(updated.project.name).toBe("Beta 2");
+    expect(tagNamesOf(updated)).toEqual(["Q3", "Risk"]);
+    const onlyTags = await toolOk(ctx, alex.key, "update_project", { projectId: beta, removeTagIds: [updated.project.tags[0].id] });
+    expect(tagNamesOf(onlyTags)).toEqual(["Risk"]);
+  });
+
+  it("needs a project admin, as in the app, and creates no tag when refused", async () => {
+    expect(await refusal(editor.key, "set_project_tags", { projectId: pid, tags: [{ name: "Sneaky" }] })).toBe("You don't have permission to do that");
+    expect(await refusal(editor.key, "update_project", { projectId: pid, addTags: [{ name: "Sneaky" }] })).toBe("You don't have permission to do that");
+    expect(await projectTags()).toEqual([]);
+    expect(tagNamesOf(await toolOk(ctx, padmin.key, "set_project_tags", { projectId: pid, tags: [{ name: "Ok" }] }))).toEqual(["Ok"]);
+  });
 });
 
 describe("same permissions as the user", () => {
