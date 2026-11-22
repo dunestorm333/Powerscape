@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { toFullIndex } from "./kanbanFilters";
 import {
+  AUTO_ROWS_MIN_WIDTH,
   autoLayout,
   DEFAULT_LAYOUT_MODE,
   LAYOUT_KEY,
@@ -21,22 +22,34 @@ function memoryStorage(initial: Record<string, string> = {}) {
 }
 
 describe("auto layout rule", () => {
-  it("is rows (Horizontal) when the window is wider than tall, columns (Vertical) when taller, rows when square", () => {
-    expect(autoLayout(1440, 900)).toBe("rows");
+  it("is rows (Horizontal) only in a very wide window, columns (Vertical) otherwise", () => {
+    expect(AUTO_ROWS_MIN_WIDTH).toBe(2200);
+    expect(autoLayout(2560, 1440)).toBe("rows");
+    expect(autoLayout(3440, 1440)).toBe("rows");
+    // Laptops and full-HD monitors stay on columns, however landscape they are.
+    expect(autoLayout(1440, 900)).toBe("columns");
+    expect(autoLayout(1920, 1080)).toBe("columns");
     expect(autoLayout(390, 844)).toBe("columns");
-    expect(autoLayout(900, 900)).toBe("rows");
-    expect(resolveLayout("auto", 1440, 900)).toBe("rows");
+    expect(autoLayout(900, 900)).toBe("columns");
+    expect(resolveLayout("auto", 2560, 1440)).toBe("rows");
+    expect(resolveLayout("auto", 1920, 1080)).toBe("columns");
     expect(resolveLayout("auto", 390, 844)).toBe("columns");
-    expect(resolveLayout("auto", 900, 900)).toBe("rows");
+  });
+
+  it("switches exactly at the threshold, and never for a window taller than wide", () => {
+    expect(autoLayout(AUTO_ROWS_MIN_WIDTH - 1, 1200)).toBe("columns");
+    expect(autoLayout(AUTO_ROWS_MIN_WIDTH, 1200)).toBe("rows");
+    expect(autoLayout(AUTO_ROWS_MIN_WIDTH, AUTO_ROWS_MIN_WIDTH)).toBe("rows");
+    expect(autoLayout(AUTO_ROWS_MIN_WIDTH, AUTO_ROWS_MIN_WIDTH + 1)).toBe("columns");
   });
 
   it("re-evaluates on resize only in Auto; a locked mode is never overridden", () => {
-    for (const [w, h] of [[1440, 900], [390, 844], [900, 900]] as const) {
+    for (const [w, h] of [[2560, 1440], [1440, 900], [390, 844], [900, 900]] as const) {
       expect(resolveLayout("columns", w, h)).toBe("columns");
       expect(resolveLayout("rows", w, h)).toBe("rows");
     }
-    expect(resolveLayout("auto", 1200, 800)).toBe("rows");
-    expect(resolveLayout("auto", 800, 1200)).toBe("columns");
+    expect(resolveLayout("auto", 2400, 1200)).toBe("rows");
+    expect(resolveLayout("auto", 1200, 800)).toBe("columns");
   });
 });
 

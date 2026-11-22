@@ -1,8 +1,8 @@
 /*
  * The phase canvas's layout: phases as full-width rows with their cards running left to right
  * (shown as Horizontal) or as columns with their cards stacked (shown as Vertical). The viewer picks
- * Auto, Horizontal or Vertical. Auto, the default, follows the window's shape: rows in a wide window,
- * columns in a tall one. A locked choice overrides it. The choice is remembered per user in this
+ * Auto, Horizontal or Vertical. Auto, the default, follows the window: rows only in a very wide
+ * window (a wide desktop monitor), columns otherwise. A locked choice overrides it. The choice is remembered per user in this
  * browser, like the roadmap's move lock: storage can be missing or throw, in which case reads say
  * Auto and writes are dropped.
  */
@@ -21,9 +21,16 @@ export function isLayoutMode(value: unknown): value is LayoutMode {
   return value === "auto" || value === "columns" || value === "rows";
 }
 
-/** The layout Auto picks for a window: rows when it is at least as wide as it is tall (a square too), columns when taller than wide. */
+/**
+ * The narrowest window (in CSS pixels) where Auto shows rows. Rows put a phase's cards in one long
+ * line, which only pays off with a lot of width: below this a laptop or a full-HD (1920) monitor
+ * keeps columns, while 1440p, 4K-at-1.5x and ultra-wide monitors get rows.
+ */
+export const AUTO_ROWS_MIN_WIDTH = 2200;
+
+/** The layout Auto picks for a window: rows when it is very wide (and not taller than wide), columns otherwise. */
 export function autoLayout(width: number, height: number): PhaseLayout {
-  return width >= height ? "rows" : "columns";
+  return width >= AUTO_ROWS_MIN_WIDTH && width >= height ? "rows" : "columns";
 }
 
 /** The layout to show: Auto follows the window's shape; a locked choice is kept as is, whatever the size. */

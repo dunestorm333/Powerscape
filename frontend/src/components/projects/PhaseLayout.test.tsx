@@ -30,41 +30,47 @@ afterEach(() => {
 });
 
 describe("layout state", () => {
-  it("starts at Auto: rows (Horizontal) in a wide window, columns (Vertical) in a tall one", () => {
-    resizeWindow(1440, 900);
+  it("starts at Auto: rows (Horizontal) in a very wide window, columns (Vertical) otherwise", () => {
+    resizeWindow(2560, 1440);
     const { result } = renderHook(() => usePhaseLayout(memoryStorage(), 1));
     expect(result.current).toMatchObject({ mode: "auto", layout: "rows" });
+    resizeWindow(1920, 1080);
+    expect(result.current).toMatchObject({ mode: "auto", layout: "columns" });
+    resizeWindow(1440, 900);
+    expect(result.current).toMatchObject({ mode: "auto", layout: "columns" });
     resizeWindow(390, 844);
     expect(result.current).toMatchObject({ mode: "auto", layout: "columns" });
   });
 
-  it("once Auto is chosen, lands on rows in a wide window, columns in a tall one and rows when square", () => {
-    resizeWindow(1440, 900);
+  it("once Auto is chosen, switches to rows only when the window is resized past the wide threshold", () => {
+    resizeWindow(2560, 1440);
     const { result } = renderHook(() => usePhaseLayout(memoryStorage(), 1));
     act(() => result.current.setMode("auto"));
     expect(result.current.mode).toBe("auto");
     expect(result.current.layout).toBe("rows");
-    resizeWindow(390, 844);
+    resizeWindow(2199, 1300);
     expect(result.current.layout).toBe("columns");
-    resizeWindow(900, 900);
+    resizeWindow(2200, 1300);
     expect(result.current.layout).toBe("rows");
+    resizeWindow(900, 900);
+    expect(result.current.layout).toBe("columns");
   });
 
   it("follows orientation changes in Auto", () => {
-    resizeWindow(844, 390);
+    resizeWindow(2560, 1440);
     const { result } = renderHook(() => usePhaseLayout(memoryStorage(), 1));
     act(() => result.current.setMode("auto"));
     expect(result.current.layout).toBe("rows");
     act(() => {
-      Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
-      Object.defineProperty(window, "innerHeight", { configurable: true, value: 844 });
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 2560 });
       window.dispatchEvent(new Event("orientationchange"));
     });
     expect(result.current.layout).toBe("columns");
   });
 
   it("keeps an explicit Horizontal or Vertical whatever the window does", () => {
-    resizeWindow(1440, 900);
+    resizeWindow(2560, 1440);
     const { result } = renderHook(() => usePhaseLayout(memoryStorage(), 1));
     act(() => result.current.setMode("rows"));
     expect(result.current.layout).toBe("rows");
@@ -74,6 +80,8 @@ describe("layout state", () => {
     expect(result.current.layout).toBe("rows");
 
     act(() => result.current.setMode("columns"));
+    resizeWindow(2560, 1440);
+    expect(result.current.layout).toBe("columns");
     resizeWindow(390, 844);
     expect(result.current.layout).toBe("columns");
 
@@ -83,7 +91,7 @@ describe("layout state", () => {
   });
 
   it("remembers the choice per user and opens with it next time", () => {
-    resizeWindow(1440, 900);
+    resizeWindow(2560, 1440);
     const storage = memoryStorage();
     const first = renderHook(() => usePhaseLayout(storage, 1));
     act(() => first.result.current.setMode("auto"));
@@ -94,7 +102,7 @@ describe("layout state", () => {
   });
 
   it("falls back to Auto and still switches when storage is unavailable, throws or holds garbage", () => {
-    resizeWindow(1440, 900);
+    resizeWindow(2560, 1440);
     const throwing = {
       getItem: () => {
         throw new Error("blocked");
