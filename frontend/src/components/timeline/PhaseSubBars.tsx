@@ -1,19 +1,15 @@
 import { isPhaseComplete, type ISODate, type PhaseDTO, type PhaseEscalation } from "@powerscape/shared";
-
-/** A scheduled phase of a roadmap project. */
-export type DatedPhaseDTO = PhaseDTO & { startDate: ISODate; endDate: ISODate };
-
-const isDated = (p: PhaseDTO): p is DatedPhaseDTO => p.startDate !== null && p.endDate !== null;
 import { motion, type Transition } from "motion/react";
 import { memo, type KeyboardEvent } from "react";
 import { tint } from "../../lib/color";
 import { fillWidth, progressText, scheduleStatus } from "../../lib/timelineProgress";
-import { PHASE_BAR_H, PHASE_BAR_Y, PHASE_ROW_H, phaseGeometry, phaseLineTop, type RowLayout } from "../../lib/timelineRows";
+import { PHASE_BAR_H, PHASE_BAR_Y, PHASE_ROW_H, phaseGeometry, phaseLineTop, scheduledPhases, type RowLayout } from "../../lib/timelineRows";
 import { shortDate, type Scale } from "../../lib/timelineScale";
 import { ESCALATION_HINT, ESCALATION_LABEL } from "../projects/PhaseEscalationBadge";
 import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
-import { UNSCHEDULED_LABEL } from "../../lib/phaseCanvas";
-import { NEUTRAL_PROJECT_COLOR } from "../../lib/projectColor";
+
+/** A scheduled phase of a roadmap project. */
+export type DatedPhaseDTO = PhaseDTO & { startDate: ISODate; endDate: ISODate };
 
 /** Hatch for blocked phases, defined once in the timeline's <defs>. */
 export const BLOCKED_HATCH_ID = "phase-blocked-hatch";
@@ -30,16 +26,15 @@ export function BlockedHatch() {
  * An expanded project's phases on the timeline, drawn inside its block: one line per phase, a sub-bar from its
  * start to its end filled to its progress, in a lighter tone of the project colour. Blocked
  * phases are hatched with a lock, complete ones get a check, and behind or overdue phases an
- * escalation badge (icon and text, the same level as the focus view's column header). An
- * unscheduled phase gets its line with "Unscheduled" and no bar. Activating one opens the
- * project's focus view at that phase. Phases can't be moved here: their dates are set together in
- * the project's Schedule dialog.
+ * escalation badge (icon and text, the same level as the focus view's column header). Only
+ * scheduled phases are drawn: one with no dates has no line here (the project's other views show
+ * it). Activating one opens the project's focus view at that phase. Phases can't be moved here:
+ * their dates are set together in the project's Schedule dialog.
  */
 export const PhaseSubBars = memo(function PhaseSubBars({
   projectName,
   color,
   phases,
-  projectStart,
   state,
   row,
   scale,
@@ -51,8 +46,6 @@ export const PhaseSubBars = memo(function PhaseSubBars({
   projectName: string;
   color: string;
   phases: PhaseDTO[] | undefined;
-  /** Where an unscheduled phase's line starts: the project's start. */
-  projectStart: ISODate;
   state: "loading" | "error" | "ready";
   row: RowLayout;
   scale: Scale;
@@ -66,29 +59,18 @@ export const PhaseSubBars = memo(function PhaseSubBars({
   const light = tint(color, 0.35);
   return (
     <g role="listitem" aria-label={`Phases of ${projectName}`} transform={`translate(${shiftX} 0)`}>
-      {phases.map((phase, i) =>
-        isDated(phase) ? (
-          <PhaseSubBar
-            key={phase.id}
-            phase={phase}
-            top={phaseLineTop(row, i)}
-            color={light}
-            scale={scale}
-            today={today}
-            transition={transition}
-            onOpen={() => onOpenPhase(row.projectId, phase.id)}
-          />
-        ) : (
-          <UnscheduledPhaseLine
-            key={phase.id}
-            phase={phase}
-            top={phaseLineTop(row, i)}
-            x={scale.x(projectStart)}
-            transition={transition}
-            onOpen={() => onOpenPhase(row.projectId, phase.id)}
-          />
-        ),
-      )}
+      {scheduledPhases(phases).map((phase, i) => (
+        <PhaseSubBar
+          key={phase.id}
+          phase={phase}
+          top={phaseLineTop(row, i)}
+          color={light}
+          scale={scale}
+          today={today}
+          transition={transition}
+          onOpen={() => onOpenPhase(row.projectId, phase.id)}
+        />
+      ))}
     </g>
   );
 });
@@ -229,63 +211,6 @@ function PhaseSubBar({
       >
         <tspan className="font-medium">{phase.name}</tspan>
         <tspan className={inside ? "" : "fill-zinc-500 tabular-nums"}>{percentText}</tspan>
-      </text>
-    </motion.g>
-  );
-}
-
-/** A phase with no dates yet: its name and "Unscheduled" from the project's start, with no bar. */
-function UnscheduledPhaseLine({
-  phase,
-  top,
-  x,
-  transition,
-  onOpen,
-}: {
-  phase: PhaseDTO;
-  top: number;
-  x: number;
-  transition: Transition;
-  onOpen: () => void;
-}) {
-  const label = `Phase ${phase.name}, ${progressText(phase.progress)}, ${UNSCHEDULED_LABEL.toLowerCase()}`;
-  const textWidth = (phase.name.length + UNSCHEDULED_LABEL.length + 3) * 7.2;
-  return (
-    <motion.g
-      initial={{ opacity: 0, y: top }}
-      animate={{ opacity: 1, y: top }}
-      transition={transition}
-      role="button"
-      tabIndex={0}
-      data-unscheduled-phase={phase.id}
-      aria-label={`${label}. Open in the project view.`}
-      onClick={onOpen}
-      onKeyDown={(e: KeyboardEvent<SVGGElement>) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onOpen();
-        }
-      }}
-      className="cursor-pointer outline-none [&:focus-visible_.phase-shape]:stroke-indigo-300 [&:hover_.phase-shape]:stroke-zinc-400"
-    >
-      <title>{label}</title>
-      <rect
-        className="phase-shape"
-        x={x}
-        y={PHASE_BAR_Y}
-        width={textWidth + 16}
-        height={PHASE_BAR_H}
-        rx={4}
-        fill="none"
-        // The same neutral dotted outline an untagged project's bar wears.
-        stroke={NEUTRAL_PROJECT_COLOR}
-        strokeOpacity={0.9}
-        strokeWidth={1.5}
-        strokeDasharray="2 3"
-      />
-      <text x={x + 8} y={PHASE_ROW_H / 2 + 5} className="pointer-events-none fill-zinc-300 text-[13px]">
-        <tspan className="font-medium">{phase.name}</tspan>
-        <tspan className="fill-zinc-500"> · {UNSCHEDULED_LABEL}</tspan>
       </text>
     </motion.g>
   );

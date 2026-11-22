@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import { createDismissTimer, type DismissTimer } from "../lib/dismissTimer";
 import { browserStorage, readExpanded, writeExpanded } from "../lib/expandedProjects";
-import { readMoveLocked, writeMoveLocked } from "../lib/moveLock";
 import type { Zoom } from "../lib/timelineScale";
 
 export interface Toast {
@@ -95,10 +94,12 @@ interface UiState {
   toggleExpanded: (projectId: number) => void;
   /** Expands exactly these projects (none collapses them all) and remembers it. */
   setExpandedProjects: (projectIds: readonly number[]) => void;
-  /** Roadmap move lock for `moveLockFor` (the signed-in user): bars can't be dragged or nudged. */
+  /**
+   * Roadmap move lock: while on, bars can't be dragged or nudged and dragging a bar scrolls the
+   * roadmap instead. On whenever the roadmap loads; never remembered.
+   */
   moveLocked: boolean;
-  moveLockFor: number | null;
-  loadMoveLock: (userId: number) => void;
+  setMoveLocked: (locked: boolean) => void;
   toggleMoveLock: () => void;
   /** The sidebar is collapsed to an icon rail; remembered in this browser. */
   sidebarCollapsed: boolean;
@@ -194,16 +195,7 @@ export const useUiStore = create<UiState>((set, get) => ({
       // Not fatal: the sidebar just starts expanded next time.
     }
   },
-  moveLocked: false,
-  moveLockFor: null,
-  loadMoveLock: (userId) => {
-    if (get().moveLockFor === userId) return;
-    set({ moveLockFor: userId, moveLocked: readMoveLocked(browserStorage(), userId) });
-  },
-  toggleMoveLock: () => {
-    const moveLocked = !get().moveLocked;
-    set({ moveLocked });
-    const userId = get().moveLockFor;
-    if (userId !== null) writeMoveLocked(browserStorage(), userId, moveLocked);
-  },
+  moveLocked: true,
+  setMoveLocked: (moveLocked) => set({ moveLocked }),
+  toggleMoveLock: () => set({ moveLocked: !get().moveLocked }),
 }));

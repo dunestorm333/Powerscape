@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BAR_H, BAR_Y, BLOCK_PAD, blockHeight, layoutRows, PHASE_ROW_H, PHASES_PAD, phaseGeometry, phaseLineTop, ROW_H, SUMMARY_LINES } from "./timelineRows";
+import { BAR_H, BAR_Y, BLOCK_PAD, blockHeight, layoutRows, PHASE_ROW_H, PHASES_PAD, phaseGeometry, phaseLineTop, ROW_H, scheduledPhases, SUMMARY_LINES } from "./timelineRows";
 import { Scale } from "./timelineScale";
 
 describe("layoutRows", () => {
@@ -50,5 +50,18 @@ describe("blockHeight", () => {
     expect(blockHeight(row)).toBe(BAR_H + BAR_Y + 3 * PHASE_ROW_H + BLOCK_PAD);
     expect(row.barTop + blockHeight(row)).toBeLessThanOrEqual(row.top + row.height);
     expect(blockHeight(layoutRows([2], () => null).rows[0]!)).toBe(BAR_H);
+  });
+});
+
+describe("scheduledPhases", () => {
+  it("keeps only phases with both dates, in order", () => {
+    const phases = [
+      { id: 1, startDate: "2030-01-07", endDate: "2030-01-18" },
+      { id: 2, startDate: null, endDate: null },
+      { id: 3, startDate: "2030-01-21", endDate: null },
+      { id: 4, startDate: "2030-01-21", endDate: "2030-01-25" },
+    ];
+    expect(scheduledPhases(phases).map((p) => p.id)).toEqual([1, 4]);
+    expect(scheduledPhases([])).toEqual([]);
   });
 });
