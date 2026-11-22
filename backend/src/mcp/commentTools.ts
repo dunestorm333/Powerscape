@@ -12,12 +12,12 @@ import { id } from "./writeShared.js";
  * it is a write tool, so a read-only key can't. There are no edit or delete tools, matching the
  * no-deletes rule. A comment posted here carries its key, so the app shows "via *key name*".
  * A parent's list is the merged thread of its sub-tasks' comments too, each entry
- * saying where it was written; bodies may carry `!![task:<id>]` references.
+ * saying where it was written; bodies may carry `![task:<id>]` references.
  */
 
 const taskId = id.describe("Task or sub-task id (from list_tasks, get_task or search)");
 
-/** A comment as MCP shows it: mentions as "@Name" and references as "!!Title" in `text`, and by id in `mentions` and `references`. */
+/** A comment as MCP shows it: mentions as "@Name" and references as "!Title" in `text`, and by id in `mentions` and `references`. */
 function shapeComment(c: TaskCommentDTO) {
   const names = new Map(c.mentions.map((m) => [m.userId, m.name]));
   const refs = new Map(c.references.map((r) => [r.taskId, r]));
@@ -78,13 +78,14 @@ const addTaskComment = defineTool({
     "Posts a comment on a task or sub-task as you: plain text (line breaks kept, up to 5,000 characters). " +
     "To mention people, pass their user ids in mentions (they must be able to see the task: anyone in its workspace, nobody else on My board); " +
     "each mentioned person is notified. " +
-    "The body may carry !![task:<id>] tokens referencing tasks or sub-tasks of the same project (anything else is refused); a reference only links: it notifies nobody and copies nothing. " +
+    "The body may carry ![task:<id>] tokens referencing tasks or sub-tasks of the same project (anything else is refused); a reference only links: it notifies nobody and copies nothing. " +
+    "The older !![task:<id>] form is still accepted and reads the same. " +
     "A comment changes no task, so it needs no approval, even on another user's task. " +
     "Not allowed on archived tasks. Comments can't be edited or deleted through MCP.",
   input: z
     .object({
       taskId,
-      body: commentBody.describe("The comment's text; may contain @[user:<id>] and !![task:<id>] tokens"),
+      body: commentBody.describe("The comment's text; may contain @[user:<id>] and ![task:<id>] tokens"),
       mentions: z.array(id).max(50).optional().describe("User ids to mention (list_project_members, list_task_subscribers or whoami give ids)"),
     })
     .strict(),

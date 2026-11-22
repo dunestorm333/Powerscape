@@ -427,7 +427,7 @@ export const endpoints = {
   editComment: (id: number, body: string) => api<TaskCommentResultDTO>(`/api/comments/${id}`, { method: "PATCH", body: { body } }),
   deleteComment: (id: number) => api<TaskCommentResultDTO>(`/api/comments/${id}`, { method: "DELETE" }),
   mentionCandidates: (taskId: number) => api<MentionCandidateListDTO>(`/api/tasks/${taskId}/comments/mention-candidates`),
-  // The `!!` picker's tasks: the project's non-archived tasks and sub-tasks, not this one.
+  // The `!` picker's tasks: the project's non-archived tasks and sub-tasks, not this one.
   referenceCandidates: (taskId: number) => api<ReferenceCandidateListDTO>(`/api/tasks/${taskId}/reference-candidates`),
   markCommentsRead: (taskId: number) => api<CommentReadResultDTO>(`/api/tasks/${taskId}/comments/read`, { method: "POST" }),
 

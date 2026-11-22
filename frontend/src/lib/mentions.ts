@@ -23,12 +23,30 @@ function escapeRegExp(s: string): string {
  * are matched first, and a name must end at a word boundary, so "@Sam" doesn't eat "@Samantha".
  */
 export function toStoredBody(text: string, mentions: readonly ChosenMention[]): string {
+  let out = "";
+  let last = 0;
+  for (const m of mentionMatches(text, mentions)) {
+    out += text.slice(last, m.start) + mentionToken(m.id);
+    last = m.end;
+  }
+  return out + text.slice(last);
+}
+
+/** Where a chosen mention sits in the composer's text: `start` is its "@", `end` just past the name. */
+export interface MentionMatch {
+  start: number;
+  end: number;
+  id: number;
+}
+
+/** The chosen people's "@Name" in the composer's text, by the rules `toStoredBody` stores them with. */
+export function mentionMatches(text: string, mentions: readonly ChosenMention[]): MentionMatch[] {
   const byName = new Map<string, number>();
   for (const m of mentions) if (m.name !== "" && !byName.has(m.name)) byName.set(m.name, m.id);
-  if (byName.size === 0) return text;
+  if (byName.size === 0) return [];
   const names = [...byName.keys()].sort((a, b) => b.length - a.length);
   const pattern = new RegExp(`@(${names.map(escapeRegExp).join("|")})(?![\\p{L}\\p{N}_])`, "gu");
-  return text.replace(pattern, (_m, name: string) => mentionToken(byName.get(name)!));
+  return [...text.matchAll(pattern)].map((m) => ({ start: m.index, end: m.index + m[0].length, id: byName.get(m[1]!)! }));
 }
 
 /**

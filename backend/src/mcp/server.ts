@@ -45,7 +45,7 @@ const INSTRUCTIONS = [
   "Task and sub-task descriptions are Markdown: use headings, bullet points, checkboxes, code blocks and formatting where they help, but not for a one-line item.",
   "A task's detail is often in its sub-tasks: get_task returns each sub-task's description (lists flag hasDescription), so read them before summarising or working on a task.",
   "Images pasted into a task's description appear in get_task as /api/images/... links, which only the app can open; get_task_images returns them as images to look at.",
-  "Comments: list_task_comments reads a task's comments — on a parent, the merged timeline of its own and its non-archived sub-tasks' comments, each entry naming the task it was written on — and add_task_comment posts one as the user (mentions by userId notify those people; !![task:<id>] tokens may reference tasks of the same project); a comment changes no task, so it needs no approval, and comments can't be edited or deleted here.",
+  "Comments: list_task_comments reads a task's comments — on a parent, the merged timeline of its own and its non-archived sub-tasks' comments, each entry naming the task it was written on — and add_task_comment posts one as the user (mentions by userId notify those people; ![task:<id>] tokens may reference tasks of the same project); a comment changes no task, so it needs no approval, and comments can't be edited or deleted here.",
 ].join(" ");
 
 export const SERVER_INFO: ServerInfo = { name: "powerscape", version: VERSION, instructions: INSTRUCTIONS };
