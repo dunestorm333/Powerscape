@@ -2,7 +2,7 @@ import { Link } from "lucide-react";
 import { animate, useReducedMotion } from "motion/react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { parseBlocks, type RichNode } from "../../lib/richText";
+import { parseBlocks, type ListBlock, type ListItem, type RichNode } from "../../lib/richText";
 
 function textOf(nodes: RichNode[]): string {
   return nodes
@@ -195,6 +195,58 @@ function PreviewImage({ src, alt }: { src: string; alt: string }) {
   );
 }
 
+// Each nesting level gets the next marker, cycling, as most Markdown viewers do.
+const BULLET_MARKERS = ["list-[disc]", "list-[circle]", "list-[square]"];
+const NUMBER_MARKERS = ["list-[decimal]", "list-[lower-alpha]", "list-[lower-roman]"];
+
+/**
+ * A bullet, numbered or checkbox list, with the lists nested under its items indented a step
+ * further. Items are min-w-0 and break long words, so deep or long items wrap rather than overflow.
+ */
+function List({ list, depth }: { list: ListBlock; depth: number }) {
+  const nested = (item: ListItem) => item.nested.map((child, k) => <List key={k} list={child} depth={depth + 1} />);
+  const spacing = `space-y-0.5 ${depth > 0 ? "mt-0.5" : ""}`;
+  if (list.style === "tasks")
+    return (
+      <ul data-depth={depth} className={`${spacing} ${depth > 0 ? "pl-5" : ""}`}>
+        {list.items.map((item, j) => (
+          <li key={j} className="min-w-0 break-words">
+            <div className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                checked={item.checked}
+                disabled
+                readOnly
+                aria-label={textOf(item.children)}
+                className="mt-0.5 size-3.5 shrink-0 accent-indigo-500"
+              />
+              <span className={`min-w-0 break-words ${item.checked ? "text-zinc-500 line-through" : ""}`}>{renderNodes(item.children)}</span>
+            </div>
+            {nested(item)}
+          </li>
+        ))}
+      </ul>
+    );
+  const ordered = list.style === "ordered";
+  const markers = ordered ? NUMBER_MARKERS : BULLET_MARKERS;
+  const className = `${markers[depth % markers.length]} ${spacing} ${ordered ? "pl-5" : "pl-4"}`;
+  const items = list.items.map((item, j) => (
+    <li key={j} className="min-w-0 break-words">
+      {renderNodes(item.children)}
+      {nested(item)}
+    </li>
+  ));
+  return ordered ? (
+    <ol data-depth={depth} start={list.start} className={className}>
+      {items}
+    </ol>
+  ) : (
+    <ul data-depth={depth} className={className}>
+      {items}
+    </ul>
+  );
+}
+
 /** A task description with its headers, lists, checkboxes, code, bold, italic and underline, and its links, which open in a new window. */
 export function RichText({ text }: { text: string }) {
   return (
@@ -214,32 +266,7 @@ export function RichText({ text }: { text: string }) {
               <code>{block.text}</code>
             </pre>
           );
-        if (block.kind === "tasks")
-          return (
-            <ul key={i} className="space-y-0.5">
-              {block.items.map((item) => (
-                <li key={i} className="flex items-start gap-2">
-                  <input
-                    type="checkbox"
-                    checked={item.checked}
-                    disabled
-                    readOnly
-                    aria-label={textOf(item.children)}
-                    className="mt-0.5 size-3.5 shrink-0 accent-indigo-500"
-                  />
-                  <span className={item.checked ? "text-zinc-500 line-through" : undefined}>{renderNodes(item.children)}</span>
-                </li>
-              ))}
-            </ul>
-          );
-        if (block.kind === "list")
-          return (
-            <ul key={i} className="list-disc space-y-0.5 pl-4">
-              {block.items.map((item, j) => (
-                <li key={j}>{renderNodes(item)}</li>
-              ))}
-            </ul>
-          );
+        if (block.kind === "list") return <List key={i} list={block} depth={0} />;
         return (
           <p key={i} className="whitespace-pre-line">
             {renderNodes(block.children)}
