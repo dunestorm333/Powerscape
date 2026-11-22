@@ -52,6 +52,7 @@ import type {
   PhaseUpdateInput,
   PinnedTaskDTO,
   SearchResultsDTO,
+  SearchCompletion,
   SearchKind,
   SearchScope,
   ProjectTagAddInput,
@@ -351,8 +352,10 @@ export const endpoints = {
     projects?: readonly number[];
     phases?: readonly number[];
     kinds?: readonly SearchKind[];
+    completion?: SearchCompletion;
   }) => {
     const params = new URLSearchParams({ q: p.q, scope: p.scope });
+    if (p.completion) params.set("completion", p.completion);
     for (const [key, ids] of [
       ["owners", p.owners],
       ["tags", p.tags],

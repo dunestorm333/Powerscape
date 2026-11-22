@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SearchResultsDTO } from "@powerscape/shared";
-import { chipIds, debounce, flattenGroups, groupResults, isChipGroup, lastChip, limitToScope, moveIndex, defaultScopeFor, scopeChips, scopeForShortcut, SEARCH_SCOPES, isEditableTarget, isSearchAllShortcut, isSearchShortcut, parseSearch, targetFor, toggleChip, type SearchChip } from "./search";
+import { chipCompletion, chipIds, completionChip, debounce, setCompletion, takeCompletionKey, flattenGroups, groupResults, isChipGroup, lastChip, limitToScope, moveIndex, defaultScopeFor, scopeChips, scopeForShortcut, SEARCH_SCOPES, isEditableTarget, isSearchAllShortcut, isSearchShortcut, parseSearch, targetFor, toggleChip, type SearchChip } from "./search";
 
 const results: SearchResultsDTO = {
   tasks: [
@@ -165,6 +165,37 @@ describe("search scope", () => {
     expect(scopeChips(all, "all")).toEqual(all);
     expect(scopeChips(all, "board").map((c) => c.kind)).toEqual(["tags"]);
     expect(scopeChips(all, "backlog").map((c) => c.kind)).toEqual(["members", "tags"]);
+  });
+
+  it("takes a leading , or . as the Open or Complete filter", () => {
+    expect(takeCompletionKey(",")).toEqual({ completion: "open", rest: "" });
+    expect(takeCompletionKey(".launch")).toEqual({ completion: "complete", rest: "launch" });
+    expect(takeCompletionKey("  ,spec")).toEqual({ completion: "open", rest: "  spec" });
+    // Right after a kind prefix too: "!." is complete tasks, "%," open projects.
+    expect(takeCompletionKey("!.")).toEqual({ completion: "complete", rest: "!" });
+    expect(takeCompletionKey("%,alpha")).toEqual({ completion: "open", rest: "%alpha" });
+    expect(takeCompletionKey("v1.2")).toBeNull();
+    expect(takeCompletionKey("a, b")).toBeNull();
+    expect(takeCompletionKey("")).toBeNull();
+  });
+
+  it("keeps one completion chip, replaced by the other key and removed by its own", () => {
+    const ann: SearchChip = { kind: "members", id: 4, label: "Ann" };
+    const open = setCompletion([ann], "open");
+    expect(open).toEqual([ann, completionChip("open")]);
+    expect(chipCompletion(open)).toBe("open");
+    const complete = setCompletion(open, "complete");
+    expect(complete).toEqual([ann, completionChip("complete")]);
+    expect(chipCompletion(complete)).toBe("complete");
+    expect(setCompletion(complete, "complete")).toEqual([ann]);
+    expect(chipCompletion([ann])).toBeNull();
+    expect(completionChip("open").label).toBe("Open");
+    expect(completionChip("complete").label).toBe("Complete");
+    // It applies in every scope, and undo takes it off like any other chip.
+    for (const scope of ["all", "roadmap", "board", "backlog", "team-board"] as const) {
+      expect(scopeChips(complete, scope)).toContainEqual(completionChip("complete"));
+      expect(lastChip(complete, scope)).toEqual(completionChip("complete"));
+    }
   });
 
   it("splits a leading @ & % ! prefix off the query", () => {

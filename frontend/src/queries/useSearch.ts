@@ -2,7 +2,7 @@ import type { SearchScope } from "@powerscape/shared";
 import { useEffect, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { endpoints } from "../api/endpoints";
-import { chipIds, debounce, parseSearch, scopeChips, type SearchChip } from "../lib/search";
+import { chipCompletion, chipIds, debounce, parseSearch, scopeChips, type SearchChip } from "../lib/search";
 
 export const SEARCH_DEBOUNCE_MS = 200;
 
@@ -30,10 +30,11 @@ export function useSearch(input: string, scope: SearchScope, chips: readonly Sea
   const tags = chipIds(active, "tags");
   const projects = chipIds(active, "projects");
   const phases = chipIds(active, "phases");
+  const completion = chipCompletion(active);
   const narrowed = active.length > 0;
   const query = useQuery({
-    queryKey: ["search", scope, term, kind, owners, tags, projects, phases],
-    queryFn: () => endpoints.search({ q: term, scope, kinds: kind ? [kind] : [], owners, tags, projects, phases }),
+    queryKey: ["search", scope, term, kind, owners, tags, projects, phases, completion],
+    queryFn: () => endpoints.search({ q: term, scope, kinds: kind ? [kind] : [], owners, tags, projects, phases, completion: completion ?? undefined }),
     enabled: term.length > 0 || kind !== null || narrowed,
     placeholderData: keepPreviousData,
     staleTime: 15_000,

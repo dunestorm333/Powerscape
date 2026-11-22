@@ -19,18 +19,22 @@ import {
   scopeForShortcut,
   SEARCH_CHIP_KINDS,
   SEARCH_SCOPES,
+  setCompletion,
+  takeCompletionKey,
   targetFor,
   toggleChip,
   type SearchChip,
   type SearchChipKind,
   type SearchItem,
 } from "../../lib/search";
+import { crossFade, pageIn } from "../../lib/animations";
 import { useNarrowTitlebar } from "../../lib/responsive";
 import { useSearch } from "../../queries/useSearch";
 import { useUiStore } from "../../stores/uiStore";
 
 /** Chip-row labels, per filter kind. */
 const CHIP_LABEL: Record<SearchChipKind, string> = {
+  completion: "Only",
   members: "Tasks owned by",
   tags: "Tagged",
   projects: "In projects",
@@ -39,8 +43,9 @@ const CHIP_LABEL: Record<SearchChipKind, string> = {
 
 /**
  * The header search box; it expands into a results panel beneath it (combobox + listbox). Its
- * filters (members, tags, projects and phases picked as chips) narrow only these results — they
- * never change what a view shows — and clear when the panel closes.
+ * filters (members, tags, projects and phases picked as chips, and Open or Complete typed as "," or
+ * "." at the start) narrow only these results — they never change what a view shows — and clear
+ * when the panel closes.
  *
  * On a window too narrow for it beside the breadcrumb the box folds into a magnifier
  * button. The button or a search hotkey unfolds it over the titlebar with focus in it; Escape, or
@@ -264,10 +269,13 @@ export function SearchHud() {
               aria-activedescendant={expanded && flat[active] ? `${uid}-opt-${flat[active]!.key}` : undefined}
               autoComplete="off"
               placeholder="Search"
-              title="Ctrl+F to search this view, / to search All. Alt+0-4 to change where. Tab adds the highlighted member, tag, project or phase as a filter, ` takes the last one off. Start with @ for members, & for tags, % for projects, ! for tasks"
+              title="Ctrl+F to search this view, / to search All. Alt+0-4 to change where. Tab adds the highlighted member, tag, project or phase as a filter, ` takes the last one off. Start with @ for members, & for tags, % for projects, ! for tasks; , for open only, . for complete only"
               value={input}
               onChange={(e) => {
-                setInput(e.target.value);
+                // A leading "," or "." (or one right after a kind prefix) becomes the Open or Complete chip.
+                const typed = takeCompletionKey(e.target.value);
+                if (typed) setChips((cs) => setCompletion(cs, typed.completion));
+                setInput(typed ? typed.rest : e.target.value);
                 show();
               }}
               onFocus={show}
@@ -314,8 +322,11 @@ export function SearchHud() {
                         <span key={kind} className="flex flex-wrap items-center gap-1">
                           <span>{CHIP_LABEL[kind]}</span>
                           {ofKind.map((c) => (
-                            <button
+                            <motion.button
                               key={`${c.kind}-${c.id}`}
+                              initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              transition={reduce ? crossFade : pageIn}
                               type="button"
                               onClick={() => setChips((cs) => toggleChip(cs, c))}
                               aria-label={`Remove ${c.label} from the filter`}
@@ -323,7 +334,7 @@ export function SearchHud() {
                             >
                               {c.color && <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: c.color }} />}
                               {c.label} <X size={11} aria-hidden />
-                            </button>
+                            </motion.button>
                           ))}
                         </span>
                       );
@@ -382,7 +393,7 @@ export function SearchHud() {
                 )}
                 <p className={`sticky bottom-0 mt-1 bg-zinc-900 px-2 pt-1.5 pb-1 text-[11px] text-zinc-400 ${expanded ? "border-t border-zinc-800" : ""}`}>
                   <span className="block">
-                    <span className="font-medium text-zinc-500">Filters:</span> <kbd>@</kbd> members · <kbd>&amp;</kbd> tags · <kbd>%</kbd> projects · <kbd>!</kbd> tasks
+                    <span className="font-medium text-zinc-500">Filters:</span> <kbd>@</kbd> members · <kbd>&amp;</kbd> tags · <kbd>%</kbd> projects · <kbd>!</kbd> tasks · <kbd>,</kbd> open · <kbd>.</kbd> complete
                   </span>
                   <span className="mt-1 block border-t border-zinc-800 pt-1">
                     <span className="font-medium text-zinc-500">Actions:</span> <kbd>Tab</kbd> add filter · <kbd>Enter</kbd> open · <kbd>`</kbd> undo filter

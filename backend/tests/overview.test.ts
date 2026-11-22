@@ -197,6 +197,42 @@ describe("search", () => {
     expect((await find(ann.cookie, "beta")).projects).toEqual([]);
   });
 
+  it("narrows to open or complete tasks, projects and phases, leaving out tags and members", async () => {
+    const open = await addTask(alpha, alphaPhase, ann.id, "Ship open", "review", FUTURE);
+    const done = await addTask(alpha, alphaPhase, ann.id, "Ship done", "done", FUTURE);
+    const doneSub = await addTask(alpha, alphaPhase, ann.id, "Ship sub", "done", null, open);
+    await addTask(beta, betaPhase, ann.id, "Beta only", "done", FUTURE);
+    await tag("Shipping");
+    await ctx.db.unsafe("UPDATE projects SET status = 'completed' WHERE id = $1", [beta]);
+    const withCompletion = (q: string, completion: string, extra = "") =>
+      get<SearchResultsDTO>(ann.cookie, `/api/search?q=${encodeURIComponent(q)}&completion=${completion}${extra}`);
+
+    const openHits = await withCompletion("ship", "open");
+    expect(openHits.tasks.map((t) => t.id)).toEqual([open]);
+    expect(openHits.tags).toEqual([]);
+    expect(openHits.members).toEqual([]);
+    const doneHits = await withCompletion("ship", "complete");
+    expect(doneHits.tasks.map((t) => t.id).sort()).toEqual([done, doneSub].sort());
+    expect(doneHits.tags).toEqual([]);
+    // Without the filter both show, with the tag.
+    expect((await find(ann.cookie, "ship")).tasks).toHaveLength(3);
+    expect((await find(ann.cookie, "ship")).tags).toHaveLength(1);
+    // An unknown value is ignored.
+    expect((await withCompletion("ship", "bogus")).tasks).toHaveLength(3);
+
+    // Projects: completed counts as complete; planning and active as open.
+    expect((await withCompletion("", "complete", "&kinds=projects")).projects.map((p) => p.id)).toEqual([beta]);
+    expect((await withCompletion("", "open", "&kinds=projects")).projects.map((p) => p.id)).toEqual([alpha, gamma]);
+
+    // Phases: complete once they have tasks and all are done; Alpha's has an open one, Gamma's none.
+    const phaseName = (await get<PhaseListDTO>(ctx.admin, `/api/projects/${alpha}/phases`)).phases[0]!.name;
+    expect((await withCompletion(phaseName, "complete")).phases.map((p) => p.id)).toEqual([betaPhase]);
+    expect((await withCompletion(phaseName, "open")).phases.map((p) => p.id)).toEqual([alphaPhase, gammaPhase]);
+
+    // With an empty query the filter alone lists matching tasks.
+    expect((await withCompletion("", "complete")).tasks.map((t) => t.title).sort()).toEqual(["Beta only", "Ship done", "Ship sub"]);
+  });
+
   it("shows tags to everyone", async () => {
     await tag("urgent");
     expect((await find(cy.cookie, "URG")).tags).toHaveLength(1);

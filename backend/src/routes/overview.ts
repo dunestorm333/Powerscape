@@ -18,17 +18,22 @@ export function overviewRoutes(app: FastifyInstance, { db }: { db: DB }): void {
     return teamOverview(db, user, await resolveWorkspace(db, user, req.query.workspaceId));
   });
 
-  app.get<{ Querystring: { q?: string; scope?: string; owners?: string; kinds?: string; tags?: string; projects?: string; phases?: string; workspaceId?: string } }>("/api/search", async (req) => {
+  app.get<{ Querystring: { q?: string; scope?: string; owners?: string; kinds?: string; tags?: string; projects?: string; phases?: string; completion?: string; workspaceId?: string } }>("/api/search", async (req) => {
     const user = requireUser(req);
     return search(
       db,
       user,
       await resolveWorkspace(db, user, req.query.workspaceId),
       typeof req.query.q === "string" ? req.query.q : "",
-      req.query.scope === "all" || req.query.scope === "roadmap" || req.query.scope === "board" || req.query.scope === "backlog" ? req.query.scope : undefined,
+      req.query.scope === "all" || req.query.scope === "roadmap" || req.query.scope === "board" || req.query.scope === "backlog" || req.query.scope === "team-board" ? req.query.scope : undefined,
       idList(req.query.owners),
       typeof req.query.kinds === "string" ? req.query.kinds.split(",").filter((k): k is SearchKind => KINDS.includes(k)) : undefined,
-      { tags: idList(req.query.tags), projects: idList(req.query.projects), phases: idList(req.query.phases) },
+      {
+        tags: idList(req.query.tags),
+        projects: idList(req.query.projects),
+        phases: idList(req.query.phases),
+        completion: req.query.completion === "open" || req.query.completion === "complete" ? req.query.completion : undefined,
+      },
     );
   });
 

@@ -276,6 +276,10 @@ describe("read tools", () => {
     expect(found.tasks.map((t: { id: number }) => t.id)).toEqual([mine.id]);
     const scoped = await toolOk(ctx, viewer.key, "search", { query: "", kinds: ["projects"] });
     expect(scoped.projects.map((p: { id: number }) => p.id)).toEqual([pid]);
+    expect((await toolOk(ctx, viewer.key, "search", { query: "mi", completion: "open" })).tasks.map((t: { id: number }) => t.id)).toEqual([mine.id]);
+    const complete = await toolOk(ctx, viewer.key, "search", { query: "mi", completion: "complete" });
+    expect(complete.tasks).toEqual([]);
+    expect(complete.members).toEqual([]);
   });
 
   it("lists project and task subscribers", async () => {
