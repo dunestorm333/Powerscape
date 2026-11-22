@@ -3,9 +3,10 @@
  * The task sheet's footer: Archive sits just before Save and archives the task; the task's other
  * actions live in the card's "..." menu, not in the sheet.
  */
-import { NOTIFICATION_SETTING_DEFAULTS, type MeDTO, type TaskDTO } from "@powerscape/shared";
+import { NOTIFICATION_SETTING_DEFAULTS, type MeDTO, type TaskCommentPageDTO, type TaskDTO } from "@powerscape/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { endpoints } from "../../api/endpoints";
 import { NO_FILTERS } from "../../lib/kanbanFilters";
@@ -161,5 +162,95 @@ describe("the task sheet's footer", () => {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
     expect(screen.queryByRole("region", { name: "Task actions" })).toBeNull();
+  });
+});
+
+describe("the task sheet's Back button", () => {
+  const a = task(1, { title: "Alpha" });
+  const b = task(2, { title: "Beta", parentId: 1 });
+  const c3 = task(3, { title: "Gamma" });
+  const all = [a, b, c3];
+  /** Each task's thread holds one comment referencing the next task: Alpha → Beta → Gamma. */
+  const next: Record<number, number> = { 1: 2, 2: 3 };
+
+  function commentsFor(id: number): TaskCommentPageDTO {
+    const to = next[id];
+    const comments =
+      to === undefined
+        ? []
+        : [
+            {
+              id: id * 10,
+              taskId: id,
+              author: { id: 2, name: "Sam", avatarUrl: null, accentColor: null },
+              body: `See ![task:${to}]`,
+              mentions: [],
+              references: [{ taskId: to, title: all.find((t) => t.id === to)!.title, archived: false, available: true }],
+              createdAt: new Date().toISOString(),
+              editedAt: null,
+              deletedAt: null,
+              viaKey: null,
+              canEdit: false,
+              canDelete: false,
+            },
+          ];
+    return { taskId: id, comments, commentCount: comments.length, total: comments.length, hasOlder: false, nextBefore: null, canComment: true, threadTasks: [] };
+  }
+
+  function Harness({ open }: { open: { current: (id: number) => void } }) {
+    const [id, setId] = useState(1);
+    open.current = setId;
+    const c = canvas(all, { openTask: (t) => setId(t.id) });
+    return (
+      <CanvasContext.Provider value={c}>
+        <TaskSheet taskId={id} task={all.find((t) => t.id === id)} projectOwnerId={1} width={480} onWidthChange={() => {}} onClose={() => {}} onSave={async () => {}} />
+      </CanvasContext.Provider>
+    );
+  }
+
+  function showTrail() {
+    // showSheet stubs every endpoint and the browser APIs the sheet needs; the harness replaces its render.
+    showSheet(a);
+    cleanup();
+    vi.spyOn(endpoints, "taskComments").mockImplementation(async (id: number) => commentsFor(id));
+    const open = { current: (_id: number) => {} };
+    wrap(<Harness open={open} />, canvas(all, {}));
+    return open;
+  }
+
+  const heading = () => screen.getByRole("heading", { level: 2 }).textContent;
+  const back = () => document.querySelector<HTMLButtonElement>("[data-task-sheet-back]");
+  const follow = async (title: string) => fireEvent.click(await screen.findByRole("button", { name: `!${title}` }));
+
+  it("walks back along every comment link followed, then disappears", async () => {
+    showTrail();
+    expect(back()).toBeNull();
+    await follow("Beta");
+    await waitFor(() => expect(heading()).toBe("Beta"));
+    expect(back()?.getAttribute("aria-label")).toBe("Back to Alpha");
+    await follow("Gamma");
+    await waitFor(() => expect(heading()).toBe("Gamma"));
+    expect(back()?.getAttribute("aria-label")).toBe("Back to Beta");
+    fireEvent.click(back()!);
+    await waitFor(() => expect(heading()).toBe("Beta"));
+    expect(back()?.getAttribute("aria-label")).toBe("Back to Alpha");
+    fireEvent.click(back()!);
+    await waitFor(() => expect(heading()).toBe("Alpha"));
+    expect(back()).toBeNull();
+  });
+
+  it("forgets the trail when a task is opened some other way", async () => {
+    const open = showTrail();
+    await follow("Beta");
+    await waitFor(() => expect(back()).not.toBeNull());
+    // The sub-task's "Part of" link isn't a comment link.
+    fireEvent.click(screen.getByRole("button", { name: "Part of Alpha" }));
+    await waitFor(() => expect(heading()).toBe("Alpha"));
+    expect(back()).toBeNull();
+    await follow("Beta");
+    await waitFor(() => expect(back()).not.toBeNull());
+    open.current(3);
+    await waitFor(() => expect(heading()).toBe("Gamma"));
+    expect(back()).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { BACKLOG_REMINDER_NOTE, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
-import { Archive, Lock, Pin, X } from "lucide-react";
+import { Archive, ArrowLeft, Lock, Pin, X } from "lucide-react";
 import { useSearch } from "@tanstack/react-router";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
@@ -53,7 +53,9 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
  * narrows to the space left of it (nothing sits behind the panel) and keeps scrolling. Its left edge
  * can be dragged to resize it. When the window is too narrow to fit the panel and a usable canvas
  * side by side, it covers the whole view instead. Shows and edits every field, its due status, and
- * the task's subscribers. Esc or the close button closes just the sheet.
+ * the task's subscribers. Esc or the close button closes just the sheet. After a task reference in a
+ * comment is followed, a Back button returns along the links followed, until another way of opening a
+ * task, closing the sheet or leaving the page forgets them.
  */
 export function TaskSheet({
   taskId,
@@ -79,6 +81,28 @@ export function TaskSheet({
   // than its own minimum is barely usable): the sheet covers the whole view instead.
   const fullscreen = useWindowShape().width < SHEET_FULLSCREEN_BELOW;
   const ref = useRef<HTMLDivElement>(null);
+  const c = useCanvas();
+  // The tasks comment links were followed from (oldest first) and the task the last one led to.
+  // It lives as long as the panel does, so closing the sheet or leaving the page forgets it.
+  const [trail, setTrail] = useState<{ from: number[]; at: number } | null>(null);
+  const [shownId, setShownId] = useState(taskId);
+  if (taskId !== shownId) {
+    setShownId(taskId);
+    // Opened some other way (a card, search, a sub-task row): start afresh.
+    if (trail && trail.at !== taskId) setTrail(null);
+  }
+  const followLink = (to: TaskDTO) => {
+    if (to.id === taskId) return;
+    setTrail((t) => ({ from: [...(t?.at === taskId ? t.from : []), taskId], at: to.id }));
+    c.openTask(to);
+  };
+  const backTo = trail && trail.at === taskId ? c.findTask(trail.from[trail.from.length - 1]!) : undefined;
+  const goBack = () => {
+    if (!trail || !backTo) return;
+    const from = trail.from.slice(0, -1);
+    setTrail(from.length > 0 ? { from, at: backTo.id } : null);
+    c.openTask(backTo);
+  };
 
   useEffect(() => {
     ref.current?.focus({ preventScroll: true });
@@ -122,7 +146,15 @@ export function TaskSheet({
             transition={{ duration: reduced ? 0.1 : 0.16, ease: "easeOut" }}
           >
         {task ? (
-          <TaskSheetBody task={task} projectOwnerId={projectOwnerId} onClose={onClose} onSave={onSave} />
+          <TaskSheetBody
+            task={task}
+            projectOwnerId={projectOwnerId}
+            onClose={onClose}
+            onSave={onSave}
+            backTo={backTo}
+            onBack={goBack}
+            onFollowLink={followLink}
+          />
         ) : (
           <div className="space-y-4 p-6">
             <div className="flex items-start justify-between gap-3">
@@ -220,11 +252,19 @@ function TaskSheetBody({
   projectOwnerId,
   onClose,
   onSave,
+  backTo,
+  onBack,
+  onFollowLink,
 }: {
   task: TaskDTO;
   projectOwnerId: number;
   onClose: () => void;
   onSave: (task: TaskDTO, changes: TaskUpdateInput) => Promise<unknown>;
+  /** The task a comment link was followed from, which Back returns to; undefined hides Back. */
+  backTo: TaskDTO | undefined;
+  onBack: () => void;
+  /** Opens a task named in a comment, remembering this one for Back. */
+  onFollowLink: (task: TaskDTO) => void;
 }) {
   const c = useCanvas();
   const me = useMe();
@@ -331,6 +371,18 @@ function TaskSheetBody({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          {backTo && (
+            <button
+              type="button"
+              data-task-sheet-back
+              aria-label={`Back to ${backTo.title}`}
+              title={`Back to ${backTo.title}`}
+              onClick={onBack}
+              className="rounded p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+            >
+              <ArrowLeft size={18} aria-hidden />
+            </button>
+          )}
           {c.canEdit && task.status !== "done" && (
             <button
               type="button"
@@ -500,7 +552,7 @@ function TaskSheetBody({
           taskId={task.id}
           opener={(id) => {
             const named = c.findTask(id);
-            return named ? () => c.openTask(named) : null;
+            return named ? () => onFollowLink(named) : null;
           }}
         />
 

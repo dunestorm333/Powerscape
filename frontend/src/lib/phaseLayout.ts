@@ -2,8 +2,8 @@
  * The phase canvas's layout: phases as full-width rows with their cards running left to right
  * (shown as Horizontal) or as columns with their cards stacked (shown as Vertical). The viewer picks
  * Auto, Horizontal or Vertical. Auto, the default, follows the window: rows only in a very wide
- * window (a wide desktop monitor), columns otherwise. A locked choice overrides it. The choice is remembered per user in this
- * browser, like the roadmap's move lock: storage can be missing or throw, in which case reads say
+ * window (a wide desktop monitor), columns otherwise. A locked choice overrides it. The choice is
+ * remembered per user in this browser: storage can be missing or throw, in which case reads say
  * Auto and writes are dropped.
  */
 import { useEffect, useState } from "react";
