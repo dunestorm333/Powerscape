@@ -7,8 +7,10 @@
  * A comment's `body` is plain text with its line breaks. A mention is stored as the token
  * `@[user:<id>]` (see `mentionToken`), never as a name, so a later rename shows the new name and a
  * deleted user reads "Former member" (`FORMER_MEMBER`). A task reference is stored as
- * `!![task:<id>]` (see `referenceToken`), never as a title, so a later rename shows the new title;
+ * `![task:<id>]` (see `referenceToken`), never as a title, so a later rename shows the new title;
  * a deleted task, or one the reader can't see, reads "Unavailable task" (`UNAVAILABLE_TASK`).
+ * Older comments hold references as `!![task:<id>]`; every parser reads both forms as the same
+ * reference.
  *
  * A parent's comment thread is the merged timeline of its own comments and those of its
  * non-archived sub-tasks: pages list them oldest first, each comment carrying the id
@@ -54,7 +56,7 @@ export function replaceMentions(body: string, replace: (userId: number) => strin
 /**
  * The comment as plain text, each mention as "@Name" (`nameOf` returns null for a user that no
  * longer exists, read as "@Former member"). Used for notification details, emails and MCP.
- * Each task reference is rendered as "!!Title" from `titleOf` (null reads "!!Unavailable task");
+ * Each task reference is rendered as "!Title" from `titleOf` (null reads "!Unavailable task");
  * with no `titleOf` the reference tokens are left as stored.
  */
 export function commentPlainText(
@@ -64,7 +66,7 @@ export function commentPlainText(
 ): string {
   const named = replaceMentions(body, (id) => `@${nameOf(id) ?? FORMER_MEMBER}`);
   if (!titleOf) return named;
-  return replaceReferences(named, (id) => `!!${titleOf(id) ?? UNAVAILABLE_TASK}`);
+  return replaceReferences(named, (id) => `!${titleOf(id) ?? UNAVAILABLE_TASK}`);
 }
 
 /** The first non-blank line of a comment as plain text, cut to `max` characters with "…". */
@@ -108,13 +110,16 @@ export function commentExcerpt(
 /** What a reference to a deleted task, or one the reader can't see, reads as. */
 export const UNAVAILABLE_TASK = "Unavailable task";
 
-/** A task reference as stored in a comment's text: `!![task:42]`. */
+/** A task reference as stored in a comment's text: `![task:42]`. */
 export function referenceToken(taskId: number): string {
-  return `!![task:${taskId}]`;
+  return `![task:${taskId}]`;
 }
 
-/** Matches every reference token; group 1 is the task id. Global: reset `lastIndex` or use `matchAll`. */
-export const REFERENCE_TOKEN_PATTERN = /!!\[task:(\d{1,9})\]/g;
+/**
+ * Matches every reference token, the current `![task:42]` and the older `!![task:42]` alike; group 1
+ * is the task id. Global: reset `lastIndex` or use `matchAll`.
+ */
+export const REFERENCE_TOKEN_PATTERN = /!!?\[task:(\d{1,9})\]/g;
 
 /** The ids referenced in a comment's text, each once, in the order they first appear. */
 export function parseReferenceIds(body: string): number[] {
@@ -131,8 +136,13 @@ export function replaceReferences(body: string, replace: (taskId: number) => str
   return body.replace(REFERENCE_TOKEN_PATTERN, (_token, id: string) => replace(Number(id)));
 }
 
-/** One scan matches either kind of token; group 1 is a user id, group 2 a task id. Global. */
-export const TOKEN_PATTERN = /@\[user:(\d{1,9})\]|!!\[task:(\d{1,9})\]/g;
+/** Rewrites older `!![task:<id>]` references in the current `![task:<id>]` form; the text is otherwise unchanged. */
+export function currentReferenceTokens(body: string): string {
+  return replaceReferences(body, referenceToken);
+}
+
+/** One scan matches either kind of token (both reference forms); group 1 is a user id, group 2 a task id. Global. */
+export const TOKEN_PATTERN = /@\[user:(\d{1,9})\]|!!?\[task:(\d{1,9})\]/g;
 
 // ---- Length and validation ----
 
@@ -264,7 +274,7 @@ export interface TaskCommentDTO {
   /** The task the comment was written on: the parent's or one of its sub-tasks. */
   taskId: number;
   author: CommentAuthorDTO;
-  /** Plain text with `@[user:<id>]` mention and `!![task:<id>]` reference tokens (render with `commentSegments`); "" once deleted. */
+  /** Plain text with `@[user:<id>]` mention and `![task:<id>]` (or older `!![task:<id>]`) reference tokens (render with `commentSegments`); "" once deleted. */
   body: string;
   /** The users the text mentions, for the chips' names. A token with no entry here reads "Former member". */
   mentions: CommentMentionDTO[];
@@ -339,7 +349,7 @@ export interface MentionCandidateListDTO {
 }
 
 /**
- * A task the `!!` picker offers: a task or sub-task of the commented task's project,
+ * A task the `!` picker offers: a task or sub-task of the commented task's project,
  * not archived, other than the task being commented on.
  */
 export interface ReferenceCandidateDTO {

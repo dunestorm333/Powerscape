@@ -7,6 +7,7 @@ import {
   commentLength,
   commentPlainText,
   commentSegments,
+  currentReferenceTokens,
   mentionToken,
   normalizeCommentBody,
   parseMentionIds,
@@ -38,7 +39,7 @@ describe("mention tokens", () => {
     expect(commentExcerpt("x".repeat(500), () => null)).toHaveLength(400);
     expect(commentExcerpt("x".repeat(500), () => null).endsWith("…")).toBe(true);
     const names = new Map([[3, "Sam"]]);
-    expect(commentExcerpt(`a @[user:3] b\n!![task:3]`, (id) => names.get(id) ?? null, 5, 400, (id) => (id === 3 ? "Build" : null))).toBe("a @Sam b\n!!Build");
+    expect(commentExcerpt(`a @[user:3] b\n![task:3]`, (id) => names.get(id) ?? null, 5, 400, (id) => (id === 3 ? "Build" : null))).toBe("a @Sam b\n!Build");
   });
 });
 
@@ -50,6 +51,7 @@ describe("comment text", () => {
 
   it("counts characters, a mention as one, and allows at most 5,000", () => {
     expect(commentLength("ab@[user:12345]c")).toBe(4);
+    expect(commentLength("ab![task:12345]c")).toBe(4);
     expect(commentLength("ab!![task:12345]c")).toBe(4);
     expect(commentLength("😀")).toBe(1);
     expect(commentBody.safeParse("x".repeat(COMMENT_MAX_LENGTH)).success).toBe(true);
@@ -61,28 +63,46 @@ describe("comment text", () => {
 
 describe("reference tokens", () => {
   it("store a task id and parse back each id once, in order", () => {
-    expect(referenceToken(42)).toBe("!![task:42]");
-    expect(parseReferenceIds("See !![task:3] and !![task:12], cc !![task:3]")).toEqual([3, 12]);
-    expect(parseReferenceIds("!![task:x] !![task:] !!task:4 [task:5] !![task:0]")).toEqual([]);
+    expect(referenceToken(42)).toBe("![task:42]");
+    expect(parseReferenceIds("See ![task:3] and ![task:12], cc ![task:3]")).toEqual([3, 12]);
+    expect(parseReferenceIds("![task:x] ![task:] !task:4 [task:5] ![task:0]")).toEqual([]);
+  });
+
+  it("read the older !![task:<id>] form as the same reference", () => {
+    expect(parseReferenceIds("Old !![task:3], new ![task:12], again ![task:3]")).toEqual([3, 12]);
+    expect(parseReferenceIds("!![task:x] !![task:] !!task:4 !![task:0]")).toEqual([]);
+    expect(commentSegments("Old !![task:7] new ![task:8]")).toEqual([
+      { type: "text", text: "Old " },
+      { type: "reference", taskId: 7 },
+      { type: "text", text: " new " },
+      { type: "reference", taskId: 8 },
+    ]);
+    // A "!" of prose just before a token stays prose.
+    expect(commentSegments("Wow! ![task:7]")).toEqual([
+      { type: "text", text: "Wow! " },
+      { type: "reference", taskId: 7 },
+    ]);
+    expect(currentReferenceTokens("Old !![task:3], new ![task:4] @[user:1]")).toBe("Old ![task:3], new ![task:4] @[user:1]");
   });
 
   it("read as titles in plain text when a resolver is given, or stay stored otherwise", () => {
     const titles = new Map([[3, "Build"]]);
     const titleOf = (id: number) => titles.get(id) ?? null;
-    expect(commentPlainText("See !![task:3] and !![task:9]", () => "Sam", titleOf)).toBe("See !!Build and !!Unavailable task");
-    expect(commentPlainText("See !![task:3]", () => "Sam")).toBe("See !![task:3]");
-    expect(commentFirstLine("  !![task:3] is ready  ", () => "Sam", 200, titleOf)).toBe("!!Build is ready");
+    expect(commentPlainText("See ![task:3] and ![task:9]", () => "Sam", titleOf)).toBe("See !Build and !Unavailable task");
+    expect(commentPlainText("See !![task:3] (older form)", () => "Sam", titleOf)).toBe("See !Build (older form)");
+    expect(commentPlainText("See ![task:3]", () => "Sam")).toBe("See ![task:3]");
+    expect(commentFirstLine("  ![task:3] is ready  ", () => "Sam", 200, titleOf)).toBe("!Build is ready");
   });
 
   it("are rejected outside the commented task's project by the shared schema's caller, not here", () => {
     // The reference scope is a server rule (commentService); the token itself is just text.
-    expect(commentLength("!![task:1]")).toBe(1);
+    expect(commentLength("![task:1]")).toBe(1);
   });
 });
 
 describe("comment segments with references", () => {
   it("split text, links, mentions and references", () => {
-    expect(commentSegments("Fix !![task:7] with @[user:3] 🙌")).toEqual([
+    expect(commentSegments("Fix ![task:7] with @[user:3] 🙌")).toEqual([
       { type: "text", text: "Fix " },
       { type: "reference", taskId: 7 },
       { type: "text", text: " with " },
@@ -92,7 +112,7 @@ describe("comment segments with references", () => {
   });
 
   it("never linkify a reference token, and keep adjacent text whole", () => {
-    expect(commentSegments("!![task:7]!![task:8]")).toEqual([
+    expect(commentSegments("![task:7]![task:8]")).toEqual([
       { type: "reference", taskId: 7 },
       { type: "reference", taskId: 8 },
     ]);

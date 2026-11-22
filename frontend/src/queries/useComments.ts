@@ -52,7 +52,7 @@ export function useMentionCandidates(taskId: number, enabled = true) {
   });
 }
 
-/** The tasks the `!!` picker offers for this task's thread. */
+/** The tasks the `!` picker offers for this task's thread. */
 export function useReferenceCandidates(taskId: number, enabled = true) {
   return useQuery({
     queryKey: commentKeys.refCandidates(taskId),
@@ -64,7 +64,7 @@ export function useReferenceCandidates(taskId: number, enabled = true) {
 
 /**
  * Refreshes every cached mention and reference picker. Who can be mentioned follows who can see
- * the task, and what `!!` offers follows the project's task list, so both change with any member,
+ * the task, and what `!` offers follows the project's task list, so both change with any member,
  * subscriber, owner, title, nesting or archive edit: this runs after every write (main.tsx).
  */
 export function invalidateMentionCandidates(qc: QueryClient) {

@@ -2,7 +2,7 @@
 /*
  * The task sheet's Comments section. Rendering (links, mention chips, Former
  * member, reference chips, deleted placeholders, "(edited)", the MCP badge), Show older, the
- * composer's keys (Cmd/Ctrl+Enter posts, Escape clears), the mention and `!!` reference pickers,
+ * composer's keys (Cmd/Ctrl+Enter posts, Escape clears), the mention and `!` reference pickers (with the tints behind the text),
  * read on open (and the merged read's summaries), the archived read-only state, the card menu's
  * Comment… focus request and the ?comment= deep link. The merged thread: sub-task chips after the
  * author and the opener they call. The API is the real `endpoints` object with its calls spied.
@@ -94,7 +94,7 @@ beforeEach(() => {
       { id: 3, displayName: "Ana Silva", email: "ana@example.com", avatarUrl: null, accentColor: "#f97316" },
     ],
   });
-  // The `!!` picker's defaults: a top-level task and a sub-task whose parent title the row shows.
+  // The `!` picker's defaults: a top-level task and a sub-task whose parent title the row shows.
   vi.spyOn(endpoints, "referenceCandidates").mockResolvedValue({
     tasks: [
       { id: 20, title: "Ship it", parentId: null, parentTitle: null },
@@ -251,7 +251,7 @@ describe("merged thread", () => {
     vi.spyOn(endpoints, "taskComments").mockResolvedValue(
       page([
         comment(1, {
-          body: "See !![task:20], dropped !![task:21], gone !![task:99]",
+          body: "See ![task:20], dropped !![task:21], gone ![task:99]", // the middle one in the older form
           references: [
             { taskId: 20, title: "Ship it", archived: false, available: true },
             { taskId: 21, title: "Old survey", archived: true, available: true },
@@ -265,18 +265,18 @@ describe("merged thread", () => {
     const item = within(screen.getByRole("list", { name: "Comments" })).getAllByRole("listitem")[0]!;
 
     const live = item.querySelector("[data-reference='20']")!;
-    expect(live.textContent).toBe("!!Ship it");
+    expect(live.textContent).toBe("!Ship it");
     fireEvent.click(live);
     expect(opened).toEqual([20]);
 
     const archived = item.querySelector("[data-reference='21']")!;
-    expect(archived.textContent).toBe("!!Old survey");
+    expect(archived.textContent).toBe("!Old survey");
     expect(archived.getAttribute("class")).toContain("line-through");
     fireEvent.click(archived);
     expect(opened).toEqual([20, 21]);
 
     const gone = item.querySelector("[data-reference='unavailable']")!;
-    expect(gone.textContent).toBe("!!Unavailable task");
+    expect(gone.textContent).toBe("!Unavailable task");
     expect(gone.tagName).toBe("SPAN");
     expect(within(item).queryAllByRole("button")).toHaveLength(2); // only the two available chips link
   });
@@ -300,18 +300,25 @@ describe("merged thread", () => {
     const box = screen.getByRole("textbox", { name: "Edit comment" }) as HTMLTextAreaElement;
     // The available title becomes editable text; the unavailable one keeps its raw token, because
     // its title can't be re-chosen from the picker and the token must survive the edit.
-    expect(box.value).toBe("Blocked by !!Ship it, gone !![task:99]");
+    // The older !! tokens read in the current form.
+    expect(box.value).toBe("Blocked by !Ship it, gone ![task:99]");
+    const tints = [...box.parentElement!.querySelectorAll("[data-highlight]")].map((el) => [el.getAttribute("data-highlight"), el.textContent]);
+    expect(tints).toEqual([
+      ["reference", "!Ship it"],
+      ["unavailable", "![task:99]"],
+    ]);
 
-    // Saving untouched text re-stores the identical body, so it counts as "no edit" and never PATCHes.
+    // Saving untouched text re-stores the same references (in the current form), so it counts as
+    // "no edit" and never PATCHes.
     fireEvent.keyDown(box, { key: "Enter", metaKey: true });
     await waitFor(() => expect(screen.queryByRole("textbox", { name: "Edit comment" })).toBeNull());
     expect(edit).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit comment" }));
     const box2 = screen.getByRole("textbox", { name: "Edit comment" }) as HTMLTextAreaElement;
-    fireEvent.change(box2, { target: { value: "Blocked by !!Ship it, gone !![task:99] now", selectionStart: 42 } });
+    fireEvent.change(box2, { target: { value: "Blocked by !Ship it, gone ![task:99] now", selectionStart: 40 } });
     fireEvent.keyDown(box2, { key: "Enter", ctrlKey: true });
-    await waitFor(() => expect(edit).toHaveBeenCalledWith(5, "Blocked by !![task:20], gone !![task:99] now"));
+    await waitFor(() => expect(edit).toHaveBeenCalledWith(5, "Blocked by ![task:20], gone ![task:99] now"));
     await screen.findByText("(edited)");
   });
 
@@ -443,15 +450,17 @@ describe("composer", () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith(TASK, "Hi @[user:2] and @[user:3]"));
   });
 
-  it("opens the reference picker at !!, never at a single !, filters and picks, and posts the token", async () => {
+  it("opens the reference picker at a ! that starts a word, never at one ending a word, filters and picks, and posts the token", async () => {
     const post = vi.spyOn(endpoints, "postComment").mockResolvedValue({ comment: comment(8), commentCount: 1, threadCommentCount: 1 });
     await show();
     const box = screen.getByRole("textbox", { name: "Add a comment" }) as HTMLTextAreaElement;
-    await waitFor(() => expect(box.getAttribute("placeholder")).toMatch(/!!/));
+    await waitFor(() => expect(box.getAttribute("placeholder")).toMatch(/! to link a task/));
 
-    fireEvent.change(box, { target: { value: "Blocked by !", selectionStart: 12 } });
-    expect(screen.queryByRole("listbox")).toBeNull(); // a lone "!" is not a trigger
+    fireEvent.change(box, { target: { value: "Great!", selectionStart: 6 } });
+    expect(screen.queryByRole("listbox")).toBeNull(); // a "!" ending a word is prose
     fireEvent.change(box, { target: { value: "Blocked by !!", selectionStart: 13 } });
+    expect(screen.queryByRole("listbox")).toBeNull(); // nor does a doubled "!"
+    fireEvent.change(box, { target: { value: "Blocked by !", selectionStart: 12 } });
     const list = screen.getByRole("listbox", { name: "Link a task" });
     const labels = (options: HTMLElement[]) => options.map((o) => o.querySelector(".truncate")!.textContent);
     expect(labels(within(list).getAllByRole("option"))).toEqual(["Fix login", "Ship it"]);
@@ -459,14 +468,14 @@ describe("composer", () => {
     expect(within(list).getAllByRole("option")[0]!.textContent).toContain("Launch week");
 
     // Filtered as you type, picked with Enter.
-    fireEvent.change(box, { target: { value: "Blocked by !!ship", selectionStart: 17 } });
+    fireEvent.change(box, { target: { value: "Blocked by !ship", selectionStart: 16 } });
     expect(labels(within(screen.getByRole("listbox")).getAllByRole("option"))).toEqual(["Ship it"]);
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(box.value).toBe("Blocked by !!Ship it ");
+    expect(box.value).toBe("Blocked by !Ship it ");
     expect(screen.queryByRole("listbox")).toBeNull();
 
     fireEvent.keyDown(box, { key: "Enter", metaKey: true });
-    await waitFor(() => expect(post).toHaveBeenCalledWith(TASK, "Blocked by !![task:20]"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(TASK, "Blocked by ![task:20]"));
   });
 
   it("keeps the mention picker working alongside the reference picker in one comment", async () => {
@@ -480,17 +489,30 @@ describe("composer", () => {
     fireEvent.keyDown(box, { key: "Enter" });
     expect(box.value).toBe("@Sam Lee ");
 
-    // A "!!" typed on after a picked mention opens the reference picker, not the mention one.
-    fireEvent.change(box, { target: { value: "@Sam Lee, see !!", selectionStart: 16 } });
+    // A "!" typed on after a picked mention opens the reference picker, not the mention one.
+    fireEvent.change(box, { target: { value: "@Sam Lee, see !", selectionStart: 15 } });
     const list = screen.getByRole("listbox", { name: "Link a task" });
     // The arrows move through it too: down to "Ship it", Enter picks.
     fireEvent.keyDown(box, { key: "ArrowDown" });
     expect(within(list).getAllByRole("option")[1]!.getAttribute("aria-selected")).toBe("true");
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(box.value).toBe("@Sam Lee, see !!Ship it ");
+    expect(box.value).toBe("@Sam Lee, see !Ship it ");
+    // Both picks are tinted in the box like the chips they become; the rest of the text isn't.
+    const layer = box.parentElement!.querySelector("[data-composer-highlight]")!;
+    expect(layer.getAttribute("aria-hidden")).toBe("true");
+    expect(layer.textContent).toBe("@Sam Lee, see !Ship it \u200b");
+    const tints = [...layer.querySelectorAll("[data-highlight]")].map((el) => [el.getAttribute("data-highlight"), el.textContent]);
+    expect(tints).toEqual([
+      ["mention", "@Sam Lee"],
+      ["reference", "!Ship it"],
+    ]);
+    // Editing a picked name by hand leaves plain text, untinted, as it would be stored.
+    fireEvent.change(box, { target: { value: "@Sam Le, see !Ship it ", selectionStart: 6 } });
+    expect([...layer.querySelectorAll("[data-highlight]")].map((el) => el.getAttribute("data-highlight"))).toEqual(["reference"]);
+    fireEvent.change(box, { target: { value: "@Sam Lee, see !Ship it ", selectionStart: 23 } });
 
     fireEvent.keyDown(box, { key: "Enter", metaKey: true });
-    await waitFor(() => expect(post).toHaveBeenCalledWith(TASK, "@[user:2], see !![task:20]"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(TASK, "@[user:2], see ![task:20]"));
   });
 
   it("closes the picker with Escape without clearing the text", async () => {

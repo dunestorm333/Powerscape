@@ -2,6 +2,7 @@ import {
   COMMENT_MAX_LENGTH,
   commentLength,
   commentSegments,
+  currentReferenceTokens,
   FORMER_MEMBER,
   normalizeCommentBody,
   UNAVAILABLE_TASK,
@@ -12,8 +13,11 @@ import {
 } from "@powerscape/shared";
 import { useSearch } from "@tanstack/react-router";
 import { ChevronRight, Pencil, Trash2 } from "lucide-react";
-import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { motion } from "motion/react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { exactTime, relativeTime } from "../../lib/activity";
+import { crossFade } from "../../lib/animations";
+import { composerSegments, type ComposerHighlightKind, type ComposerSegment } from "../../lib/composerHighlight";
 import { filterCandidates, insertMention, mentionQuery, toEditableText, toStoredBody, type ChosenMention } from "../../lib/mentions";
 import { filterReferences, insertReference, referenceQuery, toEditableTextRefs, toStoredRefs, type ChosenReference } from "../../lib/references";
 import {
@@ -39,7 +43,7 @@ import { Button, ConfirmDialog, ErrorText } from "../shared/ui";
  * only its own comments). A rolled-up comment carries a chip with its sub-task's current title
  * just after the author's name, which opens that sub-task's sheet through the `opener` the sheet
  * passes down. The list shows the comments with their author, text (links, mention chips and
- * `!!` reference chips that open the referenced task's sheet), time, "(edited)" and the MCP badge;
+ * `!` reference chips that open the referenced task's sheet), time, "(edited)" and the MCP badge;
  * the author can edit theirs inline and an author or admin can delete one after a confirm, leaving
  * "Comment deleted". The composer sits at the bottom, absent while the task is archived, and always
  * posts to this task — the parent, on a merged thread. The header count is the page's thread count.
@@ -347,9 +351,9 @@ function CommentItem({
 
 /**
  * A comment's text: line breaks kept, URLs as links opening in a new tab, mentions as chips with
- * the person's current name, and `!!` references as chips with the referenced task's current title
- * that open its sheet — struck through when archived, and plain "!!Unavailable task"
- * text for a task that is deleted or hidden from the reader ("!!In another workspace" on My board).
+ * the person's current name, and `!` references as chips with the referenced task's current title
+ * that open its sheet — struck through when archived, and plain "!Unavailable task"
+ * text for a task that is deleted or hidden from the reader ("!In another workspace" on My board).
  */
 export function CommentText({ comment, opener }: { comment: Pick<TaskCommentDTO, "body" | "mentions" | "references">; opener: CommentTaskOpener }) {
   const names = new Map(comment.mentions.map((m) => [m.userId, m.name]));
@@ -391,7 +395,7 @@ export function CommentText({ comment, opener }: { comment: Pick<TaskCommentDTO,
 const IN_ANOTHER_WORKSPACE = "In another workspace";
 
 /**
- * One `!!` reference chip. A token missing from the comment's `references` reads like an
+ * One `!` reference chip. A token missing from the comment's `references` reads like an
  * unavailable one: the server resolved what it could, so anything absent is out of the reader's
  * sight. An available reference is a link whatever its state — archived tasks still have sheets —
  * unless `opener` can't find the task in the loaded lists, which leaves the chip as plain text.
@@ -402,7 +406,7 @@ function ReferenceChip({ seg, entry, opener }: { seg: { type: "reference"; taskI
     // A My board task came from a workspace; the tasks it points to that the reader can't see are there.
     return (
       <span data-reference="unavailable" className="rounded bg-zinc-800 px-1 text-zinc-400 italic">
-        !!{scope === "personal" ? IN_ANOTHER_WORKSPACE : UNAVAILABLE_TASK}
+        !{scope === "personal" ? IN_ANOTHER_WORKSPACE : UNAVAILABLE_TASK}
       </span>
     );
   }
@@ -412,11 +416,11 @@ function ReferenceChip({ seg, entry, opener }: { seg: { type: "reference"; taskI
   const chip = `rounded bg-sky-500/15 px-1 font-medium text-sky-300 ${entry.archived ? "line-through" : ""}`;
   return open ? (
     <button type="button" onClick={open} data-reference={seg.taskId} title={`Open task “${entry.title}”`} className={`${chip} hover:bg-sky-500/25 hover:text-sky-200`}>
-      {`!!${entry.title}`}
+      {`!${entry.title}`}
     </button>
   ) : (
     <span data-reference={seg.taskId} className={chip}>
-      {`!!${entry.title}`}
+      {`!${entry.title}`}
     </span>
   );
 }
@@ -435,7 +439,7 @@ function NewComment({
   const post = usePostComment(taskId);
   const hints: string[] = [];
   if (candidates.length > 0) hints.push("Type @ to mention someone");
-  if (refCandidates.length > 0) hints.push("!! to link a task");
+  if (refCandidates.length > 0) hints.push("! to link a task");
   return (
     <CommentComposer
       key={taskId}
@@ -494,7 +498,8 @@ function EditComment({
         error={edit.error}
         onCancel={onDone}
         onSubmit={(body) => {
-          if (body === comment.body) return onDone();
+          // An older comment's `!![task:<id>]` comes back in the current form: no edit on its own.
+          if (body === currentReferenceTokens(comment.body)) return onDone();
           edit.mutate({ id: comment.id, body }, { onSuccess: onDone });
         }}
       />
@@ -519,7 +524,7 @@ const mentionRow = (p: MentionCandidateDTO): PickerRow => ({ id: p.id, label: p.
 const referenceRow = (t: ReferenceCandidateDTO): PickerRow => ({ id: t.id, label: t.title, detail: t.parentTitle, person: null });
 
 /**
- * A comment's text box with the `@` mention and `!!` reference pickers: the new-comment composer
+ * A comment's text box with the `@` mention and `!` reference pickers: the new-comment composer
  * and the inline editor. `onSubmit` gets the stored text (mentions and references as tokens) and a
  * function that clears the box.
  */
@@ -562,9 +567,9 @@ export function CommentComposer({
   // Escape closes the picker until the query changes.
   const [dismissed, setDismissed] = useState<string | null>(null);
 
-  // The `!!` trigger wins when its query is live: the two triggers exclude each other's re-trigger
-  // characters ("@…!" and "!!…@" end the query), so only one can be typing here — but checking the
-  // reference first keeps that rule in one place and a "@name !!query" text on the reference side.
+  // The `!` trigger wins when its query is live: the two triggers exclude each other's re-trigger
+  // characters ("@…!" and "!…@" end the query), so only one can be typing here — but checking the
+  // reference first keeps that rule in one place and a "@name !query" text on the reference side.
   const refTyping = referenceQuery(text, caret);
   const typing = refTyping ?? mentionQuery(text, caret);
   const rows: PickerRow[] =
@@ -662,6 +667,7 @@ export function CommentComposer({
   return (
     <div data-comment-composer className="space-y-2">
       <div className="relative">
+        <ComposerHighlight textareaRef={ref} segments={composerSegments(text, mentions, refs)} />
         <textarea
           ref={ref}
           aria-label={label}
@@ -681,7 +687,8 @@ export function CommentComposer({
           onKeyDown={onKeyDown}
           onBlur={() => setDismissed(pickerKey)}
           onFocus={() => setDismissed(null)}
-          className="input min-h-[2.75rem] resize-y"
+          // Transparent over the highlight layer, which draws the box's own background.
+          className="input relative block min-h-[2.75rem] resize-y bg-transparent"
         />
         {pickerOpen && (
           <ul
@@ -738,6 +745,86 @@ export function CommentComposer({
           {busy ? busyLabel : submitLabel}
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** The tint under each kind of run, the composer's echo of the chip it becomes. */
+const HIGHLIGHT_TINT: Record<ComposerHighlightKind, string> = {
+  mention: "bg-indigo-500/25 ring-indigo-500/25",
+  reference: "bg-sky-500/25 ring-sky-500/25",
+  unavailable: "bg-zinc-700/70 ring-zinc-700/70",
+};
+
+/**
+ * The layer behind the composer's textarea that tints its mentions and references like the chips
+ * they become. It has the textarea's box (the same `input` padding, border width and font) and
+ * holds the same text in transparent ink, so each tint lands under its own characters while the
+ * textarea, transparent on top, keeps drawing the text, caret and selection and takes IME input
+ * as usual. It follows the textarea's scroll, and where a scrollbar takes width it narrows its
+ * own text by as much, so both wrap at the same place. Tints use only colour and a ring (no
+ * padding or weight), which never moves a character.
+ */
+function ComposerHighlight({ textareaRef, segments }: { textareaRef: RefObject<HTMLTextAreaElement | null>; segments: ComposerSegment[] }) {
+  const layer = useRef<HTMLDivElement>(null);
+  const sync = () => {
+    const el = textareaRef.current;
+    const div = layer.current;
+    if (!el || !div) return;
+    const style = getComputedStyle(el);
+    const px = (v: string) => parseFloat(v) || 0;
+    const scrollbar = el.offsetWidth - el.clientWidth - px(style.borderLeftWidth) - px(style.borderRightWidth);
+    div.style.paddingRight = `${px(style.paddingRight) + Math.max(0, scrollbar)}px`;
+    div.scrollTop = el.scrollTop;
+  };
+  const syncRef = useRef(sync);
+  // After every render: new text can wrap differently or scroll the textarea.
+  useLayoutEffect(() => {
+    syncRef.current = sync;
+    sync();
+  });
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const onChange = () => syncRef.current();
+    el.addEventListener("scroll", onChange);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(onChange);
+    observer?.observe(el);
+    return () => {
+      el.removeEventListener("scroll", onChange);
+      observer?.disconnect();
+    };
+  }, [textareaRef]);
+  // A highlight keeps its key while text elsewhere changes (the nth run of that kind and id), so
+  // it fades in once, when it first appears, rather than on every keystroke.
+  const seen = new Map<string, number>();
+  return (
+    <div
+      ref={layer}
+      aria-hidden
+      data-composer-highlight
+      className="input pointer-events-none absolute inset-0 overflow-hidden border-transparent break-words whitespace-pre-wrap text-transparent select-none"
+    >
+      {segments.map((seg, i) => {
+        if (seg.kind === "text") return <Fragment key={`t${i}`}>{seg.text}</Fragment>;
+        const base = `${seg.kind}:${seg.id}`;
+        const n = seen.get(base) ?? 0;
+        seen.set(base, n + 1);
+        return (
+          <motion.span
+            key={`${base}:${n}`}
+            data-highlight={seg.kind}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={crossFade}
+            className={`rounded-sm box-decoration-clone ring-2 ${HIGHLIGHT_TINT[seg.kind]}`}
+          >
+            {seg.text}
+          </motion.span>
+        );
+      })}
+      {/* Gives a trailing line break its own line, as the textarea does. */}
+      {"​"}
     </div>
   );
 }

@@ -44,8 +44,8 @@ import { currentApiKeyId } from "./requestContext.js";
  *
  * A top-level task's thread is the merged timeline of its own comments
  * and those of its non-archived sub-tasks: pages, counts and read markers work over the thread,
- * while a sub-task's own sheet lists only its own comments. And task references are `!![task:<id>]`
- * tokens: on every write the server refuses tokens that don't name a task in the commented task's
+ * while a sub-task's own sheet lists only its own comments. And task references are `![task:<id>]`
+ * tokens (older comments hold `!![task:<id>]`, read the same way): on every write the server refuses tokens that don't name a task in the commented task's
  * project (archived ones are kept; the chip strikes them through), and reads resolve the rest for
  * the reader. A reference only links: it notifies nobody and copies nothing.
  */
@@ -169,7 +169,7 @@ async function taskTitles(db: DB, ids: readonly number[]): Promise<Map<number, s
 }
 
 /**
- * The reference check on a write: every `!![task:<id>]` token must name a task in the
+ * The reference check on a write: every `![task:<id>]` token (either form) must name a task in the
  * same project as the commented task. Archived ones pass (the chip strikes them through), and so
  * does the commented task itself — only the picker leaves it out. Unknown ids and other projects
  * are refused, naming the offenders like the mention check does.
@@ -519,7 +519,7 @@ async function readSummaries(db: DB, user: UserRow, task: TaskRow, marked: reado
 }
 
 /**
- * GET /api/tasks/:id/reference-candidates: what the `!!` picker offers — the tasks
+ * GET /api/tasks/:id/reference-candidates: what the `!` picker offers — the tasks
  * and sub-tasks of the commented task's own project, not archived, other than that task itself,
  * by title. Access matches reading the task; everything on offer lives in a project the asker can
  * already see. The shared backlog and each personal board are single projects, so this one rule

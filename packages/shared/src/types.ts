@@ -108,14 +108,14 @@ export interface PhaseDependencyDTO {
 /**
  * The newest active comment of a task's thread, shown on the expanded card. The text
  * is server-resolved so the card needs no comment queries of its own: mentions read "@Name" and
- * references "!!Title" inside the comment's first line.
+ * references "!Title" inside the comment's first line.
  */
 export interface TaskCardCommentDTO {
   /** The comment's id, so clicking the line can open the sheet at it (`?comment=` deep link). */
   id: number;
   /** The author's current name; "Former member" for an author that is gone. */
   authorName: string;
-  /** Up to the first few non-blank lines of the comment as plain text, mentions read `@Name` and references `!!Title`, cut with "…". */
+  /** Up to the first few non-blank lines of the comment as plain text, mentions read `@Name` and references `!Title`, cut with "…". */
   text: string;
   createdAt: string;
 }

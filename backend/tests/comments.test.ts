@@ -580,6 +580,19 @@ describe("task references", () => {
     expect((await list(task.id)).comments[0]!.references[0]).toMatchObject({ title: "Design 2" });
   });
 
+  it("stores the single-! token and still reads, checks and resolves the older !! form", async () => {
+    const task = await mkTask();
+    const target = await mkTask("Design");
+    expect(referenceToken(target.id)).toBe(`![task:${target.id}]`);
+    const beta = await createProject(ctx, ctx.admin, "Beta", "2030-02-01", "2030-04-01");
+    const betaPhase = (await ok<PhaseListDTO>(req("GET", `/api/projects/${beta}/phases`, ctx.admin))).phases[0]!.id;
+    const foreign = await mkTask("Foreign", {}, beta, betaPhase);
+    expect((await post(task.id, `old !![task:${foreign.id}]`)).statusCode).toBe(400);
+    const c = await postOk(task.id, `old !![task:${target.id}] and new ![task:${target.id}]`);
+    expect(c.comment.body).toBe(`old !![task:${target.id}] and new ![task:${target.id}]`);
+    expect(c.comment.references).toEqual([{ taskId: target.id, title: "Design", archived: false, available: true }]);
+  });
+
   it("resolves archived, deleted and hidden targets", async () => {
     const task = await mkTask();
     const gone = await mkTask("Gone");
@@ -599,7 +612,7 @@ describe("task references", () => {
     expect(deleted!.references[0]).toEqual({ taskId: gone.id, title: "", archived: false, available: false });
   });
 
-  it("notifies nobody, and renders in mention excerpts and mails as !!Title", async () => {
+  it("notifies nobody, and renders in mention excerpts and mails as !Title", async () => {
     const task = await mkTask();
     const design = await mkTask("Design");
     await postOk(task.id, `see ${referenceToken(design.id)}`);
@@ -608,10 +621,10 @@ describe("task references", () => {
     ctx.mail.sent.length = 0;
     await postOk(task.id, `${mentionToken(vic.id)} look at ${referenceToken(design.id)}`);
     const [n] = await mentionsIn(vic);
-    expect(n!.payload).toMatchObject({ excerpt: "@vic look at !!Design" });
+    expect(n!.payload).toMatchObject({ excerpt: "@vic look at !Design" });
     expect(await mailTo()).toContain("vic@example.com");
     const mail = ctx.mail.sent.find((m) => m.to === "vic@example.com")!;
-    expect(mail.text).toContain("look at !!Design");
+    expect(mail.text).toContain("look at !Design");
   });
 
   it("the picker offers the project's tasks and sub-tasks, each scoped to its own project", async () => {
@@ -686,7 +699,7 @@ describe("MCP", () => {
     expect(await ctx.db`SELECT id FROM task_comments`).toEqual([]);
   });
 
-  it("lists the merged thread with taskIds and !!Title, and accepts same-project references only", async () => {
+  it("lists the merged thread with taskIds and !Title, and accepts same-project references only", async () => {
     const parent = await mkTask();
     const sub = await mkTask("Sub", { parentId: parent.id });
     const design = await mkTask("Design");
@@ -696,19 +709,25 @@ describe("MCP", () => {
 
     const page = await toolOk(ctx, key, "list_task_comments", { taskId: parent.id });
     expect(page.comments).toMatchObject([
-      { taskId: sub.id, text: "Done !!Design", references: [{ id: design.id, title: "Design", archived: false }] },
+      { taskId: sub.id, text: "Done !Design", references: [{ id: design.id, title: "Design", archived: false }] },
       { taskId: parent.id, text: "On the parent", references: [] },
     ]);
     expect(page).toMatchObject({ commentCount: 2, total: 2 });
 
     const added = await toolOk(ctx, key, "add_task_comment", { taskId: sub.id, body: `See ${referenceToken(design.id)}` });
-    expect(added.comment).toMatchObject({ taskId: sub.id, text: `See !!Design` });
+    expect(added.comment).toMatchObject({ taskId: sub.id, text: `See !Design` });
     const beta = await createProject(ctx, ctx.admin, "Beta", "2030-02-01", "2030-04-01");
     const betaPhase = (await ok<PhaseListDTO>(req("GET", `/api/projects/${beta}/phases`, ctx.admin))).phases[0]!.id;
     const foreign = await mkTask("Foreign", {}, beta, betaPhase);
     const refused = await callTool(ctx, key, "add_task_comment", { taskId: sub.id, body: `No ${referenceToken(foreign.id)}` });
     expect(refused.isError).toBe(true);
     expect(refused.content[0]!.text).toContain("Only tasks in this task's project can be referenced");
+
+    // The older !![task:<id>] form is still accepted, checked and read the same way.
+    const older = await toolOk(ctx, key, "add_task_comment", { taskId: sub.id, body: `Older !![task:${design.id}]` });
+    expect(older.comment).toMatchObject({ text: "Older !Design", references: [{ id: design.id, title: "Design", archived: false }] });
+    const olderForeign = await callTool(ctx, key, "add_task_comment", { taskId: sub.id, body: `No !![task:${foreign.id}]` });
+    expect(olderForeign.isError).toBe(true);
   });
 });
 
@@ -749,10 +768,10 @@ describe("the card's newest comment", () => {
     const design = await mkTask("Design");
     const task = await mkTask();
     await postOk(task.id, `Done after ${referenceToken(design.id)}`);
-    expect((await getTask(task.id, ctx.admin)).latestComment).toMatchObject({ authorName: "Ada Admin", text: "Done after !!Design" });
+    expect((await getTask(task.id, ctx.admin)).latestComment).toMatchObject({ authorName: "Ada Admin", text: "Done after !Design" });
 
     // The line follows the current title: a rename is what the card shows next, as in the sheet.
     await ok(req("PATCH", `/api/tasks/${design.id}`, ctx.admin, { title: "Design v2" }));
-    expect((await getTask(task.id, ctx.admin)).latestComment).toMatchObject({ text: "Done after !!Design v2" });
+    expect((await getTask(task.id, ctx.admin)).latestComment).toMatchObject({ text: "Done after !Design v2" });
   });
 });
