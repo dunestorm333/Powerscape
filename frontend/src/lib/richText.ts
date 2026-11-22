@@ -45,33 +45,106 @@ export const MARKERS: Record<Mark, { open: string; close: string }> = {
 
 const MARKER_PATTERN = /`(?<code>[^`\n]+)`|!\[(?<alt>[^\]\n]*)\]\((?<src>[^)\s]+)\)|\*\*(?<bold>.+?)\*\*|\+\+(?<underline>.+?)\+\+|\*(?!\s)(?<italic>.+?)\*/g;
 
-/** A checkbox line, shown ticked or not. */
-export interface TaskItem {
-  checked: boolean;
+/** The kind of a list: bullets, numbers or checkboxes. */
+export type ListStyle = "bullet" | "ordered" | "tasks";
+
+/** A list line, with the lists nested under it. `checked` is set on checkbox items only. */
+export interface ListItem {
+  checked?: boolean;
   children: RichNode[];
+  nested: ListBlock[];
+}
+
+/** A run of list lines of one style at one indent. `start` is an ordered list's first number. */
+export interface ListBlock {
+  kind: "list";
+  style: ListStyle;
+  start?: number;
+  items: ListItem[];
 }
 
 export type Block =
   | { kind: "heading"; level: number; children: RichNode[] }
-  | { kind: "list"; items: RichNode[][] }
-  | { kind: "tasks"; items: TaskItem[] }
+  | ListBlock
   | { kind: "code"; text: string }
   | { kind: "paragraph"; children: RichNode[] };
 
 const HEADING = /^(#{1,6})\s+(.*)$/;
-const BULLET = /^\s*[-*]\s+(.*)$/;
+const BULLET = /^(\s*)[-*]\s+(.*)$/;
+const ORDERED = /^(\s*)(\d{1,9})[.)]\s+(.*)$/;
 
-/** Splits a description into Markdown headers (# to ######), bullet lists (- or *) and paragraphs. */
+/** The spaces the editor's Tab adds in front of a line, which nests a list item one level. */
+export const INDENT = "  ";
+
+/** The width of a line's leading whitespace, a tab counting as four columns. */
+function indentWidth(space: string): number {
+  let width = 0;
+  for (const ch of space) width += ch === "\t" ? 4 : 1;
+  return width;
+}
+
+interface ListLine {
+  indent: number;
+  style: ListStyle;
+  number?: number;
+  checked?: boolean;
+  text: string;
+}
+
+/** A list line's indent, style and content, or null when the line is not a list item. */
+function listLine(line: string): ListLine | null {
+  const checkbox = CHECKBOX_LINE.exec(line);
+  if (checkbox) return { indent: indentWidth(/^\s*/.exec(line)![0]), style: "tasks", checked: checkbox[1] !== " ", text: checkbox[2]!.trim() };
+  const ordered = ORDERED.exec(line);
+  if (ordered) return { indent: indentWidth(ordered[1]!), style: "ordered", number: Number(ordered[2]), text: ordered[3]! };
+  const bullet = BULLET.exec(line);
+  if (bullet) return { indent: indentWidth(bullet[1]!), style: "bullet", text: bullet[2]! };
+  return null;
+}
+
+/**
+ * Splits a description into Markdown headers (# to ######), lists and paragraphs. Lists are
+ * bullets (- or *), numbers (1. or 1)) and checkboxes (- [ ] or - [x]); a line indented further
+ * than the item above it nests under that item, at any depth and with any indent width.
+ */
 export function parseBlocks(text: string): Block[] {
   const blocks: Block[] = [];
   let paragraph: string[] = [];
-  let list: RichNode[][] | null = null;
-  let tasks: TaskItem[] | null = null;
+  // The open lists, outermost first, each with the indent of its items.
+  let open: { indent: number; list: ListBlock }[] = [];
 
   const flush = () => {
     if (paragraph.length === 0) return;
     blocks.push({ kind: "paragraph", children: parseRich(paragraph.join("\n")) });
     paragraph = [];
+  };
+
+  const addItem = (line: ListLine) => {
+    while (open.length > 1 && open[open.length - 1]!.indent > line.indent) open.pop();
+    // A first item indented further than the ones after it doesn't split the outer list.
+    if (open.length === 1 && open[0]!.indent > line.indent) open[0]!.indent = line.indent;
+    const top = open[open.length - 1];
+    const item: ListItem = { children: parseRich(line.text), nested: [] };
+    if (line.style === "tasks") item.checked = line.checked;
+    if (top && top.indent === line.indent && top.list.style === line.style) {
+      top.list.items.push(item);
+      return;
+    }
+    const list: ListBlock = { kind: "list", style: line.style, items: [item] };
+    if (line.style === "ordered") list.start = line.number;
+    if (!top) {
+      blocks.push(list);
+      open = [{ indent: line.indent, list }];
+    } else if (top.indent === line.indent) {
+      // Another style at the same indent starts a new list beside this one.
+      const parent = open[open.length - 2];
+      if (parent) parent.list.items[parent.list.items.length - 1]!.nested.push(list);
+      else blocks.push(list);
+      open[open.length - 1] = { indent: line.indent, list };
+    } else {
+      top.list.items[top.list.items.length - 1]!.nested.push(list);
+      open.push({ indent: line.indent, list });
+    }
   };
 
   const lines = text.split("\n");
@@ -82,35 +155,18 @@ export function parseBlocks(text: string): Block[] {
     const code = codeStarts.get(index);
     if (code) {
       flush();
-      list = null;
-      tasks = null;
+      open = [];
       skipTo = code.end;
       blocks.push({ kind: "code", text: lines.slice(index + 1, code.closed ? code.end : code.end + 1).join("\n") });
       return;
     }
-    const checkbox = CHECKBOX_LINE.exec(line);
-    if (checkbox) {
+    const item = listLine(line);
+    if (item) {
       flush();
-      list = null;
-      if (!tasks) {
-        tasks = [];
-        blocks.push({ kind: "tasks", items: tasks });
-      }
-      tasks.push({ checked: checkbox[1] !== " ", children: parseRich(checkbox[2]!.trim()) });
+      addItem(item);
       return;
     }
-    tasks = null;
-    const bullet = BULLET.exec(line);
-    if (bullet) {
-      flush();
-      if (!list) {
-        list = [];
-        blocks.push({ kind: "list", items: list });
-      }
-      list.push(parseRich(bullet[1]));
-      return;
-    }
-    list = null;
+    open = [];
     const heading = HEADING.exec(line);
     if (heading) {
       flush();
@@ -175,4 +231,43 @@ export function toggleMark(value: string, start: number, end: number, mark: Mark
     start: start + open.length,
     end: start + open.length + selected.length,
   };
+}
+
+/**
+ * Indents (or, with `outdent`, outdents) every line the selection touches by one INDENT, keeping
+ * the same text selected. A selection that ends at the very start of a line leaves that line alone.
+ * Outdenting removes up to one indent's spaces, or one tab, from each line. `from`, `to` and
+ * `text` give the part of `value` that changed and its replacement, so an editor can apply the
+ * edit as one undoable insertion. Returns null when nothing would change.
+ */
+export function indentLines(
+  value: string,
+  start: number,
+  end: number,
+  outdent: boolean,
+): { value: string; start: number; end: number; from: number; to: number; text: string } | null {
+  const from = value.lastIndexOf("\n", start - 1) + 1;
+  const last = end > start && value[end - 1] === "\n" ? end - 1 : end;
+  const newline = value.indexOf("\n", last);
+  const to = newline < 0 ? value.length : newline;
+  const original = value.slice(from, to);
+
+  let lineStart = from;
+  let newStart = start;
+  // The end moves by every line's change up to its own: whole lines before it, part of its own.
+  let newEnd = end;
+  const text = original
+    .split("\n")
+    .map((line) => {
+      const removed = outdent ? (line.startsWith("\t") ? 1 : /^ {0,2}/.exec(line)![0].length) : 0;
+      // A caret inside the removed spaces moves to the line's start; one after them moves back with the text.
+      const shift = (pos: number) => (outdent ? -Math.min(removed, pos - lineStart) : INDENT.length);
+      if (lineStart <= start) newStart = start + shift(start);
+      if (lineStart <= end) newEnd += shift(end);
+      lineStart += line.length + 1;
+      return outdent ? line.slice(removed) : INDENT + line;
+    })
+    .join("\n");
+  if (text === original) return null;
+  return { value: value.slice(0, from) + text + value.slice(to), start: newStart, end: newEnd, from, to, text };
 }
