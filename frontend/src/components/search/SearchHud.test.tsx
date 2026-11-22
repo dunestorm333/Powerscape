@@ -14,9 +14,8 @@ vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => vi.fn(),
   useRouterState: ({ select }: { select: (s: { location: { pathname: string } }) => unknown }) => select({ location: { pathname: "/" } }),
 }));
-vi.mock("../../queries/useSearch", () => ({
-  useSearch: () => ({ data: undefined, isFetching: false, error: null, pending: false }),
-}));
+const useSearchMock = vi.hoisted(() => vi.fn((..._args: unknown[]) => ({ data: undefined, isFetching: false, error: null, pending: false })));
+vi.mock("../../queries/useSearch", () => ({ useSearch: useSearchMock }));
 
 function atWidth(width: number) {
   Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
@@ -120,5 +119,48 @@ describe("the titlebar search box", () => {
       window.dispatchEvent(new Event("resize"));
     });
     expect(toggle()).not.toBeNull();
+  });
+});
+
+describe("the completion filter", () => {
+  const lastChips = () => useSearchMock.mock.calls.at(-1)![2] as { kind: string; label: string }[];
+  const chip = (label: string) => screen.queryByRole("button", { name: `Remove ${label} from the filter` });
+
+  it("turns a leading , or . into a removable Open or Complete chip", () => {
+    atWidth(1200);
+    render(<SearchHud />);
+    fireEvent.focus(box()!);
+    fireEvent.change(box()!, { target: { value: "." } });
+    expect((box() as HTMLInputElement).value).toBe("");
+    expect(chip("Complete")).not.toBeNull();
+    expect(lastChips()).toEqual([expect.objectContaining({ kind: "completion", label: "Complete" })]);
+
+    // The other key replaces it; the rest of what is typed stays the query.
+    fireEvent.change(box()!, { target: { value: ",launch" } });
+    expect((box() as HTMLInputElement).value).toBe("launch");
+    expect(chip("Complete")).toBeNull();
+    expect(chip("Open")).not.toBeNull();
+
+    fireEvent.click(chip("Open")!);
+    expect(chip("Open")).toBeNull();
+    expect(lastChips()).toEqual([]);
+  });
+
+  it("keeps the kind prefix and takes the key after it, and undoes with backtick", () => {
+    atWidth(1200);
+    render(<SearchHud />);
+    fireEvent.focus(box()!);
+    fireEvent.change(box()!, { target: { value: "!." } });
+    expect((box() as HTMLInputElement).value).toBe("!");
+    expect(chip("Complete")).not.toBeNull();
+    fireEvent.keyDown(box()!, { key: "`" });
+    expect(chip("Complete")).toBeNull();
+  });
+
+  it("lists the keys in the panel's hints", () => {
+    atWidth(1200);
+    render(<SearchHud />);
+    fireEvent.focus(box()!);
+    expect(document.querySelector(".search-panel")!.textContent).toContain(", open · . complete");
   });
 });

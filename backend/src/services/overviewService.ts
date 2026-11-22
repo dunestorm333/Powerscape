@@ -1,4 +1,4 @@
-import type { SearchKind, SearchResultsDTO, SearchTaskHit, SearchScope, TeamOverviewDTO, TeamOverviewUserDTO } from "@powerscape/shared";
+import type { SearchCompletion, SearchKind, SearchResultsDTO, SearchTaskHit, SearchScope, TeamOverviewDTO, TeamOverviewUserDTO } from "@powerscape/shared";
 import { readTransaction, type DB } from "../db/postgres.js";
 import { entersWorkspace } from "./accessService.js";
 import type { UserRow } from "./authService.js";
@@ -94,6 +94,8 @@ export interface SearchNarrow {
   tags?: readonly number[];
   projects?: readonly number[];
   phases?: readonly number[];
+  /** Open (not marked complete) or complete results only; tags and members have no completion and are dropped. */
+  completion?: SearchCompletion;
 }
 
 /**
@@ -102,7 +104,11 @@ export interface SearchNarrow {
  * covers only the user's own personal board (its tasks and the tags on them); "team-board" covers
  * the workspace's Team board. Without a scope, or with "all", all four are searched. Matching is case-insensitive. `owners` and `narrow` filter
  * the task results themselves (the pickers — tags, projects, phases, members — stay browsable so
- * more filters can be added); nothing here changes what any view shows.
+ * more filters can be added); nothing here changes what any view shows. `narrow.completion` keeps
+ * only open or only complete tasks, projects and phases: a task is complete when done, a project
+ * when its status is completed, and a phase when it has tasks and every one is done (an empty phase
+ * has completed nothing, so it counts as open). Tags and members have no completion state, so none
+ * are returned while it is set.
  */
 export async function search(db: DB, user: UserRow, workspaceId: number | null, rawQuery: string, searchScope?: SearchScope, owners: readonly number[] = [], kinds?: readonly SearchKind[], narrow: SearchNarrow = {}): Promise<SearchResultsDTO> {
   const q = rawQuery.trim();
@@ -117,11 +123,13 @@ export async function search(db: DB, user: UserRow, workspaceId: number | null, 
   const tagIds = clean(narrow.tags);
   const projectIds = onRoadmap ? clean(narrow.projects) : [];
   const phaseIds = onRoadmap ? clean(narrow.phases) : [];
-  const narrowing = ownerIds.length > 0 || tagIds.length > 0 || projectIds.length > 0 || phaseIds.length > 0;
+  const completion = narrow.completion === "open" || narrow.completion === "complete" ? narrow.completion : null;
+  const narrowing = ownerIds.length > 0 || tagIds.length > 0 || projectIds.length > 0 || phaseIds.length > 0 || completion !== null;
   // An empty query lists only when kinds were asked for (the "@", "&", "%" and "!" prefixes) or the filters narrow the tasks.
   const wanted = kinds && kinds.length > 0 ? new Set<SearchKind>(kinds) : null;
   const include = (kind: SearchKind) =>
-    (wanted === null || wanted.has(kind)) && (q !== "" || (wanted?.has(kind) ?? false) || (kind === "tasks" && narrowing));
+    (wanted === null || wanted.has(kind)) &&
+    (completion === null || (kind !== "tags" && kind !== "members")) && (q !== "" || (wanted?.has(kind) ?? false) || (kind === "tasks" && narrowing));
   if (!q && !narrowing && wanted === null) return empty;
   const escaped = escapeLike(q);
   const contains = `%${escaped}%`;
@@ -151,6 +159,7 @@ export async function search(db: DB, user: UserRow, workspaceId: number | null, 
             ${tagIds.length > 0 ? db`AND EXISTS (SELECT 1 FROM task_tags tt WHERE tt.task_id = COALESCE(t.parent_id, t.id) AND tt.tag_id = ANY(${tagIds}::int[]))` : db``}
             ${projectIds.length > 0 ? db`AND t.project_id = ANY(${projectIds}::int[])` : db``}
             ${phaseIds.length > 0 ? db`AND t.phase_id = ANY(${phaseIds}::int[])` : db``}
+            ${completion === null ? db`` : completion === "complete" ? db`AND t.status = 'done'` : db`AND t.status <> 'done'`}
           ORDER BY t.title NOT ILIKE ${prefix}, lower(t.title), t.id LIMIT ${SEARCH_LIMIT}`;
 
     const tags = !include("tags")
@@ -174,6 +183,7 @@ export async function search(db: DB, user: UserRow, workspaceId: number | null, 
       : await db<{ id: number; name: string; color: string | null; status: string }[]>`
           SELECT p.id, p.name, pt.color, p.status FROM projects p LEFT JOIN project_tags pt ON pt.id = p.primary_tag_id
           WHERE p.name ILIKE ${contains} AND p.id IN (${accessibleProjects(db, workspaceId, canEnter)})
+            ${completion === null ? db`` : completion === "complete" ? db`AND p.status = 'completed'` : db`AND p.status <> 'completed'`}
           ORDER BY p.name NOT ILIKE ${prefix}, lower(p.name), p.id LIMIT ${SEARCH_LIMIT}`;
 
     const phases = !include("phases") || !roadmap
@@ -182,6 +192,9 @@ export async function search(db: DB, user: UserRow, workspaceId: number | null, 
           SELECT ph.id, ph.name, ph.project_id, p.name AS project_name
           FROM project_phases ph JOIN projects p ON p.id = ph.project_id
           WHERE ph.name ILIKE ${contains} AND ph.project_id IN (${accessibleProjects(db, workspaceId, canEnter)})
+            ${completion === null ? db`` : db`AND ${completion === "complete"}::boolean = (
+                  EXISTS (SELECT 1 FROM tasks t WHERE t.phase_id = ph.id AND t.archived_at IS NULL)
+                  AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.phase_id = ph.id AND t.archived_at IS NULL AND t.status <> 'done'))`}
           ORDER BY ph.name NOT ILIKE ${prefix}, lower(ph.name), ph.id LIMIT ${SEARCH_LIMIT}`;
 
     // Roadmap tasks have owners everyone on the roadmap can see (as in the Team Overview).

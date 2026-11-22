@@ -510,7 +510,7 @@ const listSchedule = defineTool({
 
 const searchTool = defineTool({
   name: "search",
-  description: "The Search HUD: tasks, projects, phases, tags and members matching a query, with its scopes and filters.",
+  description: "The Search HUD: tasks, projects, phases, tags and members matching a query, with its scopes and filters (including open or complete only).",
   input: z
     .object({
       query: z.string().max(300).default("").describe("Text to match (case-insensitive); may be empty when kinds or filters are given"),
@@ -520,6 +520,12 @@ const searchTool = defineTool({
       tagIds: z.array(id).optional().describe("Only tasks with any of these tags"),
       projectIds: z.array(id).optional().describe("Only tasks in any of these projects"),
       phaseIds: z.array(id).optional().describe("Only tasks in any of these phases"),
+      completion: z
+        .enum(["open", "complete"])
+        .optional()
+        .describe(
+          'Only open or only complete results: "open" is anything not marked complete, "complete" is done tasks, completed projects and phases whose every task is done (an empty phase counts as open). Tags and members have no completion, so none are returned while this is set. With an empty query it lists matching tasks.',
+        ),
       workspaceId: id.optional().describe("The workspace to search (list_workspaces); your current one when omitted"),
     })
     .strict(),
@@ -529,6 +535,7 @@ const searchTool = defineTool({
       tags: input.tagIds ?? [],
       projects: input.projectIds ?? [],
       phases: input.phaseIds ?? [],
+      completion: input.completion,
     }),
 });
 

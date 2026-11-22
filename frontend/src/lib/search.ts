@@ -1,4 +1,4 @@
-import type { SearchKind, SearchResultsDTO, SearchScope } from "@powerscape/shared";
+import type { SearchCompletion, SearchKind, SearchResultsDTO, SearchScope } from "@powerscape/shared";
 import { projectColor } from "./projectColor";
 
 export type SearchGroupKey = "tasks" | "members" | "tags" | "projects" | "phases";
@@ -44,12 +44,56 @@ export type SearchTarget =
   /** A member, tag, project or phase picked in the search panel: toggles its filter chip and stays open. */
   | { to: "chip" };
 
-/** The kinds a search can be filtered by additively; picking one never leaves the panel. */
-export type SearchChipKind = Exclude<SearchGroupKey, "tasks">;
+/**
+ * The kinds a search can be filtered by; picking one never leaves the panel. "completion" is the
+ * Open/Complete filter, typed rather than picked from the results, and only one of it applies.
+ */
+export type SearchChipKind = Exclude<SearchGroupKey, "tasks"> | "completion";
 
-export const SEARCH_CHIP_KINDS: readonly SearchChipKind[] = ["members", "tags", "projects", "phases"];
+export const SEARCH_CHIP_KINDS: readonly SearchChipKind[] = ["completion", "members", "tags", "projects", "phases"];
 
-export function isChipGroup(group: SearchGroupKey): group is SearchChipKind {
+/** The characters that set the completion filter when typed at the start of the search. */
+export const SEARCH_COMPLETION_KEYS: Record<string, SearchCompletion> = { ",": "open", ".": "complete" };
+
+const COMPLETION_ID: Record<SearchCompletion, number> = { open: 1, complete: 2 };
+const COMPLETION_LABEL: Record<SearchCompletion, string> = { open: "Open", complete: "Complete" };
+
+/** The chip for an Open or Complete filter. */
+export function completionChip(completion: SearchCompletion): SearchChip {
+  return { kind: "completion", id: COMPLETION_ID[completion], label: COMPLETION_LABEL[completion] };
+}
+
+/** The completion filter the chips apply, if any. */
+export function chipCompletion(chips: readonly SearchChip[]): SearchCompletion | null {
+  const chip = chips.find((c) => c.kind === "completion");
+  if (!chip) return null;
+  return chip.id === COMPLETION_ID.complete ? "complete" : "open";
+}
+
+/**
+ * The chips after typing a completion key: it replaces any other completion filter (added last, so
+ * undo takes it off first), and typing the active one again removes it.
+ */
+export function setCompletion(chips: readonly SearchChip[], completion: SearchCompletion): SearchChip[] {
+  const rest = chips.filter((c) => c.kind !== "completion");
+  return chipCompletion(chips) === completion ? rest : [...rest, completionChip(completion)];
+}
+
+/**
+ * Takes a completion key ("," open, "." complete) off the start of the input, or off the start of
+ * the term right after a kind prefix ("!." is complete tasks). Returns null when there is none.
+ */
+export function takeCompletionKey(input: string): { completion: SearchCompletion; rest: string } | null {
+  const lead = input.length - input.trimStart().length;
+  const at = (i: number) => SEARCH_COMPLETION_KEYS[input.charAt(i)];
+  if (at(lead)) return { completion: at(lead)!, rest: input.slice(0, lead) + input.slice(lead + 1) };
+  if (SEARCH_PREFIXES[input.charAt(lead)] !== undefined && at(lead + 1)) {
+    return { completion: at(lead + 1)!, rest: input.slice(0, lead + 1) + input.slice(lead + 2) };
+  }
+  return null;
+}
+
+export function isChipGroup(group: SearchGroupKey): group is Exclude<SearchGroupKey, "tasks"> {
   return group !== "tasks";
 }
 
@@ -86,11 +130,13 @@ export function lastChip(chips: readonly SearchChip[], scope: SearchScope): Sear
 /**
  * The chips that apply to a scope: My board holds only your own tasks in one hidden project, and the
  * backlog is its own hidden project, so member, project and phase chips are hidden there (and come
- * back when the scope switches) — the same rule the member filter always followed.
+ * back when the scope switches) — the same rule the member filter always followed. The completion
+ * chip applies in every scope.
  */
 export function scopeChips(chips: readonly SearchChip[], scope: SearchScope): SearchChip[] {
-  if (scope === "board") return chips.filter((c) => c.kind === "tags");
-  if (scope === "backlog" || scope === "team-board") return chips.filter((c) => c.kind === "members" || c.kind === "tags");
+  // Completion applies everywhere: every scope has tasks that are open or done.
+  if (scope === "board") return chips.filter((c) => c.kind === "tags" || c.kind === "completion");
+  if (scope === "backlog" || scope === "team-board") return chips.filter((c) => c.kind === "members" || c.kind === "tags" || c.kind === "completion");
   return [...chips];
 }
 

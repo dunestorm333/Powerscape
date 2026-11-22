@@ -69,6 +69,13 @@ export interface SearchMemberHit {
 /** The kinds of result a search returns; a search can be limited to some of them. */
 export type SearchKind = "tasks" | "members" | "tags" | "projects" | "phases";
 
+/**
+ * Narrows a search by completion: "open" is anything not marked complete, "complete" only what is
+ * (tasks done, projects completed, phases whose every task is done). Tags and members have no
+ * completion, so they are left out while either is set.
+ */
+export type SearchCompletion = "open" | "complete";
+
 /** Where a search runs: everywhere, the shared roadmap, the user's own private board, the shared backlog, or the workspace's Team board. */
 export type SearchScope = "all" | "roadmap" | "board" | "backlog" | "team-board";
 
