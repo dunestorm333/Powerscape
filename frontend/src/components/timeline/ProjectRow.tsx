@@ -443,7 +443,8 @@ export const ProjectBar = memo(function ProjectBar({
         animate={{ x, y }}
         transition={transition}
         className={`outline-none ${movable ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-pointer"}`}
-        style={{ touchAction: "none" }}
+        // Only a movable bar keeps touches for itself; otherwise a touch drag scrolls the roadmap.
+        style={{ touchAction: movable ? "none" : undefined }}
         data-drop={dropState === "none" ? undefined : dropState}
         {...handlers}
         {...drop}

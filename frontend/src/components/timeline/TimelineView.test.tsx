@@ -9,6 +9,8 @@ import {
   type DependencyDTO,
   type MemberDTO,
   type MeDTO,
+  type PhaseDTO,
+  type PhaseListDTO,
   type ProjectListItemDTO,
   type UserDTO,
 } from "@powerscape/shared";
@@ -18,15 +20,17 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import { ApiError } from "../../api/client";
 import { endpoints } from "../../api/endpoints";
 import { NO_ROADMAP_FILTERS } from "../../lib/roadmapFilters";
+import { phaseKeys } from "../../queries/usePhases";
 import { useRoadmapFilters } from "../../stores/roadmapFilterStore";
 import { useUiStore } from "../../stores/uiStore";
 import { TimelineView } from "./TimelineView";
 
+const navigate = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   useParams: () => ({}),
   useSearch: () => ({}),
-  useNavigate: () => () => Promise.resolve(),
+  useNavigate: () => navigate,
 }));
 
 const me: MeDTO = {
@@ -103,11 +107,12 @@ function mockApi() {
 function renderRoadmap() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } });
   qc.setQueryData(["me"], me);
-  return render(
+  const view = render(
     <QueryClientProvider client={qc}>
       <TimelineView />
     </QueryClientProvider>,
   );
+  return { ...view, qc };
 }
 
 beforeEach(() => {
@@ -119,6 +124,8 @@ beforeEach(() => {
     disconnect() {}
   } as unknown as typeof ResizeObserver;
   Element.prototype.scrollTo = () => {};
+  Element.prototype.setPointerCapture = () => {};
+  navigate.mockClear();
   mockApi();
   projects = [project(1, "Alpha", { tagIds: [1] }), project(2, "Beta", { tagIds: [2] }), project(3, "Gamma", { ownerId: 2 })];
   dependencies = [{ id: 1, sourceProjectId: 1, targetProjectId: 2, type: "FS", lagDays: 0 }];
@@ -358,5 +365,140 @@ describe("moving a project the user can't reschedule", () => {
     await waitFor(() => expect(bar(3)).toBeTruthy());
     fireEvent.keyDown(bar(3)!, { key: "ArrowRight" });
     await waitFor(() => expect(toasts()).toEqual([WARNING]));
+  });
+});
+
+/** The roadmap's scroll region, with a scroll position jsdom can hold. */
+function region() {
+  const el = screen.getByRole("region", { name: "Roadmap timeline" });
+  const pos = { left: 500, top: 40 };
+  Object.defineProperty(el, "scrollLeft", { configurable: true, get: () => pos.left, set: (v: number) => (pos.left = v) });
+  Object.defineProperty(el, "scrollTop", { configurable: true, get: () => pos.top, set: (v: number) => (pos.top = v) });
+  return pos;
+}
+
+function dragOn(target: Element, dx: number, dy = 0) {
+  fireEvent.pointerDown(target, { button: 0, clientX: 300, clientY: 100, pointerId: 1 });
+  fireEvent.pointerMove(target, { clientX: 300 + dx, clientY: 100 + dy, pointerId: 1 });
+  fireEvent.pointerUp(target, { clientX: 300 + dx, clientY: 100 + dy, pointerId: 1 });
+}
+
+const lockButton = () => document.querySelector<HTMLButtonElement>("[data-move-lock]")!;
+const timeline = () => screen.getByRole("list", { name: "Project timeline" });
+
+describe("roadmap move lock", () => {
+  beforeEach(() => useUiStore.setState({ moveLocked: useUiStore.getInitialState().moveLocked }));
+
+  it("is locked by default, shown in the header pill, and offers no chain handles", async () => {
+    await ready();
+    const btn = lockButton();
+    expect(btn.getAttribute("aria-pressed")).toBe("true");
+    expect(btn.textContent).toContain("Locked");
+    expect(btn.parentElement?.className).toContain("rounded-2xl");
+    expect(document.querySelector("[data-project-chain-handle]")).toBeNull();
+  });
+
+  it("scrolls the view when a project is dragged while locked, and never moves it", async () => {
+    await ready();
+    const pos = region();
+    dragOn(bar(1)!, -120, -30);
+    expect(pos).toEqual({ left: 620, top: 70 });
+    // The click that ends the drag doesn't open the project.
+    fireEvent.click(bar(1)!);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(previewMove).not.toHaveBeenCalled();
+    expect(move).not.toHaveBeenCalled();
+    // A plain click still opens it.
+    fireEvent.pointerDown(bar(1)!, { button: 0, clientX: 300, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(bar(1)!, { clientX: 301, clientY: 100, pointerId: 1 });
+    fireEvent.click(bar(1)!);
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores the arrow keys while locked", async () => {
+    await ready();
+    fireEvent.keyDown(bar(1)!, { key: "ArrowRight" });
+    expect(previewMove).not.toHaveBeenCalled();
+  });
+
+  it("scrolls on a drag across empty space", async () => {
+    await ready();
+    const pos = region();
+    dragOn(timeline(), 60, 10);
+    expect(pos).toEqual({ left: 440, top: 30 });
+  });
+
+  it("moves a dragged project once unlocked, while empty space still scrolls", async () => {
+    await ready();
+    fireEvent.click(lockButton());
+    await waitFor(() => expect(lockButton().textContent).toContain("Unlocked"));
+    expect(lockButton().getAttribute("aria-pressed")).toBe("false");
+    expect(document.querySelector("[data-project-chain-handle]")).toBeTruthy();
+
+    const pos = region();
+    dragOn(bar(1)!, 200);
+    expect(pos.left).toBe(500); // the bar took the drag, not the view
+    await waitFor(() => expect(previewMove).toHaveBeenCalledTimes(1));
+    expect(previewMove.mock.calls[0]![0]).toBe(1);
+
+    dragOn(timeline(), -80);
+    expect(pos.left).toBe(580);
+
+    // Locking again brings back scroll-on-drag.
+    fireEvent.click(lockButton());
+    await waitFor(() => expect(lockButton().textContent).toContain("Locked"));
+    dragOn(bar(2)!, -50);
+    expect(pos.left).toBe(630);
+    expect(previewMove).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not remembered: leaving the roadmap locks it again", async () => {
+    const view = renderRoadmap();
+    await waitFor(() => expect(lockButton()).toBeTruthy());
+    fireEvent.click(lockButton());
+    expect(useUiStore.getState().moveLocked).toBe(false);
+    view.unmount();
+    expect(useUiStore.getState().moveLocked).toBe(true);
+    renderRoadmap();
+    await waitFor(() => expect(lockButton().getAttribute("aria-pressed")).toBe("true"));
+  });
+});
+
+describe("unscheduled phases on the roadmap", () => {
+  const phase = (id: number, name: string, startDate: string | null, endDate: string | null) =>
+    ({
+      id,
+      projectId: 1,
+      name,
+      description: "",
+      orderIndex: id,
+      startDate,
+      endDate,
+      unblockedAt: null,
+      progress: { done: 0, total: 0, percent: null },
+      isBlocked: false,
+      waitingOn: [],
+      waitingOnIds: [],
+      waitingOnIndirectIds: [],
+      escalation: "on_track",
+      createdAt: "",
+      updatedAt: "",
+    }) as PhaseDTO;
+  const list = (phases: PhaseDTO[]): PhaseListDTO => ({ phases, dependencies: [], tasks: [], progress: { done: 0, total: 0, percent: null } });
+
+  it("draw nothing for a phase without dates, and appear once it is scheduled", async () => {
+    vi.spyOn(endpoints, "phases").mockResolvedValue(list([phase(1, "Build", "2030-01-07", "2030-01-18"), phase(2, "Future", null, null)]));
+    projects = [project(1, "Alpha")];
+    useUiStore.setState({ expandedProjects: new Set([1]) });
+    const { qc } = renderRoadmap();
+    const group = await screen.findByRole("listitem", { name: "Phases of Alpha" });
+    expect(within(group).getAllByRole("button")).toHaveLength(1);
+    expect(group.textContent).toContain("Build");
+    expect(timeline().textContent).not.toContain("Future");
+    expect(document.body.textContent).not.toContain("Unscheduled");
+
+    act(() => qc.setQueryData(phaseKeys.list(1), list([phase(1, "Build", "2030-01-07", "2030-01-18"), phase(2, "Future", "2030-02-04", "2030-02-15")])));
+    await waitFor(() => expect(within(group).getAllByRole("button")).toHaveLength(2));
+    expect(group.textContent).toContain("Future");
   });
 });

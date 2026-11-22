@@ -16,7 +16,7 @@ import { useMoveProject } from "../../hooks/useMoveProject";
 import { hasRoadmapFilters, matchesRoadmapFilters, NO_ROADMAP_FILTERS, type RoadmapFilterState } from "../../lib/roadmapFilters";
 import { useAddProjectTag, useProjectTags } from "../../queries/useProjectTags";
 import { useRoadmapFilters } from "../../stores/roadmapFilterStore";
-import { barSpring, crossFade, instant } from "../../lib/animations";
+import { barSpring, crossFade, instant, pageIn } from "../../lib/animations";
 import { browserStorage } from "../../lib/expandedProjects";
 import { shownLabelWidth, useLabelColumn } from "../../lib/roadmapLabel";
 import { canMoveBar } from "../../lib/moveLock";
@@ -24,7 +24,7 @@ import { canReschedule, refusesMove } from "../../lib/reschedule";
 import { scheduleStatus, type ScheduleStatus } from "../../lib/timelineProgress";
 import { canChainProject, canLinkProject, chainedTo, projectChainTargets } from "../../lib/projectChain";
 import { cubicAt, sampleCubic, type Cubic, type Point } from "../../lib/phaseChain";
-import { BAR_H, blockHeight, layoutRows } from "../../lib/timelineRows";
+import { BAR_H, blockHeight, layoutRows, scheduledPhases } from "../../lib/timelineRows";
 import { bands, computeRange, Scale, shortDate, ticks, type Zoom } from "../../lib/timelineScale";
 import { useMe } from "../../queries/useAuth";
 import { usePhaseLists, type PhaseListState } from "../../queries/usePhases";
@@ -80,17 +80,18 @@ export function TimelineView() {
   const zoom = useUiStore((s) => s.zoom);
   const setCreateOpen = useUiStore((s) => s.setCreateProjectOpen);
   const loadExpanded = useUiStore((s) => s.loadExpanded);
-  const loadMoveLock = useUiStore((s) => s.loadMoveLock);
+  const setMoveLocked = useUiStore((s) => s.setMoveLocked);
   const me = useMe();
   const move = useMoveProject();
   const scrollRef = useRef<HTMLDivElement>(null);
   const today = todayISO();
 
-  // Expanded rows and the move lock are remembered per user in this browser; load them before the first paint.
+  // Expanded rows are remembered per user in this browser; load them before the first paint.
   useLayoutEffect(() => {
     loadExpanded(me.id);
-    loadMoveLock(me.id);
-  }, [me.id, loadExpanded, loadMoveLock]);
+  }, [me.id, loadExpanded]);
+  // The move lock is never remembered: leaving the roadmap locks it again for the next visit.
+  useEffect(() => () => setMoveLocked(true), [setMoveLocked]);
 
   const projects = useMemo(() => data?.projects ?? [], [data]);
   const dependencies = useMemo(() => data?.dependencies ?? [], [data]);
@@ -220,16 +221,7 @@ function TimelineControls({
           onDragChange={onChipDrag}
         />
         <div className={`ml-auto flex shrink-0 ${PILL_GROUP}`}>
-        <button
-          type="button"
-          aria-pressed={locked}
-          title={locked ? "Unlock project moves" : "Lock project moves to avoid accidental drags"}
-          onClick={toggleMoveLock}
-          className={`${PILL_ITEM} ${locked ? "bg-indigo-500/15 text-indigo-200" : "text-zinc-500 hover:text-zinc-200"}`}
-        >
-          {locked ? <Lock size={14} aria-hidden /> : <LockOpen size={14} aria-hidden />}
-          {locked ? "Locked" : "Lock moves"}
-        </button>
+        <MoveLockToggle locked={locked} onToggle={toggleMoveLock} />
         <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
         <button
           type="button"
@@ -256,6 +248,46 @@ function TimelineControls({
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * The roadmap's move lock. Locked (the default on every visit), dragging a project scrolls the
+ * roadmap; unlocked, it moves the project. The icon and word swap with a short turn and fade (a
+ * plain fade under reduced motion), and the pill's tint eases between the two states.
+ */
+function MoveLockToggle({ locked, onToggle }: { locked: boolean; onToggle: () => void }) {
+  const reduced = useReducedMotion() ?? false;
+  const enter = reduced ? { opacity: 0 } : { opacity: 0, scale: 0.6, rotate: locked ? -20 : 20 };
+  return (
+    <button
+      type="button"
+      aria-pressed={locked}
+      data-move-lock={locked ? "locked" : "unlocked"}
+      title={
+        locked
+          ? "Locked: dragging scrolls the roadmap. Unlock to move projects by dragging"
+          : "Unlocked: drag a project to move it. Lock to scroll by dragging instead"
+      }
+      onClick={onToggle}
+      className={`${PILL_ITEM} ${
+        locked ? "bg-indigo-500/15 text-indigo-200 hover:text-indigo-100" : "bg-amber-400/15 text-amber-200 hover:text-amber-100"
+      }`}
+    >
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span
+          key={locked ? "locked" : "unlocked"}
+          className="inline-flex items-center gap-1.5"
+          initial={enter}
+          animate={{ opacity: 1, scale: 1, rotate: 0 }}
+          exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.6 }}
+          transition={reduced ? crossFade : pageIn}
+        >
+          {locked ? <Lock size={14} aria-hidden /> : <LockOpen size={14} aria-hidden />}
+          {locked ? "Locked" : "Unlocked"}
+        </motion.span>
+      </AnimatePresence>
+    </button>
   );
 }
 
@@ -357,7 +389,12 @@ function TimelineCanvas({
     () =>
       layoutRows(
         projects.map((p) => p.id),
-        (id) => (expanded.has(id) ? phaseLists.get(id)?.data?.phases.length || 1 : null),
+        // Only scheduled phases get a line; unscheduled ones are left off the roadmap.
+        (id) => {
+          if (!expanded.has(id)) return null;
+          const phases = phaseLists.get(id)?.data?.phases;
+          return phases ? scheduledPhases(phases).length || 1 : 1;
+        },
       ),
     [projects, expanded, phaseLists],
   );
@@ -620,12 +657,15 @@ function TimelineCanvas({
       onPointerDown: (e: PointerEvent<SVGGElement>) => {
         const p = project();
         if (latest.current.isMobile || latest.current.locked || latest.current.move.busy || e.button !== 0) return;
+        // From here the bar takes the drag, so the roadmap doesn't scroll with it.
         if (refusesMove(p)) {
+          e.stopPropagation();
           e.currentTarget.setPointerCapture(e.pointerId);
           refusedDrag.current = { projectId: id, originX: e.clientX, warned: false };
           return;
         }
         if (!canMoveBar(canReschedule(p), latest.current.locked)) return;
+        e.stopPropagation();
         e.currentTarget.setPointerCapture(e.pointerId);
         setDrag({ projectId: id, originX: e.clientX, deltaDays: 0, moved: false });
       },
@@ -739,6 +779,52 @@ function TimelineCanvas({
     e.currentTarget.scrollBy({ left: dx });
   }
 
+  // Drag to scroll: a mouse or pen drag on the timeline's empty space, or on a project while the
+  // roadmap is locked, scrolls it both ways. A bar that takes the drag to move (unlocked) stops
+  // the event before it gets here; controls such as buttons and the chain handles are left alone.
+  // Touch scrolls natively. Once a drag has scrolled, the click it ends in opens nothing.
+  const pan = useRef<{ pointerId: number; x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
+  const panned = useRef(false);
+  const [panning, setPanning] = useState(false);
+  function startPan(e: PointerEvent<HTMLDivElement>) {
+    panned.current = false;
+    if (e.button !== 0 || e.pointerType === "touch" || chainRun) return;
+    const target = e.target as Element;
+    if (!target.closest("[data-timeline-pan]") || target.closest("button, a, input, [draggable='true'], [data-project-chain-handle]")) return;
+    const el = e.currentTarget;
+    pan.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop, moved: false };
+  }
+  function movePan(e: PointerEvent<HTMLDivElement>) {
+    const p = pan.current;
+    if (!p || p.pointerId !== e.pointerId) return;
+    const dx = e.clientX - p.x;
+    const dy = e.clientY - p.y;
+    if (!p.moved) {
+      if (Math.hypot(dx, dy) <= 3) return;
+      p.moved = true;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setPanning(true);
+    }
+    e.currentTarget.scrollLeft = p.left - dx;
+    e.currentTarget.scrollTop = p.top - dy;
+  }
+  function endPan(e: PointerEvent<HTMLDivElement>) {
+    const p = pan.current;
+    if (!p || p.pointerId !== e.pointerId) return;
+    pan.current = null;
+    if (!p.moved) return;
+    // The click this drag ends in follows in the same task; any later one goes through.
+    panned.current = true;
+    setTimeout(() => (panned.current = false), 0);
+    setPanning(false);
+  }
+  function swallowPanClick(e: React.MouseEvent) {
+    if (!panned.current) return;
+    panned.current = false;
+    e.stopPropagation();
+    e.preventDefault();
+  }
+
   return (
     <div
       ref={scrollRef}
@@ -751,7 +837,13 @@ function TimelineCanvas({
       role="region"
       aria-label="Roadmap timeline"
       onKeyDown={scrollWithKeys}
-      className={`h-scroll relative flex-1 overflow-auto pb-3 ${drag?.moved ? "cursor-grabbing select-none" : ""}`}
+      onPointerDown={startPan}
+      onPointerMove={movePan}
+      onPointerUp={endPan}
+      onPointerCancel={endPan}
+      onClickCapture={swallowPanClick}
+      data-panning={panning || undefined}
+      className={`h-scroll relative flex-1 overflow-auto pb-3 ${drag?.moved || panning ? "cursor-grabbing select-none [&_*]:cursor-grabbing" : ""}`}
     >
       <div className="relative" style={{ width: labelW + scale.width, minHeight: "100%" }}>
         {/* Header */}
@@ -775,7 +867,7 @@ function TimelineCanvas({
             </button>
             <LabelColumnHandle {...labelHandle} />
           </div>
-          <svg width={scale.width} height={HEADER_H} className="shrink-0 border-b border-zinc-700 bg-zinc-950" aria-hidden>
+          <svg data-timeline-pan width={scale.width} height={HEADER_H} className="shrink-0 cursor-grab border-b border-zinc-700 bg-zinc-950" aria-hidden>
             {periodBands.map((b) =>
               b.shaded ? <rect key={b.x} x={b.x} y={0} width={b.width} height={HEADER_H} className={GRID.band} /> : null,
             )}
@@ -870,7 +962,15 @@ function TimelineCanvas({
             <LabelColumnHandle {...labelHandle} focusable={false} />
           </div>
 
-          <svg ref={bodyRef} width={scale.width} height={bodyHeight} className="shrink-0 overflow-visible" role="list" aria-label="Project timeline">
+          <svg
+            ref={bodyRef}
+            data-timeline-pan
+            width={scale.width}
+            height={bodyHeight}
+            className="shrink-0 cursor-grab overflow-visible"
+            role="list"
+            aria-label="Project timeline"
+          >
             <defs>
               <BlockedHatch />
             </defs>
@@ -983,7 +1083,6 @@ function TimelineCanvas({
                       projectName={p.name}
                       color={projectColor(p)}
                       phases={state?.data?.phases}
-                      projectStart={p.startDate}
                       state={loadState(state)}
                       row={row}
                       scale={scale}
@@ -1037,7 +1136,9 @@ function TimelineCanvas({
                   />
                 );
               })}
+            {/* Linking can shift dates, so the chain handles are only offered while unlocked. */}
             {!drag?.moved &&
+              !locked &&
               projects.filter(canChainProject).map((p) => {
                 const g = scale.bar(display(p).start, display(p).end);
                 const next = chainedTo(p.id, dependencies);

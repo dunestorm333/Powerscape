@@ -76,35 +76,20 @@ describe("expanded roadmap rows", () => {
 describe("roadmap move lock", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("is off by default, toggles, and is remembered per user", () => {
-    const data = new Map<string, string>();
-    vi.stubGlobal("localStorage", { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => data.set(k, v) });
-    useUiStore.setState({ moveLockFor: null, moveLocked: false });
+  it("is on by default, toggles, and is never written to storage", () => {
+    const setItem = vi.fn();
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem });
+    expect(useUiStore.getInitialState().moveLocked).toBe(true);
+    useUiStore.setState({ moveLocked: true });
     const s = () => useUiStore.getState();
 
-    s().loadMoveLock(1);
+    s().toggleMoveLock();
     expect(s().moveLocked).toBe(false);
     s().toggleMoveLock();
     expect(s().moveLocked).toBe(true);
-    s().loadMoveLock(2);
+    s().setMoveLocked(false);
     expect(s().moveLocked).toBe(false);
-    s().loadMoveLock(1);
-    expect(s().moveLocked).toBe(true);
-  });
-
-  it("still toggles when storage is unavailable", () => {
-    vi.stubGlobal("localStorage", {
-      getItem: () => {
-        throw new Error("blocked");
-      },
-      setItem: () => {
-        throw new Error("blocked");
-      },
-    });
-    useUiStore.setState({ moveLockFor: null, moveLocked: false });
-    useUiStore.getState().loadMoveLock(1);
-    expect(() => useUiStore.getState().toggleMoveLock()).not.toThrow();
-    expect(useUiStore.getState().moveLocked).toBe(true);
+    expect(setItem).not.toHaveBeenCalled();
   });
 });
 

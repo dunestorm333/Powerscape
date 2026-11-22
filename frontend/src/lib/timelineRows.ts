@@ -56,6 +56,16 @@ export function layoutRows(projectIds: readonly number[], linesFor: (id: number)
   return { rows, byId: new Map(rows.map((r) => [r.projectId, r])), height: top };
 }
 
+type Dated<T> = T & { startDate: ISODate; endDate: ISODate };
+
+/**
+ * The phases the roadmap draws: only scheduled ones. A phase with no dates gets no line, bar or
+ * label there, and appears once it is given dates.
+ */
+export function scheduledPhases<T extends { startDate: ISODate | null; endDate: ISODate | null }>(phases: readonly T[]): Dated<T>[] {
+  return phases.filter((p): p is Dated<T> => p.startDate !== null && p.endDate !== null);
+}
+
 /** Top of phase line `i` within its row (for the label column and the sub-bar). */
 export function phaseLineTop(row: Pick<RowLayout, "phasesTop">, i: number): number {
   return row.phasesTop + i * PHASE_ROW_H;
