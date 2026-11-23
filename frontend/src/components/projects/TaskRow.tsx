@@ -19,6 +19,7 @@ import { RichText } from "../shared/RichText";
 import { TagChip } from "../tags/TagChip";
 import { SUBTASK_DRAG_TYPE, TASK_DRAG_TYPE, useCanvas, type CanvasApi } from "./canvasContext";
 import { PriorityPicker } from "./PriorityPicker";
+import { startDragGhost, stopDragGhost } from "../../lib/dragGhost";
 import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
 import { SubtaskArrow } from "./SubtaskArrow";
 import { AddSubtaskRow } from "./TaskForm";
@@ -159,9 +160,14 @@ export function TaskRow({
         ev.dataTransfer.effectAllowed = "copyMove";
         ev.dataTransfer.setData(TASK_DRAG_TYPE, String(task.id));
         ev.dataTransfer.setData("text/plain", task.title);
+        // Drawn by the page rather than the browser, so it can shrink to a small box near the dock.
+        startDragGhost(ev.nativeEvent, ev.currentTarget, reduced);
         c.setDrag({ kind: "task", taskId: task.id, phaseId: task.phaseId });
       }}
-      onDragEnd={c.endDrag}
+      onDragEnd={() => {
+        stopDragGhost();
+        c.endDrag();
+      }}
       {...hover}
       // The open task glows in the view's accent colour: its border alone can sit too close to the
       // project-tinted header to read as selected. A filter, not a shadow, so the hover shadow doesn't replace it.

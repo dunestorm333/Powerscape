@@ -409,6 +409,7 @@ export function TaskDock() {
       <div
         role="group"
         aria-label="Task actions"
+        data-drag-shrink=""
         className={`dock-palette pointer-events-auto flex max-w-full items-stretch gap-1.5 rounded-2xl border border-zinc-700 bg-zinc-900/95 p-1.5 backdrop-blur transition-all duration-200 motion-reduce:transition-none ${
           dragging ? "-translate-y-2 scale-[1.04] shadow-2xl shadow-black/60" : "shadow-lg shadow-black/40"
         }`}
