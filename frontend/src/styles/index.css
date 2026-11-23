@@ -188,6 +188,17 @@
     background-color: #fff;
   }
 
+  /* A panel's editable fields on a lighter surface than the panel (RAISED_FIELDS in ui.tsx): a step
+     up the zinc scale in the dark theme, so the light text still reads; white in the light theme.
+     Disabled fields and the read-only description preview keep their own look. Only the colour
+     changes, so a select keeps its chevron and a utility background (a transparent overlay) wins. */
+  .raised-fields .input:not(:disabled, .rich-preview) {
+    background-color: var(--color-zinc-800);
+  }
+  :root[data-theme="light"] .raised-fields .input:not(:disabled, .rich-preview) {
+    background-color: #fff;
+  }
+
   /* Dropdowns draw their own chevron: the native arrow sits hard against the right border on macOS.
      The chevron is a mid grey that reads on both themes' surfaces, inset 10px from the edge, with
      the text kept clear of it. */

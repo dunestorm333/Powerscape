@@ -12,7 +12,7 @@ import { resolveTags } from "../../lib/tags";
 import { useUiStore } from "../../stores/uiStore";
 import { TaskActivity } from "../shared/ActivitySection";
 import { ESC_LOCAL } from "../shared/Menu";
-import { Button, ErrorText, Field } from "../shared/ui";
+import { Button, ErrorText, Field, RAISED_FIELDS } from "../shared/ui";
 import { useMe } from "../../queries/useAuth";
 import { TagPicker } from "../tags/TagPicker";
 import { TagChip } from "../tags/TagChip";
@@ -26,6 +26,7 @@ import { DueBadge } from "./TaskBadges";
 import { ReminderChip, LinkedBadge } from "./TaskRow";
 import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
 import { TASK_STATUS_LABEL } from "./TaskForm";
+import { UnsavedChangesDialog, useUnsavedChangesGuard } from "./UnsavedChanges";
 
 const KEYS = ["title", "description", "ownerId", "status", "phaseId", "reminderAt"] as const;
 type Values = Pick<TaskDTO, (typeof KEYS)[number]>;
@@ -126,7 +127,7 @@ export function TaskSheet({
           }
         }}
         style={fullscreen ? undefined : { width }}
-        className={`relative flex flex-col overflow-hidden border-l border-zinc-800 bg-zinc-900 outline-none ${
+        className={`${RAISED_FIELDS} relative flex flex-col overflow-hidden border-l border-zinc-800 bg-zinc-900 outline-none ${
           fullscreen ? "absolute inset-0 z-20 rounded-none" : "shrink-0 rounded-l-2xl"
         }`}
         initial={reduced ? { opacity: 0 } : { opacity: 0, x: 32, scale: 0.98 }}
@@ -295,6 +296,10 @@ function TaskSheetBody({
 
   const changes = Object.fromEntries(KEYS.filter((k) => form[k] !== current[k]).map((k) => [k, form[k]])) as TaskUpdateInput;
   const dirty = Object.keys(changes).length > 0;
+  // Closing the sheet or opening another task with unsaved edits asks first. Tags, sub-tasks and
+  // subscribers save as they change, so only the form's own fields count.
+  const guard = useUnsavedChangesGuard(c.canEdit && dirty);
+  const formRef = useRef<HTMLFormElement>(null);
   const phase = c.phases.find((p) => p.id === task.phaseId);
   const parent = task.parentId === null ? undefined : c.findTask(task.parentId);
   const owner = c.ownerName(task.ownerId);
@@ -315,8 +320,30 @@ function TaskSheetBody({
     }
   }
 
+  async function saveAndLeave() {
+    if (formRef.current && !formRef.current.checkValidity()) {
+      // Stay, and show what needs fixing once the prompt has closed.
+      guard.stay();
+      requestAnimationFrame(() => formRef.current?.reportValidity());
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await onSave(task, changes);
+      guard.leave();
+    } catch (err) {
+      setError(err);
+      guard.stay();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
+    <>
     <form
+      ref={formRef}
       onSubmit={submit}
       onKeyDown={(e) => {
         // Ctrl/Cmd+Enter saves from anywhere in the panel, including the description editor.
@@ -577,7 +604,17 @@ function TaskSheetBody({
           )}
           {/* Sub-tasks aren't archived on their own, as in the card's menu. */}
           {c.canEdit && task.parentId === null && (
-            <Button onClick={() => c.archive(task, { onArchived: onClose })} disabled={busy}>
+            <Button
+              onClick={() =>
+                c.archive(task, {
+                  onArchived: () => {
+                    guard.release();
+                    onClose();
+                  },
+                })
+              }
+              disabled={busy}
+            >
               <Archive size={14} aria-hidden /> Archive
             </Button>
           )}
@@ -592,5 +629,7 @@ function TaskSheetBody({
         </div>
       </footer>
     </form>
+    <UnsavedChangesDialog open={guard.prompting} busy={busy} onSave={() => void saveAndLeave()} onDiscard={guard.leave} onCancel={guard.stay} />
+    </>
   );
 }
