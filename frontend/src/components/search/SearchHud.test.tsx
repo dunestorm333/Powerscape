@@ -3,7 +3,8 @@
  * On a window too narrow for the full titlebar search box it folds into a magnifier
  * button. The button or a search hotkey unfolds and focuses it; Escape folds it, and a click
  * outside folds it only while the box is empty. Above the breakpoint the box always shows: small,
- * reading "Search", and as wide as its results panel while open.
+ * reading "Search", and as wide as its results panel while open; focused in a header with room
+ * for it, it moves to the header's centre, and back when it closes.
  */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -54,14 +55,13 @@ describe("the titlebar search box", () => {
     expect(box()!.getAttribute("aria-label")).toBe("Search tasks, tags, projects and phases");
     const root = box()!.closest("[data-esc-local]")!;
     expect(root.hasAttribute("data-search-open")).toBe(false);
-    expect(root.className).toContain("w-full");
     fireEvent.focus(box()!);
     expect(root.hasAttribute("data-search-open")).toBe(true);
-    expect(root.className).toContain("w-[min(28rem,calc(100vw-2rem))]");
+    // Outside a measurable header it stays anchored in its slot.
+    expect(root.hasAttribute("data-search-centred")).toBe(false);
     // The panel matches the box rather than being wider than it.
     expect(document.querySelector(".search-panel")!.className).toContain("w-full");
     escape();
-    expect(root.className).toContain("w-full");
     expect(root.hasAttribute("data-search-open")).toBe(false);
   });
 
@@ -119,6 +119,55 @@ describe("the titlebar search box", () => {
       window.dispatchEvent(new Event("resize"));
     });
     expect(toggle()).not.toBeNull();
+  });
+});
+
+describe("centring the focused box", () => {
+  /** A titlebar `width` wide whose left content ends at `leftEnd`, with notifications at its right. */
+  function inHeader(width: number, leftEnd: number) {
+    const rects: Record<string, [number, number]> = {
+      header: [0, width],
+      brand: [16, leftEnd],
+      slot: [width - 16 - 64 - 8 - 160, width - 16 - 64 - 8],
+      bell: [width - 16 - 64, width - 16],
+    };
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const [left, right] = rects[this.dataset.part ?? ""] ?? [0, 0];
+      return { left, right, width: right - left, top: 0, bottom: 40, height: 40, x: left, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    render(
+      <header data-app-header data-part="header">
+        <div data-part="brand" />
+        <div>
+          <div data-part="slot">
+            <SearchHud />
+          </div>
+          <div data-part="bell" />
+        </div>
+      </header>,
+    );
+  }
+  const root = () => box()!.closest("[data-esc-local]")!;
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("moves to the centre on focus when the header has room, and back on Escape", () => {
+    atWidth(1400);
+    inHeader(1400, 300);
+    fireEvent.focus(box()!);
+    expect(root().hasAttribute("data-search-centred")).toBe(true);
+    // Centred, the panel is as wide as the box.
+    expect(document.querySelector(".search-panel")!.className).not.toContain("min-w-[");
+    escape();
+    expect(root().hasAttribute("data-search-centred")).toBe(false);
+  });
+
+  it("stays anchored right when centring would cover the header's other content", () => {
+    atWidth(1000);
+    inHeader(1000, 400);
+    fireEvent.focus(box()!);
+    expect(root().hasAttribute("data-search-open")).toBe(true);
+    expect(root().hasAttribute("data-search-centred")).toBe(false);
   });
 });
 

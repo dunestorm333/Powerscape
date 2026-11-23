@@ -1,6 +1,5 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { BacklogTaskCreateInput, PhaseDTO, TaskDTO, TaskStatus, PhaseDependencyDTO } from "@powerscape/shared";
-import { Plus } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useMemo, useRef, useState, type DragEvent, type FormEvent, useEffect } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
@@ -28,7 +27,9 @@ import { canNestInto, isMirrored, nestConfirmMessage } from "../../lib/nestTask"
 import { TaskDock } from "../projects/TaskDock";
 import { TaskSheet } from "../projects/TaskSheet";
 import { TaskRow } from "../projects/TaskRow";
-import { Button, ErrorText, PILL_GROUP, PILL_ITEM } from "../shared/ui";
+import { Button, ErrorText, PILL_GROUP } from "../shared/ui";
+import { ESC_LOCAL } from "../shared/Menu";
+import { AddTaskButton, AddTaskCollapse } from "../projects/TaskForm";
 import { NoWorkspaceState } from "../workspaces/NoWorkspaceState";
 import { errorMessage } from "../../api/client";
 
@@ -74,6 +75,11 @@ function Backlog() {
   const [collapsedSubtasks, setCollapsedSubtasks] = useState<ReadonlySet<number>>(new Set());
   const [descriptionsOpen, setDescriptionsOpen] = useState(false);
   const [adding, setAdding] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
+  function closeAdding() {
+    setAdding(false);
+    requestAnimationFrame(() => addButton.current?.focus());
+  }
   const [delegating, setDelegating] = useState<TaskDTO | null>(null);
   const [linking, setLinking] = useState<TaskDTO | null>(null);
   const [boarding, setBoarding] = useState<TaskDTO | null>(null);
@@ -339,22 +345,21 @@ function Backlog() {
           <div className="flex items-start gap-3">
             <KanbanFilters value={filters} onChange={setFilters} members={owners} />
             <div className="flex h-[34px] shrink-0 items-center">
-              {!adding && (
-                <div className={`flex ${PILL_GROUP}`}>
-                  <button
-                    type="button"
-                    onClick={() => setAdding(true)}
-                    className={`${PILL_ITEM} bg-indigo-500 text-[color:var(--on-accent,#fff)] hover:bg-indigo-400`}
-                  >
-                    <Plus size={14} aria-hidden /> New task
-                  </button>
-                </div>
-              )}
+              {/* The same round "+" as a phase column's header. */}
+              <div className={`flex ${PILL_GROUP}`}>
+                <AddTaskButton
+                  open={adding}
+                  onToggle={() => (adding ? closeAdding() : setAdding(true))}
+                  label="Add task to the backlog"
+                  controls="add-backlog-task"
+                  buttonRef={addButton}
+                />
+              </div>
             </div>
           </div>
-          {adding && (
-            <NewBacklogTaskForm owners={owners} onCancel={() => setAdding(false)} onCreate={(input) => createTask.mutateAsync(input).then(() => undefined)} />
-          )}
+          <AddTaskCollapse open={adding}>
+            <NewBacklogTaskForm owners={owners} onCancel={closeAdding} onCreate={(input) => createTask.mutateAsync(input).then(() => undefined)} />
+          </AddTaskCollapse>
         </div>
         {/* The grid narrows beside the task panel, as in the project focus view. */}
         <div className="flex min-h-0 flex-1">
@@ -470,7 +475,19 @@ function NewBacklogTaskForm({ owners, onCreate, onCancel }: { owners: OwnerOptio
   }
 
   return (
-    <form onSubmit={submit} className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 p-2">
+    <form
+      id="add-backlog-task"
+      aria-label="New backlog task"
+      onSubmit={submit}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          onCancel();
+        }
+      }}
+      {...ESC_LOCAL}
+      className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 p-2"
+    >
       <input
         autoFocus
         className="input py-1.5"
