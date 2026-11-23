@@ -1,9 +1,10 @@
 import { PROJECT_STATUS_LABEL } from "@powerscape/shared";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { crossFade } from "../../lib/animations";
 import { useUiStore } from "../../stores/uiStore";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
@@ -149,6 +150,7 @@ export function Modal({
    */
   returnFocus?: () => HTMLElement | null | undefined;
 }) {
+  const reduced = useReducedMotion() ?? false;
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <AnimatePresence>
@@ -179,10 +181,11 @@ export function Modal({
             >
               <motion.div
                 className={`fixed top-1/2 left-1/2 z-50 w-[calc(100vw-2rem)] rounded-xl border border-zinc-800 bg-zinc-900 p-6 shadow-2xl ${fill ? "flex max-h-[92dvh] max-w-[min(58rem,calc(100vw-2rem))] flex-col overflow-y-auto md:overflow-hidden" : `max-h-[85vh] overflow-y-auto ${wide ? "max-w-[min(36rem,calc(100vw-2rem))]" : "max-w-[min(28rem,calc(100vw-2rem))]"}`}`}
-                initial={{ opacity: 0, scale: 0.96, x: "-50%", y: "-48%" }}
+                // Reduced motion: no travel or scale, just a short cross-fade.
+                initial={reduced ? { opacity: 0, x: "-50%", y: "-50%" } : { opacity: 0, scale: 0.96, x: "-50%", y: "-48%" }}
                 animate={{ opacity: 1, scale: 1, x: "-50%", y: "-50%" }}
-                exit={{ opacity: 0, scale: 0.96, x: "-50%", y: "-48%" }}
-                transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                exit={reduced ? { opacity: 0, x: "-50%", y: "-50%" } : { opacity: 0, scale: 0.96, x: "-50%", y: "-48%" }}
+                transition={reduced ? crossFade : { type: "spring", stiffness: 420, damping: 32 }}
               >
                 <div className="mb-4 flex shrink-0 items-start justify-between gap-4">
                   <div>
@@ -204,6 +207,13 @@ export function Modal({
     </Dialog.Root>
   );
 }
+
+/**
+ * Put on a panel whose editable fields should stand out from its surface (the task sheet): every
+ * enabled `.input` inside it gets a lighter surface. Disabled and read-only fields keep the panel's
+ * usual look. Styled in index.css.
+ */
+export const RAISED_FIELDS = "raised-fields";
 
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return (
