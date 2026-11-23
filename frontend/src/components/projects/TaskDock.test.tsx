@@ -1,11 +1,32 @@
 // @vitest-environment jsdom
-import type { TaskDTO } from "@powerscape/shared";
-import { cleanup, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
+import type { PhaseDTO, TaskDTO } from "@powerscape/shared";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { endpoints } from "../../api/endpoints";
 import { CanvasContext, type CanvasApi } from "./canvasContext";
 import { TaskDock } from "./TaskDock";
 
-const sub = { id: 2, parentId: 1, title: "Sub", status: "todo" } as TaskDTO;
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => () => Promise.resolve(),
+}));
+
+/** A query client with the signed-in user and both tag lists already loaded. */
+function queries(): QueryClient {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  qc.setQueryData(["me"], { id: 1, displayName: "Me" });
+  qc.setQueryData(["tags"], []);
+  qc.setQueryData(["tags", "personal"], []);
+  return qc;
+}
+
+function withQueries(ui: ReactNode, qc = queries()) {
+  return <QueryClientProvider client={qc}>{ui}</QueryClientProvider>;
+}
+
+const sub = { id: 2, parentId: 1, title: "Sub", status: "todo", tagIds: [], linkedWithId: null } as unknown as TaskDTO;
 
 function showDock(over: Partial<CanvasApi> = {}) {
   const c = {
@@ -18,6 +39,9 @@ function showDock(over: Partial<CanvasApi> = {}) {
     setDrop: vi.fn(),
     endDrag: vi.fn(),
     findTask: (id: number) => (id === sub.id ? sub : undefined),
+    tasks: [sub],
+    phases: [],
+    ownerName: () => "Someone",
     setPinned: vi.fn(),
     moveToBoard: vi.fn(),
     moveToBacklog: vi.fn(),
@@ -26,21 +50,27 @@ function showDock(over: Partial<CanvasApi> = {}) {
     ...over,
   } as unknown as CanvasApi;
   render(
-    <CanvasContext.Provider value={c}>
-      <TaskDock />
-    </CanvasContext.Provider>,
+    withQueries(
+      <CanvasContext.Provider value={c}>
+        <TaskDock />
+      </CanvasContext.Provider>,
+    ),
   );
   return c;
 }
 
-const target = (title: RegExp) => screen.getByTitle(title);
+const target = (title: RegExp) => within(screen.getByRole("group", { name: "Task actions" })).getByTitle(title);
 function dragOver(el: HTMLElement, altKey = false): boolean {
   const ev = createEvent.dragOver(el, { dataTransfer: { dropEffect: "" }, altKey });
   fireEvent(el, ev);
   return ev.defaultPrevented;
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 describe("dragging a sub-task onto the dock", () => {
   it("pins it from the Pin target", () => {
@@ -94,7 +124,7 @@ describe("dragging a sub-task onto the dock", () => {
   });
 });
 
-const task = { id: 7, parentId: null, status: "todo", isBacklog: false } as TaskDTO;
+const task = { id: 7, parentId: null, status: "todo", isBacklog: false, tagIds: [], linkedWithId: null } as unknown as TaskDTO;
 
 /** A canvas with the given fields; every other action is a spy. */
 function spyCanvas(over: Partial<CanvasApi>): CanvasApi {
@@ -106,6 +136,9 @@ function spyCanvas(over: Partial<CanvasApi>): CanvasApi {
     drag: null,
     drop: null,
     findTask: () => task,
+    tasks: [task],
+    phases: [],
+    ownerName: () => "Someone",
     ...over,
   };
   const spies = new Map<string, ReturnType<typeof vi.fn>>();
@@ -121,9 +154,11 @@ function spyCanvas(over: Partial<CanvasApi>): CanvasApi {
 function showDockOn(over: Partial<CanvasApi>) {
   const c = spyCanvas(over);
   render(
-    <CanvasContext.Provider value={c}>
-      <TaskDock />
-    </CanvasContext.Provider>,
+    withQueries(
+      <CanvasContext.Provider value={c}>
+        <TaskDock />
+      </CanvasContext.Provider>,
+    ),
   );
   const dock = screen.getByRole("group", { name: "Task actions" });
   const targets = [...dock.querySelectorAll<HTMLElement>("[title]")];
@@ -174,5 +209,206 @@ describe("the dock on every view", () => {
 
     fireEvent.drop(target("Team board"));
     expect(c.moveToTeamBoard).toHaveBeenCalledWith(task);
+  });
+});
+
+// ---- What a drop would change, and the picker of destinations ------------------------------
+
+const card = {
+  id: 30,
+  projectId: 50,
+  phaseId: 500,
+  parentId: null,
+  ownerId: 1,
+  title: "Card",
+  status: "todo",
+  isPinned: false,
+  reminderAt: "2030-02-01T09:00",
+  isBacklog: false,
+  tagIds: [],
+  linkedWithId: null,
+} as unknown as TaskDTO;
+
+const ROADMAP_PROJECT = { id: 7, name: "Apollo", myRole: "editor", status: "active" };
+const phaseOf = (id: number, projectId: number, name: string) =>
+  ({ id, projectId, name, isBlocked: false, waitingOn: [] }) as unknown as PhaseDTO;
+const epic = { ...card, id: 80, projectId: 7, phaseId: 71, title: "Epic", reminderAt: null } as TaskDTO;
+
+/** A query client with the pickers' data loaded: My board, the Team board and one roadmap project. */
+function pickerQueries(): QueryClient {
+  const qc = queries();
+  qc.setQueryData(["personal-project"], { project: { id: 50 } });
+  qc.setQueryData(["team-board"], { project: { id: 60 } });
+  qc.setQueryData(["phases", 50], { phases: [phaseOf(500, 50, "Today"), phaseOf(501, 50, "Later")], tasks: [], dependencies: [] });
+  qc.setQueryData(["phases", 60], { phases: [phaseOf(600, 60, "Inbox")], tasks: [], dependencies: [] });
+  qc.setQueryData(["projects", "list"], { projects: [ROADMAP_PROJECT], dependencies: [] });
+  qc.setQueryData(["phases", 7], { phases: [phaseOf(70, 7, "Design"), phaseOf(71, 7, "Build")], tasks: [epic], dependencies: [] });
+  return qc;
+}
+
+/** The dock while `dragged` is dragged: on My board unless `over` says otherwise. */
+function dragCard(dragged: TaskDTO = card, tasks: TaskDTO[] = [dragged], over: Partial<CanvasApi> = { personal: true }) {
+  const c = spyCanvas({
+    drag: { kind: "task", taskId: dragged.id, phaseId: dragged.phaseId },
+    findTask: (id: number) => tasks.find((t) => t.id === id),
+    tasks,
+    phases: [phaseOf(500, 50, "Today")],
+    ownerName: () => "Me",
+    ...over,
+  });
+  render(
+    withQueries(
+      <CanvasContext.Provider value={c}>
+        <TaskDock />
+      </CanvasContext.Provider>,
+      pickerQueries(),
+    ),
+  );
+  return c;
+}
+
+const picker = () => screen.queryByRole("dialog", { name: /^Move to .*: pick where$/ });
+const hint = () => picker()!.querySelector("[data-picker-hint]")!.textContent;
+/**
+ * A dragover on `el`. jsdom's drag events carry no pointer position or modifier keys, so this is a
+ * mouse event of that type, with the drag's data transfer added.
+ */
+function dragOn(el: Element, init: MouseEventInit = {}): boolean {
+  const ev = new MouseEvent("dragover", { bubbles: true, cancelable: true, ...init });
+  Object.defineProperty(ev, "dataTransfer", { value: { dropEffect: "" } });
+  fireEvent(el, ev);
+  return ev.defaultPrevented;
+}
+const shiftOn = (el: Element) => dragOn(el, { shiftKey: true });
+
+describe("the note of what a drop would change", () => {
+  it("lists every loss for the card by the target it is over", () => {
+    dragCard();
+    dragOn(target(/^Backlog:/));
+    const note = screen.getByRole("status");
+    expect(note.textContent).toContain("Backlog: what changes");
+    expect(note.textContent).toContain("Leaves the column “Today” on My board");
+    expect(note.textContent).toContain("Its reminder is removed (backlog tasks have none)");
+  });
+
+  it("shows the note as the card comes close to a target, and hides it once it is far away", async () => {
+    dragCard();
+    const archive = target(/^Archive:/);
+    archive.getBoundingClientRect = () =>
+      ({ left: 500, right: 560, top: 700, bottom: 740, width: 60, height: 40, x: 500, y: 700, toJSON: () => ({}) }) as DOMRect;
+    dragOn(document.body, { clientX: 530, clientY: 660 });
+    expect(screen.getByRole("status").textContent).toContain("Taken off the board");
+    dragOn(document.body, { clientX: 100, clientY: 100 });
+    await waitFor(() => expect(screen.queryByText(/Archive: what changes/)).toBeNull());
+  });
+
+  it("says quietly when nothing is lost", () => {
+    dragCard();
+    dragOn(target(/^Pin:/));
+    expect(screen.getByRole("status").textContent).toContain("Nothing is lost");
+  });
+
+  it("shows no note on the open view's own target", () => {
+    dragCard();
+    dragOn(target(/^My board: you are here/));
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
+describe("the picker of destinations", () => {
+  it("opens with Shift held over a board target and lists its columns", () => {
+    // From the roadmap, so My board is a target.
+    dragCard(card, [card], {});
+    dragOn(target(/^My board:/));
+    expect(picker()).toBeNull();
+    shiftOn(target(/^My board:/));
+    const list = picker()!;
+    expect(list.getAttribute("data-dock-picker")).toBe("mine");
+    expect([...list.querySelectorAll("[data-picker-item]")].map((li) => li.textContent)).toEqual(["Today", "Later"]);
+  });
+
+  it("opens after the card is held over the target for a moment, without Shift", () => {
+    vi.useFakeTimers();
+    dragCard();
+    dragOn(target(/^Team board:/));
+    act(() => void vi.advanceTimersByTime(300));
+    expect(picker()).toBeNull();
+    act(() => void vi.advanceTimersByTime(300));
+    expect(picker()!.getAttribute("data-dock-picker")).toBe("team");
+  });
+
+  it("drops into a Team board column", async () => {
+    const move = vi.spyOn(endpoints, "moveTaskToTeamBoard").mockResolvedValue({ ...card, batchId: "b" });
+    const c = dragCard();
+    shiftOn(target(/^Team board:/));
+    const inbox = within(picker()!).getByTitle("Inbox");
+    expect(dragOn(inbox)).toBe(true);
+    fireEvent.drop(inbox);
+    expect(c.endDrag).toHaveBeenCalled();
+    await waitFor(() => expect(move).toHaveBeenCalledWith(card.id, { phaseId: 600 }));
+  });
+
+  it("drops on a roadmap phase through the project and phase columns", async () => {
+    const move = vi.spyOn(endpoints, "moveTaskToRoadmap").mockResolvedValue({ ...card, batchId: "b" });
+    dragCard();
+    shiftOn(target(/^Roadmap:/));
+    // A project only opens its phases; it takes no drop itself.
+    expect(dragOn(within(picker()!).getByTitle("Apollo"))).toBe(false);
+    const build = within(picker()!).getByTitle("Build");
+    dragOn(build);
+    expect(hint()).toContain("Leaves the column “Today” on My board");
+    fireEvent.drop(build);
+    await waitFor(() => expect(move).toHaveBeenCalledWith(card.id, { projectId: 7, phaseId: 71 }));
+  });
+
+  it("drops on a roadmap task to nest the card as its sub-task", async () => {
+    const move = vi.spyOn(endpoints, "moveTaskToRoadmap").mockResolvedValue({ ...card, batchId: "m1" });
+    const nest = vi
+      .spyOn(endpoints, "nestTask")
+      .mockResolvedValue({ task: card, batchId: "n1" } as Awaited<ReturnType<typeof endpoints.nestTask>>);
+    dragCard();
+    shiftOn(target(/^Roadmap:/));
+    dragOn(within(picker()!).getByTitle("Apollo"));
+    dragOn(within(picker()!).getByTitle("Build"));
+    const epicRow = within(picker()!).getByTitle("Epic");
+    dragOn(epicRow);
+    expect(hint()).toContain("Its reminder is removed");
+    expect(hint()).toContain("Becomes a sub-task of “Epic”");
+    fireEvent.drop(epicRow);
+    await waitFor(() => expect(nest).toHaveBeenCalledWith(card.id, { parentId: epic.id }));
+    expect(move).toHaveBeenCalledWith(card.id, { projectId: 7, phaseId: 71 });
+    expect(move.mock.invocationCallOrder[0]!).toBeLessThan(nest.mock.invocationCallOrder[0]!);
+  });
+
+  it("refuses to nest a card that has sub-tasks of its own, with a hint", () => {
+    const move = vi.spyOn(endpoints, "moveTaskToRoadmap").mockResolvedValue({ ...card, batchId: "b" });
+    const kid = { ...card, id: 31, parentId: card.id, title: "Kid" } as TaskDTO;
+    dragCard(card, [card, kid]);
+    shiftOn(target(/^Roadmap:/));
+    dragOn(within(picker()!).getByTitle("Apollo"));
+    dragOn(within(picker()!).getByTitle("Build"));
+    const epicRow = within(picker()!).getByTitle(/^Epic: /);
+    expect(epicRow.getAttribute("aria-disabled")).toBe("true");
+    expect(dragOn(epicRow)).toBe(false);
+    expect(hint()).toMatch(/has its own sub-tasks/);
+    fireEvent.drop(epicRow);
+    expect(move).not.toHaveBeenCalled();
+  });
+
+  it("closes when the drag ends", () => {
+    const c = spyCanvas({ personal: true, drag: { kind: "task", taskId: card.id, phaseId: card.phaseId }, findTask: () => card, tasks: [card], phases: [] });
+    const qc = pickerQueries();
+    const ui = (api: CanvasApi) =>
+      withQueries(
+        <CanvasContext.Provider value={api}>
+          <TaskDock />
+        </CanvasContext.Provider>,
+        qc,
+      );
+    const { rerender } = render(ui(c));
+    shiftOn(target(/^Team board:/));
+    expect(picker()).not.toBeNull();
+    rerender(ui(spyCanvas({ personal: true, drag: null, findTask: () => card, tasks: [card], phases: [] })));
+    return waitFor(() => expect(picker()).toBeNull());
   });
 });
