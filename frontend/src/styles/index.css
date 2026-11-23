@@ -168,6 +168,13 @@
     @apply bg-zinc-950 font-sans text-sm text-zinc-100 antialiased;
   }
 
+  /* Browsers size a fieldset to its widest content by default, so a wide row inside one (such as a
+     toolbar that collapses into a "more" button) would push the form past its panel instead of
+     shrinking. Let it shrink like any other box. */
+  fieldset {
+    min-width: 0;
+  }
+
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-indigo-400;
   }

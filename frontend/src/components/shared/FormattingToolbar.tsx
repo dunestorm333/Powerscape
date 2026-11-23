@@ -192,7 +192,9 @@ export function FormattingToolbar({
   const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault();
 
   return (
-    <div ref={slot} data-toolbar-slot className="flex min-w-8 flex-1 justify-end">
+    // Inline-size containment: the slot's width comes from the row, never from the buttons inside
+    // it, so a parent that sizes to its content can't grow to fit every button and stop the collapse.
+    <div ref={slot} data-toolbar-slot className="flex min-w-8 flex-1 justify-end [contain:inline-size]">
       <motion.div
         initial={reduced ? { opacity: 0 } : { opacity: 0, y: 3 }}
         animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0 }}
