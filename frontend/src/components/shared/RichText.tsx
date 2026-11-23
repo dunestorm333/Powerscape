@@ -2,7 +2,7 @@ import { Link } from "lucide-react";
 import { animate, useReducedMotion } from "motion/react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { parseBlocks, type ListBlock, type ListItem, type RichNode } from "../../lib/richText";
+import { parseBlocks, type Block, type ListBlock, type ListItem, type RichNode } from "../../lib/richText";
 
 function textOf(nodes: RichNode[]): string {
   return nodes
@@ -52,6 +52,7 @@ function renderNodes(nodes: RichNode[]) {
     if (node.kind === "image") return <PreviewImage key={i} src={node.src} alt={node.alt} />;
     if (node.kind === "bold") return <strong key={i}>{renderNodes(node.children)}</strong>;
     if (node.kind === "italic") return <em key={i}>{renderNodes(node.children)}</em>;
+    if (node.kind === "strike") return <s key={i}>{renderNodes(node.children)}</s>;
     return (
       <span key={i} className="underline underline-offset-2">
         {renderNodes(node.children)}
@@ -60,12 +61,15 @@ function renderNodes(nodes: RichNode[]) {
   });
 }
 
-// Headers keep the description's size: # is the largest, ## smaller, and deeper levels are plain bold.
-const HEADINGS: Record<number, { tag: "h2" | "h3" | "h4"; className: string }> = {
-  1: { tag: "h2", className: "text-base font-semibold" },
-  2: { tag: "h3", className: "text-sm font-semibold" },
+// Headers are sized from the text around them, so they scale with a card's small print and the
+// sheet's larger one: # is the largest, ## and ### step down, and deeper levels are bold in a
+// quieter colour.
+const HEADINGS: Record<number, { tag: "h2" | "h3" | "h4" | "h5"; className: string }> = {
+  1: { tag: "h2", className: "text-[1.3em] leading-snug font-semibold" },
+  2: { tag: "h3", className: "text-[1.15em] leading-snug font-semibold" },
+  3: { tag: "h4", className: "font-semibold" },
 };
-const DEEP_HEADING = { tag: "h4", className: "font-semibold" } as const;
+const DEEP_HEADING = { tag: "h5", className: "font-semibold text-zinc-400" } as const;
 
 const LIGHTBOX_SPRING = { type: "spring", stiffness: 260, damping: 30, mass: 0.9 } as const;
 
@@ -247,11 +251,18 @@ function List({ list, depth }: { list: ListBlock; depth: number }) {
   );
 }
 
-/** A task description with its headers, lists, checkboxes, code, bold, italic and underline, and its links, which open in a new window. */
+/**
+ * A task description with its headers, lists, checkboxes, code, quotes, rules, bold, italic,
+ * underline and strikethrough, and its links, which open in a new window.
+ */
 export function RichText({ text }: { text: string }) {
+  return <Blocks blocks={parseBlocks(text)} />;
+}
+
+function Blocks({ blocks }: { blocks: Block[] }) {
   return (
     <div className="space-y-1">
-      {parseBlocks(text).map((block, i) => {
+      {blocks.map((block, i) => {
         if (block.kind === "heading") {
           const { tag: Tag, className } = HEADINGS[block.level] ?? DEEP_HEADING;
           return (
@@ -267,6 +278,13 @@ export function RichText({ text }: { text: string }) {
             </pre>
           );
         if (block.kind === "list") return <List key={i} list={block} depth={0} />;
+        if (block.kind === "quote")
+          return (
+            <blockquote key={i} className="min-w-0 border-l-2 border-zinc-600 pl-3 text-zinc-400">
+              <Blocks blocks={block.children} />
+            </blockquote>
+          );
+        if (block.kind === "rule") return <hr key={i} className="my-2 border-0 border-t border-zinc-700" />;
         return (
           <p key={i} className="whitespace-pre-line">
             {renderNodes(block.children)}
