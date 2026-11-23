@@ -39,6 +39,7 @@ function task(id: number, over: Partial<TaskDTO> = {}): TaskDTO {
     id,
     projectId: 1,
     workspaceId: 1,
+    priority: null,
     phaseId: 1,
     parentId: null,
     linkedWithId: null,
