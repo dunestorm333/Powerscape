@@ -4,6 +4,15 @@ import { autoShift, type ScheduleDependency } from "./scheduler.js";
 export type PhaseId = number;
 export const TASK_STATUSES = ["todo", "in_progress", "review", "done"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
+/** A top-level task's priority, lowest first; a task may have none, and sub-tasks never do. */
+export const TASK_PRIORITIES = ["low", "medium", "high"] as const;
+export type TaskPriority = (typeof TASK_PRIORITIES)[number];
+
+/** Sorts High first, then Medium, Low and no priority; ties keep their order (a stable sort). */
+export function byPriority(a: { priority: TaskPriority | null }, b: { priority: TaskPriority | null }): number {
+  const rank = (p: TaskPriority | null) => (p === null ? -1 : TASK_PRIORITIES.indexOf(p));
+  return rank(b.priority) - rank(a.priority);
+}
 
 export interface Progress {
   done: number;

@@ -13,6 +13,7 @@ import {
   type PhaseDependencyDTO,
   type PhaseListDTO,
   type TaskDTO,
+  type TaskPriority,
   type TaskStatus,
 } from "@powerscape/shared";
 import { nowISO, readTransaction, single, transaction, type DB } from "../db/postgres.js";
@@ -58,6 +59,8 @@ export interface TaskRow {
   title: string;
   description: string;
   status: TaskStatus;
+  /** Top-level tasks only; null for none. */
+  priority: TaskPriority | null;
   is_pinned: boolean;
   /** "YYYY-MM-DDTHH:mm" in the workspace's time zone; top-level tasks only. */
   reminder_at: string | null;
@@ -84,6 +87,7 @@ export const TASK_COLUMNS = [
   "title",
   "description",
   "status",
+  "priority",
   "is_pinned",
   "reminder_at",
   "reminder_sent_for",
@@ -132,13 +136,15 @@ export async function writePhaseRow(db: DB, row: PhaseRow): Promise<void> {
 
 /** Inserts a task row; a null id is assigned by the database. Returns the id. */
 export async function insertTaskRow(db: DB, row: TaskRow): Promise<number> {
+  // A snapshot from before tasks had a priority has none.
+  row = { ...row, priority: row.priority ?? null };
   const columns = row.id === null ? TASK_COLUMNS.filter((c) => c !== "id") : TASK_COLUMNS;
   const [inserted] = await db<{ id: number }[]>`INSERT INTO tasks ${db(row, columns)} RETURNING id`;
   return inserted!.id;
 }
 
 export async function writeTaskRow(db: DB, row: TaskRow): Promise<void> {
-  await db`UPDATE tasks SET ${db(row, TASK_COLUMNS)} WHERE id = ${row.id}`;
+  await db`UPDATE tasks SET ${db({ ...row, priority: row.priority ?? null }, TASK_COLUMNS)} WHERE id = ${row.id}`;
 }
 
 // ---- Dependencies, progress and DTOs ----
@@ -242,6 +248,7 @@ export function toTaskDTO(
     title: row.title,
     description: row.description,
     status: row.status,
+    priority: row.parent_id === null ? (row.priority ?? null) : null,
     isPinned: row.is_pinned,
     reminderAt: row.reminder_at,
     // Sub-tasks have no reminder, so no due status.

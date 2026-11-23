@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import type { BacklogTaskCreateInput, PhaseDTO, TaskDTO, TaskStatus, PhaseDependencyDTO } from "@powerscape/shared";
+import { byPriority, TASK_PRIORITY_LABEL, type BacklogTaskCreateInput, type PhaseDTO, type TaskDTO, type TaskStatus, type PhaseDependencyDTO } from "@powerscape/shared";
 import { AnimatePresence } from "motion/react";
 import { useMemo, useRef, useState, type DragEvent, type FormEvent, useEffect } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
@@ -105,7 +105,8 @@ function Backlog() {
   const top = useMemo(() => tasks.filter((t) => t.parentId === null), [tasks]);
   const parentIds = useMemo(() => [...new Set(tasks.filter((t) => t.parentId !== null).map((t) => t.parentId!))], [tasks]);
   const subtasks = useMemo(() => subtasksByParent(tasks), [tasks]);
-  const shown = useMemo(() => splitHidden(top, filters, subtasks).visible, [top, filters, subtasks]);
+  // The cards shown sort High, Medium, Low, then no priority, keeping the backlog's order within each.
+  const shown = useMemo(() => [...splitHidden(top, filters, subtasks).visible].sort(byPriority), [top, filters, subtasks]);
   const selected = task === undefined ? undefined : tasks.find((t) => t.id === task);
   // A link to a backlog task that isn't in this workspace's backlog: look the task up, and when it
   // lives in another of the user's workspaces, switch there (the backlog then shows it).
@@ -176,6 +177,10 @@ function Backlog() {
     tick: (target) => void patch(target, { status: target.status === "done" ? "todo" : "done" }),
     setStatus: (target, status: TaskStatus) => {
       if (status !== target.status) void patch(target, { status });
+    },
+    setPriority: (target, priority) => {
+      if (target.parentId !== null || priority === target.priority) return;
+      void patch(target, { priority }, priority ? `Set “${target.title}” to ${TASK_PRIORITY_LABEL[priority]} priority` : `Cleared the priority of “${target.title}”`);
     },
     moveSubtask: (target, index) => {
       if (target.parentId === null || subtaskPosition(tasks, target).index === index) return;

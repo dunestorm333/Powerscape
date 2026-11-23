@@ -63,6 +63,7 @@ function task(id: number, phaseId: number, orderIndex: number, overrides: Partia
     title: `Task ${id}`,
     description: "",
     status: "todo",
+    priority: null,
     reminderAt: null,
     isPinned: false,
     isBacklog: false,

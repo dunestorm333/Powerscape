@@ -55,6 +55,7 @@ function task(id: number, over: Partial<TaskDTO> = {}): TaskDTO {
     title: `Task ${id}`,
     description: "",
     status: "todo",
+    priority: null,
     reminderAt: null,
     isPinned: false,
     isBacklog: false,

@@ -342,6 +342,10 @@ class Reader {
       changes.push({ type: "moved", from: this.place(old), to: this.place(now) });
     }
     if (keys.has("status")) changes.push({ type: "status", from: old.status, to: now.status });
+    // A snapshot from before tasks had a priority has none.
+    if (keys.has("priority") && (old.priority ?? null) !== (now.priority ?? null)) {
+      changes.push({ type: "priority", from: old.priority ?? null, to: now.priority ?? null });
+    }
     if (keys.has("owner_id")) {
       changes.push({
         type: "owner",

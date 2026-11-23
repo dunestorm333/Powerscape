@@ -139,6 +139,7 @@ describe("search", () => {
         id: t,
         title: "Write ALPHA docs",
         status: "review",
+        priority: null,
         reminderAt: FUTURE,
         projectId: alpha,
         projectName: "Alpha",

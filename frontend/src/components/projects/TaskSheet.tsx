@@ -24,11 +24,12 @@ import { TaskSubscribers } from "./Subscribers";
 import { HIGHLIGHT_MS, TaskComments } from "./TaskComments";
 import { DueBadge } from "./TaskBadges";
 import { ReminderChip, LinkedBadge } from "./TaskRow";
+import { PriorityPicker } from "./PriorityPicker";
 import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
 import { TASK_STATUS_LABEL } from "./TaskForm";
 import { UnsavedChangesDialog, useUnsavedChangesGuard } from "./UnsavedChanges";
 
-const KEYS = ["title", "description", "ownerId", "status", "phaseId", "reminderAt"] as const;
+const KEYS = ["title", "description", "ownerId", "status", "priority", "phaseId", "reminderAt"] as const;
 type Values = Pick<TaskDTO, (typeof KEYS)[number]>;
 
 const valuesOf = (t: TaskDTO): Values => Object.fromEntries(KEYS.map((k) => [k, t[k]])) as Values;
@@ -355,7 +356,7 @@ function TaskSheetBody({
       className="flex min-h-0 flex-1 flex-col"
     >
       <header className="flex items-start justify-between gap-3 border-b border-zinc-800 px-6 py-4">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="text-xs font-semibold tracking-wide text-zinc-500 uppercase">
             {parent ? "Sub-task" : "Task"}{phase ? ` · ${phase.name}` : ""}
             <span className="ml-2 font-mono tracking-normal normal-case text-zinc-400 select-all" title="Task ID" data-task-id={task.id}>
@@ -375,8 +376,9 @@ function TaskSheetBody({
           <h2 id={`task-sheet-${task.id}-title`} className="mt-0.5 text-lg leading-snug font-semibold break-words">
             {task.title}
           </h2>
-          <div className="mt-3">
-            {/* The status: a big stepped slider (a sub-task has only To do and Done), under the title. */}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {/* The status: a big stepped slider (a sub-task has only To do and Done), under the title,
+                with a top-level task's priority anchored right of it, as on the card. */}
             <StatusStepper
               size="lg"
               steps={task.parentId === null ? undefined : SUBTASK_STEPS}
@@ -387,6 +389,11 @@ function TaskSheetBody({
               doneBlockedReason={c.tasks.some((t) => t.parentId === task.id && t.status !== "done") ? "Complete all sub-tasks first" : undefined}
               showLabel={false}
             />
+            {task.parentId === null && (
+              <div className="ml-auto">
+                <PriorityPicker size="lg" priority={form.priority} disabled={!c.canEdit} onChange={(p) => set("priority", p)} />
+              </div>
+            )}
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
             <DueBadge task={task} />

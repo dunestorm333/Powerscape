@@ -123,6 +123,7 @@ describe("the 1.0 schema", () => {
       "023_team_board.sql",
       "024_team_board_colour.sql",
       "025_team_board_green.sql",
+      "026_task_priority.sql",
     ]);
   });
 

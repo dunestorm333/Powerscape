@@ -18,6 +18,7 @@ import { Menu, useContextMenu, type MenuEntry } from "../shared/Menu";
 import { RichText } from "../shared/RichText";
 import { TagChip } from "../tags/TagChip";
 import { SUBTASK_DRAG_TYPE, TASK_DRAG_TYPE, useCanvas, type CanvasApi } from "./canvasContext";
+import { PriorityPicker } from "./PriorityPicker";
 import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
 import { SubtaskArrow } from "./SubtaskArrow";
 import { AddSubtaskRow } from "./TaskForm";
@@ -184,8 +185,8 @@ export function TaskRow({
 function useAssignTarget(task: TaskDTO) {
   const c = useCanvas();
   const [over, setOver] = useState(false);
-  // Tags are for top-level tasks, so a sub-task row turns a tag away (not passing it to the card).
-  const refusesTag = c.drag?.kind === "assign" && c.drag.what === "tag" && task.parentId !== null;
+  // Tags and priorities are for top-level tasks, so a sub-task row turns them away (not passing them to the card).
+  const refusesTag = c.drag?.kind === "assign" && (c.drag.what === "tag" || c.drag.what === "priority") && task.parentId !== null;
   const active = c.canEdit && c.drag?.kind === "assign" && !refusesTag;
   return {
     over: over && active,
@@ -213,10 +214,11 @@ function useAssignTarget(task: TaskDTO) {
         if (!active || c.drag?.kind !== "assign") return;
         e.preventDefault();
         e.stopPropagation();
-        const { what, id } = c.drag;
+        const drag = c.drag;
         setOver(false);
         c.endDrag();
-        c.assign(task, what, id);
+        if (drag.what === "priority") c.setPriority(task, drag.priority);
+        else c.assign(task, drag.what, drag.id);
       },
     },
   };
@@ -455,7 +457,8 @@ function TaskSection({
             </button>
           </div>
         )}
-        <div className={`pb-2 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"} ${task.description.trim() ? "" : "pt-2"}`}>
+        {/* Status on the left, priority anchored right; on a card too narrow for both it wraps below. */}
+        <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 pb-2 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"} ${task.description.trim() ? "" : "pt-2"}`}>
           <StatusStepper
             status={task.status}
             disabled={!c.canEdit}
@@ -464,6 +467,9 @@ function TaskSection({
             label={`Status of ${task.title}`}
             onChange={(s) => c.setStatus(task, s)}
           />
+          <div className="ml-auto">
+            <PriorityPicker priority={task.priority} disabled={!c.canEdit} label={`Priority of ${task.title}`} onChange={(p) => c.setPriority(task, p)} />
+          </div>
         </div>
       </div>
       <div className={`py-2 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"}`}>

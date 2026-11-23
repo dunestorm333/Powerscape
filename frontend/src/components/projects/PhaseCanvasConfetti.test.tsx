@@ -71,6 +71,7 @@ const TASK = {
   title: "Only task",
   description: "",
   status: "todo",
+  priority: null,
   reminderAt: null,
   isPinned: false,
   isBacklog: false,

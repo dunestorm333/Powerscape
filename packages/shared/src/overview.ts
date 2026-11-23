@@ -1,4 +1,4 @@
-import type { TaskStatus } from "./phases.js";
+import type { TaskPriority, TaskStatus } from "./phases.js";
 import type { LocalDateTime } from "./calendar.js";
 
 /** One user's workload across the projects the viewer can see. */
@@ -20,6 +20,8 @@ export interface SearchTaskHit {
   id: number;
   title: string;
   status: TaskStatus;
+  /** Low, Medium or High, or null for none (always null for sub-tasks). */
+  priority: TaskPriority | null;
   /** The task's reminder in the workspace time zone, or null. */
   reminderAt: LocalDateTime | null;
   projectId: number;

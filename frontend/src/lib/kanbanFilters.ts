@@ -1,4 +1,4 @@
-import type { TaskStatus } from "@powerscape/shared";
+import type { TaskPriority, TaskStatus } from "@powerscape/shared";
 
 /** The part of a task (personal or roadmap) the Kanban filters look at. */
 export interface KanbanFilterable {
@@ -6,6 +6,8 @@ export interface KanbanFilterable {
   tagIds: readonly number[];
   /** Who the task belongs to; only used by the Members filter. Null means unassigned. */
   ownerId?: number | null;
+  /** Only used by the Priority filter; null (or absent) means none. */
+  priority?: TaskPriority | null;
 }
 
 export type CompletionFilter = "all" | "open" | "done";
@@ -14,9 +16,10 @@ export interface KanbanFilterState {
   tagIds: readonly number[];
   completion: CompletionFilter;
   memberIds: readonly number[];
+  priorities: readonly TaskPriority[];
 }
 
-export const NO_FILTERS: KanbanFilterState = { tagIds: [], completion: "all", memberIds: [] };
+export const NO_FILTERS: KanbanFilterState = { tagIds: [], completion: "all", memberIds: [], priorities: [] };
 
 /** Tags match with "any": a task passes when it has at least one selected tag (no tags selected = no filter). */
 export function matchesTags(task: KanbanFilterable, tagIds: readonly number[]): boolean {
@@ -32,12 +35,17 @@ export function matchesMembers(task: KanbanFilterable, memberIds: readonly numbe
   return memberIds.length === 0 || (task.ownerId != null && memberIds.includes(task.ownerId));
 }
 
+/** No priorities selected = no filter; a task without a priority never matches one. */
+export function matchesPriorities(task: KanbanFilterable, priorities: readonly TaskPriority[]): boolean {
+  return priorities.length === 0 || (task.priority != null && priorities.includes(task.priority));
+}
+
 export function filterTasks<T extends KanbanFilterable>(tasks: readonly T[], f: KanbanFilterState): T[] {
   return tasks.filter((t) => matchesFilters(t, f));
 }
 
 export function hasActiveFilters(f: KanbanFilterState): boolean {
-  return f.tagIds.length > 0 || f.completion !== "all" || f.memberIds.length > 0;
+  return f.tagIds.length > 0 || f.completion !== "all" || f.memberIds.length > 0 || f.priorities.length > 0;
 }
 
 export function toggleId(ids: readonly number[], id: number): number[] {
@@ -45,11 +53,13 @@ export function toggleId(ids: readonly number[], id: number): number[] {
 }
 
 export function matchesFilters(task: KanbanFilterable, f: KanbanFilterState): boolean {
-  return matchesTags(task, f.tagIds) && matchesCompletion(task, f.completion) && matchesMembers(task, f.memberIds);
+  return (
+    matchesTags(task, f.tagIds) && matchesCompletion(task, f.completion) && matchesMembers(task, f.memberIds) && matchesPriorities(task, f.priorities)
+  );
 }
 
-/** A sub-task as the filters see it: tags are its parent's, since sub-tasks have none of their own. */
-const asSubtaskOf = (parent: KanbanFilterable, sub: KanbanFilterable): KanbanFilterable => ({ ...sub, tagIds: parent.tagIds });
+/** A sub-task as the filters see it: tags and priority are its parent's, since sub-tasks have none of their own. */
+const asSubtaskOf = (parent: KanbanFilterable, sub: KanbanFilterable): KanbanFilterable => ({ ...sub, tagIds: parent.tagIds, priority: parent.priority });
 
 /** A task matches when it does, or when any of its sub-tasks does (so filtering by a sub-task's owner shows its parent). */
 export function taskMatches<T extends KanbanFilterable & { id: number }>(task: T, f: KanbanFilterState, subtasks?: ReadonlyMap<number, readonly KanbanFilterable[]>): boolean {
@@ -78,7 +88,8 @@ export function isSubtaskDimmed(parent: KanbanFilterable, sub: KanbanFilterable,
  */
 export function toFullIndex(fullOthers: readonly { id: number }[], visibleOthers: readonly { id: number }[], at: number): number {
   const slot = Math.max(0, Math.min(at, visibleOthers.length));
-  if (visibleOthers.length === fullOthers.length) return slot;
+  // Cards sort by priority on screen, so the visible order can differ from the full one even with every card shown.
+  if (visibleOthers.length === fullOthers.length && visibleOthers.every((t, i) => t.id === fullOthers[i]!.id)) return slot;
   const anchor = slot < visibleOthers.length ? visibleOthers[slot] : visibleOthers.at(-1);
   if (!anchor) return fullOthers.length;
   const found = fullOthers.findIndex((t) => t.id === anchor.id);

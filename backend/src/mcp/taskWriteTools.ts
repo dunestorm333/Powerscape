@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { colorTag, subscriberRole, TASK_STATUS_LABEL, tagName, taskCreateSchema, taskLinkSchema, taskUpdateSchema, type TaskDTO } from "@powerscape/shared";
+import { colorTag, subscriberRole, TASK_PRIORITY_LABEL, TASK_STATUS_LABEL, tagName, taskCreateSchema, taskLinkSchema, taskUpdateSchema, type TaskDTO } from "@powerscape/shared";
 import type { DB, Tx } from "../db/postgres.js";
 import type { UserRow } from "../services/authService.js";
 import { archiveTask, restoreTask } from "../services/archiveService.js";
@@ -10,7 +10,7 @@ import { requireWorkspace } from "../services/workspaceService.js";
 import { removeTaskSubscriber, setTaskSubscriber, type TaskSubscriberResult } from "../services/subscriberService.js";
 import { resolveTagNames, setTaskTags, SUBTASK_TAGS, type ResolvedTagNames } from "../services/tagService.js";
 import { badRequest } from "../errors.js";
-import { createTask, nestTask, promoteTask, updateTask, type TaskResultDTO } from "../services/taskService.js";
+import { createTask, nestTask, promoteTask, SUBTASK_PRIORITY, updateTask, type TaskResultDTO } from "../services/taskService.js";
 import { guarded } from "./guard.js";
 import { defineTool, type Tool, type ToolContext } from "./registry.js";
 import { loadNames, namesForTasks } from "./shape.js";
@@ -37,6 +37,7 @@ const createDescription = taskCreateSchema.shape.description.describe(`The descr
 /** A task update's fields, with "me" accepted for the owner. */
 const updateShape = {
   ...taskUpdateSchema.shape,
+  priority: taskUpdateSchema.shape.priority.describe('"low", "medium" or "high"; null clears it. Top-level tasks only'),
   description: taskUpdateSchema.shape.description.describe(`The whole new description: ${MARKDOWN}`),
   ownerId: userRef.nullable().optional().describe('The owner: a user id, "me", or null for nobody'),
 };
@@ -57,6 +58,7 @@ async function patchParts(db: DB, patch: Patch): Promise<string[]> {
   if (patch.title !== undefined) parts.push(`title to “${patch.title}”`);
   if (patch.description !== undefined) parts.push("the description");
   if (patch.status !== undefined) parts.push(`status to ${TASK_STATUS_LABEL[patch.status]}`);
+  if (patch.priority !== undefined) parts.push(patch.priority === null ? "priority cleared" : `priority to ${TASK_PRIORITY_LABEL[patch.priority]}`);
   if (patch.ownerId !== undefined) parts.push(patch.ownerId === null ? "owner to nobody (unowned)" : `owner to ${names.user(patch.ownerId)!.name}`);
   if (patch.isPinned !== undefined) parts.push(patch.isPinned ? "pinned" : "unpinned");
   if (patch.reminderAt !== undefined) parts.push(patch.reminderAt === null ? "reminder cleared" : `reminder to ${patch.reminderAt}`);
@@ -180,6 +182,7 @@ const subtaskSpec = z
 
 const taskSpecShape = {
   ...taskCreateSchema.shape,
+  priority: taskCreateSchema.shape.priority.describe('"low", "medium" or "high" (default: none). Top-level tasks only'),
   description: createDescription,
   ownerId: userRef.optional().describe('The owner: a user id or "me" (default: you); giving it to someone else notifies them'),
   ...tagInputs,
@@ -193,6 +196,7 @@ const NESTED_SUBTASKS = "A sub-task can't have sub-tasks of its own";
 function checkSpec(spec: TaskSpec) {
   if (spec.parentId === undefined) return;
   if (hasTags(spec)) throw badRequest(SUBTASK_TAGS);
+  if (spec.priority != null) throw badRequest(SUBTASK_PRIORITY);
   if (spec.subtasks?.length) throw badRequest(NESTED_SUBTASKS);
 }
 
@@ -200,7 +204,8 @@ async function describeSpec(db: DB, spec: TaskSpec): Promise<string> {
   if (spec.parentId !== undefined) return `the sub-task “${spec.title}” of task ${spec.parentId}`;
   const tags = hasTags(spec) ? ` with the tags ${await describeTagInputs(db, spec)}` : "";
   const subs = spec.subtasks?.length ? ` and ${spec.subtasks.length} ${spec.subtasks.length === 1 ? "sub-task" : "sub-tasks"}` : "";
-  return `the task “${spec.title}”${tags}${subs}`;
+  const priority = spec.priority ? ` (${TASK_PRIORITY_LABEL[spec.priority]} priority)` : "";
+  return `the task “${spec.title}”${priority}${tags}${subs}`;
 }
 
 /** Creates one task with its sub-tasks and tags, inside the call's transaction. */
@@ -232,7 +237,7 @@ async function createFromSpec(tx: Tx, ctx: ToolContext, projectId: number, spec:
 const createTaskTool = defineTool({
   name: "create_task",
   description: describe(
-    "Creates a task in a phase (or a sub-task with parentId), on a project, your My board or the backlog, optionally with its sub-tasks and tags in the same call; owner defaults to you. Several tasks at once: create_tasks."
+    "Creates a task in a phase (or a sub-task with parentId), on a project, your My board or the backlog, optionally with its priority, sub-tasks and tags in the same call; owner defaults to you. Several tasks at once: create_tasks."
   ),
   input: z.object({ projectId: id.describe("Project id (your My board's and the backlog's ids work too)"), ...taskSpecShape, ...confirmationInput }).strict(),
   readOnly: false,
@@ -328,7 +333,7 @@ async function applyUpdate(tx: Tx, ctx: ToolContext, u: Update) {
 const updateTaskTool = defineTool({
   name: "update_task",
   description: describe(
-    "Updates a task or sub-task: title, description, status, owner, pin, reminder (top-level tasks; null clears it), phase or position, and adds or removes tags, in one call. Reminders on your own tasks need no approval. Several tasks at once: update_tasks."
+    "Updates a task or sub-task: title, description, status, priority and reminder (top-level tasks; null clears either), owner, pin, phase or position, and adds or removes tags, in one call. Reminders on your own tasks need no approval. Several tasks at once: update_tasks."
   ),
   input: z.object({ taskId, ...updateShape, ...tagChangeInputs, ...confirmationInput }).strict(),
   readOnly: false,
@@ -425,6 +430,7 @@ const updateTasksTool = defineTool({
             id: r.task.id,
             title: r.task.title,
             status: r.task.status,
+            priority: r.task.priority,
             owner: names.user(r.task.ownerId),
             phase: names.phase(r.task.phaseId),
             tags: r.task.tagIds.map((t) => names.tag(t)),

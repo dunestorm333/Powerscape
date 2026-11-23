@@ -6,6 +6,7 @@ import type {
   PhaseEscalation,
   Progress,
   ReminderChange,
+  TaskPriority,
   TaskStatus,
 } from "./phases.js";
 import type {
@@ -134,6 +135,8 @@ export interface TaskDTO {
   title: string;
   description: string;
   status: TaskStatus;
+  /** Low, Medium or High, or null for none. Always null for sub-tasks. */
+  priority: TaskPriority | null;
   /** Pinned for its owner (the sidebar's Pinned list); Pin also makes the signed-in user the owner. */
   isPinned: boolean;
   /**
