@@ -1,26 +1,18 @@
-import { Bold, IndentDecrease, IndentIncrease, Italic, Underline } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FocusEvent, type KeyboardEvent } from "react";
-import { indentLines, toggleMark, type Mark } from "../../lib/richText";
+import { indentLines, type Edit } from "../../lib/richText";
+import { FormattingToolbar, KEY_SHORTCUTS, toolForKey, type FormatTool } from "./FormattingToolbar";
 import { ESC_LOCAL } from "./Menu";
 import { RichText } from "./RichText";
 
-const TOOLS: { mark: Mark; label: string; key: string; Icon: typeof Bold }[] = [
-  { mark: "bold", label: "Bold", key: "b", Icon: Bold },
-  { mark: "italic", label: "Italic", key: "i", Icon: Italic },
-  { mark: "underline", label: "Underline", key: "u", Icon: Underline },
-];
-
-const INDENT_TOOLS: { outdent: boolean; label: string; shortcut: string; Icon: typeof Bold }[] = [
-  { outdent: true, label: "Outdent", shortcut: "Shift+Tab", Icon: IndentDecrease },
-  { outdent: false, label: "Indent", shortcut: "Tab", Icon: IndentIncrease },
-];
-
 /**
- * Shows the text formatted, and becomes a plain-text editor with bold, italic, underline and
- * indent buttons when clicked. It switches back to the formatted view when focus leaves it, or on
- * Esc, which focuses the formatted view. Ctrl or ⌘ with B, I or U wraps the selection from the
- * keyboard; Tab and Shift+Tab indent and outdent the selected lines, nesting list items. Links in
- * the formatted view open in a new window.
+ * Shows the text formatted, and becomes a plain-text Markdown editor with a formatting toolbar
+ * when clicked: bold, italic, underline, strikethrough, inline code, links, headers 1 to 3,
+ * bulleted, numbered and checkbox lists, quotes, code blocks, horizontal rules, and indent. It
+ * switches back to the formatted view when focus leaves it, or on Esc, which focuses the formatted
+ * view. Each common tool has a Ctrl or ⌘ shortcut, shown in its tooltip; Tab and Shift+Tab indent
+ * and outdent the selected lines, nesting list items. Links in the formatted view open in a new
+ * window.
  *
  * With `onUploadImage`, pasting or dropping an image file uploads it — at the cursor while editing,
  * appended to the very bottom from the formatted view — with a dashed drop placeholder while a
@@ -50,6 +42,8 @@ export function RichTextEditor({
   const [editing, setEditing] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const morePopover = useRef<HTMLDivElement>(null);
 
   // Leaving with Esc puts focus on the formatted view, so the keyboard carries on from the field.
   useLayoutEffect(() => {
@@ -81,31 +75,41 @@ export function RichTextEditor({
     setEditing(true);
   };
 
-  const apply = (mark: Mark) => {
+  /** Applies a formatting edit. Only the part that changed is replaced, through the browser's own
+   * text insertion where it can, so Ctrl+Z undoes it like typing; otherwise the value is set
+   * directly. Edits that would pass `maxLength` are dropped. */
+  const commit = (next: Edit | null) => {
     const el = ref.current;
-    if (!el) return;
-    const next = toggleMark(value, el.selectionStart, el.selectionEnd, mark);
-    pending.current = [next.start, next.end];
-    onChange(next.value);
-  };
-
-  /** Indents or outdents the selected lines. The edit goes through the browser's own text
-   * insertion where it can, so Ctrl+Z undoes it like typing; otherwise the value is set directly. */
-  const indent = (outdent: boolean) => {
-    const el = ref.current;
-    if (!el) return;
-    const next = indentLines(value, el.selectionStart, el.selectionEnd, outdent);
-    if (!next || (maxLength !== undefined && next.value.length > maxLength)) return;
+    if (!el || !next || next.value === value || (maxLength !== undefined && next.value.length > maxLength)) return;
+    let head = 0;
+    while (head < value.length && head < next.value.length && value[head] === next.value[head]) head++;
+    let tail = 0;
+    while (tail < value.length - head && tail < next.value.length - head && value[value.length - 1 - tail] === next.value[next.value.length - 1 - tail]) tail++;
     el.focus();
-    el.setSelectionRange(next.from, next.to);
-    const inserted = typeof document.execCommand === "function" && document.execCommand("insertText", false, next.text);
+    el.setSelectionRange(head, value.length - tail);
+    const text = next.value.slice(head, next.value.length - tail);
+    const inserted = typeof document.execCommand === "function" && document.execCommand(text ? "insertText" : "delete", false, text);
     pending.current = [next.start, next.end];
     if (inserted && el.value === next.value) el.setSelectionRange(next.start, next.end);
     else onChange(next.value);
   };
 
+  /** Indents or outdents the selected lines. */
+  const indent = (outdent: boolean) => {
+    const el = ref.current;
+    if (el) commit(indentLines(value, el.selectionStart, el.selectionEnd, outdent));
+  };
+
+  const runTool = (tool: FormatTool) => {
+    const el = ref.current;
+    if (!el) return;
+    if (tool.edit) commit(tool.edit(value, el.selectionStart, el.selectionEnd));
+    else indent(tool.id === "outdent");
+  };
+
   const finish = () => {
     focusPreview.current = true;
+    setMoreOpen(false);
     setEditing(false);
   };
 
@@ -119,14 +123,15 @@ export function RichTextEditor({
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
-      finish();
+      // The first Esc closes the list of more tools, if it is open.
+      if (moreOpen) setMoreOpen(false);
+      else finish();
       return;
     }
-    if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
-    const tool = TOOLS.find((t) => t.key === e.key.toLowerCase());
-    if (!tool) return;
+    const tool = toolForKey(e);
+    if (!tool?.edit) return;
     e.preventDefault();
-    apply(tool.mark);
+    runTool(tool);
   };
 
   /** Uploads each image and puts its markdown in the text: at the cursor while editing, or
@@ -185,46 +190,23 @@ export function RichTextEditor({
   };
 
   const onBlur = (e: FocusEvent<HTMLDivElement>) => {
-    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setEditing(false);
+    const next = e.relatedTarget as Node | null;
+    if (e.currentTarget.contains(next) || morePopover.current?.contains(next)) return;
+    setMoreOpen(false);
+    setEditing(false);
   };
 
   return (
     <div className="block" onBlur={onBlur}>
-      {/* A fixed-height row for the label and, while editing, the toolbar, so editing doesn't move the box. */}
+      {/* A fixed-height row for the label and, while editing, the toolbar, so editing doesn't move
+          the box. The toolbar takes the space the label leaves and moves what doesn't fit behind a
+          "more" button. */}
       <div className="flex h-7 items-end justify-between gap-2">
         <span className="label min-w-0 truncate" title={label}>{label}</span>
-        {uploading && <span className="mb-1 text-xs text-zinc-500">Uploading image…</span>}
-        {editing && (
-          <div className="mb-1 inline-flex shrink-0 items-center gap-0.5 rounded-md border border-zinc-700 bg-zinc-950/60 p-0.5" role="toolbar" aria-label="Formatting">
-            {TOOLS.map(({ mark, label: toolLabel, key, Icon }) => (
-              <button
-                key={mark}
-                type="button"
-                aria-label={toolLabel}
-                title={`${toolLabel} (Ctrl+${key.toUpperCase()})`}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => apply(mark)}
-                className="grid size-6 place-items-center rounded text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
-              >
-                <Icon size={14} aria-hidden />
-              </button>
-            ))}
-            <span aria-hidden className="mx-0.5 h-4 w-px bg-zinc-700" />
-            {INDENT_TOOLS.map(({ outdent, label: toolLabel, shortcut, Icon }) => (
-              <button
-                key={toolLabel}
-                type="button"
-                aria-label={toolLabel}
-                title={`${toolLabel} (${shortcut})`}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => indent(outdent)}
-                className="grid size-6 place-items-center rounded text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
-              >
-                <Icon size={14} aria-hidden />
-              </button>
-            ))}
-          </div>
-        )}
+        {uploading && <span className="mb-1 min-w-0 truncate text-xs text-zinc-500">Uploading image…</span>}
+        <AnimatePresence>
+          {editing && <FormattingToolbar key="toolbar" onTool={runTool} moreOpen={moreOpen} setMoreOpen={setMoreOpen} popoverRef={morePopover} />}
+        </AnimatePresence>
       </div>
       <div className="relative mt-1">
         {editing ? (
@@ -232,7 +214,7 @@ export function RichTextEditor({
             ref={ref}
             {...ESC_LOCAL}
             aria-label={label}
-            aria-keyshortcuts="Tab Shift+Tab Escape"
+            aria-keyshortcuts={`${KEY_SHORTCUTS} Escape`}
             className="input min-h-24 resize-none overflow-hidden"
             maxLength={maxLength}
             value={value}

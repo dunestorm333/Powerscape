@@ -22,6 +22,41 @@ describe("RichText line gaps", () => {
   });
 });
 
+describe("RichText Markdown", () => {
+  it("renders headers 1 to 3 at decreasing sizes", () => {
+    const { container } = render(<RichText text={"# One\n## Two\n### Three"} />);
+    expect(container.querySelector("h2")!.textContent).toBe("One");
+    expect(container.querySelector("h3")!.textContent).toBe("Two");
+    expect(container.querySelector("h4")!.textContent).toBe("Three");
+  });
+
+  it("renders strikethrough, inline code and Markdown links that open in a new window", () => {
+    const { container } = render(<RichText text={"~~gone~~ `x()` [docs](https://a.com)"} />);
+    expect(container.querySelector("s")!.textContent).toBe("gone");
+    expect(container.querySelector("code")!.textContent).toBe("x()");
+    const link = screen.getByRole("link", { name: "docs" });
+    expect(link.getAttribute("href")).toBe("https://a.com");
+    expect(link.getAttribute("target")).toBe("_blank");
+  });
+
+  it("renders bullet, numbered and checkbox lists", () => {
+    const { container } = render(<RichText text={"- a\n\n1. b\n\n- [ ] c\n- [x] d"} />);
+    expect(container.querySelector("ul")!.textContent).toBe("a");
+    expect(container.querySelector("ol")!.textContent).toBe("b");
+    expect((screen.getByRole("checkbox", { name: "c" }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole("checkbox", { name: "d" }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("renders quotes with their own formatting, code blocks and horizontal rules", () => {
+    const { container } = render(<RichText text={"> **said**\n> - point\n\n---\n\n```\ncode\n```"} />);
+    const quote = container.querySelector("blockquote")!;
+    expect(quote.querySelector("strong")!.textContent).toBe("said");
+    expect(quote.querySelector("li")!.textContent).toBe("point");
+    expect(container.querySelectorAll("hr")).toHaveLength(1);
+    expect(container.querySelector("pre code")!.textContent).toBe("code");
+  });
+});
+
 describe("RichText nested lists", () => {
   it("renders nested bullets, numbers and checkboxes inside their parent items with the next marker", () => {
     const { container } = render(<RichText text={"- top\n  - inner\n    1. first\n- [x] done\n  - [ ] sub"} />);

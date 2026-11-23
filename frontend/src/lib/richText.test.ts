@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { indentLines, parseBlocks, parseRich, toggleMark, type Block, type ListBlock } from "./richText";
+import {
+  indentLines,
+  insertRule,
+  parseBlocks,
+  parseRich,
+  toggleCodeBlock,
+  toggleHeading,
+  toggleLink,
+  toggleList,
+  toggleMark,
+  toggleQuote,
+  type Block,
+  type ListBlock,
+} from "./richText";
 
 describe("parseBlocks", () => {
   it("parses headers by their number of #", () => {
@@ -234,5 +247,135 @@ describe("indentLines", () => {
 
   it("changes nothing when there is nothing to outdent", () => {
     expect(indentLines("- a", 1, 1, true)).toBeNull();
+  });
+});
+
+describe("more Markdown", () => {
+  it("parses strikethrough and Markdown links, keeping unsafe addresses as text", () => {
+    expect(parseRich("~~old~~ [docs](https://a.com/x) [w](www.b.com) [bad](javascript:x)")).toEqual([
+      { kind: "strike", children: [{ kind: "text", text: "old" }] },
+      { kind: "text", text: " " },
+      { kind: "link", text: "docs", href: "https://a.com/x" },
+      { kind: "text", text: " " },
+      { kind: "link", text: "w", href: "https://www.b.com" },
+      { kind: "text", text: " " },
+      { kind: "text", text: "[bad](javascript:x)" },
+    ]);
+  });
+
+  it("parses quotes, with blocks of their own, and horizontal rules", () => {
+    expect(parseBlocks("> # Title\n> - a\n>\n> text\n---\nafter\n* * *")).toEqual([
+      {
+        kind: "quote",
+        children: [
+          { kind: "heading", level: 1, children: [{ kind: "text", text: "Title" }] },
+          { kind: "list", style: "bullet", items: [{ children: [{ kind: "text", text: "a" }], nested: [] }] },
+          { kind: "paragraph", children: [{ kind: "text", text: "text" }] },
+        ],
+      },
+      { kind: "rule" },
+      { kind: "paragraph", children: [{ kind: "text", text: "after" }] },
+      { kind: "rule" },
+    ]);
+  });
+
+  it("toggles strikethrough and inline code marks", () => {
+    expect(toggleMark("a b", 2, 3, "strike")).toEqual({ value: "a ~~b~~", start: 4, end: 5 });
+    expect(toggleMark("a `b`", 3, 4, "code")).toEqual({ value: "a b", start: 2, end: 3 });
+  });
+});
+
+describe("toggleHeading", () => {
+  it("makes the caret's line a header, keeping the caret on its text", () => {
+    expect(toggleHeading("a\ntitle", 4, 4, 2)).toMatchObject({ value: "a\n## title", start: 7, end: 7 });
+  });
+
+  it("changes the level of a header, and removes it when it is already that level", () => {
+    expect(toggleHeading("# t", 3, 3, 3)).toMatchObject({ value: "### t", start: 5 });
+    expect(toggleHeading("### t", 5, 5, 3)).toMatchObject({ value: "t", start: 1 });
+  });
+
+  it("starts a header on an empty line", () => {
+    expect(toggleHeading("", 0, 0, 1)).toMatchObject({ value: "# ", start: 2, end: 2 });
+  });
+});
+
+describe("toggleList", () => {
+  it("makes each selected line a bullet and skips blank lines", () => {
+    expect(toggleList("a\n\nb", 0, 4, "bullet")).toMatchObject({ value: "- a\n\n- b", start: 2, end: 8 });
+  });
+
+  it("numbers lines from 1 at each indent, replacing other markers", () => {
+    expect(toggleList("- a\n  - [ ] b\n  c\nd", 0, 19, "ordered")?.value).toBe("1. a\n  1. b\n  2. c\n2. d");
+  });
+
+  it("makes checkboxes and removes the markers when every line already has them", () => {
+    const added = toggleList("a\nb", 0, 3, "tasks")!;
+    expect(added.value).toBe("- [ ] a\n- [ ] b");
+    expect(toggleList(added.value, 0, added.value.length, "tasks")?.value).toBe("a\nb");
+    expect(toggleList("  - x", 5, 5, "bullet")).toMatchObject({ value: "  x", start: 3 });
+  });
+
+  it("starts an item on an empty line", () => {
+    expect(toggleList("", 0, 0, "tasks")).toMatchObject({ value: "- [ ] ", start: 6 });
+  });
+});
+
+describe("toggleQuote", () => {
+  it("quotes the selected lines, joining blank ones into the quote, and unquotes them again", () => {
+    const quoted = toggleQuote("a\n\nb", 0, 4)!;
+    expect(quoted).toMatchObject({ value: "> a\n>\n> b", start: 2, end: 9 });
+    expect(toggleQuote(quoted.value, 0, quoted.value.length)?.value).toBe("a\n\nb");
+  });
+});
+
+describe("toggleCodeBlock", () => {
+  it("fences the selected lines, keeping them selected", () => {
+    expect(toggleCodeBlock("x\na\nb\ny", 2, 5)).toEqual({ value: "x\n```\na\nb\n```\ny", start: 6, end: 9 });
+  });
+
+  it("leaves the caret inside an empty block on a blank line", () => {
+    expect(toggleCodeBlock("", 0, 0)).toEqual({ value: "```\n\n```", start: 4, end: 4 });
+  });
+
+  it("removes the fences of the block the caret is in", () => {
+    expect(toggleCodeBlock("x\n```ts\ncode\n```\ny", 10, 10)).toEqual({ value: "x\ncode\ny", start: 4, end: 4 });
+    expect(toggleCodeBlock("```\nopen", 5, 5)).toEqual({ value: "open", start: 1, end: 1 });
+  });
+});
+
+describe("insertRule", () => {
+  it("adds a rule on its own line after the caret's line", () => {
+    expect(insertRule("text", 2, 2)).toEqual({ value: "text\n---\n", start: 9, end: 9 });
+    expect(insertRule("a\nb", 0, 0)).toEqual({ value: "a\n---\nb", start: 6, end: 6 });
+  });
+
+  it("puts the rule on a blank line the caret is on", () => {
+    expect(insertRule("a\n\nb", 2, 2)).toEqual({ value: "a\n---\nb", start: 6, end: 6 });
+  });
+});
+
+describe("toggleLink", () => {
+  it("links selected text and selects the address to fill in", () => {
+    const next = toggleLink("see docs", 4, 8);
+    expect(next.value).toBe("see [docs](url)");
+    expect(next.value.slice(next.start, next.end)).toBe("url");
+  });
+
+  it("links a selected address and selects the text to fill in", () => {
+    const next = toggleLink("https://a.com", 0, 13);
+    expect(next.value).toBe("[link text](https://a.com)");
+    expect(next.value.slice(next.start, next.end)).toBe("link text");
+  });
+
+  it("inserts a link at the caret", () => {
+    const next = toggleLink("", 0, 0);
+    expect(next.value).toBe("[link text](url)");
+    expect(next.value.slice(next.start, next.end)).toBe("link text");
+  });
+
+  it("removes a link the selection is in, keeping its text selected", () => {
+    expect(toggleLink("a [docs](https://x.com) b", 4, 4)).toEqual({ value: "a docs b", start: 2, end: 6 });
+    expect(toggleLink("[d](u)", 0, 6)).toEqual({ value: "d", start: 0, end: 1 });
   });
 });
