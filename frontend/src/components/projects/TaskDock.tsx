@@ -1,10 +1,11 @@
 import type { TaskDTO } from "@powerscape/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Archive, ArrowRight, CalendarRange, Forward, Inbox, KanbanSquare, LayoutDashboard, Pin, Trash2, type LucideIcon } from "lucide-react";
+import { Archive, ArrowRight, CalendarRange, Ellipsis, Forward, Inbox, KanbanSquare, LayoutDashboard, Pin, Trash2, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { endpoints } from "../../api/endpoints";
-import { barSpring, crossFade } from "../../lib/animations";
+import { barSpring, crossFade, pageIn } from "../../lib/animations";
 import { moveLosses, type DockDestination, type DockSource, type DockTarget } from "../../lib/dockLosses";
 import { meQuery } from "../../queries/useAuth";
 import { tagListKey, useTags } from "../../queries/useTags";
@@ -127,6 +128,14 @@ const TARGETS: Record<Target, TargetSpec> = {
 const ACTIONS: readonly Target[] = ["pin", "delegate"];
 const MOVE_TARGETS: readonly Target[] = ["backlog", "mine", "team", "roadmap"];
 
+/**
+ * The order targets fold into the "more" list when the dock runs out of room, after the open
+ * view's own target (which takes no drop anyway): from the end of the dock back to the start.
+ */
+const FOLD_ORDER: readonly Target[] = ["archive", "roadmap", "team", "mine", "backlog", "delegate", "pin"];
+/** How many fitting steps there are: full labels, icons only, then one more folded target per step. */
+const MAX_FIT = 1 + FOLD_ORDER.length;
+
 /** The target for the view that is open: it is shown greyed out, since a task is already there. */
 function currentView(c: CanvasApi): Target {
   return c.backlog ? "backlog" : c.personal ? "mine" : c.teamBoard ? "team" : "roadmap";
@@ -232,6 +241,39 @@ export function TaskDock() {
   const lossesFor = useLossesFor(c, task, dragging);
   const moves = usePickerMoves();
 
+  // Fitting the dock to its room: 0 shows full labels, 1 icons only, and each step past that folds
+  // one more target into the "more" list. It starts over whenever the room or the dock's contents
+  // change, and steps up until nothing overflows, before the browser paints.
+  const bay = useRef<HTMLDivElement>(null);
+  const palette = useRef<HTMLDivElement>(null);
+  const [roomWidth, setRoomWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = bay.current;
+    if (!el) return;
+    setRoomWidth(el.clientWidth);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setRoomWidth(el.clientWidth));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const room = `${roomWidth}|${dragging}|${here}|${alt}`;
+  // The step reached, with the room it was reached in: a new room starts again from 0.
+  const [fitting, setFitting] = useState({ room, step: 0 });
+  const fit = fitting.room === room ? fitting.step : 0;
+  useLayoutEffect(() => {
+    const el = palette.current;
+    if (el && el.scrollWidth > el.clientWidth + 1 && fit < MAX_FIT) setFitting({ room, step: fit + 1 });
+  }, [fit, room]);
+  const compact = fit >= 1;
+  const folded: Target[] = fit >= 2 ? [here, ...FOLD_ORDER.filter((t) => t !== here)].slice(0, fit - 1) : [];
+  const shows = (t: Target) => !folded.includes(t);
+
+  // The "more" list of folded targets: opened by a click, or by dragging a card onto its button.
+  const [moreWanted, setMoreOpen] = useState(false);
+  const moreOpen = moreWanted && folded.length > 0;
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const moreList = useRef<HTMLDivElement>(null);
+
   // The open view's own target is greyed out (the task is already there), and a sub-task drag
   // dims the targets that don't apply to a sub-task; both refuse the drop.
   const refusesFor = (entry: Target) => entry === here || (subtask && !(TARGETS[entry].takesSubtask?.(c) ?? false));
@@ -249,7 +291,7 @@ export function TaskDock() {
   pickerRef.current = picker;
   const openPicker = useCallback((t: Target | null) => {
     if (isPicker(t) && !refusesRef.current(t) && pickerRef.current !== t) setPicker(t);
-  }, []);
+  }, [setPicker]);
 
   // A drag ending (dropped anywhere, or cancelled) closes everything it opened.
   useEffect(() => {
@@ -257,7 +299,48 @@ export function TaskDock() {
     setOver(null);
     setNear(null);
     setPicker(null);
+    setMoreOpen(false);
   }, [dragging]);
+
+  // While dragging, the "more" list closes a moment after the card leaves it and its button.
+  useEffect(() => {
+    if (!dragging || !moreOpen) return;
+    let closing: number | undefined;
+    const onMove = (e: DragEvent) => {
+      const node = e.target instanceof Node ? e.target : null;
+      const inside = node !== null && (moreList.current?.contains(node) || moreButton.current?.contains(node) || pickerEl.current?.contains(node));
+      if (inside) {
+        window.clearTimeout(closing);
+        closing = undefined;
+      } else if (closing === undefined) {
+        closing = window.setTimeout(() => setMoreOpen(false), 400);
+      }
+    };
+    window.addEventListener("dragover", onMove, true);
+    return () => {
+      window.removeEventListener("dragover", onMove, true);
+      window.clearTimeout(closing);
+    };
+  }, [dragging, moreOpen]);
+
+  // Not dragging, the list closes on a click elsewhere or Esc.
+  useEffect(() => {
+    if (dragging || !moreOpen) return;
+    const onDown = (e: PointerEvent) => {
+      const node = e.target instanceof Node ? e.target : null;
+      if (node && (moreList.current?.contains(node) || moreButton.current?.contains(node))) return;
+      setMoreOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMoreOpen(false);
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [dragging, moreOpen]);
 
   // While dragging, follow the pointer: the nearest target within reach shows its loss note,
   // Shift over or next to a board target opens its picker, and leaving an open picker closes it.
@@ -319,8 +402,10 @@ export function TaskDock() {
   const noted = picker ? null : (over ?? near);
   const showNote = dragging && task !== undefined && noted !== null && !refusesFor(noted);
 
-  // One drop target; `grouped` ones sit inside the board group, so their corners step in to match it.
-  const renderTarget = (entry: Target, grouped = false) => {
+  // One drop target; `grouped` ones sit inside the board group, so their corners step in to match
+  // it. `inList` ones sit in the "more" list, where there is room for their labels.
+  const renderTarget = (entry: Target, grouped = false, inList = false) => {
+    const iconOnly = compact && !inList;
     const spec = TARGETS[entry];
     const current = entry === here;
     const refuses = refusesFor(entry);
@@ -375,10 +460,11 @@ export function TaskDock() {
         }}
         aria-current={current ? "page" : undefined}
         title={current ? `${spec.label}: you are here` : refuses ? `${spec.label}: not for sub-tasks` : spec.title}
-        className={`flex flex-col items-center justify-center ${grouped ? "rounded-lg" : "rounded-xl"} border text-xs font-medium transition-all duration-200 motion-reduce:transition-none ${
+        // Sizes change at once (the layout animation moves them), so the dock can be measured.
+        className={`flex flex-col items-center justify-center ${grouped ? "rounded-lg" : "rounded-xl"} border text-xs font-medium transition-[transform,opacity,background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none ${
           current ? "border-zinc-700 bg-zinc-800/40 text-zinc-500" : spec.className
         } ${
-          dragging ? "min-w-24 border-dashed px-4 py-3 max-sm:min-w-14 max-sm:px-2" : "px-3 py-1.5"
+          dragging ? `border-dashed py-3 ${iconOnly ? "min-w-11 px-2" : "min-w-24 px-4"}` : iconOnly ? "px-2 py-1.5" : "px-3 py-1.5"
         } ${over === entry ? "scale-105 ring-2 ring-current" : ""} ${refuses && !current ? "opacity-35" : ""}`}
       >
         <AnimatePresence mode="wait" initial={false}>
@@ -392,10 +478,10 @@ export function TaskDock() {
           >
             <span className="inline-flex items-center gap-1.5">
               <spec.icon size={dragging ? 16 : 13} aria-hidden />
-              <span className="max-sm:sr-only">{spec.label}</span>
+              <span className={iconOnly ? "sr-only" : undefined}>{spec.label}</span>
             </span>
-            {dragging && (
-              <span className="mt-0.5 text-[11px] font-semibold tracking-wide uppercase opacity-90 max-sm:hidden">
+            {dragging && !iconOnly && (
+              <span className="mt-0.5 text-[11px] font-semibold tracking-wide uppercase opacity-90">
                 {spec.dragAction}
               </span>
             )}
@@ -407,6 +493,7 @@ export function TaskDock() {
 
   return (
     <div
+      ref={bay}
       aria-hidden={goMode || undefined}
       className={`pointer-events-none absolute inset-x-0 bottom-4 z-[15] flex justify-center px-3 transition-transform duration-300 ease-out motion-reduce:transition-none ${
         goMode ? "translate-y-[calc(100%+1.5rem)] delay-0" : "delay-150"
@@ -416,16 +503,18 @@ export function TaskDock() {
         role="group"
         aria-label="Task actions"
         data-drag-shrink=""
+        ref={palette}
         className={`dock-palette pointer-events-auto flex max-w-full items-stretch gap-1.5 rounded-2xl border border-zinc-700 bg-zinc-900/95 p-1.5 backdrop-blur transition-all duration-200 motion-reduce:transition-none ${
           dragging ? "-translate-y-2 scale-[1.04] shadow-2xl shadow-black/60" : "shadow-lg shadow-black/40"
         }`}
       >
-        {ACTIONS.map((t) => renderTarget(t))}
-        <div
-          role="group"
-          aria-labelledby={moveLabelId}
-          className="flex items-stretch gap-1 rounded-xl border border-zinc-700/80 bg-zinc-950/50 p-1"
-        >
+        {ACTIONS.filter(shows).map((t) => renderTarget(t))}
+        {MOVE_TARGETS.some(shows) && (
+          <div
+            role="group"
+            aria-labelledby={moveLabelId}
+            className="flex items-stretch gap-1 rounded-xl border border-zinc-700/80 bg-zinc-950/50 p-1"
+          >
           {/* The label stands to the left: MOVE in stacked letters with an arrow pointing at the
               targets, so it is narrow and no taller than they are. */}
           <span
@@ -440,12 +529,44 @@ export function TaskDock() {
             </span>
             <ArrowRight size={10} aria-hidden />
           </span>
-          {MOVE_TARGETS.map((t) => renderTarget(t, true))}
-        </div>
-        <div role="separator" aria-orientation="vertical" className="mx-0.5 w-px self-stretch bg-zinc-700" />
-        {renderTarget(alt ? "eliminate" : "archive")}
+          {MOVE_TARGETS.filter(shows).map((t) => renderTarget(t, true))}
+          </div>
+        )}
+        {shows("archive") && (
+          <>
+            <div role="separator" aria-orientation="vertical" className="mx-0.5 w-px self-stretch bg-zinc-700" />
+            {renderTarget(alt ? "eliminate" : "archive")}
+          </>
+        )}
+        {folded.length > 0 && (
+          <button
+            ref={moreButton}
+            type="button"
+            aria-label="More targets"
+            title="More targets: drag a card here to see them"
+            aria-haspopup="true"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((o) => !o)}
+            onDragOver={(e) => {
+              if (!dragging) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "none";
+              if (!moreOpen) setMoreOpen(true);
+            }}
+            className={`flex shrink-0 items-center justify-center rounded-xl border border-zinc-700 px-2 text-zinc-300 transition-colors hover:bg-zinc-800 ${
+              moreOpen ? "bg-zinc-800 text-zinc-100" : "bg-zinc-950/50"
+            }`}
+          >
+            <Ellipsis size={16} aria-hidden />
+          </button>
+        )}
       </div>
       <AnimatePresence>
+        {moreOpen && moreButton.current && (
+          <MoreTargets key="more" anchor={moreButton.current} listRef={moreList} reduce={!!reduce}>
+            {folded.map((t) => renderTarget(t === "archive" && alt ? "eliminate" : t, false, true))}
+          </MoreTargets>
+        )}
         {showNote && (
           <LossPopup
             key={`note-${noted}`}
@@ -472,5 +593,32 @@ export function TaskDock() {
         )}
       </AnimatePresence>
     </div>
+  );
+}
+
+/**
+ * The targets folded out of a dock too narrow for them all, as a list above its "more" button. It
+ * is portalled to the page so the canvas can't clip it, and its targets take drops like the dock's.
+ */
+function MoreTargets({ anchor, listRef, reduce, children }: { anchor: HTMLElement; listRef: RefObject<HTMLDivElement | null>; reduce: boolean; children: ReactNode }) {
+  const r = anchor.getBoundingClientRect();
+  const vw = window.innerWidth || 1024;
+  const vh = window.innerHeight || 768;
+  return createPortal(
+    <motion.div
+      ref={listRef}
+      role="group"
+      aria-label="More targets"
+      data-drag-shrink=""
+      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.97 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={reduce ? { opacity: 0, transition: crossFade } : { opacity: 0, y: 6, scale: 0.97, transition: crossFade }}
+      transition={reduce ? crossFade : pageIn}
+      style={{ right: Math.max(8, vw - r.right), bottom: vh - r.top + 10, maxWidth: vw - 16, maxHeight: Math.max(r.top - 18, 120) }}
+      className="fixed z-[60] flex origin-bottom-right flex-col items-stretch gap-1.5 overflow-y-auto rounded-2xl border border-zinc-700 bg-zinc-900/95 p-1.5 shadow-2xl shadow-black/60 backdrop-blur"
+    >
+      {children}
+    </motion.div>,
+    document.body,
   );
 }

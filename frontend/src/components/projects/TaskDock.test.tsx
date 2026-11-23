@@ -430,3 +430,40 @@ describe("the picker of destinations", () => {
     return waitFor(() => expect(picker()).toBeNull());
   });
 });
+
+describe("a dock too narrow for all its targets", () => {
+  /** Makes the dock report that its targets overflow it until no more than `fits` targets show. */
+  function narrow(fits: number) {
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+      if (this.getAttribute("aria-label") !== "Task actions") return 0;
+      const shown = this.querySelectorAll("[title]:not([aria-label='More targets'])").length;
+      return shown > fits ? 1000 : 100;
+    });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
+  }
+
+  it("goes icon-only, then folds targets behind a More button, the open view's own first", () => {
+    narrow(5);
+    showDock({ drag: null });
+    const dock = screen.getByRole("group", { name: "Task actions" });
+    // On the roadmap, its own (greyed) Roadmap target folds first, then Archive.
+    expect(within(dock).queryByTitle(/^Roadmap/)).toBeNull();
+    expect(within(dock).queryByTitle(/^Archive/)).toBeNull();
+    expect(within(dock).getByTitle(/^Team board/)).toBeTruthy();
+    expect(within(dock).getByRole("button", { name: "More targets" })).toBeTruthy();
+    // Icon-only: the labels are kept for screen readers.
+    expect(within(dock).getByText("Pin").className).toContain("sr-only");
+  });
+
+  it("opens the folded targets with their labels when a card is dragged onto More", () => {
+    narrow(5);
+    showDock();
+    fireEvent.dragOver(within(screen.getByRole("group", { name: "Task actions" })).getByRole("button", { name: "More targets" }), { dataTransfer: { dropEffect: "" } });
+    const list = screen.getByRole("group", { name: "More targets" });
+    const archive = within(list).getByTitle(/^Archive/);
+    expect(within(archive).getAllByText("Archive")[0]!.className).not.toContain("sr-only");
+    // The dragged sub-task can't be archived, so the folded target refuses it as the dock's would.
+    expect(archive.getAttribute("aria-disabled")).toBe("true");
+    expect(dragOver(archive)).toBe(false);
+  });
+});
