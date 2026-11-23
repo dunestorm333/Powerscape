@@ -378,7 +378,7 @@ function TaskSheetBody({
           </h2>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {/* The status: a big stepped slider (a sub-task has only To do and Done), under the title,
-                with a top-level task's priority anchored right of it, as on the card. */}
+                with a top-level task's priority right beside it on the left. */}
             <StatusStepper
               size="lg"
               steps={task.parentId === null ? undefined : SUBTASK_STEPS}
@@ -390,9 +390,7 @@ function TaskSheetBody({
               showLabel={false}
             />
             {task.parentId === null && (
-              <div className="ml-auto">
-                <PriorityPicker size="lg" priority={form.priority} disabled={!c.canEdit} onChange={(p) => set("priority", p)} />
-              </div>
+              <PriorityPicker size="lg" priority={form.priority} disabled={!c.canEdit} onChange={(p) => set("priority", p)} />
             )}
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">

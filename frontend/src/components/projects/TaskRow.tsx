@@ -457,7 +457,8 @@ function TaskSection({
             </button>
           </div>
         )}
-        {/* Status on the left, priority anchored right; on a card too narrow for both it wraps below. */}
+        {/* Status on the left, priority anchored right on the same line. The status has no text label
+            so both fit; only a card too narrow for both wraps the priority below. */}
         <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 pb-2 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"} ${task.description.trim() ? "" : "pt-2"}`}>
           <StatusStepper
             status={task.status}
@@ -466,6 +467,7 @@ function TaskSection({
             doneBlockedReason={subtasks.some((s) => s.status !== "done") ? "Complete all sub-tasks first" : undefined}
             label={`Status of ${task.title}`}
             onChange={(s) => c.setStatus(task, s)}
+            showLabel={false}
           />
           <div className="ml-auto">
             <PriorityPicker priority={task.priority} disabled={!c.canEdit} label={`Priority of ${task.title}`} onChange={(p) => c.setPriority(task, p)} />
