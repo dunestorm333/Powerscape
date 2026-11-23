@@ -33,16 +33,3 @@ export function nestLosses(task: Nestable, subtaskCount: number): string[] {
   if (task.reminderAt) losses.push("its reminder will be removed");
   return losses;
 }
-
-/** The confirmation shown before nesting when something would be lost; null when nothing is. */
-export function nestConfirmMessage(task: Nestable, parent: Pick<TaskDTO, "title">, subtaskCount: number): string | null {
-  const losses = nestLosses(task, subtaskCount);
-  if (losses.length === 0) return null;
-  return [
-    `Make “${task.title}” a sub-task of “${parent.title}”?`,
-    "",
-    ...losses.map((l) => `• ${l[0]!.toUpperCase()}${l.slice(1)}`),
-    "",
-    "You can undo this afterwards.",
-  ].join("\n");
-}

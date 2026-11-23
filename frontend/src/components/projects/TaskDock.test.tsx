@@ -327,14 +327,32 @@ describe("the picker of destinations", () => {
     expect([...list.querySelectorAll("[data-picker-item]")].map((li) => li.textContent)).toEqual(["Today", "Later"]);
   });
 
-  it("opens after the card is held over the target for a moment, without Shift", () => {
-    vi.useFakeTimers();
-    dragCard();
-    dragOn(target(/^Team board:/));
-    act(() => void vi.advanceTimersByTime(300));
-    expect(picker()).toBeNull();
-    act(() => void vi.advanceTimersByTime(300));
-    expect(picker()!.getAttribute("data-dock-picker")).toBe("team");
+  it("opens after the card is held over the target for a moment on a touch screen, without Shift", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("pointer: coarse"), media: query }));
+    try {
+      vi.useFakeTimers();
+      dragCard();
+      dragOn(target(/^Team board:/));
+      act(() => void vi.advanceTimersByTime(300));
+      expect(picker()).toBeNull();
+      act(() => void vi.advanceTimersByTime(300));
+      expect(picker()!.getAttribute("data-dock-picker")).toBe("team");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("never opens from holding alone on a desktop: only Shift opens it there", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query }));
+    try {
+      vi.useFakeTimers();
+      dragCard();
+      dragOn(target(/^Team board:/));
+      act(() => void vi.advanceTimersByTime(2000));
+      expect(picker()).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("drops into a Team board column", async () => {

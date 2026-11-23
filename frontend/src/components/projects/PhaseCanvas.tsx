@@ -18,11 +18,10 @@ import { useIsMobile } from "../../lib/responsive";
 import { ADD_PHASE_NOTE, canAddPhase } from "../../lib/reschedule";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../../queries/useAuth";
-import { useMoveToTeamBoard } from "../../queries/usePersonalBoard";
+import { useMoveToBoard, useMoveToTeamBoard } from "../../queries/usePersonalBoard";
+import { useMoveToBacklog } from "../../queries/useBacklog";
 import { browserStorage } from "../../lib/expandedProjects";
 import { readSheetWidth, writeSheetWidth } from "../../lib/sheetWidth";
-import { MoveToBoardDialog } from "../board/MoveToBoardButton";
-import { MoveToBacklogDialog } from "../board/MoveToBacklogDialog";
 import { useSetTaskTags } from "../../queries/useTags";
 import { KanbanFilters } from "../board/KanbanFilters";
 import { MoveToRoadmapDialog } from "../board/MoveToRoadmapDialog";
@@ -60,7 +59,7 @@ import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
 import { LinkSubtasksDialog } from "./LinkSubtasksDialog";
 import { NestTaskDialog } from "./NestTaskDialog";
-import { canNestInto, nestConfirmMessage } from "../../lib/nestTask";
+import { canNestInto } from "../../lib/nestTask";
 import { TaskDock } from "./TaskDock";
 import { TaskSheet } from "./TaskSheet";
 import { centreOf, ChainDrag, ChainLinks, idUnder, type ChainTargeting } from "./chain";
@@ -125,6 +124,8 @@ export function PhaseCanvas({
   const motionReduced = useReducedMotion() ?? false;
   const { data: list, error, isLoading } = usePhaseList(projectId);
   const moveToTeam = useMoveToTeamBoard();
+  const moveToMine = useMoveToBoard();
+  const moveToBacklogTask = useMoveToBacklog();
   const { data: subscribers = [] } = useProjectSubscribers(projectId, !personal && !teamBoard);
   const { data: users = [] } = useUsers();
   const toast = useUiStore((s) => s.toast);
@@ -154,8 +155,6 @@ export function PhaseCanvas({
   const [delegating, setDelegating] = useState<TaskDTO | null>(null);
   const [linking, setLinking] = useState<TaskDTO | null>(null);
   const [parenting, setParenting] = useState<TaskDTO | null>(null);
-  const [boarding, setBoarding] = useState<TaskDTO | null>(null);
-  const [backlogging, setBacklogging] = useState<TaskDTO | null>(null);
   /** The Schedule dialog: closed, or open on a phase (null: the first phase). */
   const [scheduling, setScheduling] = useState<{ phaseId: number | null } | null>(null);
   const [roadmapping, setRoadmapping] = useState<TaskDTO | null>(null);
@@ -450,7 +449,9 @@ export function PhaseCanvas({
       }
     },
     delegate: (task) => setDelegating(task),
-    moveToBacklog: (task) => setBacklogging(task),
+    // Moves run straight away: the toast that follows offers Undo, so there is nothing to confirm.
+    moveToBacklog: (task) =>
+      moveToBacklogTask.mutate({ id: task.id }, { onSuccess: () => sheetTaskId === task.id && closeTask(), onError: fail }),
     archive: (task, opts) =>
       endpoints
         .archiveTask(task.id)
@@ -507,8 +508,6 @@ export function PhaseCanvas({
     },
     nestTask: (task, parent, index) => {
       if (!canNestInto(task, parent, tasks)) return;
-      const message = nestConfirmMessage(task, parent, tasks.filter((t) => t.parentId === task.id).length);
-      if (message && !window.confirm(message)) return;
       nest.mutate(
         { id: task.id, parentId: parent.id, orderIndex: index },
         {
@@ -525,7 +524,7 @@ export function PhaseCanvas({
         .then((result) => writeToast(`Unlinked sub-tasks of “${task.title}” and “${result.partner.title}”`, result))
         .catch(fail)
         .finally(() => void invalidateProject(qc, projectId)),
-    moveToBoard: setBoarding,
+    moveToBoard: (task) => moveToMine.mutate({ id: task.id }, { onSuccess: () => sheetTaskId === task.id && closeTask(), onError: fail }),
     moveToTeamBoard: (task) => moveToTeam.mutate({ id: task.id }, { onSuccess: () => sheetTaskId === task.id && closeTask() }),
     moveToRoadmap: setRoadmapping,
     deleteTask: (task, opts) => {
@@ -814,27 +813,6 @@ export function PhaseCanvas({
         />
       )}
       <MoveToRoadmapDialog task={roadmapping} onClose={() => setRoadmapping(null)} onMoved={() => sheetTaskId === roadmapping?.id && closeTask()} />
-      {boarding && (
-        <MoveToBoardDialog
-          task={boarding}
-          ownerName={api.ownerName(boarding.ownerId)}
-          isOwner={boarding.ownerId === me.id}
-          subtaskCount={tasks.filter((t) => t.parentId === boarding.id).length}
-          open
-          onOpenChange={(o) => !o && setBoarding(null)}
-          onMoved={() => sheetTaskId === boarding.id && closeTask()}
-        />
-      )}
-      {backlogging && (
-        <MoveToBacklogDialog
-          task={backlogging}
-          place={personal ? "board" : "phase"}
-          subtaskCount={tasks.filter((t) => t.parentId === backlogging.id).length}
-          open
-          onOpenChange={(o) => !o && setBacklogging(null)}
-          onMoved={() => sheetTaskId === backlogging.id && closeTask()}
-        />
-      )}
     </CanvasContext.Provider>
   );
 }

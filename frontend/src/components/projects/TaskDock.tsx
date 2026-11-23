@@ -153,11 +153,16 @@ function useHeldKey(key: "altKey" | "shiftKey"): [boolean, (v: boolean) => void]
   return [held, setHeld];
 }
 
-/** The targets that pop out a picker of destinations (Shift, or holding the card over them). */
+/** The targets that pop out a picker of destinations (Shift, or holding the card over them on touch screens). */
 const PICKERS: readonly Target[] = ["mine", "team", "roadmap"];
 const isPicker = (t: Target | null): t is PickerTarget => t !== null && PICKERS.includes(t);
 /** How long a card is held over a picker target before its picker opens without Shift (touch screens). */
 export const PICKER_HOLD_MS = 600;
+
+/** Whether this is a touch screen with no mouse: there is no Shift there, so holding opens a picker instead. */
+function touchOnly(): boolean {
+  return typeof window.matchMedia === "function" && window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+}
 /** How far from a dock button (in px) a dragged card shows what dropping there would change. */
 const NEAR_PX = 56;
 
@@ -298,9 +303,10 @@ export function TaskDock() {
     };
   }, [dragging, openPicker]);
 
-  // Holding the card over a board target opens its picker too, for touch screens without Shift.
+  // On a touch screen, which has no Shift, holding the card over a board target opens its picker.
+  // On desktop only Shift does, so a slow drop onto the button never pops one open.
   useEffect(() => {
-    if (!dragging || !isPicker(over)) return;
+    if (!dragging || !isPicker(over) || !touchOnly()) return;
     const hold = window.setTimeout(() => openPicker(over), PICKER_HOLD_MS);
     return () => window.clearTimeout(hold);
   }, [dragging, over, openPicker]);

@@ -8,22 +8,20 @@ import { splitHidden, toFullIndex, NO_FILTERS, type KanbanFilterState } from "..
 import { readSheetWidth, writeSheetWidth } from "../../lib/sheetWidth";
 import { browserStorage } from "../../lib/expandedProjects";
 import { useMe } from "../../queries/useAuth";
-import { useMoveToTeamBoard } from "../../queries/usePersonalBoard";
-import { backlogKey, invalidateBacklog, useBacklog, useBacklogToast, useCreateBacklogTask, useReorderBacklog } from "../../queries/useBacklog";
+import { useMoveToBoard, useMoveToTeamBoard } from "../../queries/usePersonalBoard";
+import { backlogKey, invalidateBacklog, useBacklog, useBacklogToast, useCreateBacklogTask, useMoveToBacklog, useReorderBacklog } from "../../queries/useBacklog";
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { endpoints } from "../../api/endpoints";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFollowWorkspace, useHasNoWorkspace } from "../../queries/useWorkspaces";
 import { KanbanFilters } from "../board/KanbanFilters";
-import { MoveToBacklogDialog } from "../board/MoveToBacklogDialog";
-import { MoveToBoardDialog } from "../board/MoveToBoardButton";
 import { MoveToRoadmapDialog } from "../board/MoveToRoadmapDialog";
 import { CanvasContext, sheetSearch, type CanvasApi, type DragItem } from "../projects/canvasContext";
 import { DelegateDialog } from "../projects/PhaseDialogs";
 import { LinkSubtasksDialog } from "../projects/LinkSubtasksDialog";
 import { NestTaskDialog } from "../projects/NestTaskDialog";
-import { canNestInto, isMirrored, nestConfirmMessage } from "../../lib/nestTask";
+import { canNestInto, isMirrored } from "../../lib/nestTask";
 import { TaskDock } from "../projects/TaskDock";
 import { TaskSheet } from "../projects/TaskSheet";
 import { TaskRow } from "../projects/TaskRow";
@@ -82,10 +80,10 @@ function Backlog() {
   }
   const [delegating, setDelegating] = useState<TaskDTO | null>(null);
   const [linking, setLinking] = useState<TaskDTO | null>(null);
-  const [boarding, setBoarding] = useState<TaskDTO | null>(null);
+  const moveToMine = useMoveToBoard();
+  const moveToBacklogTask = useMoveToBacklog();
   const moveToTeam = useMoveToTeamBoard();
   const [roadmapping, setRoadmapping] = useState<TaskDTO | null>(null);
-  const [backlogging, setBacklogging] = useState<TaskDTO | null>(null);
   // Any drag on the grid: a task being reordered, or a tag/member chip from the filter bar.
   const [drag, setDrag] = useState<DragItem | null>(null);
   const dragging = drag?.kind === "task" ? drag.taskId : null;
@@ -199,7 +197,8 @@ function Backlog() {
       );
     },
     delegate: setDelegating,
-    moveToBacklog: setBacklogging,
+    // Moves run straight away: the toast that follows offers Undo, so there is nothing to confirm.
+    moveToBacklog: (target) => moveToBacklogTask.mutate({ id: target.id }, { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) }),
     archive: (target, opts) => {
       endpoints
         .archiveTask(target.id)
@@ -214,7 +213,7 @@ function Backlog() {
       if (opts?.confirm !== false && !window.confirm(`Eliminate “${target.title}”? You can undo this afterwards.`)) return;
       void remove(target, `Eliminated “${target.title}”`).then(() => opts?.onDeleted?.());
     },
-    moveToBoard: setBoarding,
+    moveToBoard: (target) => moveToMine.mutate({ id: target.id }, { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) }),
     moveToTeamBoard: (target) => moveToTeam.mutate({ id: target.id }),
     moveToRoadmap: setRoadmapping,
     duplicateTask: (target) => {
@@ -229,8 +228,6 @@ function Backlog() {
     },
     nestTask: (target, parent, index) => {
       if (!canNestInto(target, parent, tasks)) return;
-      const message = nestConfirmMessage(target, parent, tasks.filter((t) => t.parentId === target.id).length);
-      if (message && !window.confirm(message)) return;
       endpoints
         .nestTask(target.id, { parentId: parent.id, orderIndex: index })
         .then((r) => backlogToast(`“${target.title}” is now a sub-task of “${parent.title}”`, r.batchId))
@@ -433,28 +430,7 @@ function Backlog() {
             void invalidateBacklog(qc);
           }}
         />
-        {boarding && (
-          <MoveToBoardDialog
-            task={boarding}
-            ownerName={ownerName(boarding.ownerId)}
-            isOwner={boarding.ownerId === me.id}
-            subtaskCount={subtasks.get(boarding.id)?.length ?? 0}
-            open
-            onOpenChange={(o) => !o && setBoarding(null)}
-            onMoved={() => setBoarding(null)}
-          />
-        )}
         <MoveToRoadmapDialog task={roadmapping} onClose={() => setRoadmapping(null)} onMoved={() => setRoadmapping(null)} />
-        {backlogging && (
-          <MoveToBacklogDialog
-            task={backlogging}
-            place="board"
-            subtaskCount={subtasks.get(backlogging.id)?.length ?? 0}
-            open
-            onOpenChange={(o) => !o && setBacklogging(null)}
-            onMoved={() => setBacklogging(null)}
-          />
-        )}
       </div>
     </CanvasContext.Provider>
   );
