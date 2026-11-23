@@ -243,7 +243,9 @@ export function PhaseLane({
               <GripVertical size={16} />
             </span>
           )}
-          <div className="min-w-0 flex-1">
+          {/* In rows the header spans the whole canvas, so the title only takes its own width and the
+              add button follows it, within reach, rather than sitting at the far right. */}
+          <div className={`min-w-0 ${asRows && !renaming ? "" : "flex-1"}`}>
             {renaming ? (
               <input
                 autoFocus
@@ -284,6 +286,7 @@ export function PhaseLane({
               />
             </span>
           )}
+          {asRows && !renaming && <span aria-hidden className="flex-1" />}
           {/* An unscheduled phase can't be linked until it has dates. */}
           {!c.personal && !c.teamBoard && phase.startDate !== null && <ChainHandle phaseId={phase.id} />}
           {c.canEdit && (
