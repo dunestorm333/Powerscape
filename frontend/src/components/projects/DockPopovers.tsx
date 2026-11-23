@@ -279,7 +279,16 @@ export function DockPicker({ target, anchor, task, tasks, lossesFor, onPicked, m
       role="dialog"
       aria-label={`Move to ${label}: pick where`}
       data-dock-picker={target}
-      style={{ left: place.left, bottom: place.bottom, width: place.width, maxHeight: Math.min(place.maxHeight, 440) }}
+      data-drag-shrink=""
+      // Pinned by its bottom edge, so a change in height would slide the rows under the pointer onto
+      // another row, which then changes the height back. The roadmap's columns come and go as rows are
+      // hovered, so it keeps one fixed height; the board pickers' lists never change.
+      style={{
+        left: place.left,
+        bottom: place.bottom,
+        width: place.width,
+        ...(target === "roadmap" ? { height: Math.min(place.maxHeight, 440) } : { maxHeight: Math.min(place.maxHeight, 440) }),
+      }}
       // Drops on the rows are handled there; nothing here reaches the canvas underneath.
       onDragOver={(e: DragEvent) => e.stopPropagation()}
       onDrop={(e: DragEvent) => e.stopPropagation()}
@@ -296,7 +305,8 @@ export function DockPicker({ target, anchor, task, tasks, lossesFor, onPicked, m
           <BoardColumns which={target} task={task} lossesFor={lossesFor} setHint={setHint} onPicked={onPicked} moves={moves} />
         )}
       </div>
-      <motion.div layout="position" transition={pageIn} className="shrink-0 border-t border-zinc-800 px-1 pt-2 text-xs" data-picker-hint>
+      {/* A fixed height for the same reason: what a destination changes scrolls here rather than resizing the picker. */}
+      <div className="h-24 shrink-0 overflow-y-auto overscroll-contain border-t border-zinc-800 px-1 pt-2 text-xs" data-picker-hint>
         {hint ? (
           <>
             <p className="mb-1 truncate text-[11px] font-semibold tracking-wide text-zinc-400 uppercase" title={hint.title}>
@@ -307,7 +317,7 @@ export function DockPicker({ target, anchor, task, tasks, lossesFor, onPicked, m
         ) : (
           <p className="text-zinc-500">Hover a destination to see what changes</p>
         )}
-      </motion.div>
+      </div>
     </motion.div>,
     document.body,
   );
