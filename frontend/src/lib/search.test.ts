@@ -4,9 +4,9 @@ import { chipCompletion, chipIds, completionChip, debounce, setCompletion, takeC
 
 const results: SearchResultsDTO = {
   tasks: [
-    { id: 1, title: "Write spec", status: "todo", reminderAt: "2026-11-01T09:00", projectId: 7, projectName: "Alpha", phaseId: 3, phaseName: "Design", isPersonal: false, isBacklog: false, isTeamBoard: false },
-    { id: 2, title: "Buy milk", status: "todo", reminderAt: null, projectId: 99, projectName: "Personal", phaseId: 98, phaseName: "General", isPersonal: true, isBacklog: false, isTeamBoard: false },
-    { id: 3, title: "Shared idea", status: "todo", reminderAt: null, projectId: 50, projectName: "Backlog", phaseId: 51, phaseName: "Backlog", isPersonal: false, isBacklog: true, isTeamBoard: false },
+    { id: 1, title: "Write spec", status: "todo", priority: null, reminderAt: "2026-11-01T09:00", projectId: 7, projectName: "Alpha", phaseId: 3, phaseName: "Design", isPersonal: false, isBacklog: false, isTeamBoard: false },
+    { id: 2, title: "Buy milk", status: "todo", priority: null, reminderAt: null, projectId: 99, projectName: "Personal", phaseId: 98, phaseName: "General", isPersonal: true, isBacklog: false, isTeamBoard: false },
+    { id: 3, title: "Shared idea", status: "todo", priority: null, reminderAt: null, projectId: 50, projectName: "Backlog", phaseId: 51, phaseName: "Backlog", isPersonal: false, isBacklog: true, isTeamBoard: false },
   ],
   tags: [],
   projects: [{ id: 7, name: "Alpha", color: "#fff", status: "active" }],
@@ -95,7 +95,7 @@ describe("search scope", () => {
   });
 
   it("limits the Team board scope to its tasks and opens them on /team-board", () => {
-    const team = { id: 4, title: "Plan offsite", status: "todo" as const, reminderAt: null, projectId: 60, projectName: "Team board", phaseId: 61, phaseName: "General", isPersonal: false, isBacklog: false, isTeamBoard: true };
+    const team = { id: 4, title: "Plan offsite", status: "todo" as const, priority: null, reminderAt: null, projectId: 60, projectName: "Team board", phaseId: 61, phaseName: "General", isPersonal: false, isBacklog: false, isTeamBoard: true };
     const mixed: SearchResultsDTO = { ...results, tasks: [...results.tasks, team] };
     const only = limitToScope(mixed, "team-board");
     expect(only.tasks.map((t) => t.id)).toEqual([4]);

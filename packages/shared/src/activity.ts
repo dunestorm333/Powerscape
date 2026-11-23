@@ -1,5 +1,5 @@
 import type { LocalDateTime, ISODate } from "./calendar.js";
-import type { TaskStatus } from "./phases.js";
+import type { TaskPriority, TaskStatus } from "./phases.js";
 import type { ProjectRole, ProjectStatus, SubscriberRole } from "./types.js";
 
 /**
@@ -37,6 +37,7 @@ export type ActivityChange =
   // ---- Task changes ----
   | { type: "task_created"; place: ActivityPlace; parent: ActivityRef | null }
   | { type: "status"; from: TaskStatus; to: TaskStatus }
+  | { type: "priority"; from: TaskPriority | null; to: TaskPriority | null }
   | { type: "owner"; from: ActivityRef | null; to: ActivityRef | null }
   /** The reminder is the task's due date. */
   | { type: "reminder"; from: LocalDateTime | null; to: LocalDateTime | null }

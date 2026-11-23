@@ -1,3 +1,4 @@
+import { TASK_PRIORITIES, type TaskPriority } from "@powerscape/shared";
 import type { SearchCompletion, SearchKind, SearchResultsDTO, SearchTaskHit, SearchScope, TeamOverviewDTO, TeamOverviewUserDTO } from "@powerscape/shared";
 import { readTransaction, type DB } from "../db/postgres.js";
 import { entersWorkspace } from "./accessService.js";
@@ -96,6 +97,8 @@ export interface SearchNarrow {
   phases?: readonly number[];
   /** Open (not marked complete) or complete results only; tags and members have no completion and are dropped. */
   completion?: SearchCompletion;
+  /** Tasks with any of these priorities; a sub-task goes by its parent's, as it does for tags. */
+  priorities?: readonly TaskPriority[];
 }
 
 /**
@@ -108,7 +111,7 @@ export interface SearchNarrow {
  * only open or only complete tasks, projects and phases: a task is complete when done, a project
  * when its status is completed, and a phase when it has tasks and every one is done (an empty phase
  * has completed nothing, so it counts as open). Tags and members have no completion state, so none
- * are returned while it is set.
+ * are returned while it is set. `narrow.priorities` keeps only tasks of those priorities.
  */
 export async function search(db: DB, user: UserRow, workspaceId: number | null, rawQuery: string, searchScope?: SearchScope, owners: readonly number[] = [], kinds?: readonly SearchKind[], narrow: SearchNarrow = {}): Promise<SearchResultsDTO> {
   const q = rawQuery.trim();
@@ -124,7 +127,8 @@ export async function search(db: DB, user: UserRow, workspaceId: number | null, 
   const projectIds = onRoadmap ? clean(narrow.projects) : [];
   const phaseIds = onRoadmap ? clean(narrow.phases) : [];
   const completion = narrow.completion === "open" || narrow.completion === "complete" ? narrow.completion : null;
-  const narrowing = ownerIds.length > 0 || tagIds.length > 0 || projectIds.length > 0 || phaseIds.length > 0 || completion !== null;
+  const priorities = [...new Set(narrow.priorities ?? [])].filter((p) => (TASK_PRIORITIES as readonly string[]).includes(p));
+  const narrowing = ownerIds.length > 0 || tagIds.length > 0 || projectIds.length > 0 || phaseIds.length > 0 || completion !== null || priorities.length > 0;
   // An empty query lists only when kinds were asked for (the "@", "&", "%" and "!" prefixes) or the filters narrow the tasks.
   const wanted = kinds && kinds.length > 0 ? new Set<SearchKind>(kinds) : null;
   const include = (kind: SearchKind) =>
@@ -145,7 +149,7 @@ export async function search(db: DB, user: UserRow, workspaceId: number | null, 
     const tasks = !include("tasks")
       ? []
       : await db<Record<string, any>[]>`
-          SELECT t.id, t.title, t.status, t.reminder_at, t.project_id, p.name AS project_name,
+          SELECT t.id, t.title, t.status, CASE WHEN t.parent_id IS NULL THEN t.priority END AS priority, t.reminder_at, t.project_id, p.name AS project_name,
                  t.phase_id, ph.name AS phase_name, (p.personal_owner_id IS NOT NULL) AS is_personal, p.is_backlog, p.is_team_board
           FROM tasks t
           JOIN projects p ON p.id = t.project_id
@@ -160,6 +164,7 @@ export async function search(db: DB, user: UserRow, workspaceId: number | null, 
             ${projectIds.length > 0 ? db`AND t.project_id = ANY(${projectIds}::int[])` : db``}
             ${phaseIds.length > 0 ? db`AND t.phase_id = ANY(${phaseIds}::int[])` : db``}
             ${completion === null ? db`` : completion === "complete" ? db`AND t.status = 'done'` : db`AND t.status <> 'done'`}
+            ${priorities.length > 0 ? db`AND EXISTS (SELECT 1 FROM tasks pt WHERE pt.id = COALESCE(t.parent_id, t.id) AND pt.priority = ANY(${priorities}::text[]))` : db``}
           ORDER BY t.title NOT ILIKE ${prefix}, lower(t.title), t.id LIMIT ${SEARCH_LIMIT}`;
 
     const tags = !include("tags")
@@ -212,6 +217,7 @@ export async function search(db: DB, user: UserRow, workspaceId: number | null, 
         id: r.id,
         title: r.title,
         status: r.status,
+        priority: r.priority,
         reminderAt: r.reminder_at,
         projectId: r.project_id,
         projectName: r.project_name,
@@ -234,7 +240,7 @@ export async function tasksWithTag(db: DB, user: UserRow, tagId: number): Promis
   const workspaceId = tag?.workspace_id ?? null;
   if (workspaceId === null || !(await entersWorkspace(db, user, workspaceId))) return [];
   const rows = await db<Record<string, any>[]>`
-    SELECT t.id, t.title, t.status, t.reminder_at, t.project_id, p.name AS project_name,
+    SELECT t.id, t.title, t.status, t.priority, t.reminder_at, t.project_id, p.name AS project_name,
            t.phase_id, ph.name AS phase_name, p.is_backlog
     FROM task_tags tt
     JOIN tasks t ON t.id = tt.task_id
@@ -246,6 +252,7 @@ export async function tasksWithTag(db: DB, user: UserRow, tagId: number): Promis
     id: r.id,
     title: r.title,
     status: r.status,
+    priority: r.priority,
     reminderAt: r.reminder_at,
     projectId: r.project_id,
     projectName: r.project_name,

@@ -1,5 +1,5 @@
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { type PhaseDTO, type ProjectDetailDTO, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
+import { byPriority, TASK_PRIORITY_LABEL, type PhaseDTO, type ProjectDetailDTO, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
 import { CalendarRange, ChevronsDownUp, ChevronsUpDown, Ellipsis, Plus } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -184,13 +184,14 @@ export function PhaseCanvas({
   // Each phase's top-level tasks, one card each (a linked task is still its own card).
   const groups = useMemo(() => tasksByPhase(phases, tasks), [phases, tasks]);
   // The filters hide cards (with their sub-tasks) that don't match; phases stay and count what is hidden.
+  // The cards shown sort High, Medium, Low, then no priority, keeping their order within each.
   const subtaskMap = useMemo(() => subtasksByParent(tasks), [tasks]);
   const shown = useMemo(() => {
     const visible = new Map<number, TaskDTO[]>();
     const hidden = new Map<number, number>();
     for (const [phaseId, list] of groups) {
       const split = splitHidden(list, filters, subtaskMap);
-      visible.set(phaseId, split.visible);
+      visible.set(phaseId, [...split.visible].sort(byPriority));
       hidden.set(phaseId, split.hidden);
     }
     return { visible, hidden };
@@ -411,6 +412,10 @@ export function PhaseCanvas({
     tick: (task) => patch(task, { status: toggledStatus(task.status) }, null),
     setStatus: (task, status) => {
       if (status !== task.status) patch(task, { status }, null);
+    },
+    setPriority: (task, priority) => {
+      if (task.parentId !== null || priority === task.priority) return;
+      patch(task, { priority }, priority ? `Set “${task.title}” to ${TASK_PRIORITY_LABEL[priority]} priority` : `Cleared the priority of “${task.title}”`);
     },
     cardPosition: (task) => {
       const cards = shown.visible.get(task.phaseId) ?? [];

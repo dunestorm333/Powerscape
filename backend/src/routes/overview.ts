@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import type { DB } from "../db/postgres.js";
 import { requireUser } from "../middleware/auth.js";
 import { resolveWorkspace } from "../services/workspaceService.js";
-import type { SearchKind } from "@powerscape/shared";
+import { TASK_PRIORITIES, type SearchKind, type TaskPriority } from "@powerscape/shared";
 import { badRequest } from "../errors.js";
 import { search, tasksWithTag, teamOverview } from "../services/overviewService.js";
 
@@ -18,7 +18,7 @@ export function overviewRoutes(app: FastifyInstance, { db }: { db: DB }): void {
     return teamOverview(db, user, await resolveWorkspace(db, user, req.query.workspaceId));
   });
 
-  app.get<{ Querystring: { q?: string; scope?: string; owners?: string; kinds?: string; tags?: string; projects?: string; phases?: string; completion?: string; workspaceId?: string } }>("/api/search", async (req) => {
+  app.get<{ Querystring: { q?: string; scope?: string; owners?: string; kinds?: string; tags?: string; projects?: string; phases?: string; completion?: string; priorities?: string; workspaceId?: string } }>("/api/search", async (req) => {
     const user = requireUser(req);
     return search(
       db,
@@ -33,6 +33,7 @@ export function overviewRoutes(app: FastifyInstance, { db }: { db: DB }): void {
         projects: idList(req.query.projects),
         phases: idList(req.query.phases),
         completion: req.query.completion === "open" || req.query.completion === "complete" ? req.query.completion : undefined,
+        priorities: typeof req.query.priorities === "string" ? req.query.priorities.split(",").filter((p): p is TaskPriority => (TASK_PRIORITIES as readonly string[]).includes(p)) : [],
       },
     );
   });

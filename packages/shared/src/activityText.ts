@@ -21,7 +21,7 @@ import type {
   SubtaskAction,
 } from "./activity.js";
 import { formatReminder } from "./notifications.js";
-import type { TaskStatus } from "./phases.js";
+import type { TaskPriority, TaskStatus } from "./phases.js";
 import type { ProjectRole, ProjectStatus, SubscriberRole } from "./types.js";
 
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
@@ -29,6 +29,12 @@ export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   in_progress: "In progress",
   review: "Review",
   done: "Done",
+};
+
+export const TASK_PRIORITY_LABEL: Record<TaskPriority, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
 };
 
 export const PROJECT_STATUS_LABEL: Record<ProjectStatus, string> = {
@@ -196,6 +202,9 @@ function clause(change: ActivityChange, s: Subject): Seg[] {
       if (change.to === "done") return [t("completed "), ...s.obj()];
       if (change.from === "done") return [t("reopened "), ...s.obj(), t(` as ${TASK_STATUS_LABEL[change.to]}`)];
       return [t("moved "), ...s.obj(), t(` to ${TASK_STATUS_LABEL[change.to]}`)];
+    case "priority":
+      if (!change.to) return [t("cleared "), ...s.poss("priority")];
+      return [t("set "), ...s.poss("priority"), t(` to ${TASK_PRIORITY_LABEL[change.to]}`)];
     case "owner":
       if (!change.to) return [t("unassigned "), ...s.obj(), ...(change.from ? [t(` from ${change.from.name}`)] : [])];
       if (!change.from) return [t("assigned "), ...s.obj(), t(` to ${change.to.name}`)];

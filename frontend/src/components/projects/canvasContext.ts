@@ -1,4 +1,4 @@
-import type { PhaseDependencyDTO, PhaseDTO, TaskCreateInput, TaskDTO, TaskStatus } from "@powerscape/shared";
+import type { PhaseDependencyDTO, PhaseDTO, TaskCreateInput, TaskDTO, TaskPriority, TaskStatus } from "@powerscape/shared";
 import { createContext, useContext } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
 import type { KanbanFilterState } from "../../lib/kanbanFilters";
@@ -20,7 +20,9 @@ export type DragItem =
   | { kind: "subtask"; taskId: number; parentId: number; phaseId: number }
   | { kind: "phase"; phaseId: number }
   /** A tag or member chip from the filter bar, dropped on a task to add the tag or make that member the owner. */
-  | { kind: "assign"; what: "tag" | "member"; id: number };
+  | { kind: "assign"; what: "tag" | "member"; id: number }
+  /** A priority chip from the filter bar, dropped on a top-level task to give it that priority. */
+  | { kind: "assign"; what: "priority"; priority: TaskPriority };
 
 /** Where the dragged item would land: a task slot in a phase, or a phase slot in the order. */
 export type DropTarget = { kind: "task"; phaseId: number; index: number } | { kind: "phase"; index: number } | null;
@@ -69,6 +71,8 @@ export interface CanvasApi {
   tick: (task: TaskDTO) => void;
   /** Sets a task's status (the card's stepped slider). */
   setStatus: (task: TaskDTO, status: TaskStatus) => void;
+  /** Sets or clears a top-level task's priority (the card's dropdown, or a priority chip dropped on it). */
+  setPriority: (task: TaskDTO, priority: TaskPriority | null) => void;
   /** Moves a task to `index` among the other cards on screen in `phaseId`. */
   moveTask: (task: TaskDTO, phaseId: number, index: number) => void;
   /**

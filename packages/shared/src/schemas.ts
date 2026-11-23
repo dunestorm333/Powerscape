@@ -5,7 +5,7 @@ import type {
   NotificationSettingsPatch,
 } from "./types.js";
 import { isValidDate, isValidDateTime } from "./calendar.js";
-import { TASK_STATUSES } from "./phases.js";
+import { TASK_PRIORITIES, TASK_STATUSES } from "./phases.js";
 
 export const isoDate = z
   .string()
@@ -419,6 +419,7 @@ export type MemberAddInput = z.input<typeof memberAddSchema>;
 // ---- Tasks, project phases, subscribers, notifications ----
 
 export const taskStatus = z.enum(TASK_STATUSES);
+export const taskPriority = z.enum(TASK_PRIORITIES);
 export const subscriberRole = z.enum(["reviewer", "approver", "notify", "cc"]);
 export const notificationType = z.enum([
   "project_started",
@@ -526,6 +527,8 @@ export const taskCreateSchema = z
     description: z.string().max(10_000).default(""),
     ownerId: positiveId.optional(),
     status: taskStatus.default("todo"),
+    /** Top-level tasks only; none when omitted. */
+    priority: taskPriority.nullable().optional(),
     reminderAt: localDateTime.nullable().optional(),
   })
   .strict();
@@ -536,6 +539,8 @@ export const taskUpdateSchema = z
     description: z.string().max(10_000),
     ownerId: positiveId.nullable(),
     status: taskStatus,
+    /** Low, Medium or High; null clears it. Top-level tasks only. */
+    priority: taskPriority.nullable(),
     /** Pins/unpins the task for its owner; Pin also sets the owner in the same request. */
     isPinned: z.boolean(),
     /** Date and time in the workspace's time zone; null clears it. Top-level tasks only. */

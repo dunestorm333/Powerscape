@@ -1,4 +1,4 @@
-import type { TaskStatus } from "@powerscape/shared";
+import type { TaskPriority, TaskStatus } from "@powerscape/shared";
 import { motion } from "motion/react";
 import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
@@ -8,6 +8,7 @@ import { tagChipStyle } from "../../lib/tagStyle";
 import { useTags } from "../../queries/useTags";
 import { useProfileColors } from "../../queries/useTeam";
 import { hasActiveFilters, NO_FILTERS, toggleId, type CompletionFilter, type KanbanFilterState } from "../../lib/kanbanFilters";
+import { PRIORITIES_HIGH_FIRST, PRIORITY_COLOR, TASK_PRIORITY_LABEL } from "../../lib/priority";
 import { Button } from "../shared/ui";
 import { AddMemberButton, AddTagButton } from "./FilterAdders";
 import { ASSIGN_DRAG_TYPE, CanvasContext } from "../projects/canvasContext";
@@ -229,9 +230,11 @@ export function useChipOverflow(sectionChips: Chip[][], active: boolean) {
   return { rootRef, leadingRef, measureRef, hidden };
 }
 
+const togglePriority = (list: readonly TaskPriority[], p: TaskPriority) => (list.includes(p) ? list.filter((x) => x !== p) : [...list, p]);
+
 /**
- * Filter bar for Kanban boards: Tags (any of the selected), Completion status and, when `members`
- * is given, Members. The personal board omits `members`.
+ * Filter bar for Kanban boards: Completion status, Priority and Tags (any of the selected) and,
+ * when `members` is given, Members.
  */
 export function KanbanFilters({
   value,
@@ -250,19 +253,33 @@ export function KanbanFilters({
   const pillId = useId();
   // On the canvas, a chip can also be dragged onto a task to tag it or assign it.
   const canvas = useContext(CanvasContext);
-  const dragProps = (what: "tag" | "member", id: number, label: string) =>
+  const dragProps = (item: { what: "tag" | "member"; id: number } | { what: "priority"; priority: TaskPriority }, label: string) =>
     canvas?.canEdit
       ? {
           draggable: true,
           onDragStart: (e: React.DragEvent) => {
             e.dataTransfer.effectAllowed = "copy";
-            e.dataTransfer.setData(ASSIGN_DRAG_TYPE, `${what}:${id}`);
+            e.dataTransfer.setData(ASSIGN_DRAG_TYPE, `${item.what}:${item.what === "priority" ? item.priority : item.id}`);
             e.dataTransfer.setData("text/plain", label);
-            canvas.setDrag({ kind: "assign", what, id });
+            canvas.setDrag({ kind: "assign", ...item });
           },
           onDragEnd: canvas.endDrag,
         }
       : {};
+
+  const priorityChips: Chip[] = PRIORITIES_HIGH_FIRST.map((p, i) => {
+    const label = TASK_PRIORITY_LABEL[p];
+    return {
+      key: `priority-${p}`,
+      id: i,
+      name: label,
+      color: PRIORITY_COLOR[p],
+      on: value.priorities.includes(p),
+      title: (on) => (on ? `Stop filtering by ${label} priority` : `Show only ${label} priority tasks. Drag onto a task to give it this priority`),
+      toggle: () => onChange({ ...value, priorities: togglePriority(value.priorities, p) }),
+      drag: dragProps({ what: "priority", priority: p }, `${label} priority`),
+    };
+  });
 
   const tagChips: Chip[] = tags.map((tag) => ({
     key: `tag-${tag.id}`,
@@ -272,7 +289,7 @@ export function KanbanFilters({
     on: value.tagIds.includes(tag.id),
     title: (on) => (on ? `Stop filtering by ${tag.name}` : `Show only tasks tagged ${tag.name}. Drag onto a task to tag it`),
     toggle: () => onChange({ ...value, tagIds: toggleId(value.tagIds, tag.id) }),
-    drag: dragProps("tag", tag.id, tag.name),
+    drag: dragProps({ what: "tag", id: tag.id }, tag.name),
   }));
   const memberChips: Chip[] = (members ?? []).map((m) => ({
     key: `member-${m.id}`,
@@ -282,13 +299,15 @@ export function KanbanFilters({
     on: value.memberIds.includes(m.id),
     title: (on) => (on ? `Stop filtering by ${m.name}` : `Show only ${m.name}'s tasks. Drag onto a task to assign it`),
     toggle: () => onChange({ ...value, memberIds: toggleId(value.memberIds, m.id) }),
-    drag: dragProps("member", m.id, m.name),
+    drag: dragProps({ what: "member", id: m.id }, m.name),
   }));
 
-  const { rootRef, leadingRef: completionRef, measureRef, hidden } = useChipOverflow([tagChips, memberChips], hasActiveFilters(value));
+  const { rootRef, leadingRef: completionRef, measureRef, hidden } = useChipOverflow([priorityChips, tagChips, memberChips], hasActiveFilters(value));
 
   const pillContent = (hide: ReadonlySet<string>) => (
     <>
+      <ChipSection label="Priority" chips={priorityChips} hidden={hide} draggable={canvas?.canEdit === true} />
+      {(tagChips.length > 0 || canvas?.canEdit || memberChips.length > 0 || addMember) && <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />}
       <ChipSection label="Tags" chips={tagChips} hidden={hide} draggable={canvas?.canEdit === true} action={canvas?.canEdit ? <AddTagButton /> : undefined} />
       {(tagChips.length > 0 || canvas?.canEdit) && (memberChips.length > 0 || addMember) && <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />}
       <ChipSection
@@ -322,17 +341,13 @@ export function KanbanFilters({
         ))}
       </div>
 
-      {(tags.length > 0 || canvas?.canEdit || (members && members.length > 0)) && (
-        <>
-          <div role="group" aria-label="Tags and members" className="inline-flex min-w-0 items-center rounded-2xl border border-zinc-700 bg-zinc-950/60 p-1">
-            {pillContent(hidden)}
-          </div>
-          {/* An invisible copy with every chip, measured to see how many fit. */}
-          <div ref={measureRef} aria-hidden inert className="pointer-events-none invisible absolute h-0 w-max overflow-hidden">
-            <div className="inline-flex items-center rounded-2xl border border-zinc-700 p-1">{pillContent(NONE)}</div>
-          </div>
-        </>
-      )}
+      <div role="group" aria-label="Priority, tags and members" className="inline-flex min-w-0 items-center rounded-2xl border border-zinc-700 bg-zinc-950/60 p-1">
+        {pillContent(hidden)}
+      </div>
+      {/* An invisible copy with every chip, measured to see how many fit. */}
+      <div ref={measureRef} aria-hidden inert className="pointer-events-none invisible absolute h-0 w-max overflow-hidden">
+        <div className="inline-flex items-center rounded-2xl border border-zinc-700 p-1">{pillContent(NONE)}</div>
+      </div>
 
       {hasActiveFilters(value) && (
         <Button variant="ghost" data-clear-filters className="shrink-0 !px-2 !py-1 text-xs" onClick={() => onChange(NO_FILTERS)}>

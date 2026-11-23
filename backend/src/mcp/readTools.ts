@@ -4,12 +4,14 @@ import {
   activityText,
   isoDate,
   projectStatus,
+  taskPriority,
   taskStatus,
   type ActivityPageDTO,
   type DependencyDTO,
   type PhaseListDTO,
   type ProjectDTO,
   type TaskDTO,
+  type TaskPriority,
 } from "@powerscape/shared";
 import type { DB } from "../db/postgres.js";
 import { badRequest } from "../errors.js";
@@ -114,6 +116,7 @@ function shapePhases(list: PhaseListDTO) {
 /** Filters any task list the way list_tasks, get_my_board and get_backlog accept. */
 const taskFilterInput = {
   status: z.array(taskStatus).optional().describe("Only tasks with one of these statuses"),
+  priority: z.array(taskPriority).optional().describe("Only top-level tasks with one of these priorities (sub-tasks have none)"),
   includeDone: z.boolean().default(true).describe("false hides done tasks (the Completion filter)"),
   ownerId: userRef.optional().describe('Only tasks this user owns: a user id, or "me"'),
   tagIds: z.array(id).optional().describe("Only tasks with any of these tags"),
@@ -126,6 +129,7 @@ const taskFilterInput = {
 
 interface TaskFilter {
   status?: TaskDTO["status"][] | undefined;
+  priority?: TaskPriority[] | undefined;
   includeDone: boolean;
   ownerId?: number | "me" | undefined;
   tagIds?: number[] | undefined;
@@ -138,6 +142,7 @@ function filterTasks(user: UserRow, tasks: readonly TaskDTO[], f: TaskFilter): T
   return tasks.filter(
     (t) =>
       (f.status === undefined || f.status.includes(t.status)) &&
+      (f.priority === undefined || f.priority.length === 0 || (t.priority !== null && f.priority.includes(t.priority))) &&
       (f.includeDone || t.status !== "done") &&
       (ownerId === undefined || t.ownerId === ownerId) &&
       (f.tagIds === undefined || f.tagIds.length === 0 || t.tagIds.some((tag) => f.tagIds!.includes(tag))) &&
@@ -306,7 +311,7 @@ const listPhasesTool = defineTool({
 
 const listTasksTool = defineTool({
   name: "list_tasks",
-  description: "Tasks the user can see, by project, phase, owner, tag, status or due status, with sub-tasks, tags and owner; paged.",
+  description: "Tasks the user can see, by project, phase, owner, tag, status, priority or due status, with sub-tasks, tags and owner; paged.",
   input: z
     .object({
       projectId: id.optional().describe("Only this project's tasks (your My board's id works too, from get_my_board)"),
@@ -510,7 +515,7 @@ const listSchedule = defineTool({
 
 const searchTool = defineTool({
   name: "search",
-  description: "The Search HUD: tasks, projects, phases, tags and members matching a query, with its scopes and filters (including open or complete only).",
+  description: "The Search HUD: tasks, projects, phases, tags and members matching a query, with its scopes and filters (including open or complete only, and task priority).",
   input: z
     .object({
       query: z.string().max(300).default("").describe("Text to match (case-insensitive); may be empty when kinds or filters are given"),
@@ -526,6 +531,10 @@ const searchTool = defineTool({
         .describe(
           'Only open or only complete results: "open" is anything not marked complete, "complete" is done tasks, completed projects and phases whose every task is done (an empty phase counts as open). Tags and members have no completion, so none are returned while this is set. With an empty query it lists matching tasks.',
         ),
+      priorities: z
+        .array(taskPriority)
+        .optional()
+        .describe("Only tasks with any of these priorities; a sub-task goes by its parent's. With an empty query it lists matching tasks."),
       workspaceId: id.optional().describe("The workspace to search (list_workspaces); your current one when omitted"),
     })
     .strict(),
@@ -536,6 +545,7 @@ const searchTool = defineTool({
       projects: input.projectIds ?? [],
       phases: input.phaseIds ?? [],
       completion: input.completion,
+      priorities: input.priorities ?? [],
     }),
 });
 

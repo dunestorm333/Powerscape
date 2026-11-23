@@ -88,6 +88,7 @@ export async function createBacklogTask(db: DB, user: UserRow, workspaceId: numb
       title: data.title,
       description: data.description,
       status: "todo",
+      priority: null,
       is_pinned: false,
       reminder_at: null,
       reminder_sent_for: null,

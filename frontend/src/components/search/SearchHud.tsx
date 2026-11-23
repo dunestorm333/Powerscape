@@ -19,8 +19,10 @@ import {
   scopeForShortcut,
   SEARCH_CHIP_KINDS,
   SEARCH_SCOPES,
+  priorityChip,
   setCompletion,
   takeCompletionKey,
+  takePriorityKey,
   targetFor,
   toggleChip,
   type SearchChip,
@@ -35,6 +37,7 @@ import { useUiStore } from "../../stores/uiStore";
 /** Chip-row labels, per filter kind. */
 const CHIP_LABEL: Record<SearchChipKind, string> = {
   completion: "Only",
+  priority: "Priority",
   members: "Tasks owned by",
   tags: "Tagged",
   projects: "In projects",
@@ -269,13 +272,16 @@ export function SearchHud() {
               aria-activedescendant={expanded && flat[active] ? `${uid}-opt-${flat[active]!.key}` : undefined}
               autoComplete="off"
               placeholder="Search"
-              title="Ctrl+F to search this view, / to search All. Alt+0-4 to change where. Tab adds the highlighted member, tag, project or phase as a filter, ` takes the last one off. Start with @ for members, & for tags, % for projects, ! for tasks; , for open only, . for complete only"
+              title="Ctrl+F to search this view, / to search All. Alt+0-4 to change where. Tab adds the highlighted member, tag, project or phase as a filter, ` takes the last one off. Start with @ for members, & for tags, % for projects, ! for tasks; , for open only, . for complete only; $h, $m or $l for High, Medium or Low priority"
               value={input}
               onChange={(e) => {
-                // A leading "," or "." (or one right after a kind prefix) becomes the Open or Complete chip.
+                // A leading "," or "." (or one right after a kind prefix) becomes the Open or Complete chip,
+                // and "$h", "$m" or "$l" a priority chip.
                 const typed = takeCompletionKey(e.target.value);
                 if (typed) setChips((cs) => setCompletion(cs, typed.completion));
-                setInput(typed ? typed.rest : e.target.value);
+                const level = takePriorityKey(typed ? typed.rest : e.target.value);
+                if (level) setChips((cs) => toggleChip(cs, priorityChip(level.priority)));
+                setInput(level ? level.rest : typed ? typed.rest : e.target.value);
                 show();
               }}
               onFocus={show}
@@ -393,7 +399,7 @@ export function SearchHud() {
                 )}
                 <p className={`sticky bottom-0 mt-1 bg-zinc-900 px-2 pt-1.5 pb-1 text-[11px] text-zinc-400 ${expanded ? "border-t border-zinc-800" : ""}`}>
                   <span className="block">
-                    <span className="font-medium text-zinc-500">Filters:</span> <kbd>@</kbd> members · <kbd>&amp;</kbd> tags · <kbd>%</kbd> projects · <kbd>!</kbd> tasks · <kbd>,</kbd> open · <kbd>.</kbd> complete
+                    <span className="font-medium text-zinc-500">Filters:</span> <kbd>@</kbd> members · <kbd>&amp;</kbd> tags · <kbd>%</kbd> projects · <kbd>!</kbd> tasks · <kbd>,</kbd> open · <kbd>.</kbd> complete · <kbd>$h</kbd>/<kbd>$m</kbd>/<kbd>$l</kbd> priority
                   </span>
                   <span className="mt-1 block border-t border-zinc-800 pt-1">
                     <span className="font-medium text-zinc-500">Actions:</span> <kbd>Tab</kbd> add filter · <kbd>Enter</kbd> open · <kbd>`</kbd> undo filter

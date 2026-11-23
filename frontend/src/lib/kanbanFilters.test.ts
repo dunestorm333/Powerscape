@@ -27,7 +27,7 @@ describe("kanban filters", () => {
     expect(filterTasks([t("todo", [])], { ...NO_FILTERS, memberIds: [10] })).toEqual([]);
   });
   it("combines filters", () => {
-    expect(filterTasks(all, { tagIds: [1], completion: "open", memberIds: [10] })).toEqual([a]);
+    expect(filterTasks(all, { tagIds: [1], completion: "open", memberIds: [10], priorities: [] })).toEqual([a]);
     expect(hasActiveFilters({ ...NO_FILTERS, completion: "open" })).toBe(true);
   });
   it("toggles ids", () => {
@@ -68,8 +68,8 @@ describe("splitHidden and toFullIndex", () => {
   });
 
   it("matches a task against all three filters", () => {
-    expect(matchesFilters(t(1, "todo", [1]), { tagIds: [1], completion: "open", memberIds: [1] })).toBe(true);
-    expect(matchesFilters(t(1, "todo", [1]), { tagIds: [1], completion: "done", memberIds: [1] })).toBe(false);
+    expect(matchesFilters(t(1, "todo", [1]), { tagIds: [1], completion: "open", memberIds: [1], priorities: [] })).toBe(true);
+    expect(matchesFilters(t(1, "todo", [1]), { tagIds: [1], completion: "done", memberIds: [1], priorities: [] })).toBe(false);
   });
 });
 

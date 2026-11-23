@@ -53,6 +53,7 @@ import type {
   PinnedTaskDTO,
   SearchResultsDTO,
   SearchCompletion,
+  TaskPriority,
   SearchKind,
   SearchScope,
   ProjectTagAddInput,
@@ -353,6 +354,7 @@ export const endpoints = {
     phases?: readonly number[];
     kinds?: readonly SearchKind[];
     completion?: SearchCompletion;
+    priorities?: readonly TaskPriority[];
   }) => {
     const params = new URLSearchParams({ q: p.q, scope: p.scope });
     if (p.completion) params.set("completion", p.completion);
@@ -362,6 +364,7 @@ export const endpoints = {
       ["projects", p.projects],
       ["phases", p.phases],
       ["kinds", p.kinds],
+      ["priorities", p.priorities],
     ] as const) {
       if (ids && ids.length > 0) params.set(key, ids.join(","));
     }

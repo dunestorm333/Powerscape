@@ -1,4 +1,5 @@
-import type { SearchCompletion, SearchKind, SearchResultsDTO, SearchScope } from "@powerscape/shared";
+import { TASK_PRIORITIES, TASK_PRIORITY_LABEL, type SearchCompletion, type SearchKind, type SearchResultsDTO, type SearchScope, type TaskPriority } from "@powerscape/shared";
+import { PRIORITY_COLOR } from "./priority";
 import { projectColor } from "./projectColor";
 
 export type SearchGroupKey = "tasks" | "members" | "tags" | "projects" | "phases";
@@ -47,10 +48,43 @@ export type SearchTarget =
 /**
  * The kinds a search can be filtered by; picking one never leaves the panel. "completion" is the
  * Open/Complete filter, typed rather than picked from the results, and only one of it applies.
+ * "priority" is typed too ("$h", "$m", "$l"); any of the typed levels match.
  */
-export type SearchChipKind = Exclude<SearchGroupKey, "tasks"> | "completion";
+export type SearchChipKind = Exclude<SearchGroupKey, "tasks"> | "completion" | "priority";
 
-export const SEARCH_CHIP_KINDS: readonly SearchChipKind[] = ["completion", "members", "tags", "projects", "phases"];
+export const SEARCH_CHIP_KINDS: readonly SearchChipKind[] = ["completion", "priority", "members", "tags", "projects", "phases"];
+
+/** The character that starts a priority filter, and the letters after it that pick a level. */
+export const SEARCH_PRIORITY_KEY = "$";
+export const SEARCH_PRIORITY_LETTERS: Record<string, TaskPriority> = { h: "high", m: "medium", l: "low" };
+
+/** A priority chip's id is its level's rank, 1 (Low) to 3 (High). */
+const priorityId = (p: TaskPriority) => TASK_PRIORITIES.indexOf(p) + 1;
+
+/** The chip for a priority filter, in its level's colour. */
+export function priorityChip(priority: TaskPriority): SearchChip {
+  return { kind: "priority", id: priorityId(priority), label: TASK_PRIORITY_LABEL[priority], color: PRIORITY_COLOR[priority] };
+}
+
+/** The priorities the chips filter by, in the order they were added. */
+export function chipPriorities(chips: readonly SearchChip[]): TaskPriority[] {
+  return chips.filter((c) => c.kind === "priority").map((c) => TASK_PRIORITIES[c.id - 1]!).filter((p) => p !== undefined);
+}
+
+/**
+ * Takes a priority key ("$h" High, "$m" Medium, "$l" Low, any case) off the start of the input, or
+ * off the start of the term right after a kind prefix ("!$h" is High priority tasks). Returns null
+ * when there is none; a lone "$" waits for its letter.
+ */
+export function takePriorityKey(input: string): { priority: TaskPriority; rest: string } | null {
+  const lead = input.length - input.trimStart().length;
+  const at = (i: number) => (input.charAt(i) === SEARCH_PRIORITY_KEY ? SEARCH_PRIORITY_LETTERS[input.charAt(i + 1).toLowerCase()] : undefined);
+  if (at(lead)) return { priority: at(lead)!, rest: input.slice(0, lead) + input.slice(lead + 2) };
+  if (SEARCH_PREFIXES[input.charAt(lead)] !== undefined && at(lead + 1)) {
+    return { priority: at(lead + 1)!, rest: input.slice(0, lead + 1) + input.slice(lead + 3) };
+  }
+  return null;
+}
 
 /** The characters that set the completion filter when typed at the start of the search. */
 export const SEARCH_COMPLETION_KEYS: Record<string, SearchCompletion> = { ",": "open", ".": "complete" };
@@ -131,12 +165,13 @@ export function lastChip(chips: readonly SearchChip[], scope: SearchScope): Sear
  * The chips that apply to a scope: My board holds only your own tasks in one hidden project, and the
  * backlog is its own hidden project, so member, project and phase chips are hidden there (and come
  * back when the scope switches) — the same rule the member filter always followed. The completion
- * chip applies in every scope.
+ * and priority chips apply in every scope.
  */
 export function scopeChips(chips: readonly SearchChip[], scope: SearchScope): SearchChip[] {
-  // Completion applies everywhere: every scope has tasks that are open or done.
-  if (scope === "board") return chips.filter((c) => c.kind === "tags" || c.kind === "completion");
-  if (scope === "backlog" || scope === "team-board") return chips.filter((c) => c.kind === "members" || c.kind === "tags" || c.kind === "completion");
+  // Completion and priority apply everywhere: every scope has tasks that are open or done, and prioritised.
+  const everywhere = (c: SearchChip) => c.kind === "completion" || c.kind === "priority";
+  if (scope === "board") return chips.filter((c) => c.kind === "tags" || everywhere(c));
+  if (scope === "backlog" || scope === "team-board") return chips.filter((c) => c.kind === "members" || c.kind === "tags" || everywhere(c));
   return [...chips];
 }
 

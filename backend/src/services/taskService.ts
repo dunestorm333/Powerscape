@@ -65,6 +65,9 @@ export async function reopenDoneParent(db: DB, userId: number, batchId: string, 
   await saveTask(db, userId, batchId, parent, { status: "review", ...completionPatch(parent, { status: "review" }) });
 }
 
+/** Priority belongs to top-level tasks. */
+export const SUBTASK_PRIORITY = "Sub-tasks don't have a priority";
+
 const fresh = (row: TaskRow): TaskRow => ({ ...row, id: null as unknown as number });
 
 const children = (db: DB, parentId: number) =>
@@ -84,6 +87,7 @@ export async function createTask(db: DB, user: UserRow, projectId: number, input
       if (parent.phase_id !== phase.id) throw badRequest("A sub-task stays in its parent's phase");
       if (data.status !== "todo" && data.status !== "done") throw badRequest("Sub-tasks are either To do or Done");
       if (data.reminderAt !== undefined && data.reminderAt !== null) throw badRequest("Sub-tasks don't have a reminder");
+      if (data.priority !== undefined && data.priority !== null) throw badRequest(SUBTASK_PRIORITY);
     }
     const ownerId = data.ownerId ?? user.id;
     await ownerOk(tx, projectId, ownerId);
@@ -103,6 +107,7 @@ export async function createTask(db: DB, user: UserRow, projectId: number, input
       title: data.title,
       description: data.description,
       status: data.status,
+      priority: data.priority ?? null,
       is_pinned: false,
       reminder_at: data.reminderAt ?? null,
       reminder_sent_for: null,
@@ -254,7 +259,8 @@ export async function promoteTask(db: DB, user: UserRow, taskId: number, input: 
     // planOrder with the task as the mover shifts the later siblings down.
     const index = data.orderIndex ?? (data.phaseId === undefined || data.phaseId === parent.phase_id ? parent.order_index + 1 : undefined);
     const { at, moves } = await planOrder(tx, phase.id, taskId, index, null);
-    await saveTask(tx, user.id, batchId, sub, { parent_id: null, phase_id: phase.id, order_index: at });
+    // It starts with no priority, as a sub-task has none.
+    await saveTask(tx, user.id, batchId, sub, { parent_id: null, phase_id: phase.id, order_index: at, priority: null });
     await applySiblingOrder(tx, user.id, batchId, moves);
     // The sub-tasks it leaves behind close the gap, keeping their order.
     await applySiblingOrder(tx, user.id, batchId, (await planOrder(tx, parent.phase_id, null, undefined, parent.id)).moves);
@@ -268,7 +274,7 @@ export async function promoteTask(db: DB, user: UserRow, taskId: number, input: 
  * sub-tasks (the end when omitted), in the new parent's phase. A top-level task loses what a
  * sub-task can't have: In progress and Review become To do (Done stays Done), and its reminder
  * and own sub-tasks (deleted, since sub-tasks are one level deep) are dropped. It keeps
- * its title, description, owner, pin and subscriber overrides, and its tags, which stay inert (not
+ * its title, description, owner, pin and subscriber overrides (its priority goes), and its tags, which stay inert (not
  * shown as active, filtered or searched on) until it is promoted again. A sub-task given here moves to the
  * other task's list as it is. A linked task, or a sub-task mirrored in one, has to be unlinked
  * first; nesting into a linked task mirrors the new sub-task into its partner's list, as adding
@@ -315,6 +321,7 @@ export async function nestTask(db: DB, user: UserRow, taskId: number, input: unk
       phase_id: phase.id,
       order_index: at,
       status,
+      priority: null,
       reminder_at: null,
       reminder_sent_for: null,
     };
@@ -358,6 +365,7 @@ export async function updateTask(db: DB, user: UserRow, taskId: number, input: u
     const twin = isSub ? await twinOf(tx, before) : undefined;
     const isBacklog = (await backlogProjects(tx, [before.project_id])).has(before.project_id);
     if (isSub && data.reminderAt !== undefined && data.reminderAt !== null) throw badRequest("Sub-tasks don't have a reminder");
+    if (isSub && data.priority !== undefined && data.priority !== null) throw badRequest(SUBTASK_PRIORITY);
     if (data.isPinned === true && (data.status ?? before.status) === "done") throw badRequest("Completed tasks can't be pinned");
     if (isBacklog && data.reminderAt !== undefined && data.reminderAt !== null) throw badRequest("Backlog tasks have no reminder");
     if (data.ownerId === null && !isBacklog) throw badRequest("Only backlog tasks can be unowned");
@@ -396,6 +404,7 @@ export async function updateTask(db: DB, user: UserRow, taskId: number, input: u
     if (data.description !== undefined) patch.description = data.description;
     if (data.ownerId !== undefined) patch.owner_id = data.ownerId;
     if (data.status !== undefined) patch.status = data.status;
+    if (data.priority !== undefined) patch.priority = data.priority;
     if (data.isPinned !== undefined) patch.is_pinned = data.isPinned;
     // Completing a task unpins it: a completed task is never pinned.
     if (status === "done" && before.is_pinned) patch.is_pinned = false;

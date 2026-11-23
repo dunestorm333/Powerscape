@@ -125,6 +125,8 @@ export interface TaskResult {
   /** Where the description is left out: present when the task has one, which get_task returns. */
   hasDescription?: true;
   status: TaskDTO["status"];
+  /** "low", "medium" or "high", or null for none; always null for sub-tasks. */
+  priority: TaskDTO["priority"];
   /** The task's workspace; null on My board. */
   workspaceId: number | null;
   project: Ref;
@@ -184,6 +186,7 @@ export function shapeTasks(
     title: t.title,
     ...descriptionOf(t, withDescription),
     status: t.status,
+    priority: t.priority,
     workspaceId: t.workspaceId,
     project: names.project(t.projectId),
     phase: names.phase(t.phaseId),
@@ -235,6 +238,7 @@ export function compactTask(t: TaskResult) {
     title: t.title,
     ...described(t),
     status: t.status,
+    ...(t.priority === null ? {} : { priority: t.priority }),
     owner: t.owner,
     project: t.project,
     phase: t.phase,
