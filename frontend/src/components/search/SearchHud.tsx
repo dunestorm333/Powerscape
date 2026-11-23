@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import type { SearchScope } from "@powerscape/shared";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, animate, motion, useReducedMotion } from "motion/react";
 import { Search, X } from "lucide-react";
 import {
   defaultScopeFor,
@@ -27,8 +27,9 @@ import {
   type SearchChipKind,
   type SearchItem,
 } from "../../lib/search";
-import { crossFade, pageIn } from "../../lib/animations";
+import { crossFade, instant, pageIn } from "../../lib/animations";
 import { useNarrowTitlebar } from "../../lib/responsive";
+import { ANCHORED_OPEN_WIDTH, centredSearchBox, measureHeader } from "../../lib/searchPlacement";
 import { useSearch } from "../../queries/useSearch";
 import { useUiStore } from "../../stores/uiStore";
 
@@ -46,6 +47,10 @@ const CHIP_LABEL: Record<SearchChipKind, string> = {
  * filters (members, tags, projects and phases picked as chips, and Open or Complete typed as "," or
  * "." at the start) narrow only these results — they never change what a view shows — and clear
  * when the panel closes.
+ *
+ * Focused, the full box slides to the header's centre and widens when the header has room for it
+ * clear of the breadcrumb and the controls beside it; otherwise it widens in place. It slides
+ * back on close.
  *
  * On a window too narrow for it beside the breadcrumb the box folds into a magnifier
  * button. The button or a search hotkey unfolds it over the titlebar with focus in it; Escape, or
@@ -87,8 +92,28 @@ export function SearchHud() {
   // within the current view leaves it crisp, and switching scope fades the frost in or out.
   const frosted = open && scope !== defaultScopeFor(pathname);
 
+  // Focused with room for it, the full box moves to the header's centre and grows: `x` is its
+  // offset from where it sits anchored at the right of its slot. Null keeps it anchored there.
+  const [centred, setCentred] = useState<{ x: number; width: number } | null>(null);
+  function place() {
+    const root = rootRef.current;
+    const slot = root?.parentElement;
+    const m = root && !narrow ? measureHeader(root) : null;
+    const box = m && centredSearchBox(m.header, m.leftLimit, m.rightLimit);
+    if (!box || !slot) {
+      setCentred(null);
+      return;
+    }
+    // Anchored, the box's right edge is the slot's (it overflows its small slot leftwards).
+    const anchoredLeft = slot.getBoundingClientRect().right - box.width;
+    setCentred({ x: Math.round(box.left - anchoredLeft), width: box.width });
+  }
+
   function show() {
-    if (!open) setScope(defaultScopeFor(pathname));
+    if (!open) {
+      setScope(defaultScopeFor(pathname));
+      place();
+    }
     setOpen(true);
   }
   /**
@@ -97,6 +122,7 @@ export function SearchHud() {
    */
   function close() {
     setOpen(false);
+    setCentred(null);
     setChips([]);
     // Deferred like Escape's fold below, so the event that closed it finishes with the box in place.
     if (!inputRef.current?.value.trim()) setTimeout(() => setRevealed(false));
@@ -106,6 +132,29 @@ export function SearchHud() {
     flushSync(() => setRevealed(true));
   }
   const busy = pending || isFetching;
+
+  // The header's room changes with the window: re-place an open box as it resizes.
+  const placeNow = useRef(place);
+  placeNow.current = place;
+  useEffect(() => {
+    if (!open) return;
+    const onResize = () => placeNow.current();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [open, narrow]);
+
+  // Where the full box is: closed in its slot, open there, or open in the centre.
+  const placement = narrow ? "narrow" : centred ? "centred" : open ? "open" : "closed";
+  // Reduced motion snaps the box between places, so it cross-fades instead of travelling.
+  const placed = useRef(placement);
+  useEffect(() => {
+    if (placed.current === placement) return;
+    const was = placed.current;
+    placed.current = placement;
+    if (reduce && rootRef.current && was !== "narrow" && placement !== "narrow") {
+      void animate(rootRef.current, { opacity: [0, 1] }, crossFade);
+    }
+  }, [placement, reduce]);
 
   useEffect(() => setActive(-1), [flat, scope]);
 
@@ -242,18 +291,25 @@ export function SearchHud() {
         </button>
       )}
       {!folded && (
-        <div
+        <motion.div
+          // Remounted across the breakpoint, so the full box's width and offset never carry over.
+          key={narrow ? "narrow" : "full"}
           ref={rootRef}
           // Esc closes (or folds) the search only, never the project focus view behind it.
           data-esc-local
           data-search-unfolded={narrow ? "" : undefined}
           data-search-open={open ? "" : undefined}
-          // Open, the box takes the results panel's width; its slot in the header stays small.
-          className={
+          data-search-centred={centred ? "" : undefined}
+          // Open, the box grows leftwards out of its small slot, or moves to the header's centre and
+          // grows wider still; the slot keeps its size, so nothing else in the header moves.
+          className={narrow ? "absolute inset-x-4 top-1/2 z-50 -translate-y-1/2" : "relative z-50 shrink-0"}
+          initial={false}
+          animate={
             narrow
-              ? "absolute inset-x-4 top-1/2 z-50 -translate-y-1/2"
-              : `relative z-50 shrink-0 transition-[width] duration-150 ${open ? "w-[min(28rem,calc(100vw-2rem))]" : "w-full"}`
+              ? undefined
+              : { width: centred ? centred.width : open ? ANCHORED_OPEN_WIDTH : "100%", x: centred ? centred.x : 0 }
           }
+          transition={reduce ? instant : pageIn}
         >
           <div className="relative">
             <Search size={15} aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-zinc-400" />
@@ -290,7 +346,8 @@ export function SearchHud() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
                 transition={{ duration: reduce ? 0 : 0.12 }}
-                className="search-panel absolute top-full right-0 z-30 w-full min-w-[min(34rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] mt-1 max-h-96 overflow-y-auto p-1"
+                // Centred, the panel matches the box; anchored right it may be wider, growing leftwards.
+                className={`search-panel absolute top-full right-0 z-30 w-full ${centred ? "" : "min-w-[min(34rem,calc(100vw-2rem))]"} max-w-[calc(100vw-2rem)] mt-1 max-h-96 overflow-y-auto p-1`}
               >
                 <nav aria-label="Search scope (Alt+0 to 4 to change)" className="flex flex-wrap items-center gap-x-0.5 gap-y-1 border-b border-zinc-800 px-2 py-1.5 text-xs text-zinc-400">
                   <span className="mr-1">Search in</span>
@@ -402,7 +459,7 @@ export function SearchHud() {
               </motion.div>
             )}
           </AnimatePresence>
-        </div>
+        </motion.div>
       )}
     </>
   );

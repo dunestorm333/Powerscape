@@ -1,9 +1,9 @@
 import type { PhaseDTO, TaskDTO } from "@powerscape/shared";
 import { Plus } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { errorMessage } from "../../api/client";
-import { crossFade, pageIn } from "../../lib/animations";
+import { barSpring, crossFade, pageIn } from "../../lib/animations";
 import { checklistItems, type ChecklistItem } from "../../lib/checklist";
 import { fromInputValue } from "../../lib/reminder";
 import { Button, ErrorText } from "../shared/ui";
@@ -32,28 +32,82 @@ function AddRowSwap({ open, form, button }: { open: boolean; form: ReactNode; bu
   );
 }
 
-/** Inline "Add task" at the bottom of a phase: title, owner (defaults to me) and an optional reminder. */
-export function AddTaskRow({ phase }: { phase: PhaseDTO }) {
+/**
+ * The round "+" that opens a new-task form, at the top right of a phase column or Kanban view.
+ * It turns into a "×" while its form is open, and closes it again.
+ */
+export function AddTaskButton({
+  open,
+  onToggle,
+  label = "Add task",
+  controls,
+  buttonRef,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  label?: string;
+  /** The id of the form it opens. */
+  controls?: string;
+  buttonRef?: Ref<HTMLButtonElement>;
+}) {
+  const reduced = useReducedMotion() ?? false;
+  return (
+    <button
+      ref={buttonRef}
+      data-add-task
+      type="button"
+      onClick={onToggle}
+      aria-label={label}
+      aria-expanded={open}
+      aria-controls={open ? controls : undefined}
+      title={open ? "Close the new task form" : label}
+      className={`inline-flex size-[22px] shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-400 ${
+        open ? "bg-zinc-700 text-zinc-100 hover:bg-zinc-600" : "bg-indigo-500 text-[color:var(--on-accent,#fff)] hover:bg-indigo-400"
+      }`}
+    >
+      <motion.span
+        className="inline-flex"
+        initial={false}
+        animate={{ rotate: open ? 45 : 0 }}
+        transition={reduced ? crossFade : barSpring}
+        aria-hidden
+      >
+        <Plus size={14} strokeWidth={2.5} />
+      </motion.span>
+    </button>
+  );
+}
+
+/** Unfolds its content (a new-task form) and folds it away again. Reduced motion gets a plain fade. */
+export function AddTaskCollapse({ open, children }: { open: boolean; children: ReactNode }) {
+  const reduced = useReducedMotion() ?? false;
+  const hidden = reduced ? { opacity: 0 } : { opacity: 0, height: 0 };
+  const shown = reduced ? { opacity: 1 } : { opacity: 1, height: "auto" };
+  return (
+    <AnimatePresence initial={false}>
+      {open && (
+        <motion.div
+          key="add-task-form"
+          className="overflow-hidden"
+          initial={hidden}
+          animate={shown}
+          exit={hidden}
+          transition={reduced ? crossFade : pageIn}
+        >
+          {children}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/** A phase's new-task form: title, owner (defaults to me) and an optional reminder. */
+export function AddTaskForm({ phase, id, onClose }: { phase: PhaseDTO; id?: string; onClose: () => void }) {
   const c = useCanvas();
-  const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ title: "", ownerId: c.defaultOwnerId, reminderAt: "" });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
-  const openButton = useRef<HTMLButtonElement>(null);
-
-  if (!c.canEdit) return null;
-
-  function start() {
-    setForm({ title: "", ownerId: c.defaultOwnerId, reminderAt: "" });
-    setError(null);
-    setOpen(true);
-  }
-
-  function cancel() {
-    setOpen(false);
-    requestAnimationFrame(() => openButton.current?.focus());
-  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -81,69 +135,60 @@ export function AddTaskRow({ phase }: { phase: PhaseDTO }) {
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
       e.preventDefault();
-      cancel();
+      onClose();
     }
   };
 
   return (
-    <AddRowSwap
-      open={open}
-      form={
-        <form onSubmit={submit} onKeyDown={onKeyDown} {...ESC_LOCAL} className="space-y-2 rounded-lg border border-zinc-700 bg-zinc-900 p-2">
-          <input
-            ref={titleRef}
-            autoFocus
-            className="input py-1.5"
-            placeholder="Task title"
-            aria-label="Task title"
-            maxLength={300}
-            value={form.title}
-            onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-          />
-          <select
-            className="input py-1.5"
-            aria-label="Owner"
-            value={form.ownerId}
-            onChange={(e) => setForm((f) => ({ ...f, ownerId: Number(e.target.value) }))}
-          >
-            {c.owners.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.name}
-              </option>
-            ))}
-          </select>
-          <label className="block text-xs text-zinc-400">
-            Reminder (optional)
-            <input
-              type="datetime-local"
-              className="input mt-1 py-1.5"
-              value={form.reminderAt}
-              onChange={(e) => setForm((f) => ({ ...f, reminderAt: e.target.value }))}
-            />
-          </label>
-          {error && <ErrorText error={new Error(error)} />}
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={cancel}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" disabled={!form.title.trim() || busy}>
-              {busy ? "Adding…" : "Add"}
-            </Button>
-          </div>
-        </form>
-      }
-      button={
-        <button
-          ref={openButton}
-          data-add-task
-          type="button"
-          onClick={start}
-          className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100 focus-visible:-outline-offset-2"
-        >
-          <Plus size={14} /> Add task
-        </button>
-      }
-    />
+    <form
+      id={id}
+      aria-label={`New task in ${phase.name}`}
+      onSubmit={submit}
+      onKeyDown={onKeyDown}
+      {...ESC_LOCAL}
+      className="space-y-2 rounded-lg border border-zinc-700 bg-zinc-900 p-2"
+    >
+      <input
+        ref={titleRef}
+        autoFocus
+        className="input py-1.5"
+        placeholder="Task title"
+        aria-label="Task title"
+        maxLength={300}
+        value={form.title}
+        onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+      />
+      <select
+        className="input py-1.5"
+        aria-label="Owner"
+        value={form.ownerId}
+        onChange={(e) => setForm((f) => ({ ...f, ownerId: Number(e.target.value) }))}
+      >
+        {c.owners.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.name}
+          </option>
+        ))}
+      </select>
+      <label className="block text-xs text-zinc-400">
+        Reminder (optional)
+        <input
+          type="datetime-local"
+          className="input mt-1 py-1.5"
+          value={form.reminderAt}
+          onChange={(e) => setForm((f) => ({ ...f, reminderAt: e.target.value }))}
+        />
+      </label>
+      {error && <ErrorText error={new Error(error)} />}
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" variant="primary" disabled={!form.title.trim() || busy}>
+          {busy ? "Adding…" : "Add"}
+        </Button>
+      </div>
+    </form>
   );
 }
 

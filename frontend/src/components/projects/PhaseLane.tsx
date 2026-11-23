@@ -10,7 +10,7 @@ import { PHASE_DRAG_TYPE, useCanvas } from "./canvasContext";
 import { isMirrored } from "../../lib/nestTask";
 import { PhaseDependencies } from "./PhaseDependencies";
 import { PhaseEscalationBadge } from "./PhaseEscalationBadge";
-import { AddTaskRow } from "./TaskForm";
+import { AddTaskButton, AddTaskCollapse, AddTaskForm } from "./TaskForm";
 import { TaskRow } from "./TaskRow";
 import { ChainHandle } from "./chain/ChainHandle";
 import { UNSCHEDULED_LABEL } from "../../lib/phaseCanvas";
@@ -62,6 +62,13 @@ export function PhaseLane({
   const sectionRef = useRef<HTMLElement>(null);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(phase.name);
+  const [adding, setAdding] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const addFormId = `add-task-${phase.id}`;
+  function closeAdding() {
+    setAdding(false);
+    requestAnimationFrame(() => addButton.current?.focus());
+  }
   const { progress } = phase;
   const hidden = c.hiddenCount(phase.id);
   const complete = progress.total > 0 && progress.done === progress.total;
@@ -266,6 +273,17 @@ export function PhaseLane({
               </h3>
             )}
           </div>
+          {c.canEdit && (
+            <span className="mt-px flex shrink-0">
+              <AddTaskButton
+                open={adding}
+                onToggle={() => (adding ? closeAdding() : setAdding(true))}
+                label={`Add task to ${phase.name}`}
+                controls={addFormId}
+                buttonRef={addButton}
+              />
+            </span>
+          )}
           {/* An unscheduled phase can't be linked until it has dates. */}
           {!c.personal && !c.teamBoard && phase.startDate !== null && <ChainHandle phaseId={phase.id} />}
           {c.canEdit && (
@@ -303,8 +321,18 @@ export function PhaseLane({
         </div>
       </header>
 
-      {/* Positioned so absolute children (screen-reader text) are clipped here, not left to stretch the canvas. */}
-      <div className={`relative p-2 ${asRows ? "" : "min-h-0 flex-1 overflow-y-auto"}`}>
+      {/* Under the header, outside the scrolling list, so the form opens where its button is. */}
+      {c.canEdit && (
+        <AddTaskCollapse open={adding}>
+          <div className={`border-b border-zinc-800 p-2 ${asRows ? "max-w-md" : ""}`}>
+            <AddTaskForm phase={phase} id={addFormId} onClose={closeAdding} />
+          </div>
+        </AddTaskCollapse>
+      )}
+
+      {/* Positioned so absolute children (screen-reader text) are clipped here, not left to stretch the canvas.
+          In columns the bottom padding keeps the last card clear of the floating task dock. */}
+      <div className={`relative p-2 ${asRows ? "" : "min-h-0 flex-1 overflow-y-auto pb-14"}`}>
         {/* Under the title and scrolling with the tasks: dates, progress and dependencies. */}
         <div className={asRows ? "flex flex-wrap items-center gap-x-6 gap-y-2 px-1 pt-1 pb-1" : "space-y-2 px-1 pt-1 pb-4"}>
         {!c.personal && !c.teamBoard && dates && (
@@ -403,20 +431,8 @@ export function PhaseLane({
               {hidden > 0 ? "All tasks hidden by filters" : "No tasks yet"}
             </li>
           )}
-          {/* In rows, Add task ends the strip. */}
-          {asRows && c.canEdit && (
-            <li className="w-72 shrink-0 list-none">
-              <AddTaskRow phase={phase} />
-            </li>
-          )}
         </ul>
       </div>
-      {/* The columns run under the floating task dock; this keeps Add task just above it. */}
-      {!asRows && (
-        <div className="border-t border-zinc-800 p-1 pb-14">
-          <AddTaskRow phase={phase} />
-        </div>
-      )}
     </section>
   );
 }

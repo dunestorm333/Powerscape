@@ -7,7 +7,7 @@
  */
 import { NOTIFICATION_SETTING_DEFAULTS, type MeDTO, type PhaseDTO, type PhaseListDTO, type ProjectDetailDTO } from "@powerscape/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { hasReducedMotionListener, prefersReducedMotion } from "motion-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { endpoints } from "../../api/endpoints";
@@ -179,5 +179,60 @@ describe("the Team board canvas", () => {
     await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
     expect(document.querySelector('[data-chain-handle="1"]')).not.toBeNull();
     expect(screen.getByRole("button", { name: "Schedule" })).toBeTruthy();
+  });
+});
+
+describe("adding a task to a phase", () => {
+  const addButton = () => screen.getByRole("button", { name: "Add task to Design" });
+  const form = () => screen.queryByRole("form", { name: "New task in Design" });
+
+  it("is a round button in the phase's header, just before its link handle", async () => {
+    mockApi([phase(1, "Design", "2030-01-07", "2030-01-18"), phase(2, "Build", "2030-01-21", "2030-01-25")]);
+    renderCanvas(false);
+    await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
+    const header = document.querySelector('[data-phase-col="1"] header')!;
+    expect(header.contains(addButton())).toBe(true);
+    expect(addButton().className).toContain("rounded-full");
+    expect(addButton().getAttribute("title")).toBe("Add task to Design");
+    const handle = header.querySelector('[data-chain-handle="1"]')!;
+    expect(addButton().compareDocumentPosition(handle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("unfolds the new-task form under the header and folds it away again", async () => {
+    mockApi([phase(1, "Design", "2030-01-07", "2030-01-18")]);
+    renderCanvas(false);
+    await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
+    expect(addButton().getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(addButton());
+    expect(form()).not.toBeNull();
+    expect(addButton().getAttribute("aria-expanded")).toBe("true");
+    expect(addButton().getAttribute("aria-controls")).toBe(form()!.id);
+    expect(document.activeElement).toBe(screen.getByLabelText("Task title"));
+
+    // Escape folds it; it animates out rather than vanishing at once.
+    fireEvent.keyDown(screen.getByLabelText("Task title"), { key: "Escape" });
+    expect(addButton().getAttribute("aria-expanded")).toBe("false");
+    await waitFor(() => expect(form()).toBeNull());
+
+    // The button toggles it too.
+    fireEvent.click(addButton());
+    expect(form()).not.toBeNull();
+    fireEvent.click(addButton());
+    await waitFor(() => expect(form()).toBeNull());
+  });
+
+  it("has no add button for a viewer", async () => {
+    mockApi([phase(1, "Design", "2030-01-07", "2030-01-18")]);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    qc.setQueryData(["me"], me);
+    const d = detail();
+    d.project.myRole = "viewer";
+    render(
+      <QueryClientProvider client={qc}>
+        <PhaseCanvas detail={d} filters={NO_FILTERS} onFiltersChange={() => {}} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
+    expect(screen.queryByRole("button", { name: "Add task to Design" })).toBeNull();
   });
 });
