@@ -16,7 +16,16 @@ import { Avatar } from "./TaskRow";
  * add more. The sheet is itself a form, so adding works on Enter here rather than through a nested
  * form. Sub-tasks have none of their own, so a sub-task's sheet doesn't show this.
  */
-export function SheetSubtasks({ task, blocked }: { task: TaskDTO; blocked: boolean }) {
+export function SheetSubtasks({
+  task,
+  blocked,
+  onOpen,
+}: {
+  task: TaskDTO;
+  blocked: boolean;
+  /** Opens a sub-task's sheet, leaving a way Back to this one. */
+  onOpen: (sub: TaskDTO) => void;
+}) {
   const c = useCanvas();
   const subtasks = useMemo(() => subtasksByParent(c.tasks).get(task.id) ?? [], [c.tasks, task.id]);
   const [title, setTitle] = useState("");
@@ -84,7 +93,7 @@ export function SheetSubtasks({ task, blocked }: { task: TaskDTO; blocked: boole
                 />
                 <button
                   type="button"
-                  onClick={() => c.openTask(sub)}
+                  onClick={() => onOpen(sub)}
                   title={`Open ${sub.title}`}
                   className={`min-w-0 flex-1 py-0.5 text-left text-[13px] leading-5 break-words whitespace-normal hover:text-indigo-300 ${isDone ? "text-zinc-500 line-through" : "text-zinc-200"}`}
                 >

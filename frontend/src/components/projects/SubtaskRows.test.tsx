@@ -195,7 +195,7 @@ describe("sub-task rows on the card", () => {
 
 describe("sub-tasks in the task sheet", () => {
   it("wrap a long title onto as many lines as it needs", () => {
-    wrap(<SheetSubtasks task={parent} blocked={false} />, canvas([parent, sub], {}));
+    wrap(<SheetSubtasks task={parent} blocked={false} onOpen={() => {}} />, canvas([parent, sub], {}));
     const title = screen.getByRole("button", { name: LONG });
     expect(title.className).not.toContain("truncate");
     expect(title.className).toContain("break-words");

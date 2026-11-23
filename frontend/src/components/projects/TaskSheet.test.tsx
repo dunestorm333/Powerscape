@@ -240,14 +240,35 @@ describe("the task sheet's Back button", () => {
     expect(back()).toBeNull();
   });
 
-  it("forgets the trail when a task is opened some other way", async () => {
-    const open = showTrail();
-    await follow("Beta");
-    await waitFor(() => expect(back()).not.toBeNull());
-    // The sub-task's "Part of" link isn't a comment link.
+  it("goes back from a sub-task opened in its parent's sub-task list, and from the parent opened via Part of", async () => {
+    showTrail();
+    fireEvent.click(await screen.findByTitle("Open Beta"));
+    await waitFor(() => expect(heading()).toBe("Beta"));
+    expect(back()?.getAttribute("aria-label")).toBe("Back to Alpha");
     fireEvent.click(screen.getByRole("button", { name: "Part of Alpha" }));
     await waitFor(() => expect(heading()).toBe("Alpha"));
+    expect(back()?.getAttribute("aria-label")).toBe("Back to Beta");
+    fireEvent.click(back()!);
+    await waitFor(() => expect(heading()).toBe("Beta"));
+    expect(back()?.getAttribute("aria-label")).toBe("Back to Alpha");
+    fireEvent.click(back()!);
+    await waitFor(() => expect(heading()).toBe("Alpha"));
     expect(back()).toBeNull();
+  });
+
+  it("goes back from a sub-task opened from outside the sheet, such as a card's sub-task rows", async () => {
+    const open = showTrail();
+    await waitFor(() => expect(heading()).toBe("Alpha"));
+    open.current(2);
+    await waitFor(() => expect(heading()).toBe("Beta"));
+    expect(back()?.getAttribute("aria-label")).toBe("Back to Alpha");
+    fireEvent.click(back()!);
+    await waitFor(() => expect(heading()).toBe("Alpha"));
+    expect(back()).toBeNull();
+  });
+
+  it("forgets the trail when an unrelated task is opened from outside the sheet", async () => {
+    const open = showTrail();
     await follow("Beta");
     await waitFor(() => expect(back()).not.toBeNull());
     open.current(3);

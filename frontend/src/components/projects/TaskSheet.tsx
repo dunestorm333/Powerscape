@@ -84,25 +84,36 @@ export function TaskSheet({
   const fullscreen = useWindowShape().width < SHEET_FULLSCREEN_BELOW;
   const ref = useRef<HTMLDivElement>(null);
   const c = useCanvas();
-  // The tasks comment links were followed from (oldest first) and the task the last one led to.
-  // It lives as long as the panel does, so closing the sheet or leaving the page forgets it.
+  // The tasks the sheet was moved on from (oldest first) and the task it is on now: links followed in
+  // the sheet, and moves within a task's family from anywhere. It lives as long as the panel does,
+  // so closing the sheet or leaving the page forgets it.
   const [trail, setTrail] = useState<{ from: number[]; at: number } | null>(null);
   const [shownId, setShownId] = useState(taskId);
   if (taskId !== shownId) {
     setShownId(taskId);
-    // Opened some other way (a card, search, a sub-task row): start afresh.
-    if (trail && trail.at !== taskId) setTrail(null);
+    if (!trail || trail.at !== taskId) {
+      // Opened from outside the sheet. Moving within one task's family (to a sub-task, up to the
+      // parent, or to a sibling, e.g. from a card's sub-task rows) still leaves a way Back; any other
+      // task starts afresh.
+      const root = (id: number) => {
+        const t = c.findTask(id);
+        return t ? (t.parentId ?? t.id) : null;
+      };
+      const family = root(shownId);
+      setTrail(family !== null && family === root(taskId) ? { from: [...(trail?.at === shownId ? trail.from : []), shownId], at: taskId } : null);
+    }
   }
   const followLink = (to: TaskDTO) => {
     if (to.id === taskId) return;
     setTrail((t) => ({ from: [...(t?.at === taskId ? t.from : []), taskId], at: to.id }));
     c.openTask(to);
   };
-  const backTo = trail && trail.at === taskId ? c.findTask(trail.from[trail.from.length - 1]!) : undefined;
+  const lastFrom = trail && trail.at === taskId ? trail.from[trail.from.length - 1] : undefined;
+  const backTo = lastFrom === undefined ? undefined : c.findTask(lastFrom);
   const goBack = () => {
     if (!trail || !backTo) return;
-    const from = trail.from.slice(0, -1);
-    setTrail(from.length > 0 ? { from, at: backTo.id } : null);
+    // An empty trail rather than none, so arriving back isn't taken for a new move.
+    setTrail({ from: trail.from.slice(0, -1), at: backTo.id });
     c.openTask(backTo);
   };
 
@@ -366,7 +377,7 @@ function TaskSheetBody({
           {parent && (
             <button
               type="button"
-              onClick={() => c.openTask(parent)}
+              onClick={() => onFollowLink(parent)}
               className="mt-0.5 block max-w-full truncate text-left text-xs text-zinc-400 hover:text-indigo-300"
               title={`Open ${parent.title}`}
             >
@@ -574,7 +585,7 @@ function TaskSheetBody({
           )}
         </fieldset>
 
-        {task.parentId === null && <SheetSubtasks task={task} blocked={!!phase?.isBlocked} />}
+        {task.parentId === null && <SheetSubtasks task={task} blocked={!!phase?.isBlocked} onOpen={onFollowLink} />}
 
         {/* Comments, just above the history: open by default, with the composer
             at the bottom (none while the task is archived). On a parent this is the merged timeline of
@@ -593,7 +604,7 @@ function TaskSheetBody({
           taskId={task.id}
           opener={(id) => {
             const named = c.findTask(id);
-            return named ? () => c.openTask(named) : null;
+            return named ? () => onFollowLink(named) : null;
           }}
         />
       </div>
