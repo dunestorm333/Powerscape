@@ -121,6 +121,21 @@ export interface TaskCardCommentDTO {
   createdAt: string;
 }
 
+/**
+ * One end of a blocker link, as the signed-in user sees it. A task they can't see reads as
+ * unavailable, with no title; it still counts while it is open.
+ */
+export interface TaskBlockerRefDTO {
+  taskId: number;
+  title: string;
+  /** Done, or archived: either way it no longer holds the other task up. */
+  done: boolean;
+  projectId: number | null;
+  /** Where the task lives, to open it: a roadmap project, the backlog, My board or the Team board. */
+  place: "roadmap" | "backlog" | "board" | "team-board" | null;
+  available: boolean;
+}
+
 export interface TaskDTO {
   id: number;
   projectId: ProjectId;
@@ -161,6 +176,10 @@ export interface TaskDTO {
    * stay separate cards on the same board); null when not linked. Always null for sub-tasks.
    */
   linkedWithId: number | null;
+  /** The tasks this one waits on: it is blocked while any of them is open. */
+  blockedBy: TaskBlockerRefDTO[];
+  /** The tasks that wait on this one. */
+  blocking: TaskBlockerRefDTO[];
   /** Comments on this task, not counting deleted ones; a sub-task's never count here. */
   commentCount: number;
   /**

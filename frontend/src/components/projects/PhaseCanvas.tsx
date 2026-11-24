@@ -65,6 +65,8 @@ import { TaskSheet } from "./TaskSheet";
 import { centreOf, ChainDrag, ChainLinks, idUnder, type ChainTargeting } from "./chain";
 import type { ReactNode } from "react";
 import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
+import { confirmBlockedMove } from "../../lib/blockers";
+import { BlockerChains } from "./BlockerChains";
 import { projectColor } from "../../lib/projectColor";
 
 /**
@@ -408,9 +410,13 @@ export function PhaseCanvas({
       }
     },
     // The To-do gate is the server's: a blocked phase's task comes back as a 409, shown as a toast.
-    tick: (task) => patch(task, { status: toggledStatus(task.status) }, null),
+    // Starting or finishing a task that still waits on a blocker asks first.
+    tick: (task) => {
+      const status = toggledStatus(task.status);
+      if (confirmBlockedMove(task, status)) patch(task, { status }, null);
+    },
     setStatus: (task, status) => {
-      if (status !== task.status) patch(task, { status }, null);
+      if (status !== task.status && confirmBlockedMove(task, status)) patch(task, { status }, null);
     },
     setPriority: (task, priority) => {
       if (task.parentId !== null || priority === task.priority) return;
@@ -690,48 +696,51 @@ export function PhaseCanvas({
               transition={motionReduced ? crossFade : pageIn}
             >
               <CanvasLayoutScope layout={layout}>
-                <div
-                  ref={(el) => {
-                    scrollRef.current = el;
-                    setScroller(el);
-                  }}
-                  data-phase-layout={layout}
-                  className={`relative flex h-full gap-6 ${
-                    asRows
-                      ? /* pb keeps the last element one row gap (24px) above the floating dock (it sits 16px up and is ~44px tall) */
-                        `flex-col overflow-x-hidden overflow-y-auto scroll-py-6 pr-6 pt-6 pb-21 ${skipsColumns ? "pl-12" : "pl-6"}`
-                      : /* h-scroll keeps a grabbable sideways bar in the pb-3 */
-                        `h-scroll items-stretch overflow-x-auto overflow-y-hidden scroll-px-6 px-6 pt-6 pb-3 ${skipsColumns ? "pt-8" : ""}`
-                  }`}
-                >
-                  {phases.map((phase, i) => {
-                    const slot = others.indexOf(phase);
-                    const edge =
-                      phaseDrop === null || slot === -1
-                        ? null
-                        : phaseDrop === slot
-                          ? "before"
-                          : slot === others.length - 1 && phaseDrop === others.length
-                            ? "after"
-                            : null;
-                    return (
-                      <PhaseLane
-                        key={phase.id}
-                        phase={phase}
-                        tasks={shown.visible.get(phase.id) ?? []}
-                        position={{ index: i, count: phases.length }}
-                        phaseDropEdge={edge}
-                      />
-                    );
-                  })}
-                  {addsPhases && (
-                  <AddPhaseColumn
-                    open={addingPhase}
-                    onOpenChange={setAddingPhase}
-                    onCreate={(name) => createPhase.mutateAsync({ name }).then((result) => writeToast(`Added phase ${name}`, result))}
-                  />
-                  )}
-                  <ChainLinks container={scroller} />
+                <div className="relative h-full">
+                  <div
+                    ref={(el) => {
+                      scrollRef.current = el;
+                      setScroller(el);
+                    }}
+                    data-phase-layout={layout}
+                    className={`relative flex h-full gap-6 ${
+                      asRows
+                        ? /* pb keeps the last element one row gap (24px) above the floating dock (it sits 16px up and is ~44px tall) */
+                          `flex-col overflow-x-hidden overflow-y-auto scroll-py-6 pr-6 pt-6 pb-21 ${skipsColumns ? "pl-12" : "pl-6"}`
+                        : /* h-scroll keeps a grabbable sideways bar in the pb-3 */
+                          `h-scroll items-stretch overflow-x-auto overflow-y-hidden scroll-px-6 px-6 pt-6 pb-3 ${skipsColumns ? "pt-8" : ""}`
+                    }`}
+                  >
+                    {phases.map((phase, i) => {
+                      const slot = others.indexOf(phase);
+                      const edge =
+                        phaseDrop === null || slot === -1
+                          ? null
+                          : phaseDrop === slot
+                            ? "before"
+                            : slot === others.length - 1 && phaseDrop === others.length
+                              ? "after"
+                              : null;
+                      return (
+                        <PhaseLane
+                          key={phase.id}
+                          phase={phase}
+                          tasks={shown.visible.get(phase.id) ?? []}
+                          position={{ index: i, count: phases.length }}
+                          phaseDropEdge={edge}
+                        />
+                      );
+                    })}
+                    {addsPhases && (
+                    <AddPhaseColumn
+                      open={addingPhase}
+                      onOpenChange={setAddingPhase}
+                      onCreate={(name) => createPhase.mutateAsync({ name }).then((result) => writeToast(`Added phase ${name}`, result))}
+                    />
+                    )}
+                    <ChainLinks container={scroller} />
+                  </div>
+                  <BlockerChains scroller={scroller} />
                 </div>
               </CanvasLayoutScope>
             </motion.div>

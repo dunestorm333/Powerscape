@@ -558,6 +558,9 @@ export const taskUpdateSchema = z
  * both tasks already have sub-tasks: merge (this task's first, then the target's) or overwrite (the
  * target's own sub-tasks are replaced by this task's).
  */
+/** Makes the task wait on `blockerId`. */
+export const taskBlockerAddSchema = z.object({ blockerId: positiveId }).strict();
+
 export const taskLinkSchema = z
   .object({
     targetId: positiveId,

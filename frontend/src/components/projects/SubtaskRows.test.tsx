@@ -49,6 +49,8 @@ function task(id: number, over: Partial<TaskDTO> = {}): TaskDTO {
     phaseId: 1,
     parentId: null,
     linkedWithId: null,
+    blockedBy: [],
+    blocking: [],
     orderIndex: id,
     ownerId: 1,
     tagIds: [],

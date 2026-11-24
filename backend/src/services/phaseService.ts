@@ -32,6 +32,7 @@ import {
   type PhaseScheduleResult,
 } from "./phaseSchedule.js";
 import { getProjectRow } from "./projectService.js";
+import { loadBlockerRefs } from "./blockerRefs.js";
 import { loadCalendar } from "./workspaceSettingsService.js";
 
 export interface PhaseRow {
@@ -192,9 +193,10 @@ export async function toTaskDTOs(db: DB, rows: readonly TaskRow[], viewerId: num
   const tags = await loadTaskTagIds(db, rows.map((r) => r.id));
   const projects = await taskProjectContext(db, rows.map((r) => r.project_id));
   const comments = await loadCommentSummaries(db, rows, viewerId);
+  const blockers = await loadBlockerRefs(db, rows.map((r) => r.id), viewerId);
   return rows.map((r) => {
     const p = projects.get(r.project_id);
-    return toTaskDTO(r, tags.get(r.id) ?? [], p?.now, p?.isBacklog ?? false, comments.get(r.id), p?.workspaceId ?? null);
+    return { ...toTaskDTO(r, tags.get(r.id) ?? [], p?.now, p?.isBacklog ?? false, comments.get(r.id), p?.workspaceId ?? null), ...blockers.get(r.id) };
   });
 }
 
@@ -259,6 +261,8 @@ export function toTaskDTO(
     tagIds: row.parent_id === null ? tagIds : [],
     keptTagIds: row.parent_id === null ? [] : tagIds,
     linkedWithId: row.parent_id === null ? row.linked_with_id : null,
+    blockedBy: [],
+    blocking: [],
     commentCount: comments.commentCount,
     hasUnreadComments: comments.hasUnreadComments,
     latestComment: comments.latest,

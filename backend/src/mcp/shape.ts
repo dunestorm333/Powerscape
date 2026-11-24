@@ -143,6 +143,10 @@ export interface TaskResult {
   isPinned: boolean;
   isBacklog: boolean;
   linkedWithId: number | null;
+  /** The tasks this one waits on, when there are any: it is blocked while any of them is open. */
+  blockedBy?: BlockerResult[];
+  /** The tasks that wait on this one, when there are any. */
+  blocking?: BlockerResult[];
   orderIndex: number;
   completedAt: string | null;
   createdAt: string;
@@ -150,6 +154,17 @@ export interface TaskResult {
   /** Top-level tasks only: their sub-tasks, in order. */
   subtasks?: SubtaskSummary[];
 }
+
+/** One end of a blocker link; a task the user can't see has no title. */
+export interface BlockerResult {
+  taskId: number;
+  title: string;
+  done: boolean;
+  available: boolean;
+}
+
+const blockerRefs = (refs: TaskDTO["blockedBy"]): BlockerResult[] =>
+  refs.map((r) => ({ taskId: r.taskId, title: r.title, done: r.done, available: r.available }));
 
 export function namesForTasks(db: DB, tasks: readonly TaskDTO[]): Promise<Names> {
   return loadNames(db, {
@@ -199,6 +214,8 @@ export function shapeTasks(
     isPinned: t.isPinned,
     isBacklog: t.isBacklog,
     linkedWithId: t.linkedWithId,
+    ...(t.blockedBy.length > 0 ? { blockedBy: blockerRefs(t.blockedBy) } : {}),
+    ...(t.blocking.length > 0 ? { blocking: blockerRefs(t.blocking) } : {}),
     orderIndex: t.orderIndex,
     completedAt: t.completedAt,
     createdAt: t.createdAt,

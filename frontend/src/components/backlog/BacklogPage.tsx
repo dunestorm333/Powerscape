@@ -30,6 +30,8 @@ import { ESC_LOCAL } from "../shared/Menu";
 import { AddTaskButton, AddTaskCollapse } from "../projects/TaskForm";
 import { NoWorkspaceState } from "../workspaces/NoWorkspaceState";
 import { errorMessage } from "../../api/client";
+import { confirmBlockedMove } from "../../lib/blockers";
+import { BlockerChains } from "../projects/BlockerChains";
 
 const NO_PHASE: PhaseDTO = {
   id: 0,
@@ -91,7 +93,9 @@ function Backlog() {
   const lifting = drag?.kind === "subtask" && !isMirrored({ parentId: drag.parentId }, data?.tasks ?? []) ? drag.taskId : null;
   const [parenting, setParenting] = useState<TaskDTO | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
-  const gridRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  // The grid as state too, so the blocker chains lying over it can find it once it mounts.
+  const [gridEl, setGridEl] = useState<HTMLDivElement | null>(null);
 
   const tasks = useMemo(() => data?.tasks ?? [], [data]);
   const phase: PhaseDTO = data ? { ...NO_PHASE, ...data.phase, startDate: null, endDate: null } : NO_PHASE;
@@ -172,9 +176,13 @@ function Backlog() {
     endDrag: () => setDrag(null),
     findTask: (id) => tasks.find((t) => t.id === id),
     selectedTaskId,
-    tick: (target) => void patch(target, { status: target.status === "done" ? "todo" : "done" }),
+    // Starting or finishing a task that still waits on a blocker asks first.
+    tick: (target) => {
+      const status = target.status === "done" ? "todo" : "done";
+      if (confirmBlockedMove(target, status)) void patch(target, { status });
+    },
     setStatus: (target, status: TaskStatus) => {
-      if (status !== target.status) void patch(target, { status });
+      if (status !== target.status && confirmBlockedMove(target, status)) void patch(target, { status });
     },
     setPriority: (target, priority) => {
       if (target.parentId !== null || priority === target.priority) return;
@@ -368,7 +376,14 @@ function Backlog() {
           <div className="relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col">
             {/* h-scroll: the wrapping grid can still run sideways on very narrow windows (a 280 px
                 minimum column), where it gets the same grabbable bar as the other scrollers. */}
-            <div ref={gridRef} className="h-scroll min-h-0 flex-1 overflow-y-auto px-6 pt-6 pb-28">
+            <BlockerChains scroller={gridEl} />
+            <div
+              ref={(el) => {
+                gridRef.current = el;
+                setGridEl(el);
+              }}
+              className="h-scroll min-h-0 flex-1 overflow-y-auto px-6 pt-6 pb-28"
+            >
               {error ? (
                 <ErrorText error={error} />
               ) : isLoading ? (

@@ -19,6 +19,7 @@ import { TagChip } from "../tags/TagChip";
 import { formatReminder, fromInputValue, toInputValue } from "../../lib/reminder";
 import { RichTextEditor } from "../shared/RichTextEditor";
 import { useCanvas } from "./canvasContext";
+import { SheetBlockers } from "./SheetBlockers";
 import { SheetSubtasks } from "./SheetSubtasks";
 import { TaskSubscribers } from "./Subscribers";
 import { HIGHLIGHT_MS, TaskComments } from "./TaskComments";
@@ -27,6 +28,7 @@ import { ReminderChip, LinkedBadge } from "./TaskRow";
 import { PriorityPicker } from "./PriorityPicker";
 import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
 import { TASK_STATUS_LABEL } from "./TaskForm";
+import { confirmBlockedMove } from "../../lib/blockers";
 import { UnsavedChangesDialog, useUnsavedChangesGuard } from "./UnsavedChanges";
 
 const KEYS = ["title", "description", "ownerId", "status", "priority", "phaseId", "reminderAt"] as const;
@@ -321,6 +323,7 @@ function TaskSheetBody({
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!dirty) return;
+    if (changes.status && !confirmBlockedMove(task, changes.status)) return;
     setBusy(true);
     setError(null);
     try {
@@ -586,6 +589,8 @@ function TaskSheetBody({
         </fieldset>
 
         {task.parentId === null && <SheetSubtasks task={task} blocked={!!phase?.isBlocked} onOpen={onFollowLink} />}
+
+        <SheetBlockers task={task} onOpen={onFollowLink} />
 
         {/* Comments, just above the history: open by default, with the composer
             at the bottom (none while the task is archived). On a parent this is the merged timeline of

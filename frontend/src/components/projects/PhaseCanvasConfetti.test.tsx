@@ -64,6 +64,8 @@ const TASK = {
   phaseId: 1,
   parentId: null,
   linkedWithId: null,
+  blockedBy: [],
+  blocking: [],
   orderIndex: 1,
   ownerId: 1,
   tagIds: [],

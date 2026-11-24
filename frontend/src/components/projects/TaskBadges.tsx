@@ -1,5 +1,6 @@
 import type { DueStatus, TaskDTO } from "@powerscape/shared";
-import { CalendarClock, OctagonAlert, type LucideIcon } from "lucide-react";
+import { Ban, CalendarClock, OctagonAlert, type LucideIcon } from "lucide-react";
+import { blockerList, openBlockers } from "../../lib/blockers";
 
 /*
  * Due-status badges. Each pairs a colour with an icon and a text label, so meaning never
@@ -26,6 +27,27 @@ export function DueBadge({ task }: { task: Pick<TaskDTO, "dueStatus"> }) {
     <span className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium ring-1 ring-inset ${style.className}`}>
       <Icon size={11} aria-hidden />
       {style.label}
+    </span>
+  );
+}
+
+/**
+ * Blocked (amber, with a stop icon) while the task still waits on an open blocker; its title names
+ * them. Nothing once every blocker is done.
+ */
+export function BlockedBadge({ task }: { task: Pick<TaskDTO, "blockedBy"> }) {
+  const open = openBlockers(task);
+  if (open.length === 0) return null;
+  const label = `Waiting on ${blockerList(open)}`;
+  return (
+    <span
+      data-blocked-badge
+      title={label}
+      aria-label={label}
+      className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-300 ring-1 ring-amber-500/30 ring-inset"
+    >
+      <Ban size={11} aria-hidden className="shrink-0" />
+      <span className="truncate">Blocked{open.length > 1 ? ` · ${open.length}` : ""}</span>
     </span>
   );
 }

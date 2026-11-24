@@ -207,6 +207,9 @@ export const endpoints = {
   updateWorkspaceMember: (id: number, userId: number, role: WorkspaceRole) =>
     api<unknown>(`/api/workspaces/${id}/members/${userId}`, { method: "PATCH", body: { role } }),
   removeWorkspaceMember: (id: number, userId: number) => api<void>(`/api/workspaces/${id}/members/${userId}`, { method: "DELETE" }),
+  /** Makes `taskId` wait on `blockerId`. */
+  addBlocker: (taskId: number, blockerId: number) => api<TaskDTO>(`/api/tasks/${taskId}/blockers`, { method: "POST", body: { blockerId } }),
+  removeBlocker: (taskId: number, blockerId: number) => api<TaskDTO>(`/api/tasks/${taskId}/blockers/${blockerId}`, { method: "DELETE" }),
   /** Remembers the signed-in user's current workspace on the server. */
   switchWorkspace: (workspaceId: number) =>
     api<{ currentWorkspaceId: number }>("/api/me/workspace", { method: "PUT", body: { workspaceId } }),
