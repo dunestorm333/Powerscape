@@ -124,8 +124,9 @@ describe("the 1.0 schema", () => {
       "024_team_board_colour.sql",
       "025_team_board_green.sql",
       "026_task_priority.sql",
-    ]);
+      "027_view_filters.sql",
       "028_task_blockers.sql",
+    ]);
   });
 
   it("upgrades a 0.9.1.0 database, whose email switch was on users, so phases still load", async () => {

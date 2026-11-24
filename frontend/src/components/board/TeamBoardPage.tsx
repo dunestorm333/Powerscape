@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { NO_FILTERS, type KanbanFilterState } from "../../lib/kanbanFilters";
+import { viewFilterKey } from "@powerscape/shared";
+import { useMe } from "../../queries/useAuth";
+import { useViewFilters } from "../../queries/useViewFilters";
 import { useTeamBoard } from "../../queries/useTeamBoard";
 import { PhaseCanvas } from "../projects/PhaseCanvas";
 import { ErrorText } from "../shared/ui";
@@ -11,8 +12,9 @@ import { ErrorText } from "../shared/ui";
  */
 export function TeamBoardPage() {
   const project = useTeamBoard();
-  // The view's own filters: the search bar never touches them, so the board keeps what it had.
-  const [filters, setFilters] = useState<KanbanFilterState>(NO_FILTERS);
+  // The view's own filters, remembered for the user: the search bar never touches them.
+  const workspaceId = useMe().currentWorkspaceId;
+  const [filters, setFilters] = useViewFilters(workspaceId === null ? null : viewFilterKey.teamBoard(workspaceId), "kanban");
 
   return (
     <div className="flex h-full min-h-0 flex-col">

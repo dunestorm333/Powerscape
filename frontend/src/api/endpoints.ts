@@ -94,7 +94,7 @@ import { api, ApiError } from "./client";
 import { CLIENT_ID, CLIENT_ID_HEADER } from "./clientId";
 
 // ---- Personal API keys for the MCP server ----
-import type { ApiKeyCreatedDTO, ApiKeyDTO, CreateApiKeyInput } from "@powerscape/shared";
+import type { ApiKeyCreatedDTO, ApiKeyDTO, CreateApiKeyInput, ViewFiltersDTO } from "@powerscape/shared";
 export type { ApiKeyCreatedDTO, ApiKeyDTO, CreateApiKeyInput };
 
 /**
@@ -210,6 +210,9 @@ export const endpoints = {
   /** Makes `taskId` wait on `blockerId`. */
   addBlocker: (taskId: number, blockerId: number) => api<TaskDTO>(`/api/tasks/${taskId}/blockers`, { method: "POST", body: { blockerId } }),
   removeBlocker: (taskId: number, blockerId: number) => api<TaskDTO>(`/api/tasks/${taskId}/blockers/${blockerId}`, { method: "DELETE" }),
+  /** The signed-in user's saved filters, by view. */
+  viewFilters: () => api<ViewFiltersDTO>("/api/me/filters"),
+  saveViewFilters: (key: string, filters: unknown) => api<{ filters: unknown }>(`/api/me/filters/${key}`, { method: "PUT", body: filters }),
   /** Remembers the signed-in user's current workspace on the server. */
   switchWorkspace: (workspaceId: number) =>
     api<{ currentWorkspaceId: number }>("/api/me/workspace", { method: "PUT", body: { workspaceId } }),

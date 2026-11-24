@@ -30,6 +30,7 @@ import { subscriberRoutes } from "./routes/subscribers.js";
 import { tagRoutes } from "./routes/tags.js";
 import { teamRoutes } from "./routes/team.js";
 import { workspaceRoutes } from "./routes/workspace.js";
+import { viewFilterRoutes } from "./routes/viewFilters.js";
 import { workspaceManagementRoutes } from "./routes/workspaces.js";
 import { createBackupService, type BackupService } from "./services/backupService.js";
 import { createMailService, type MailService } from "./services/mailService.js";
@@ -149,6 +150,7 @@ export async function buildApp(
   overviewRoutes(app, { db });
   activityRoutes(app, { db });
   commentRoutes(app, { db });
+  viewFilterRoutes(app, { db });
   // The MCP server: POST /mcp, signed in with a personal API key.
   await mcpRoutes(app, { config, db });
 

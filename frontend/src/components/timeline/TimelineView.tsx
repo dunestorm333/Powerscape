@@ -4,6 +4,7 @@ import {
   moveRange,
   previewMove,
   todayISO,
+  viewFilterKey,
   type DependencyDTO,
   type ISODate,
   type ProjectListItemDTO,
@@ -15,14 +16,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useMoveProject } from "../../hooks/useMoveProject";
 import { hasRoadmapFilters, matchesRoadmapFilters, NO_ROADMAP_FILTERS, type RoadmapFilterState } from "../../lib/roadmapFilters";
 import { useAddProjectTag, useProjectTags } from "../../queries/useProjectTags";
-import { useRoadmapFilters } from "../../stores/roadmapFilterStore";
+import { useViewFilters } from "../../queries/useViewFilters";
 import { barSpring, crossFade, instant, pageIn } from "../../lib/animations";
 import { browserStorage } from "../../lib/expandedProjects";
 import { shownLabelWidth, useLabelColumn } from "../../lib/roadmapLabel";
 import { canMoveBar } from "../../lib/moveLock";
 import { canReschedule, refusesMove } from "../../lib/reschedule";
 import { scheduleStatus, type ScheduleStatus } from "../../lib/timelineProgress";
-import { canChainProject, canLinkProject, chainedTo, projectChainTargets } from "../../lib/projectChain";
+import { canChainProject, canLinkProject, chainCount, projectChainTargets } from "../../lib/projectChain";
 import { cubicAt, sampleCubic, type Cubic, type Point } from "../../lib/phaseChain";
 import { BAR_H, blockHeight, layoutRows, scheduledPhases } from "../../lib/timelineRows";
 import { bands, computeRange, Scale, shortDate, ticks, type Zoom } from "../../lib/timelineScale";
@@ -95,8 +96,7 @@ export function TimelineView() {
 
   const projects = useMemo(() => data?.projects ?? [], [data]);
   const dependencies = useMemo(() => data?.dependencies ?? [], [data]);
-  const filters = useRoadmapFilters((s) => s.filters);
-  const setFilters = useRoadmapFilters((s) => s.setFilters);
+  const [filters, setFilters] = useViewFilters(me.currentWorkspaceId === null ? null : viewFilterKey.roadmap(me.currentWorkspaceId), "roadmap");
   const [chipDrag, setChipDrag] = useState<ChipDrag | null>(null);
   // Members of every project are only fetched while a Members chip is selected; the owner always counts.
   const memberLists = useProjectMemberIds(
@@ -164,6 +164,7 @@ export function TimelineView() {
           chipDrag={chipDrag}
           onChipDrag={setChipDrag}
           dependencies={dependencies}
+          hideChains={filters.hideChains === true}
           scale={scale}
           zoom={zoom}
           today={today}
@@ -303,6 +304,7 @@ function TimelineCanvas({
   chipDrag,
   onChipDrag,
   dependencies,
+  hideChains,
   scale,
   zoom,
   today,
@@ -317,6 +319,8 @@ function TimelineCanvas({
   chipDrag: ChipDrag | null;
   onChipDrag: (drag: ChipDrag | null) => void;
   dependencies: DependencyDTO[];
+  /** The Chains toggle is on Hide: links stay (and still hold the dates) but aren't drawn or offered. */
+  hideChains: boolean;
   scale: Scale;
   zoom: Zoom;
   today: ISODate;
@@ -539,7 +543,8 @@ function TimelineCanvas({
   const [breaks, setBreaks] = useState<{ key: number; path: Point[]; at: Point }[]>([]);
   useEffect(() => {
     const svg = bodyRef.current;
-    if (reduced || !svg) return;
+    // Hidden chains have nothing to break.
+    if (reduced || hideChains || !svg) return;
     const ids = new Set(dependencies.map((d) => d.id));
     const r = svg.getBoundingClientRect();
     const toScreen = (p: Point) => ({ x: p.x + r.left, y: p.y + r.top });
@@ -1027,6 +1032,14 @@ function TimelineCanvas({
                 />
               ))}
 
+            {/* Hidden chains fade out and stop taking the pointer; the links still hold the dates. */}
+            <motion.g
+              data-chains={hideChains ? "hidden" : "shown"}
+              initial={false}
+              animate={{ opacity: hideChains ? 0 : 1 }}
+              transition={crossFade}
+              style={{ pointerEvents: hideChains ? "none" : "auto" }}
+            >
             {dependencies.map((d) => {
               const pred = byId.get(d.sourceProjectId);
               const succ = byId.get(d.targetProjectId);
@@ -1048,6 +1061,7 @@ function TimelineCanvas({
                 />
               );
             })}
+            </motion.g>
 
             {projects.map((p) => {
               const row = layout.byId.get(p.id)!;
@@ -1098,6 +1112,7 @@ function TimelineCanvas({
 
             {/* Chains: link glyphs, drop targets while one is dragged, and each linkable bar's handle. */}
             {!chain &&
+              !hideChains &&
               dependencies.map((d) => {
                 const pred = byId.get(d.sourceProjectId);
                 const succ = byId.get(d.targetProjectId);
@@ -1136,12 +1151,13 @@ function TimelineCanvas({
                   />
                 );
               })}
-            {/* Linking can shift dates, so the chain handles are only offered while unlocked. */}
+            {/* Linking can shift dates, so the chain handles are only offered while unlocked, and
+                not while the chains are hidden. */}
             {!drag?.moved &&
               !locked &&
+              !hideChains &&
               projects.filter(canChainProject).map((p) => {
                 const g = scale.bar(display(p).start, display(p).end);
-                const next = chainedTo(p.id, dependencies);
                 return (
                   <ProjectChainHandle
                     key={`h${p.id}`}
@@ -1151,7 +1167,7 @@ function TimelineCanvas({
                     y={layout.byId.get(p.id)!.barCenter}
                     transition={rowTransition}
                     active={chain?.sourceId === p.id}
-                    chainedTo={next === null ? null : nameOf(next)}
+                    chained={chainCount(p.id, dependencies)}
                     onStart={(pointer) => {
                       if (chainRun) return;
                       setChain({ sourceId: p.id, overId: null });

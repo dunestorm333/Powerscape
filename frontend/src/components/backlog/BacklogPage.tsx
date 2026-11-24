@@ -1,10 +1,11 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { byPriority, TASK_PRIORITY_LABEL, type BacklogTaskCreateInput, type PhaseDTO, type TaskDTO, type TaskStatus, type PhaseDependencyDTO } from "@powerscape/shared";
+import { byPriority, TASK_PRIORITY_LABEL, viewFilterKey, type BacklogTaskCreateInput, type PhaseDTO, type TaskDTO, type TaskStatus, type PhaseDependencyDTO } from "@powerscape/shared";
 import { AnimatePresence } from "motion/react";
 import { useMemo, useRef, useState, type DragEvent, type FormEvent, useEffect } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
 import { moveSubtaskInList, subtaskPosition, subtasksByParent, type OwnerOption } from "../../lib/phaseCanvas";
-import { splitHidden, toFullIndex, NO_FILTERS, type KanbanFilterState } from "../../lib/kanbanFilters";
+import { splitHidden, toFullIndex } from "../../lib/kanbanFilters";
+import { useViewFilters } from "../../queries/useViewFilters";
 import { readSheetWidth, writeSheetWidth } from "../../lib/sheetWidth";
 import { browserStorage } from "../../lib/expandedProjects";
 import { useMe } from "../../queries/useAuth";
@@ -29,9 +30,9 @@ import { Button, ErrorText, PILL_GROUP } from "../shared/ui";
 import { ESC_LOCAL } from "../shared/Menu";
 import { AddTaskButton, AddTaskCollapse } from "../projects/TaskForm";
 import { NoWorkspaceState } from "../workspaces/NoWorkspaceState";
-import { errorMessage } from "../../api/client";
 import { confirmBlockedMove } from "../../lib/blockers";
 import { BlockerChains } from "../projects/BlockerChains";
+import { errorMessage } from "../../api/client";
 
 const NO_PHASE: PhaseDTO = {
   id: 0,
@@ -69,8 +70,8 @@ function Backlog() {
   const backlogToast = useBacklogToast();
   const createTask = useCreateBacklogTask();
   const reorder = useReorderBacklog();
-  const [filters, setFilters] = useState<KanbanFilterState>(NO_FILTERS);
-  // The view's own filters: the search bar never touches them, so the backlog keeps what it had.
+  // The view's own filters, remembered for the user: the search bar never touches them.
+  const [filters, setFilters] = useViewFilters(me.currentWorkspaceId === null ? null : viewFilterKey.backlog(me.currentWorkspaceId), "kanban");
   const [sheetWidth, setSheetWidth] = useState(() => readSheetWidth(browserStorage()));
   const [collapsedSubtasks, setCollapsedSubtasks] = useState<ReadonlySet<number>>(new Set());
   const [descriptionsOpen, setDescriptionsOpen] = useState(false);

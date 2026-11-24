@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { viewFilterKey } from "@powerscape/shared";
 import { BoardScopeContext } from "../../lib/boardScope";
-import { NO_FILTERS, type KanbanFilterState } from "../../lib/kanbanFilters";
 import { usePersonalProject } from "../../queries/usePersonalBoard";
+import { useViewFilters } from "../../queries/useViewFilters";
 import { PhaseCanvas } from "../projects/PhaseCanvas";
 import { ErrorText } from "../shared/ui";
 
@@ -13,8 +13,8 @@ import { ErrorText } from "../shared/ui";
  */
 export function PersonalBoardPage() {
   const project = usePersonalProject();
-  // The view's own filters: the search bar never touches them, so the board keeps what it had.
-  const [filters, setFilters] = useState<KanbanFilterState>(NO_FILTERS);
+  // The view's own filters, remembered for the user: the search bar never touches them.
+  const [filters, setFilters] = useViewFilters(viewFilterKey.myBoard, "kanban");
 
   // My board belongs to the user, not a workspace: its tags are the user's personal ones.
   return (

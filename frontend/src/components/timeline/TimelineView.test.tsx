@@ -19,9 +19,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { ApiError } from "../../api/client";
 import { endpoints } from "../../api/endpoints";
-import { NO_ROADMAP_FILTERS } from "../../lib/roadmapFilters";
 import { phaseKeys } from "../../queries/usePhases";
-import { useRoadmapFilters } from "../../stores/roadmapFilterStore";
 import { useUiStore } from "../../stores/uiStore";
 import { TimelineView } from "./TimelineView";
 
@@ -137,7 +135,6 @@ beforeEach(() => {
     ],
     3: [{ userId: 2, role: "admin", isOwner: true, displayName: "Bea", email: "", systemRole: "member", isWorkspaceAdmin: false }],
   };
-  useRoadmapFilters.setState({ filters: NO_ROADMAP_FILTERS });
   useUiStore.setState({ toasts: [], moveLocked: false, expandedProjects: new Set() });
 });
 afterEach(() => {
@@ -210,15 +207,52 @@ describe("roadmap filter bar", () => {
     fireEvent.click(chip("member-3"));
     await screen.findByText("No projects match the filters.");
     fireEvent.click(within(screen.getByText("No projects match the filters.").parentElement!).getByRole("button", { name: "Clear filters" }));
-    expect(useRoadmapFilters.getState().filters).toEqual(NO_ROADMAP_FILTERS);
+    expect(chip("tag-1").getAttribute("aria-pressed")).toBe("false");
     expect(label(1)).toBeTruthy();
     expect(label(3)).toBeTruthy();
   });
 
-  it("keeps the selections in the session store", async () => {
+  it("saves the selections for the user's workspace roadmap, and starts from the saved ones", async () => {
+    // Only timeouts are faked: faking animation frames would stall the animations of later tests.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    const save = vi.spyOn(endpoints, "saveViewFilters").mockResolvedValue({ filters: {} });
+    vi.spyOn(endpoints, "viewFilters").mockResolvedValue({});
     await ready();
     fireEvent.click(chip("tag-2"));
-    expect(useRoadmapFilters.getState().filters.tagIds).toEqual([2]);
+    fireEvent.click(chip("member-2"));
+    await vi.advanceTimersByTimeAsync(500);
+    // A burst of changes is one save.
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith("roadmap:1", { tagIds: [2], memberIds: [2] });
+    cleanup();
+    vi.useRealTimers();
+
+    vi.spyOn(endpoints, "viewFilters").mockResolvedValue({ "roadmap:1": { tagIds: [1], memberIds: [] } });
+    await ready();
+    await waitFor(() => expect(label(2)).toBeNull());
+    expect(chip("tag-1").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("hides the chains, their glyphs and handles with the Chains toggle, and keeps it through Clear filters", async () => {
+    await ready();
+    const toggle = () => document.querySelector<HTMLElement>("[data-chains-toggle]")!;
+    const layer = () => document.querySelector("[data-chains]")!;
+    expect(toggle().getAttribute("aria-pressed")).toBe("true");
+    expect(layer().getAttribute("data-chains")).toBe("shown");
+    expect(document.querySelectorAll("[data-project-chain-handle]").length).toBeGreaterThan(0);
+
+    fireEvent.click(toggle());
+    expect(toggle().getAttribute("aria-pressed")).toBe("false");
+    expect(layer().getAttribute("data-chains")).toBe("hidden");
+    expect(document.querySelectorAll("[data-project-chain-handle]")).toHaveLength(0);
+    // Hiding chains hides no project, so it isn't a filter to clear.
+    expect(document.querySelector("[data-clear-filters]")).toBeNull();
+    fireEvent.click(chip("tag-1"));
+    fireEvent.click(document.querySelector<HTMLElement>("[data-clear-filters]")!);
+    expect(layer().getAttribute("data-chains")).toBe("hidden");
+
+    fireEvent.click(toggle());
+    expect(layer().getAttribute("data-chains")).toBe("shown");
   });
 
   it("Expand all only touches the shown projects", async () => {

@@ -5,7 +5,7 @@ import { AnimatePresence, motion, useReducedMotion, type Transition, type Varian
 import { useEffect, useLayoutEffect, useState, type CSSProperties } from "react";
 import { contrastText } from "../../lib/color";
 import { barSpring, crossFade, instant, pageIn, pageOut } from "../../lib/animations";
-import { NO_FILTERS, type KanbanFilterState } from "../../lib/kanbanFilters";
+import { viewFilterKey } from "@powerscape/shared";
 import { useLowPower } from "../../lib/lowPower";
 import { progressLabel } from "../../lib/phaseCanvas";
 import { usePersonalProject } from "../../queries/usePersonalBoard";
@@ -14,6 +14,7 @@ import { usePhaseList } from "../../queries/usePhases";
 import { useProject, useProjects } from "../../queries/useProjects";
 import { useFollowWorkspace } from "../../queries/useWorkspaces";
 import { useUsers } from "../../queries/useTeam";
+import { useViewFilters } from "../../queries/useViewFilters";
 import { MenuPortal } from "../shared/Menu";
 import { useUiStore } from "../../stores/uiStore";
 import { ErrorText, formatDate, STATUS_LABEL } from "../shared/ui";
@@ -115,9 +116,9 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
   const { data: users = [] } = useUsers();
   const { data: phaseList } = usePhaseList(projectId);
   const [view, setView] = useState<"phases" | "details">("phases");
-  // Filters live here, not in the canvas, so they survive a visit to the Details tab; the panel
-  // is keyed per project, so closing it resets them.
-  const [filters, setFilters] = useState<KanbanFilterState>(NO_FILTERS);
+  // Filters live here, not in the canvas, so they survive a visit to the Details tab; they are
+  // remembered for the user per project.
+  const [filters, setFilters] = useViewFilters(viewFilterKey.project(projectId), "kanban");
   // A task link (/projects/:id/tasks/:taskId) or a phase asked for from a notification lives on
   // the phase canvas: switch to it.
   const { taskId } = useParams({ strict: false }) as { taskId?: string };
