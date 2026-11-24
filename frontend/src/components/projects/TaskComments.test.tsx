@@ -148,6 +148,25 @@ describe("comment list", () => {
     expect(time.getAttribute("title")).toBeTruthy();
   });
 
+  it("renders a comment as Markdown, with code, lists and chips inside them", async () => {
+    vi.spyOn(endpoints, "taskComments").mockResolvedValue(
+      page([
+        comment(1, {
+          body: "**Heads up** @[user:3], run `npm test`:\n\n```\nconst a = @[user:3];\n```\n\n- first\n- ask @[user:3]",
+          mentions: [{ userId: 3, name: "Ana Silva" }],
+        }),
+      ]),
+    );
+    await show();
+    const text = document.querySelector("[data-comment-text]")!;
+    expect(text.querySelector("strong")?.textContent).toBe("Heads up");
+    expect(text.querySelector(":not(pre) > code")?.textContent).toBe("npm test");
+    // A fenced block keeps its text as written, tokens included.
+    expect(text.querySelector("pre code")?.textContent).toBe("const a = @[user:3];");
+    expect([...text.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["first", "ask @Ana Silva"]);
+    expect(text.querySelectorAll("[data-mention='3']")).toHaveLength(2);
+  });
+
   it("marks the task's comments read once when the section opens", async () => {
     vi.spyOn(endpoints, "taskComments").mockResolvedValue(page([comment(1)]));
     await show();

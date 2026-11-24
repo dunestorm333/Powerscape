@@ -474,8 +474,14 @@ describe("move to roadmap", () => {
     expect((await toRoadmap(t.id, { projectId: alpha })).status).toBe(400);
     const roadT = await road("road");
     expect((await toRoadmap(roadT.id, dest())).status).toBe(400);
+    expect((await getTask(t.id)).projectId).toBe(annBoard.project.id);
+  });
+
+  it("moves a sub-task on its own, as a task of its own there", async () => {
+    const t = await mine("parent");
     const sub = (await json<{ task: TaskDTO }>(ann.cookie, "POST", `/api/projects/${annBoard.project.id}/tasks`, { phaseId: annPhase, parentId: t.id, title: "sub" })).body.task;
-    expect((await toRoadmap(sub.id, dest())).status).toBe(400);
+    expect((await toRoadmap(sub.id, dest())).status).toBe(200);
+    expect(await getTask(sub.id)).toMatchObject({ projectId: alpha, phaseId: general, parentId: null });
     expect((await getTask(t.id)).projectId).toBe(annBoard.project.id);
   });
 

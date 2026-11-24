@@ -131,6 +131,11 @@ export function moveLosses(to: DockDestination, task: TaskDTO, ctx: LossContext)
       break;
     }
     case "archive":
+      if (task.parentId !== null) {
+        const parent = ctx.tasks.find((t) => t.id === task.parentId);
+        out.push(`Taken out of ${parent ? `${quote(parent.title)}'s` : "its task's"} sub-tasks (restore it from the Archived page)`);
+        break;
+      }
       out.push("Taken off the board (restore it from the Archived page)");
       if (subtasks.length > 0) out.push(`Its ${plural(subtasks.length, "sub-task")} ${subtasks.length === 1 ? "is" : "are"} archived with it`);
       if (task.isPinned && task.status !== "done") out.push("Drops out of the Pinned list");

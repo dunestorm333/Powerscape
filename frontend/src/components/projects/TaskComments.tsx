@@ -33,7 +33,7 @@ import {
 import { useUiStore } from "../../stores/uiStore";
 import { useBoardScope } from "../../lib/boardScope";
 import { ActorAvatar, McpBadge } from "../shared/ActivitySection";
-import { withLineGaps } from "../shared/RichText";
+import { RichText, withLineGaps } from "../shared/RichText";
 import { Button, ConfirmDialog, ErrorText } from "../shared/ui";
 
 /*
@@ -350,44 +350,47 @@ function CommentItem({
 }
 
 /**
- * A comment's text: line breaks kept, URLs as links opening in a new tab, mentions as chips with
- * the person's current name, and `!` references as chips with the referenced task's current title
- * that open its sheet — struck through when archived, and plain "!Unavailable task"
- * text for a task that is deleted or hidden from the reader ("!In another workspace" on My board).
+ * A comment's text, as Markdown like a description (headers, lists, code, quotes, links and the
+ * rest), with mentions as chips with the person's current name, and `!` references as chips with
+ * the referenced task's current title that open its sheet — struck through when archived, and
+ * plain "!Unavailable task" text for a task that is deleted or hidden from the reader ("!In another
+ * workspace" on My board). Tokens inside code stay as written.
  */
 export function CommentText({ comment, opener }: { comment: Pick<TaskCommentDTO, "body" | "mentions" | "references">; opener: CommentTaskOpener }) {
   const names = new Map(comment.mentions.map((m) => [m.userId, m.name]));
   const references = new Map(comment.references.map((r) => [r.taskId, r]));
-  return (
-    <p data-comment-text className="mt-0.5 text-sm break-words whitespace-pre-wrap text-zinc-300">
-      {commentSegments(comment.body).map((seg, i): ReactNode => {
-        // A gap after each typed line, as in descriptions.
-        if (seg.type === "text") return <Fragment key={i}>{withLineGaps(seg.text)}</Fragment>;
-        if (seg.type === "url")
-          return (
-            <a
-              key={i}
-              href={seg.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-indigo-300 underline underline-offset-2 hover:text-indigo-200"
-            >
-              {seg.text}
-            </a>
-          );
-        if (seg.type === "reference") return <ReferenceChip key={i} seg={seg} entry={references.get(seg.taskId)} opener={opener} />;
-        const name = names.get(seg.userId);
-        return name === undefined ? (
-          <span key={i} data-mention="former" className="rounded bg-zinc-800 px-1 text-zinc-400 italic">
-            @{FORMER_MEMBER}
-          </span>
-        ) : (
-          <span key={i} data-mention={seg.userId} className="rounded bg-indigo-500/15 px-1 font-medium text-indigo-300">
-            @{name}
-          </span>
+  const renderText = (text: string): ReactNode =>
+    commentSegments(text).map((seg, i): ReactNode => {
+      // A gap after each typed line, as in descriptions.
+      if (seg.type === "text") return <Fragment key={i}>{withLineGaps(seg.text)}</Fragment>;
+      if (seg.type === "url")
+        return (
+          <a
+            key={i}
+            href={seg.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-indigo-300 underline underline-offset-2 hover:text-indigo-200"
+          >
+            {seg.text}
+          </a>
         );
-      })}
-    </p>
+      if (seg.type === "reference") return <ReferenceChip key={i} seg={seg} entry={references.get(seg.taskId)} opener={opener} />;
+      const name = names.get(seg.userId);
+      return name === undefined ? (
+        <span key={i} data-mention="former" className="rounded bg-zinc-800 px-1 text-zinc-400 italic">
+          @{FORMER_MEMBER}
+        </span>
+      ) : (
+        <span key={i} data-mention={seg.userId} className="rounded bg-indigo-500/15 px-1 font-medium text-indigo-300">
+          @{name}
+        </span>
+      );
+    });
+  return (
+    <div data-comment-text className="mt-0.5 min-w-0 text-sm break-words text-zinc-300">
+      <RichText text={comment.body} renderText={renderText} />
+    </div>
   );
 }
 

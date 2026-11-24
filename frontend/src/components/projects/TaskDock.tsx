@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { endpoints } from "../../api/endpoints";
 import { barSpring, crossFade, pageIn } from "../../lib/animations";
 import { moveLosses, type DockDestination, type DockSource, type DockTarget } from "../../lib/dockLosses";
+import { isMirrored } from "../../lib/nestTask";
 import { meQuery } from "../../queries/useAuth";
 import { tagListKey, useTags } from "../../queries/useTags";
 import { useUiStore } from "../../stores/uiStore";
@@ -26,9 +27,15 @@ interface TargetSpec {
   dataAttr: "board" | "roadmap" | "archive" | "delete" | null;
   /** What dropping on this target does. */
   run: (c: CanvasApi, task: TaskDTO) => void;
-  /** Whether a dragged sub-task can be dropped here: only the actions its own menu offers. */
-  takesSubtask?: (c: CanvasApi) => boolean;
+  /** Whether a dragged sub-task can be dropped here: the same actions its own menu offers. */
+  takesSubtask?: (c: CanvasApi, task: TaskDTO) => boolean;
 }
+
+/**
+ * A sub-task leaving its list on its own (to another board, or archived): it becomes a task of its
+ * own there. One mirrored in a linked task's list stays until the two are unlinked.
+ */
+const leavesList = (c: CanvasApi, task: TaskDTO) => !isMirrored(task, c.tasks);
 
 /** Every dock target, defined once, in the order the dock shows them on every view. */
 const TARGETS: Record<Target, TargetSpec> = {
@@ -56,6 +63,7 @@ const TARGETS: Record<Target, TargetSpec> = {
       // A task already in the shared backlog has nowhere to go.
       if (!task.isBacklog) c.moveToBacklog(task);
     },
+    takesSubtask: leavesList,
   },
   delegate: {
     label: "Delegate",
@@ -65,6 +73,7 @@ const TARGETS: Record<Target, TargetSpec> = {
     className: "border-sky-500/40 bg-sky-500/10 text-sky-300",
     dataAttr: null,
     run: (c, task) => c.delegate(task),
+    takesSubtask: () => true,
   },
   mine: {
     label: "My board",
@@ -74,8 +83,7 @@ const TARGETS: Record<Target, TargetSpec> = {
     className: "border-indigo-500/40 bg-indigo-500/10 text-indigo-300",
     dataAttr: "board",
     run: (c, task) => c.moveToBoard(task),
-    // A sub-task's menu offers My board on the roadmap and the Team board.
-    takesSubtask: (c) => !c.personal && !c.backlog,
+    takesSubtask: leavesList,
   },
   team: {
     label: "Team board",
@@ -85,6 +93,7 @@ const TARGETS: Record<Target, TargetSpec> = {
     className: "border-violet-500/40 bg-violet-500/10 text-violet-300",
     dataAttr: null,
     run: (c, task) => c.moveToTeamBoard(task),
+    takesSubtask: leavesList,
   },
   roadmap: {
     label: "Roadmap",
@@ -94,18 +103,17 @@ const TARGETS: Record<Target, TargetSpec> = {
     className: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
     dataAttr: "roadmap",
     run: (c, task) => c.moveToRoadmap(task),
+    takesSubtask: leavesList,
   },
   archive: {
     label: "Archive",
     dragAction: "Archive",
     icon: Archive,
-    title: "Archive: move the task off the board (hold Alt/Option to eliminate instead)",
+    title: "Archive: move the task off the board (hold Shift to eliminate instead)",
     className: "border-zinc-500/40 bg-zinc-500/10 text-zinc-300",
     dataAttr: "archive",
-    // Only top-level tasks can be archived.
-    run: (c, task) => {
-      if (task.parentId === null) c.archive(task);
-    },
+    run: (c, task) => c.archive(task),
+    takesSubtask: leavesList,
   },
   eliminate: {
     label: "Eliminate",
@@ -114,7 +122,7 @@ const TARGETS: Record<Target, TargetSpec> = {
     title: "Eliminate: delete the task right away (with an Undo)",
     className: "border-transparent bg-rose-600/90 text-white",
     dataAttr: "delete",
-    // Reaching this target takes Alt/Option, so it skips the confirmation (the Undo toast remains).
+    // Reaching this target takes Shift, so it skips the confirmation (the Undo toast remains).
     run: (c, task) => c.eliminate(task, { confirm: false }),
     takesSubtask: () => true,
   },
@@ -123,7 +131,8 @@ const TARGETS: Record<Target, TargetSpec> = {
 /**
  * The same targets on every view, so each one keeps its place whichever view is open: the task
  * actions, then the boards a task can move to (always shown as one group, never folded away), then
- * Archive, which holding Alt/Option swaps for Eliminate.
+ * Archive, which holding Shift swaps for Eliminate. (Not Option, which makes drags glitchy on macOS,
+ * nor Ctrl, which opens the context menu there.)
  */
 const ACTIONS: readonly Target[] = ["pin", "delegate"];
 const MOVE_TARGETS: readonly Target[] = ["backlog", "mine", "team", "roadmap"];
@@ -141,8 +150,8 @@ function currentView(c: CanvasApi): Target {
   return c.backlog ? "backlog" : c.personal ? "mine" : c.teamBoard ? "team" : "roadmap";
 }
 
-/** Whether a modifier (Alt/Option or Shift) is currently held down. */
-function useHeldKey(key: "altKey" | "shiftKey"): [boolean, (v: boolean) => void] {
+/** Whether Shift is currently held down. */
+function useHeldKey(key: "shiftKey"): [boolean, (v: boolean) => void] {
   const [held, setHeld] = useState(false);
   useEffect(() => {
     // Browsers send no key events during a native drag, but every dragover carries the modifier state.
@@ -229,7 +238,6 @@ export function TaskDock() {
   const c = useCanvas();
   const goMode = useUiStore((s) => s.goMode);
   const [over, setOver] = useState<Target | null>(null);
-  const [alt, setAlt] = useHeldKey("altKey");
   const [shift, setShift] = useHeldKey("shiftKey");
   const reduce = useReducedMotion();
   const subtask = c.drag?.kind === "subtask";
@@ -256,7 +264,7 @@ export function TaskDock() {
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  const room = `${roomWidth}|${dragging}|${here}|${alt}`;
+  const room = `${roomWidth}|${dragging}|${here}|${shift}`;
   // The step reached, with the room it was reached in: a new room starts again from 0.
   const [fitting, setFitting] = useState({ room, step: 0 });
   const fit = fitting.room === room ? fitting.step : 0;
@@ -276,7 +284,7 @@ export function TaskDock() {
 
   // The open view's own target is greyed out (the task is already there), and a sub-task drag
   // dims the targets that don't apply to a sub-task; both refuse the drop.
-  const refusesFor = (entry: Target) => entry === here || (subtask && !(TARGETS[entry].takesSubtask?.(c) ?? false));
+  const refusesFor = (entry: Target) => entry === here || (subtask && (!task || !(TARGETS[entry].takesSubtask?.(c, task) ?? false)));
   const refusesRef = useRef(refusesFor);
   refusesRef.current = refusesFor;
 
@@ -438,14 +446,13 @@ export function TaskDock() {
         aria-disabled={refuses || undefined}
         onDragOver={(e) => {
           if (!dragging) return;
-          // Alt/Option still has to be tracked here, so the Archive slot can turn into Eliminate.
-          if (e.altKey !== alt) setAlt(e.altKey);
+          // Shift still has to be tracked here, so the Archive slot can turn into Eliminate.
           if (e.shiftKey !== shift) setShift(e.shiftKey);
           if (refuses) return;
           if (e.shiftKey) openPicker(entry);
           e.preventDefault();
-          // macOS narrows a drag to "copy" while Option is held, so a "move" drop would be refused.
-          e.dataTransfer.dropEffect = e.altKey ? "copy" : "move";
+          // A drag narrowed to "copy" by a modifier (Ctrl on Windows, Option on macOS) would refuse a "move" drop.
+          e.dataTransfer.dropEffect = e.ctrlKey || e.altKey ? "copy" : "move";
           if (over !== entry) setOver(entry);
           if (c.drop) c.setDrop(null);
         }}
@@ -459,7 +466,7 @@ export function TaskDock() {
           if (task) spec.run(c, task);
         }}
         aria-current={current ? "page" : undefined}
-        title={current ? `${spec.label}: you are here` : refuses ? `${spec.label}: not for sub-tasks` : spec.title}
+        title={current ? `${spec.label}: you are here` : refuses ? `${spec.label}: unlink the linked task's sub-tasks first` : spec.title}
         // Sizes change at once (the layout animation moves them), so the dock can be measured.
         className={`flex flex-col items-center justify-center ${grouped ? "rounded-lg" : "rounded-xl"} border text-xs font-medium transition-[transform,opacity,background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none ${
           current ? "border-zinc-700 bg-zinc-800/40 text-zinc-500" : spec.className
@@ -535,7 +542,7 @@ export function TaskDock() {
         {shows("archive") && (
           <>
             <div role="separator" aria-orientation="vertical" className="mx-0.5 w-px self-stretch bg-zinc-700" />
-            {renderTarget(alt ? "eliminate" : "archive")}
+            {renderTarget(shift ? "eliminate" : "archive")}
           </>
         )}
         {folded.length > 0 && (
@@ -564,7 +571,7 @@ export function TaskDock() {
       <AnimatePresence>
         {moreOpen && moreButton.current && (
           <MoreTargets key="more" anchor={moreButton.current} listRef={moreList} reduce={!!reduce}>
-            {folded.map((t) => renderTarget(t === "archive" && alt ? "eliminate" : t, false, true))}
+            {folded.map((t) => renderTarget(t === "archive" && shift ? "eliminate" : t, false, true))}
           </MoreTargets>
         )}
         {showNote && (

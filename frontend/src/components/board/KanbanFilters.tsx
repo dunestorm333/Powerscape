@@ -175,7 +175,7 @@ export function ChipSection({
  * clear button leave. Returns the hidden chip keys and the ref of an invisible copy of the pill
  * with every chip, which is measured.
  */
-export function useChipOverflow(sectionChips: Chip[][], active: boolean) {
+export function useChipOverflow(sectionChips: Chip[][], active: boolean, { wrap = true }: { wrap?: boolean } = {}) {
   const rootRef = useRef<HTMLDivElement>(null);
   const leadingRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
@@ -213,9 +213,10 @@ export function useChipOverflow(sectionChips: Chip[][], active: boolean) {
         }
         return { shown, fits: cost(shown) <= room };
       };
-      // Beside the leading toggle if it can; on a row of its own (the whole bar's width) only when even the emptiest pill won't fit there.
+      // Beside the leading toggle if it can; on a row of its own (the whole bar's width) only when even
+      // the emptiest pill won't fit there, and only for a bar that wraps.
       const beside = reduce(avail);
-      const { shown } = beside.fits ? beside : reduce(root.clientWidth - (clear ? clear.offsetWidth + gap : 0));
+      const { shown } = beside.fits || !wrap ? beside : reduce(root.clientWidth - (clear ? clear.offsetWidth + gap : 0));
       const keep = new Set(shown.flat());
       const next = new Set(sections.flat().filter((k) => !keep.has(k)));
       setHidden((prev) => (prev.size === next.size && [...next].every((k) => prev.has(k)) ? prev : next));

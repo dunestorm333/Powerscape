@@ -10,7 +10,7 @@ import { getProjectRow, loadProjectDTO } from "./projectService.js";
 import { PERSONAL_END, PERSONAL_START } from "./personalBoardService.js";
 import { auditTaskSubscribersRemoved, dropForeignSubscribers } from "./subscriberService.js";
 import { remapTaskTags } from "./tagService.js";
-import { applySiblingOrder, leaveLinked, planOrder, saveTask } from "./taskCore.js";
+import { applySiblingOrder, leaveLinked, planOrder, requireUnmirrored, saveTask } from "./taskCore.js";
 import { inWorkspace } from "./workspaceService.js";
 
 /** A workspace's Team board project id, if it exists yet. */
@@ -91,6 +91,7 @@ export async function moveToTeamBoard(db: DB, user: UserRow, taskId: number, wor
     const before = await getTaskRow(tx, taskId);
     await requireProjectRole(tx, user, before.project_id, "editor");
     if (before.project_id === boardId) throw badRequest("That task is already on the Team board");
+    await requireUnmirrored(tx, before);
     const fromPersonal = await isPersonalProject(tx, before.project_id);
     if (!fromPersonal && (await projectWorkspaceId(tx, before.project_id)) !== workspaceId) {
       throw badRequest("Move the task to My board first to take it to another workspace");

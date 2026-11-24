@@ -192,8 +192,9 @@ actions are in the card's "..." menu and in the task sheet:
   group in that user's sidebar, across all projects, ordered by reminder (none last). A pin
   button on the card and in the task sheet does the same, and unpins. A task leaves the group
   when it is unpinned, done, deleted, archived or reassigned. Completed tasks can't be pinned. A sub-task can be dragged onto the dock
-  too, but only onto the actions its own menu has: Pin, Eliminate (Alt/Option) and, on the
-  roadmap and the Team board, My board. The other targets dim and refuse it while it is dragged.
+  too: Pin, Delegate, Archive and Eliminate (Shift) act on it where it is, and Backlog, My board,
+  Team board and Roadmap move it there as a task of its own. A sub-task shared with a linked
+  task only takes Pin, Delegate and Eliminate until the two are unlinked.
 - **Backlog** moves the task to the workspace's **shared backlog**: one grid of unscheduled
   tasks for everyone, outside any project phase, with its own saved order. Backlog tasks have
   no reminder and may have no owner.
@@ -202,9 +203,11 @@ actions are in the card's "..." menu and in the task sheet:
 - **My board** and **Roadmap** move the task to the signed-in user's personal board (reassigning
   it to them) or into a project and phase picked in a dialog. Each is offered where the task
   isn't already there.
-- **Archive** moves a top-level task (and its sub-tasks) off the board, with the usual Undo. While
-  Alt/Option is held the dock shows **Eliminate** in its place, which deletes the task after a
-  confirmation (dropping a card on it with Alt held deletes it without one), with the usual Undo.
+- **Archive** moves a task off the board (a top-level task with its sub-tasks, or one sub-task on
+  its own), with the usual Undo. While Shift is held the dock shows **Eliminate** in its place,
+  which deletes the task after a confirmation (dropping a card on it with Shift held deletes it
+  without one), with the usual Undo. Shift rather than Option, which makes drags glitchy on macOS,
+  or Ctrl, which opens the context menu there.
 
 #### Due status
 

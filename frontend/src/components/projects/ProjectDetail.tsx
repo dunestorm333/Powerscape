@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { SYSTEM_ROLE_LABELS } from "@powerscape/shared";
+import { SYSTEM_ROLE_LABELS, wouldCreateCycle } from "@powerscape/shared";
 import type { DependencyType, ProjectDetailDTO, ProjectDTO, ProjectRole, ProjectStatus, SystemRole } from "@powerscape/shared";
 import { Archive, Crown, Link2, MailPlus, Trash2, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
@@ -7,7 +7,7 @@ import { errorMessage } from "../../api/client";
 import { useMoveProject } from "../../hooks/useMoveProject";
 import { scheduleRowsOf } from "../../lib/phaseSchedule";
 import { canReschedule, RESCHEDULE_NOTE } from "../../lib/reschedule";
-import { chainedTo } from "../../lib/projectChain";
+import { isLinked } from "../../lib/projectChain";
 import { usePhaseList } from "../../queries/usePhases";
 import {
   useAddDependency,
@@ -249,11 +249,18 @@ function DependenciesCard({ detail, canEdit }: { detail: ProjectDetailDTO; canEd
   const nameOf = (id: number) => projects.find((p) => p.id === id)?.name ?? `Project #${id}`;
   const predecessors = dependencies.filter((d) => d.targetProjectId === project.id);
   const successors = dependencies.filter((d) => d.sourceProjectId === project.id);
-  // One chain per project: it waits on at most one project, and each candidate can lead
-  // on to only one, so ones already chained onward are listed disabled.
+  // A project can wait on several; the ones it already waits on, or that wait on it (a loop),
+  // are listed disabled.
   const allLinks = list?.dependencies ?? dependencies;
   const candidates = projects.filter((p) => p.id !== project.id && p.myRole !== "viewer");
-  const chainedOnward = (id: number) => chainedTo(id, allLinks);
+  const refusal = (p: (typeof projects)[number]) =>
+    p.isPinned
+      ? "dates are pinned"
+      : isLinked(p.id, project.id, allLinks)
+        ? "already linked"
+        : wouldCreateCycle(allLinks, p.id, project.id)
+          ? `already depends on ${project.name}`
+          : null;
 
   const [form, setForm] = useState<{ predecessorId: number | ""; type: DependencyType; lagDays: number }>({
     predecessorId: "",
@@ -339,13 +346,7 @@ function DependenciesCard({ detail, canEdit }: { detail: ProjectDetailDTO; canEd
           dependency.
         </p>
       )}
-      {canEdit && !project.isPinned && predecessors.length > 0 && (
-        <p className="border-t border-zinc-800 pt-4 text-zinc-500">
-          A project can wait on one other project. Remove its link to {nameOf(predecessors[0].sourceProjectId)} to choose a
-          different one.
-        </p>
-      )}
-      {canEdit && !project.isPinned && predecessors.length === 0 && (
+      {canEdit && !project.isPinned && (
         <form onSubmit={submit} className="space-y-3 border-t border-zinc-800 pt-4">
           <div className="grid gap-3 sm:grid-cols-[1fr_150px_90px]">
             <Field label="Add a project this depends on">
@@ -356,14 +357,10 @@ function DependenciesCard({ detail, canEdit }: { detail: ProjectDetailDTO; canEd
               >
                 <option value="">Choose a project…</option>
                 {candidates.map((p) => {
-                  const next = chainedOnward(p.id);
+                  const reason = refusal(p);
                   return (
-                    <option key={p.id} value={p.id} disabled={next !== null || p.isPinned}>
-                      {p.isPinned
-                        ? `${p.name} (dates are pinned)`
-                        : next === null
-                          ? p.name
-                          : `${p.name} (already chained to ${nameOf(next)})`}
+                    <option key={p.id} value={p.id} disabled={reason !== null}>
+                      {reason === null ? p.name : `${p.name} (${reason})`}
                     </option>
                   );
                 })}

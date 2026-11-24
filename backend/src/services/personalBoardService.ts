@@ -14,7 +14,7 @@ import { PERSONAL_PHASE_START, getPhaseRow, getTaskRow, taskDTO, type TaskRow } 
 import { getProjectRow, loadProjectDTO } from "./projectService.js";
 import { auditTaskSubscribersRemoved, dropForeignSubscribers } from "./subscriberService.js";
 import { remapTaskTags } from "./tagService.js";
-import { applySiblingOrder, leaveLinked, ownerOk, planOrder, saveTask } from "./taskCore.js";
+import { applySiblingOrder, leaveLinked, ownerOk, planOrder, requireUnmirrored, saveTask } from "./taskCore.js";
 
 /** Dates of a personal project: so wide they never constrain or show anything. Its phases have no dates. */
 export const PERSONAL_START = "2000-01-01";
@@ -75,6 +75,7 @@ export async function moveToBoard(db: DB, user: UserRow, taskId: number, input: 
     } else if ((await getPhaseRow(tx, phaseId)).project_id !== boardId) {
       throw badRequest("That phase isn't on your board");
     }
+    await requireUnmirrored(tx, before);
     const batchId = randomUUID();
     const w = await beginPhaseWrite(tx, user.id, batchId, before.project_id);
     // Leaving the board ends the link; the partner keeps its own copy of the sub-tasks.
@@ -107,7 +108,8 @@ export async function moveToBoard(db: DB, user: UserRow, taskId: number, input: 
 /**
  * Moves a top-level task of the caller's personal board or the shared backlog into a phase of a
  * project they can edit, under the rules of creating a task there. It stays theirs (the backlog
- * keeps its owner), sub-tasks go with it, and a backlog task keeps its reminder off. One undoable batch.
+ * keeps its owner), sub-tasks go with it, and a backlog task keeps its reminder off. A sub-task
+ * moves on its own and becomes a task there. One undoable batch.
  */
 export async function moveToRoadmap(db: DB, user: UserRow, taskId: number, input: unknown): Promise<TaskDTO & { batchId: string }> {
   const data = taskMoveToRoadmapSchema.parse(input);
@@ -118,7 +120,7 @@ export async function moveToRoadmap(db: DB, user: UserRow, taskId: number, input
     if (!fromBoard && !(await isBacklogProject(tx, first.project_id)) && !(await isTeamBoardProject(tx, first.project_id))) {
       throw badRequest("Only tasks on a board or in the backlog can be moved to the roadmap");
     }
-    if (first.parent_id !== null) throw badRequest("Move the parent task; sub-tasks go with it");
+    await requireUnmirrored(tx, first);
     await requireProjectRole(tx, user, data.projectId, "editor");
     if (await isPersonalProject(tx, data.projectId)) throw badRequest("Choose a roadmap project");
     const phase = await getPhaseRow(tx, data.phaseId);
@@ -145,6 +147,7 @@ export async function moveToRoadmap(db: DB, user: UserRow, taskId: number, input
     await saveTask(tx, user.id, batchId, card, {
       project_id: data.projectId,
       phase_id: phase.id,
+      parent_id: null,
       order_index: at,
       ...(card.owner_id === null ? { owner_id: user.id } : {}),
     });
@@ -160,7 +163,7 @@ export async function moveToRoadmap(db: DB, user: UserRow, taskId: number, input
       await remapTaskTags(tx, user.id, batchId, ids, data.projectId, { workspaceId: targetWorkspace });
       await dropForeignSubscribers(tx, user.id, batchId, ids, targetWorkspace);
     }
-    await applySiblingOrder(tx, user.id, batchId, (await planOrder(tx, first.phase_id, null, undefined)).moves);
+    await applySiblingOrder(tx, user.id, batchId, (await planOrder(tx, first.phase_id, null, undefined, first.parent_id)).moves);
     await completePhaseWrite(w, { touched: [phase.id, first.phase_id, ...unlinked] });
     return { ...(await taskDTO(tx, taskId)), batchId };
   });

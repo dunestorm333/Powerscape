@@ -23,7 +23,8 @@ import { startDragGhost, stopDragGhost } from "../../lib/dragGhost";
 import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
 import { SubtaskArrow } from "./SubtaskArrow";
 import { AddSubtaskRow } from "./TaskForm";
-import { DueBadge } from "./TaskBadges";
+import { BlockedBadge, DueBadge } from "./TaskBadges";
+import { BlockerHandle } from "./BlockerChains";
 import { UnreadDot } from "./UnreadDot";
 
 function initials(name: string): string {
@@ -156,7 +157,7 @@ export function TaskRow({
         // `dragstart` event to the DOM when `draggable` is set; recover the real event here.
         const ev = e as unknown as DragEvent<HTMLLIElement>;
         ev.stopPropagation();
-        // Copy is allowed so holding Alt/Option mid-drag (the dock's Eliminate) still drops.
+        // Copy is allowed so a drag narrowed to "copy" by a held modifier still drops.
         ev.dataTransfer.effectAllowed = "copyMove";
         ev.dataTransfer.setData(TASK_DRAG_TYPE, String(task.id));
         ev.dataTransfer.setData("text/plain", task.title);
@@ -406,6 +407,7 @@ function TaskSection({
           </button>
         )}
         {pinnedForMe && <PinnedIndicator size={16} />}
+        <BlockerHandle task={task} />
         {c.canEdit && (
           <Menu
             label={`Actions for ${task.title}`}
@@ -483,6 +485,7 @@ function TaskSection({
       <div className={`py-2 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"}`}>
         <div className="flex flex-wrap items-center gap-1.5">
           <DueBadge task={task} />
+          <BlockedBadge task={task} />
           <LinkedBadge task={task} c={c} />
         </div>
         {tags.length > 0 && (
@@ -674,8 +677,15 @@ function SubtaskRow({
           { label: "Move to another task…", icon: <CornerDownRight size={14} />, onSelect: () => c.pickParent(task) },
         ]
       : []),
-    // A sub-task goes to the roadmap with its parent, never alone.
-    ...(c.canEdit && !c.personal && !c.backlog ? [moveEntries(task, c)[0]!] : []),
+    ...(c.canEdit ? [{ label: "Delegate…", icon: <Forward size={14} />, onSelect: () => c.delegate(task) }] : []),
+    // Moved or archived on its own, it becomes a task of its own there (not while mirrored in a linked list).
+    ...(c.canEdit && !mirrored
+      ? [
+          ...(c.backlog ? [] : [{ label: "Move to backlog…", icon: <Inbox size={14} />, onSelect: () => c.moveToBacklog(task) }]),
+          ...moveEntries(task, c),
+          { label: "Archive sub-task", icon: <Archive size={14} />, onSelect: () => c.archive(task) },
+        ]
+      : []),
     { label: "Delete sub-task", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.deleteTask(task) },
   ];
   const contextMenu = useContextMenu(`Actions for ${task.title}`, items, c.canEdit);

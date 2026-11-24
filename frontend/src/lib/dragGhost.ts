@@ -1,5 +1,4 @@
-import { animate } from "motion/react";
-import { barSpring, crossFade } from "./animations";
+import { crossFade } from "./animations";
 
 /**
  * A drag picture the page draws itself, so it can change mid-drag. The browser's own drag image is
@@ -11,6 +10,10 @@ import { barSpring, crossFade } from "./animations";
 
 /** The longest side of the shrunken copy, in pixels. */
 export const SHRUNK_SIZE = 36;
+
+/** The shrink's timing: a quick settle close to the shared bar spring. */
+const SHRINK_MS = 260;
+const SHRINK_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 /** How close the pointer comes to a shrink zone before the copy shrinks: the dock's "near" distance. */
 const SHRINK_MARGIN = 56;
@@ -25,16 +28,27 @@ function nearShrinkZone(x: number, y: number): boolean {
   return false;
 }
 
-const BLANK = typeof Image === "undefined" ? null : new Image();
-if (BLANK) BLANK.src = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+/**
+ * Hides the browser's own drag image behind an empty element in the page. Firefox ignores an
+ * image that isn't in the document and falls back to a fixed snapshot of the card, which can't
+ * shrink, so the stand-in is a real element, removed once the browser has taken its picture.
+ */
+function hideBrowserDragImage(dataTransfer: DataTransfer): void {
+  const blank = document.createElement("div");
+  blank.setAttribute("aria-hidden", "true");
+  Object.assign(blank.style, { position: "fixed", top: "-100px", left: "-100px", width: "1px", height: "1px", opacity: "0", pointerEvents: "none" });
+  document.body.appendChild(blank);
+  dataTransfer.setDragImage(blank, 0, 0);
+  setTimeout(() => blank.remove(), 0);
+}
 
 let stopCurrent: (() => void) | null = null;
 
 /** Start drawing the drag picture for `node`; call from its `dragstart` handler. */
 export function startDragGhost(e: DragEvent, node: HTMLElement, reduced: boolean): void {
   stopDragGhost();
-  if (!e.dataTransfer || typeof e.dataTransfer.setDragImage !== "function" || !BLANK) return;
-  e.dataTransfer.setDragImage(BLANK, 0, 0);
+  if (!e.dataTransfer || typeof e.dataTransfer.setDragImage !== "function") return;
+  hideBrowserDragImage(e.dataTransfer);
 
   const rect = node.getBoundingClientRect();
   const offX = e.clientX - rect.left;
@@ -56,7 +70,17 @@ export function startDragGhost(e: DragEvent, node: HTMLElement, reduced: boolean
   });
 
   const inner = document.createElement("div");
-  Object.assign(inner.style, { width: "100%", height: "100%", transformOrigin: `${offX}px ${offY}px`, opacity: "0.92" });
+  // A CSS transition rather than a script-driven animation: Firefox runs no animation frames during
+  // a native drag, so an animation stepped from script never moves there.
+  const duration = reduced ? `${(crossFade.duration ?? 0.15) * 1000}ms` : `${SHRINK_MS}ms`;
+  const easing = reduced ? "ease-out" : SHRINK_EASING;
+  Object.assign(inner.style, {
+    width: "100%",
+    height: "100%",
+    transformOrigin: `${offX}px ${offY}px`,
+    opacity: "0.92",
+    transition: `transform ${duration} ${easing}, border-radius ${duration} ${easing}`,
+  });
 
   const copy = node.cloneNode(true) as HTMLElement;
   // The copy must not answer the page's own lookups (ids, data hooks) or keep the card's hover lift.
@@ -81,7 +105,8 @@ export function startDragGhost(e: DragEvent, node: HTMLElement, reduced: boolean
     shrunk = on;
     if (on) wrap.setAttribute("data-shrunk", "");
     else wrap.removeAttribute("data-shrunk");
-    animate(inner, { scale: on ? shrunkScale : 1, borderRadius: on ? "8px" : "0px" }, reduced ? crossFade : barSpring);
+    inner.style.transform = on ? `scale(${shrunkScale})` : "scale(1)";
+    inner.style.borderRadius = on ? "8px" : "0px";
   };
 
   const onDragOver = (ev: DragEvent) => {
@@ -95,16 +120,20 @@ export function startDragGhost(e: DragEvent, node: HTMLElement, reduced: boolean
     document.removeEventListener("dragover", onDragOver, true);
     document.removeEventListener("drop", stop, true);
     document.removeEventListener("dragend", stop, true);
-    document.removeEventListener("mousemove", stop, true);
+    document.removeEventListener("mousemove", onMouseMove, true);
     wrap.remove();
     if (stopCurrent === stop) stopCurrent = null;
   };
   document.addEventListener("dragover", onDragOver, true);
   document.addEventListener("drop", stop, true);
   document.addEventListener("dragend", stop, true);
-  // No mouse moves arrive during a native drag, so one arriving means the drag ended unseen
-  // (its source card was removed by the move before `dragend` could reach the document).
-  document.addEventListener("mousemove", stop, true);
+  // A mouse move with no button held means the drag ended unseen (its source card was removed by
+  // the move before `dragend` could reach the document). Firefox can send moves during a drag
+  // too, with the button still down: those are ignored.
+  const onMouseMove = (ev: MouseEvent) => {
+    if (ev.buttons === 0) stop();
+  };
+  document.addEventListener("mousemove", onMouseMove, true);
   stopCurrent = stop;
 }
 

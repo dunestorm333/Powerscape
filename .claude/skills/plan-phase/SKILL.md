@@ -45,6 +45,16 @@ lines indented to align under the text. A good criterion:
 
 Mark new items `[ ]`. Only tick an item that the code already does.
 
+**MCP parity**: every new user action has to be possible through the MCP server too. When a
+criterion lets the user do something that changes data (create, edit, move, link, archive or
+delete something, or a new rule on one of those), add an `MCP:` item in the same phase for it: the
+tool that does it (a new tool, or a field or option on an existing one), what its results now
+show, and any line the server instructions need. The new tool goes through the same approval rule
+as the others for other users' tasks. Leave out what is only about how a view looks or behaves in
+the browser: layout, animation, drag gestures, keyboard shortcuts, filters and other per-view
+display settings. Extend the Tests item to cover the tool. If an action is already covered by an
+existing tool unchanged, say so in the item rather than leaving it out, so it reads as checked.
+
 Each phase also has:
 
 - A **Tests** item listing the behaviours to cover, extended for every behaviour a new criterion
@@ -87,5 +97,6 @@ One or two sentences on why the phase exists and what it covers.
   markers, blank lines, Deliverable line).
 - `git diff --stat` should show only `docs/PROJECT_PLAN.md` (plus the archive when a finished
   phase was moved, and the README if asked).
+- Check that every new user action has its `MCP:` item.
 - Reply briefly: which phase was changed or created, the criteria added, any default you chose that
   the user may want to change, and that the change is uncommitted. Offer to commit.

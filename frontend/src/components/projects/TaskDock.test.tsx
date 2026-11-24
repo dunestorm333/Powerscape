@@ -60,8 +60,8 @@ function showDock(over: Partial<CanvasApi> = {}) {
 }
 
 const target = (title: RegExp) => within(screen.getByRole("group", { name: "Task actions" })).getByTitle(title);
-function dragOver(el: HTMLElement, altKey = false): boolean {
-  const ev = createEvent.dragOver(el, { dataTransfer: { dropEffect: "" }, altKey });
+function dragOver(el: HTMLElement, ctrlKey = false): boolean {
+  const ev = createEvent.dragOver(el, { dataTransfer: { dropEffect: "" }, ctrlKey });
   fireEvent(el, ev);
   return ev.defaultPrevented;
 }
@@ -89,10 +89,27 @@ describe("dragging a sub-task onto the dock", () => {
     expect(c.moveToBoard).toHaveBeenCalledWith(sub);
   });
 
-  it("dims and refuses the targets a sub-task has no action for", () => {
-    const c = showDock();
-    for (const name of ["Backlog", "Archive"]) {
-      const el = target(new RegExp(`^${name}: not for sub-tasks`));
+  it("moves it to the backlog, the Team board or the roadmap, and archives it, on its own", () => {
+    const c = showDock({ moveToTeamBoard: vi.fn(), moveToRoadmap: vi.fn(), delegate: vi.fn() } as Partial<CanvasApi>);
+    const calls: [RegExp, keyof CanvasApi][] = [
+      [/^Backlog:/, "moveToBacklog"],
+      [/^Team board:/, "moveToTeamBoard"],
+      [/^Archive:/, "archive"],
+      [/^Delegate:/, "delegate"],
+    ];
+    for (const [title, action] of calls) {
+      const el = target(title);
+      expect(dragOver(el)).toBe(true);
+      fireEvent.drop(el);
+      expect(c[action]).toHaveBeenCalledWith(sub);
+    }
+  });
+
+  it("dims and refuses the moves for a sub-task mirrored in a linked task's list", () => {
+    const parent = { id: 1, parentId: null, title: "Parent", linkedWithId: 9 } as unknown as TaskDTO;
+    const c = showDock({ tasks: [parent, sub] });
+    for (const name of ["Backlog", "Archive", "Team board"]) {
+      const el = target(new RegExp(`^${name}: unlink`));
       expect(el.getAttribute("aria-disabled")).toBe("true");
       expect(el.className).toContain("opacity-35");
       expect(dragOver(el)).toBe(false);
@@ -100,16 +117,28 @@ describe("dragging a sub-task onto the dock", () => {
     }
     expect(c.moveToBacklog).not.toHaveBeenCalled();
     expect(c.archive).not.toHaveBeenCalled();
+    // Acting on it where it is still works.
+    expect(dragOver(target(/^Pin:/))).toBe(true);
   });
 
-  it("eliminates it with Alt/Option held over the Archive slot", () => {
+  it("eliminates it with Shift held over the Archive slot", () => {
     const c = showDock();
-    // jsdom's drag events carry no modifier keys, so Alt is held with a key event and dropped straight away.
-    fireEvent.keyDown(window, { key: "Alt", altKey: true });
+    expect(target(/^Archive:/).title).toContain("hold Shift to eliminate");
+    // jsdom's drag events carry no modifier keys, so Shift is held with a key event and dropped straight away.
+    fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
     const eliminate = target(/^Eliminate:/);
     expect(eliminate.getAttribute("aria-disabled")).toBeNull();
     fireEvent.drop(eliminate);
     expect(c.eliminate).toHaveBeenCalledWith(sub, { confirm: false });
+  });
+
+  it("keeps Archive while Alt/Option or Ctrl is held, which don't swap it", () => {
+    showDock();
+    for (const key of [{ key: "Alt", altKey: true }, { key: "Control", ctrlKey: true }]) {
+      fireEvent.keyDown(window, key);
+      expect(target(/^Archive:/)).toBeTruthy();
+      expect(within(screen.getByRole("group", { name: "Task actions" })).queryByTitle(/^Eliminate:/)).toBeNull();
+    }
   });
 
   it("refuses My board on My board itself", () => {
@@ -120,7 +149,7 @@ describe("dragging a sub-task onto the dock", () => {
     expect(dragOver(mine)).toBe(false);
     fireEvent.drop(mine);
     expect(c.moveToBoard).not.toHaveBeenCalled();
-    expect(dragOver(target(/^Team board: not for sub-tasks/))).toBe(false);
+    expect(dragOver(target(/^Team board:/))).toBe(true);
   });
 });
 
@@ -457,12 +486,13 @@ describe("a dock too narrow for all its targets", () => {
 
   it("opens the folded targets with their labels when a card is dragged onto More", () => {
     narrow(5);
-    showDock();
+    // A sub-task mirrored in a linked task's list can't be archived on its own.
+    showDock({ tasks: [{ id: 1, parentId: null, title: "Parent", linkedWithId: 9 } as unknown as TaskDTO, sub] });
     fireEvent.dragOver(within(screen.getByRole("group", { name: "Task actions" })).getByRole("button", { name: "More targets" }), { dataTransfer: { dropEffect: "" } });
     const list = screen.getByRole("group", { name: "More targets" });
     const archive = within(list).getByTitle(/^Archive/);
     expect(within(archive).getAllByText("Archive")[0]!.className).not.toContain("sr-only");
-    // The dragged sub-task can't be archived, so the folded target refuses it as the dock's would.
+    // The folded target refuses it as the dock's would.
     expect(archive.getAttribute("aria-disabled")).toBe("true");
     expect(dragOver(archive)).toBe(false);
   });

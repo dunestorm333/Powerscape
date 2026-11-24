@@ -6,6 +6,8 @@ import { archiveTask, restoreTask } from "../services/archiveService.js";
 import { linkSubtasks, unlinkSubtasks } from "../services/linkedSubtasksService.js";
 import { taskDTO } from "../services/phaseService.js";
 import { moveToTeamBoard } from "../services/teamBoardService.js";
+import { moveToBacklog } from "../services/backlogService.js";
+import { moveToBoard, moveToRoadmap } from "../services/personalBoardService.js";
 import { requireWorkspace } from "../services/workspaceService.js";
 import { removeTaskSubscriber, setTaskSubscriber, type TaskSubscriberResult } from "../services/subscriberService.js";
 import { resolveTagNames, setTaskTags, SUBTASK_TAGS, type ResolvedTagNames } from "../services/tagService.js";
@@ -14,6 +16,7 @@ import { createTask, nestTask, promoteTask, SUBTASK_PRIORITY, updateTask, type T
 import { guarded } from "./guard.js";
 import { defineTool, type Tool, type ToolContext } from "./registry.js";
 import { loadNames, namesForTasks } from "./shape.js";
+import { addBlocker, removeBlocker } from "../services/taskBlockerService.js";
 import { confirmationInput, describe as describeTool, id, resolveUser, shaped, shapePhaseBrief, shapeTask, userRef } from "./writeShared.js";
 
 /** Every task tool can touch other users' tasks, so each description carries the approval rule. */
@@ -31,7 +34,7 @@ const taskId = id.describe("Task id (from list_tasks, get_task or search)");
 
 /** Task and sub-task descriptions are Markdown, which the app renders. */
 const MARKDOWN =
-  "Markdown, shown formatted in the app: use headings, bullet points, checkboxes (- [ ]), **bold**, `code` and ``` code blocks where they make it clearer; a short line needs none.";
+  "Markdown, shown formatted in the app: use headings, bullet points, **bold**, `code` and ``` code blocks where they make it clearer; a short line needs none. Separate steps or pieces of work belong in sub-tasks, not a - [ ] checklist here.";
 const createDescription = taskCreateSchema.shape.description.describe(`The description: ${MARKDOWN}`);
 
 /** A task update's fields, with "me" accepted for the owner. */
@@ -186,7 +189,7 @@ const taskSpecShape = {
   description: createDescription,
   ownerId: userRef.optional().describe('The owner: a user id or "me" (default: you); giving it to someone else notifies them'),
   ...tagInputs,
-  subtasks: z.array(subtaskSpec).max(50).optional().describe("Sub-tasks to create under it, in order (top-level tasks only)"),
+  subtasks: z.array(subtaskSpec).max(50).optional().describe("Sub-tasks to create under it, in order (top-level tasks only). Prefer these to a - [ ] checklist in the description for separate steps or pieces of work"),
 };
 
 type TaskSpec = z.output<z.ZodObject<typeof taskSpecShape>>;
@@ -550,6 +553,37 @@ const linkTasksTool = defineTool({
     ),
 });
 
+const setTaskBlockerTool = defineTool({
+  name: "set_task_blocker",
+  description: describe(
+    "Makes a task wait on another (blockerId), across projects and boards: it shows as blocked until the blocker is done. remove: true ends the wait. Links never loop.",
+  ),
+  input: z
+    .object({
+      taskId: taskId.describe("The task that waits"),
+      blockerId: id.describe("The task it waits on"),
+      remove: z.boolean().optional().describe("true removes the link instead"),
+      ...confirmationInput,
+    })
+    .strict(),
+  readOnly: false,
+  handler: async (ctx, input) =>
+    shaped(
+      await guarded({
+        ctx,
+        tool: "set_task_blocker",
+        input,
+        change: input.remove
+          ? `Task ${input.taskId} no longer waits on task ${input.blockerId}.`
+          : `Task ${input.taskId} waits on task ${input.blockerId}.`,
+        tasks: async () => [input.taskId],
+        run: (tx) =>
+          input.remove ? removeBlocker(tx, ctx.user, input.taskId, input.blockerId) : addBlocker(tx, ctx.user, input.taskId, { blockerId: input.blockerId }),
+      }),
+      async (task) => ({ task: await shapeTask(ctx.db, task) }),
+    ),
+});
+
 const unlinkTasksTool = defineTool({
   name: "unlink_tasks",
   description: describe("Ends a task's link: it and its partner each keep their own copy of the sub-task list."),
@@ -649,10 +683,92 @@ const moveToTeamBoardTool = defineTool({
     ),
 });
 
+const moveToBacklogTool = defineTool({
+  name: "move_to_backlog",
+  description: describe(
+    "Moves a task (with its sub-tasks; a sub-task alone becomes a top-level task) into its workspace's shared backlog (a My board task into workspaceId). It keeps its owner unless they aren't in that workspace; its reminder is removed, as backlog tasks have none. Undoable in the app.",
+  ),
+  input: z
+    .object({
+      taskId,
+      workspaceId: id.optional().describe("For a My board task: the workspace whose backlog it joins (list_workspaces); your current one when omitted"),
+      ...confirmationInput,
+    })
+    .strict(),
+  readOnly: false,
+  handler: async (ctx, { taskId: tid, confirmation, workspaceId }) =>
+    shaped(
+      await guarded({
+        ctx,
+        tool: "move_to_backlog",
+        input: { taskId: tid, confirmation, workspaceId },
+        change: `Move task ${tid} to the backlog.`,
+        tasks: async () => [tid],
+        run: async (tx) => moveToBacklog(tx, ctx.user, tid, await requireWorkspace(tx, ctx.user, workspaceId), {}),
+      }),
+      async (r) => ({ task: await shapeTask(ctx.db, await taskDTO(ctx.db, tid)), batchId: r.batchId }),
+    ),
+});
+
+const moveToMyBoardTool = defineTool({
+  name: "move_to_my_board",
+  description: describe(
+    "Moves a task (with its sub-tasks; a sub-task alone becomes a top-level task) onto your My board, to the end of column phaseId (default: the first). You become the owner of it and its sub-tasks, and its tags become your personal tags of the same name. Undoable in the app.",
+  ),
+  input: z
+    .object({
+      taskId,
+      phaseId: id.optional().describe("The My board column it lands in (get_my_board); the first by default"),
+      ...confirmationInput,
+    })
+    .strict(),
+  readOnly: false,
+  handler: async (ctx, { taskId: tid, confirmation, phaseId }) =>
+    shaped(
+      await guarded({
+        ctx,
+        tool: "move_to_my_board",
+        input: { taskId: tid, confirmation, phaseId },
+        change: `Move task ${tid} to your My board, taking it over.`,
+        tasks: async () => [tid],
+        run: (tx) => moveToBoard(tx, ctx.user, tid, phaseId === undefined ? {} : { phaseId }),
+      }),
+      async (r) => ({ task: await shapeTask(ctx.db, await taskDTO(ctx.db, tid)), batchId: r.batchId }),
+    ),
+});
+
+const moveToRoadmapTool = defineTool({
+  name: "move_to_roadmap",
+  description: describe(
+    "Moves a task from My board, the backlog or the Team board (with its sub-tasks; a sub-task alone becomes a top-level task) into a phase of a roadmap project you can edit. An unowned task becomes yours. A backlog or Team board task stays in its workspace; a My board task can go to any of yours. To move a task between phases of the same project, use update_task's phaseId. Undoable in the app.",
+  ),
+  input: z
+    .object({
+      taskId,
+      projectId: id.describe("The roadmap project (list_projects)"),
+      phaseId: id.describe("The phase in that project it lands in (list_phases)"),
+      ...confirmationInput,
+    })
+    .strict(),
+  readOnly: false,
+  handler: async (ctx, { taskId: tid, confirmation, projectId, phaseId }) =>
+    shaped(
+      await guarded({
+        ctx,
+        tool: "move_to_roadmap",
+        input: { taskId: tid, confirmation, projectId, phaseId },
+        change: `Move task ${tid} into phase ${phaseId} of project ${projectId}.`,
+        tasks: async () => [tid],
+        run: (tx) => moveToRoadmap(tx, ctx.user, tid, { projectId, phaseId }),
+      }),
+      async (r) => ({ task: await shapeTask(ctx.db, await taskDTO(ctx.db, tid)), batchId: r.batchId }),
+    ),
+});
+
 const archiveTaskTool = defineTool({
   name: "archive_task",
   description: describe(
-    "Archives a top-level task with its sub-tasks (editors); nothing is deleted and a linked task is unlinked first. restore: true brings an archived task back to the end of its phase.",
+    "Archives a top-level task with its sub-tasks, or one sub-task on its own (editors); nothing is deleted and a linked task is unlinked first. restore: true brings an archived task back to the end of its phase (a sub-task to the end of its parent's list).",
   ),
   input: z.object({ taskId, restore: z.boolean().default(false).describe("true restores the archived task instead"), ...confirmationInput }).strict(),
   readOnly: false,
@@ -684,7 +800,11 @@ export const taskWriteTools: readonly Tool[] = [
   setTaskTagsTool,
   linkTasksTool,
   unlinkTasksTool,
+  setTaskBlockerTool,
   setTaskSubscriberTool,
   moveToTeamBoardTool,
+  moveToBacklogTool,
+  moveToMyBoardTool,
+  moveToRoadmapTool,
   archiveTaskTool,
 ];

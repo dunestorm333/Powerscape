@@ -157,7 +157,8 @@ export function ArchivedPage() {
                     >
                       <div className="truncate font-medium text-zinc-100">{t.title}</div>
                       <div className="mt-0.5 truncate text-xs text-zinc-500">
-                        {taskPlace(t)} · {TASK_STATUS_LABEL[t.status]}
+                        {taskPlace(t)}
+                        {t.parentTitle !== null && ` · Sub-task of “${t.parentTitle}”`} · {TASK_STATUS_LABEL[t.status]}
                         {t.subtaskCount > 0 && ` · ${t.subtaskCount} sub-task${t.subtaskCount === 1 ? "" : "s"}`}
                         {t.ownerName && ` · ${t.ownerName}`} · {archivedOn(t.archivedAt)}
                       </div>

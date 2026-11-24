@@ -59,7 +59,7 @@ export function SheetSubtasks({
     }
   }
 
-  // A pasted Markdown checklist becomes one sub-task per checkbox line, ticked ones Done.
+  // A pasted list or checklist becomes one sub-task per line (ticked checkboxes Done).
   function paste(e: ClipboardEvent<HTMLInputElement>) {
     const items = checklistItems(e.clipboardData.getData("text/plain"));
     if (items.length === 0) return;

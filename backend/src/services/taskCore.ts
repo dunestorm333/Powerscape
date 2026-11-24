@@ -36,6 +36,18 @@ export async function twinOf(db: DB, task: Pick<TaskRow, "twin_id">): Promise<Ta
 }
 
 /**
+ * Refuses to take a sub-task out of its list on its own while that list is shared with a linked
+ * task: the partner's mirror of it would be left behind.
+ */
+export async function requireUnmirrored(db: DB, task: TaskRow): Promise<void> {
+  if (task.parent_id === null) return;
+  const parent = await getTaskRow(db, task.parent_id);
+  if (task.twin_id !== null || parent.linked_with_id !== null) {
+    throw badRequest("This sub-task is shared with a linked task — use 'Unlink sub-tasks' on the task first");
+  }
+}
+
+/**
  * Ends a task's link inside the caller's audit batch: both tasks lose `linked_with_id` and their
  * sub-tasks lose their mirrors, so each keeps its own copy of the list with its own statuses. Used
  * by Unlink, and when a linked task is deleted or moved off its board. Does nothing for a task that

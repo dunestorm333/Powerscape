@@ -1,8 +1,7 @@
 /*
  * Chaining projects on the roadmap: dropping a chain on a project makes it depend on the
- * one the chain started from (finish → start). Each project has one chain: it leads on to at
- * most one project and waits on at most one, so linked projects form single lines. The server
- * enforces the same rule.
+ * one the chain started from (finish → start). A project can lead on to several projects and wait
+ * on several; links never form a loop, and the same two projects are linked once.
  */
 import { wouldCreateCycle, type DependencyDTO, type ProjectListItemDTO } from "@powerscape/shared";
 
@@ -17,14 +16,14 @@ export const canLinkProject = (p: Pick<ProjectListItemDTO, "myRole" | "status">)
 export const canChainProject = (p: Pick<ProjectListItemDTO, "myRole" | "status" | "isPinned">) =>
   canLinkProject(p) && !p.isPinned;
 
-/** The project `projectId` already leads on to, if any: its one chain is in use. */
-export function chainedTo(projectId: number, dependencies: readonly Link[]): number | null {
-  return dependencies.find((d) => d.sourceProjectId === projectId)?.targetProjectId ?? null;
+/** Whether `targetId` already waits on `sourceId` directly. */
+export function isLinked(sourceId: number, targetId: number, dependencies: readonly Link[]): boolean {
+  return dependencies.some((d) => d.sourceProjectId === sourceId && d.targetProjectId === targetId);
 }
 
-/** The project `projectId` already waits on, if any. */
-export function waitsOn(projectId: number, dependencies: readonly Link[]): number | null {
-  return dependencies.find((d) => d.targetProjectId === projectId)?.sourceProjectId ?? null;
+/** How many projects `projectId` leads on to. */
+export function chainCount(projectId: number, dependencies: readonly Link[]): number {
+  return dependencies.filter((d) => d.sourceProjectId === projectId).length;
 }
 
 /** Every project mapped to null when the chain can link to it, or to the reason it can't. */
@@ -33,12 +32,9 @@ export function projectChainTargets(
   projects: readonly ProjectLike[],
   dependencies: readonly Link[],
 ): Map<number, string | null> {
-  const nameOf = (id: number) => projects.find((p) => p.id === id)?.name ?? "another project";
-  const name = nameOf(sourceId);
+  const name = projects.find((p) => p.id === sourceId)?.name ?? "another project";
   return new Map(
-    projects.map((p) => {
-      const waiting = waitsOn(p.id, dependencies);
-      return [
+    projects.map((p) => [
         p.id,
         p.id === sourceId
           ? "the chain starts here"
@@ -48,12 +44,11 @@ export function projectChainTargets(
               : "you can only view it"
             : p.isPinned
               ? "Cannot chain pinned Projects"
-              : wouldCreateCycle(dependencies, sourceId, p.id)
-                ? `${name} already depends on it`
-                : waiting !== null
-                  ? `already waits on ${nameOf(waiting)}`
+              : isLinked(sourceId, p.id, dependencies)
+                ? `already waits on ${name}`
+                : wouldCreateCycle(dependencies, sourceId, p.id)
+                  ? `${name} already depends on it`
                   : null,
-      ];
-    }),
+    ]),
   );
 }

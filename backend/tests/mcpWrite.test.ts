@@ -105,6 +105,7 @@ describe("which write tools exist", () => {
   it("tells the client that task descriptions are Markdown and that sub-task descriptions hold detail", async () => {
     const init = (await mcp(ctx, alex.key, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })).json();
     expect(init.result.instructions).toContain("descriptions are Markdown");
+    expect(init.result.instructions).toContain("create them as sub-tasks");
     expect(init.result.instructions).toContain("read them before summarising");
     const tools = (await mcp(ctx, alex.key, { jsonrpc: "2.0", id: 2, method: "tools/list" })).json().result.tools as {
       name: string;
@@ -217,7 +218,7 @@ describe("archive and restore tasks", () => {
     expect(archived.archived).toBe(true);
     expect(await value(ctx.db`SELECT COUNT(*) FROM tasks WHERE id IN (${task.id}, ${sub.id}) AND archived_at IS NOT NULL`)).toBe(2);
     expect((await toolOk(ctx, editor.key, "list_archived", { kind: "tasks" })).tasks.items.map((t: { id: number }) => t.id)).toContain(task.id);
-    expect(await refusal(editor.key, "archive_task", { taskId: sub.id })).toBe("Archive the parent task instead of a sub-task");
+    expect(await refusal(editor.key, "archive_task", { taskId: sub.id })).toBe("This task is already archived");
 
     expect((await toolOk(ctx, editor.key, "archive_task", { taskId: task.id, restore: true })).restored).toBe(true);
     expect(await value(ctx.db`SELECT COUNT(*) FROM tasks WHERE id IN (${task.id}, ${sub.id}) AND archived_at IS NULL`)).toBe(2);

@@ -1,6 +1,6 @@
 import { Link } from "lucide-react";
 import { animate, useReducedMotion } from "motion/react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { parseBlocks, type Block, type ListBlock, type ListItem, type RichNode } from "../../lib/richText";
 
@@ -26,9 +26,16 @@ export function withLineGaps(text: string): ReactNode {
   return text.split("\n").flatMap((line, i) => (i === 0 ? [line] : [<span key={i} aria-hidden data-line-gap className="block h-[0.35em]" />, line]));
 }
 
+/** How plain runs of text are drawn: line gaps by default; comments also turn their tokens into chips. */
+const TextRenderer = createContext<(text: string) => ReactNode>(withLineGaps);
+
+function TextRun({ text }: { text: string }) {
+  return <span>{useContext(TextRenderer)(text)}</span>;
+}
+
 function renderNodes(nodes: RichNode[]) {
   return nodes.map((node, i) => {
-    if (node.kind === "text") return <span key={i}>{withLineGaps(node.text)}</span>;
+    if (node.kind === "text") return <TextRun key={i} text={node.text} />;
     if (node.kind === "link")
       return (
         <a
@@ -252,11 +259,13 @@ function List({ list, depth }: { list: ListBlock; depth: number }) {
 }
 
 /**
- * A task description with its headers, lists, checkboxes, code, quotes, rules, bold, italic,
- * underline and strikethrough, and its links, which open in a new window.
+ * A task description or comment with its headers, lists, checkboxes, code, quotes, rules, bold,
+ * italic, underline and strikethrough, and its links, which open in a new window. `renderText`
+ * draws the plain runs of text in place of the default (which keeps the gaps between lines).
  */
-export function RichText({ text }: { text: string }) {
-  return <Blocks blocks={parseBlocks(text)} />;
+export function RichText({ text, renderText }: { text: string; renderText?: (text: string) => ReactNode }) {
+  const blocks = <Blocks blocks={parseBlocks(text)} />;
+  return renderText ? <TextRenderer.Provider value={renderText}>{blocks}</TextRenderer.Provider> : blocks;
 }
 
 function Blocks({ blocks }: { blocks: Block[] }) {

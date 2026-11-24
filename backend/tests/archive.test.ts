@@ -52,13 +52,48 @@ describe("archived tasks", () => {
     expect(all.find((t) => t.title === "A child")).toBeTruthy();
   });
 
-  it("don't hold a phase open, and can't be archived twice or as sub-tasks", async () => {
+  it("can't be archived twice", async () => {
     const a = await task("A");
-    const child = await call(ctx.admin, "POST", `/api/projects/${pid}/tasks`, { phaseId: phase, title: "Kid", parentId: a });
-    const kid = (child.body as TaskResultDTO).task.id;
-    expect((await call(ctx.admin, "POST", `/api/tasks/${kid}/archive`)).status).toBe(400);
     await call(ctx.admin, "POST", `/api/tasks/${a}/archive`);
     expect((await call(ctx.admin, "POST", `/api/tasks/${a}/archive`)).status).toBe(409);
+  });
+
+  it("include a sub-task archived on its own, which goes back under its parent", async () => {
+    const a = await task("A");
+    const sub = async (title: string) =>
+      ((await call(ctx.admin, "POST", `/api/projects/${pid}/tasks`, { phaseId: phase, title, parentId: a })).body as TaskResultDTO).task.id;
+    const kid = await sub("Kid");
+    await sub("Other");
+    expect((await call(ctx.admin, "POST", `/api/tasks/${kid}/archive`)).status).toBe(200);
+    const live = async () => (await get<TaskDTO[]>(ctx.admin, `/api/projects/${pid}/tasks`)).filter((t) => t.parentId === a);
+    expect((await live()).map((t) => [t.title, t.orderIndex])).toEqual([["Other", 0]]);
+    expect((await get<ArchiveDTO>(ctx.admin, "/api/archive")).tasks).toMatchObject([{ id: kid, title: "Kid", parentTitle: "A" }]);
+
+    // Archiving the parent later doesn't fold the sub-task into it: each restores on its own.
+    await call(ctx.admin, "POST", `/api/tasks/${a}/archive`);
+    expect((await get<ArchiveDTO>(ctx.admin, "/api/archive")).tasks.map((t) => t.id).sort()).toEqual([a, kid].sort());
+    await call(ctx.admin, "POST", `/api/tasks/${a}/restore`);
+    expect((await live()).map((t) => t.title)).toEqual(["Other"]);
+    expect((await call(ctx.admin, "POST", `/api/tasks/${kid}/restore`)).status).toBe(200);
+    expect((await live()).map((t) => [t.title, t.orderIndex])).toEqual([["Other", 0], ["Kid", 1]]);
+  });
+
+  it("restore a sub-task as a task of its own while its parent is archived", async () => {
+    const a = await task("A");
+    const kid = ((await call(ctx.admin, "POST", `/api/projects/${pid}/tasks`, { phaseId: phase, title: "Kid", parentId: a })).body as TaskResultDTO).task.id;
+    await call(ctx.admin, "POST", `/api/tasks/${kid}/archive`);
+    await call(ctx.admin, "POST", `/api/tasks/${a}/archive`);
+    // Sub-tasks archived with their parent restore with it, not alone.
+    await call(ctx.admin, "POST", `/api/tasks/${kid}/restore`);
+    expect(await phaseTasks()).toEqual(["Kid"]);
+  });
+
+  it("refuse a sub-task shared with a linked task", async () => {
+    const a = await task("A");
+    const b = await task("B");
+    const kid = ((await call(ctx.admin, "POST", `/api/projects/${pid}/tasks`, { phaseId: phase, title: "Kid", parentId: a })).body as TaskResultDTO).task.id;
+    expect((await call(ctx.admin, "POST", `/api/tasks/${a}/link-subtasks`, { targetId: b })).status).toBeLessThan(300);
+    expect((await call(ctx.admin, "POST", `/api/tasks/${kid}/archive`)).status).toBe(400);
   });
 
   it("are deleted for good, children included, only once archived", async () => {

@@ -6,9 +6,9 @@ import { Menu } from "../shared/Menu";
 /**
  * The chain handle on a roadmap bar: a small port on the bar's right edge, where its
  * finish → start chain attaches. Editors press and drag it onto another bar to make that project
- * wait on this one. Each project has one chain, so once it leads on to a project the handle is in
- * use until that link is removed. Like the phase handles, it isn't focusable: the Dependencies
- * card is the keyboard route.
+ * wait on this one. A project can lead on to several, so the handle stays ready after each link;
+ * it fills in once the project has one. Like the phase handles, it isn't focusable: the
+ * Dependencies card is the keyboard route.
  */
 export function ProjectChainHandle({
   projectId,
@@ -17,7 +17,7 @@ export function ProjectChainHandle({
   y,
   transition,
   active,
-  chainedTo,
+  chained,
   onStart,
 }: {
   projectId: number;
@@ -28,8 +28,8 @@ export function ProjectChainHandle({
   transition: Transition;
   /** A chain is being dragged from this handle. */
   active: boolean;
-  /** The project this one's chain already leads to, if any. */
-  chainedTo: string | null;
+  /** How many projects this one already leads on to. */
+  chained: number;
   onStart: (pointer: { x: number; y: number }) => void;
 }) {
   return (
@@ -38,10 +38,10 @@ export function ProjectChainHandle({
       initial={false}
       animate={{ x, y }}
       transition={transition}
-      className={`group ${chainedTo ? "cursor-default" : "cursor-grab active:cursor-grabbing"} ${active ? "" : "opacity-60 hover:opacity-100"}`}
+      className={`group cursor-grab active:cursor-grabbing ${active ? "" : "opacity-60 hover:opacity-100"}`}
       style={{ touchAction: "none" }}
       onPointerDown={(e: PointerEvent<SVGGElement>) => {
-        if (e.button !== 0 || chainedTo) return;
+        if (e.button !== 0) return;
         e.preventDefault();
         e.stopPropagation();
         onStart({ x: e.clientX, y: e.clientY });
@@ -49,8 +49,8 @@ export function ProjectChainHandle({
       aria-hidden
     >
       <title>
-        {chainedTo
-          ? `${name} is chained to ${chainedTo}. Remove that link to chain it elsewhere`
+        {chained > 0
+          ? `Drag to another project that waits on ${name} (${chained} already ${chained === 1 ? "does" : "do"})`
           : `Drag to a project that waits on ${name}`}
       </title>
       {/* A larger invisible hit area, so the small port is easy to grab. */}
@@ -60,8 +60,8 @@ export function ProjectChainHandle({
         className={`stroke-1 transition-colors ${
           active
             ? "fill-indigo-500 stroke-indigo-300"
-            : chainedTo
-              ? "fill-zinc-700 stroke-zinc-500"
+            : chained > 0
+              ? "fill-zinc-700 stroke-zinc-500 group-hover:stroke-zinc-300"
               : "fill-zinc-900 stroke-zinc-500 group-hover:stroke-zinc-300"
         }`}
       />

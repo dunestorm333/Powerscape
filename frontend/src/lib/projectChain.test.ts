@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canChainProject, canLinkProject, chainedTo, projectChainTargets, waitsOn } from "./projectChain";
+import { canChainProject, canLinkProject, chainCount, isLinked, projectChainTargets } from "./projectChain";
 
 const project = (
   id: number,
@@ -29,17 +29,18 @@ describe("projectChainTargets", () => {
     expect(t.get(4)).toBeNull();
   });
 
-  it("rules out projects that already wait on another (one chain in each)", () => {
-    const t = projectChainTargets(3, [project(1), project(2), project(3), project(4)], [dep(1, 2)]);
+  it("allows fanning out and in, but not linking the same two projects twice", () => {
+    const t = projectChainTargets(1, [project(1), project(2), project(3), project(4)], [dep(1, 2), dep(4, 3)]);
     expect(t.get(2)).toBe("already waits on P1");
-    expect(t.get(4)).toBeNull();
+    // P3 already waits on P4, and can wait on P1 too.
+    expect(t.get(3)).toBeNull();
   });
 
-  it("finds a project's one chain out and in", () => {
-    expect(chainedTo(1, [dep(1, 2)])).toBe(2);
-    expect(chainedTo(2, [dep(1, 2)])).toBeNull();
-    expect(waitsOn(2, [dep(1, 2)])).toBe(1);
-    expect(waitsOn(1, [dep(1, 2)])).toBeNull();
+  it("counts a project's chains out and finds direct links", () => {
+    expect(chainCount(1, [dep(1, 2), dep(1, 3), dep(4, 1)])).toBe(2);
+    expect(chainCount(2, [dep(1, 2)])).toBe(0);
+    expect(isLinked(1, 2, [dep(1, 2)])).toBe(true);
+    expect(isLinked(2, 1, [dep(1, 2)])).toBe(false);
   });
 
   it("rules out projects the viewer can't edit, or archived ones", () => {

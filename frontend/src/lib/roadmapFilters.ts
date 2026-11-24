@@ -1,7 +1,12 @@
-/** The roadmap's filter selections: project tags and members (no Completion filter). */
+/**
+ * The roadmap's filter selections: project tags and members (no Completion filter), and whether
+ * the chains between projects are hidden. Hiding chains hides no project, so it isn't a filter
+ * that Clear filters resets.
+ */
 export interface RoadmapFilterState {
   tagIds: readonly number[];
   memberIds: readonly number[];
+  hideChains?: boolean;
 }
 
 export const NO_ROADMAP_FILTERS: RoadmapFilterState = { tagIds: [], memberIds: [] };

@@ -143,16 +143,20 @@ describe("dependencies and auto-shift", () => {
     expect((await link(alice.cookie, a, b)).statusCode).toBe(403);
   });
 
-  it("allows one chain out of and one into each project", async () => {
+  it("lets a project lead on to several projects and wait on several", async () => {
     const a = await createProject(ctx, ctx.admin, "A", "2026-01-05", "2026-01-09");
-    const b = await createProject(ctx, ctx.admin, "B", "2026-01-12", "2026-01-16");
-    const c = await createProject(ctx, ctx.admin, "C", "2026-01-19", "2026-01-23");
-    expect((await link(ctx.admin, a, b)).statusCode).toBe(201);
-    const second = await link(ctx.admin, a, c);
-    expect(second.statusCode).toBe(409);
-    expect(second.json()).toMatchObject({ error: expect.stringContaining("already chained") });
-    expect((await link(ctx.admin, c, b)).statusCode).toBe(409);
-    expect((await link(ctx.admin, b, c)).statusCode).toBe(201);
+    const b = await createProject(ctx, ctx.admin, "B", "2026-01-05", "2026-01-16");
+    const c = await createProject(ctx, ctx.admin, "C", "2026-01-12", "2026-01-13");
+    const d = await createProject(ctx, ctx.admin, "D", "2026-01-12", "2026-01-13");
+    // Fan out: A leads on to C and D.
+    expect((await link(ctx.admin, a, c)).statusCode).toBe(201);
+    expect((await link(ctx.admin, a, d)).statusCode).toBe(201);
+    // Fan in: C also waits on B, which ends later, so C moves to start after B.
+    const fanIn = await link(ctx.admin, b, c);
+    expect(fanIn.statusCode).toBe(201);
+    expect(fanIn.json()).toMatchObject({ changes: [{ projectId: c, newStart: "2026-01-19", newEnd: "2026-01-20" }] });
+    expect((await link(ctx.admin, a, c)).statusCode).toBe(409);
+    expect((await link(ctx.admin, c, a)).statusCode).toBe(400);
   });
 
   it("previews without writing, then moves a chain in one transaction", async () => {

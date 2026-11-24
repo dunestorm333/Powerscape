@@ -1,24 +1,35 @@
 import { codeBlocks } from "./richText";
 
-const CHECKLIST_LINE = /^\s*[-*]\s+\[([ xX])\]\s+(\S.*)$/;
+const CHECKLIST_LINE = /^\s*[-*+]\s+\[([ xX])\]\s+(\S.*)$/;
+/** A bullet or numbered list marker at the start of a line: `-`, `*`, `+`, `1.` or `1)`. */
+const LIST_MARKER = /^\s*(?:[-*+]|\d+[.)])\s+/;
 
 export interface ChecklistItem {
   title: string;
   done: boolean;
 }
 
+/** A task title is at most 300 characters. */
+const item = (title: string, done: boolean): ChecklistItem => ({ title: title.trim().slice(0, 300), done });
+
 /**
- * The Markdown checkbox lines (`- [ ] text`, `- [x] text`) in pasted text, in order. Lines inside a
- * code block are not items. Titles are cut to the 300 characters a task allows.
+ * The sub-tasks to create from pasted text, in order. A Markdown checklist gives one item per
+ * checkbox line (`- [ ] text`, `- [x] text`), ticked ones done, and its other lines are ignored.
+ * Text without checkboxes gives one item per non-empty line when it has two or more, with any
+ * bullet or number marker taken off. A single plain line gives nothing, so it pastes as usual.
+ * Lines inside a code block are never items.
  */
 export function checklistItems(text: string): ChecklistItem[] {
-  const lines = text.split(/\r?\n/);
+  const all = text.split(/\r?\n/);
   const inCode = new Set<number>();
-  for (const block of codeBlocks(lines)) for (let i = block.start; i <= block.end; i++) inCode.add(i);
-  const items: ChecklistItem[] = [];
-  lines.forEach((line, i) => {
-    const match = inCode.has(i) ? null : CHECKLIST_LINE.exec(line);
-    if (match) items.push({ title: match[2]!.trim().slice(0, 300), done: match[1] !== " " });
+  for (const block of codeBlocks(all)) for (let i = block.start; i <= block.end; i++) inCode.add(i);
+  const lines = all.filter((line, i) => !inCode.has(i) && line.trim() !== "");
+
+  const checked = lines.flatMap((line) => {
+    const match = CHECKLIST_LINE.exec(line);
+    return match ? [item(match[2]!, match[1] !== " ")] : [];
   });
-  return items;
+  if (checked.length > 0) return checked;
+  if (lines.length < 2) return [];
+  return lines.map((line) => item(line.replace(LIST_MARKER, ""), false)).filter((i) => i.title !== "");
 }

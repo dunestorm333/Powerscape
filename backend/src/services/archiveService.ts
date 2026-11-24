@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { ArchiveDTO, ArchivedProjectDTO, ArchivedTaskDTO, ProjectRole } from "@powerscape/shared";
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
-import { badRequest, conflict } from "../errors.js";
+import { conflict } from "../errors.js";
 import { administersWorkspace, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite, type PhaseScheduleResult } from "./phaseSchedule.js";
 import { getProjectRow, updateProject } from "./projectService.js";
 import { getTaskRow, type TaskRow } from "./phaseService.js";
-import { applySiblingOrder, leaveLinked, planOrder, saveTask } from "./taskCore.js";
+import { applySiblingOrder, leaveLinked, planOrder, requireUnmirrored, saveTask } from "./taskCore.js";
 
 export interface TaskArchiveResult extends PhaseScheduleResult {
   batchId: string;
@@ -17,40 +17,63 @@ export interface TaskArchiveResult extends PhaseScheduleResult {
 const subtasks = (db: DB, parentId: number) => db<TaskRow[]>`SELECT * FROM tasks WHERE parent_id = ${parentId} ORDER BY id`;
 
 /**
- * Takes a top-level task, with its sub-tasks, off its board. Nothing is lost: the Archived page
- * can restore it. A linked task is unlinked first (its partner keeps its own copy), as in delete.
+ * Takes a task off its board: a top-level task with its sub-tasks, or one sub-task out of its
+ * parent's list. Nothing is lost: the Archived page can restore it. A linked task is unlinked
+ * first (its partner keeps its own copy), as in delete; a sub-task shared with a linked task has
+ * to be unlinked by hand.
  */
 export async function archiveTask(db: DB, user: UserRow, taskId: number): Promise<TaskArchiveResult> {
   return transaction(db, async (tx) => {
     const before = await getTaskRow(tx, taskId);
     await requireProjectRole(tx, user, before.project_id, "editor");
-    if (before.parent_id !== null) throw badRequest("Archive the parent task instead of a sub-task");
     if (before.archived_at !== null) throw conflict("This task is already archived");
+    await requireUnmirrored(tx, before);
     const batchId = randomUUID();
     const w = await beginPhaseWrite(tx, user.id, batchId, before.project_id);
     const unlinked = await leaveLinked(tx, user.id, batchId, before);
     const archivedAt = nowISO();
-    for (const child of await subtasks(tx, taskId)) await saveTask(tx, user.id, batchId, child, { archived_at: archivedAt });
+    // A sub-task archived on its own earlier keeps its own date, so it stays listed by itself.
+    for (const child of await subtasks(tx, taskId)) {
+      if (child.archived_at === null) await saveTask(tx, user.id, batchId, child, { archived_at: archivedAt });
+    }
     await saveTask(tx, user.id, batchId, await getTaskRow(tx, taskId), { archived_at: archivedAt });
-    await applySiblingOrder(tx, user.id, batchId, (await planOrder(tx, before.phase_id, null, undefined, null)).moves);
+    await applySiblingOrder(tx, user.id, batchId, (await planOrder(tx, before.phase_id, null, undefined, before.parent_id)).moves);
     // Archiving the last open task can complete the phase and unblock its successors.
     return { ...(await completePhaseWrite(w, { touched: [before.phase_id, ...unlinked] })), batchId };
   });
 }
 
-/** Puts an archived task back at the end of its phase. */
+/**
+ * Puts an archived task back at the end of its phase, with the sub-tasks archived along with it
+ * (not those archived on their own before). A sub-task archived on its own goes back to the end of
+ * its parent's list, wherever the parent is now; while the parent is archived it comes back as a
+ * task of its own.
+ */
 export async function restoreTask(db: DB, user: UserRow, taskId: number): Promise<TaskArchiveResult> {
   return transaction(db, async (tx) => {
     const before = await getTaskRow(tx, taskId);
     await requireProjectRole(tx, user, before.project_id, "editor");
-    if (before.archived_at === null || before.parent_id !== null) throw conflict("This task is not archived");
+    if (before.archived_at === null) throw conflict("This task is not archived");
+    const parent = before.parent_id === null ? null : await getTaskRow(tx, before.parent_id);
+    if (parent && parent.archived_at === before.archived_at) throw conflict("Restore its parent task instead");
     const batchId = randomUUID();
-    const w = await beginPhaseWrite(tx, user.id, batchId, before.project_id);
-    const { at } = await planOrder(tx, before.phase_id, taskId, undefined, null);
-    for (const child of await subtasks(tx, taskId)) await saveTask(tx, user.id, batchId, child, { archived_at: null });
-    await saveTask(tx, user.id, batchId, await getTaskRow(tx, taskId), { archived_at: null, order_index: at });
+    const home = parent && parent.archived_at === null ? parent : null;
+    const projectId = home?.project_id ?? before.project_id;
+    const phaseId = home?.phase_id ?? before.phase_id;
+    const w = await beginPhaseWrite(tx, user.id, batchId, projectId);
+    const { at } = await planOrder(tx, phaseId, taskId, undefined, home?.id ?? null);
+    for (const child of await subtasks(tx, taskId)) {
+      if (child.archived_at === before.archived_at) await saveTask(tx, user.id, batchId, child, { archived_at: null });
+    }
+    await saveTask(tx, user.id, batchId, await getTaskRow(tx, taskId), {
+      archived_at: null,
+      order_index: at,
+      parent_id: home?.id ?? null,
+      project_id: projectId,
+      phase_id: phaseId,
+    });
     // Reopening work can block successors again.
-    return { ...(await completePhaseWrite(w, { touched: [before.phase_id] })), batchId };
+    return { ...(await completePhaseWrite(w, { touched: [before.phase_id, phaseId] })), batchId };
   });
 }
 
@@ -67,7 +90,9 @@ export async function deleteArchivedTask(db: DB, user: UserRow, taskId: number):
     if (!canPurge(role, { personal: project.personal_owner_id !== null, backlog: project.is_backlog || project.is_team_board })) {
       await requireProjectRole(tx, user, row.project_id, "admin");
     }
-    if (row.archived_at === null || row.parent_id !== null) throw conflict("Only archived tasks can be deleted permanently");
+    if (row.archived_at === null) throw conflict("Only archived tasks can be deleted permanently");
+    const parent = row.parent_id === null ? null : await getTaskRow(tx, row.parent_id);
+    if (parent && parent.archived_at === row.archived_at) throw conflict("Delete its parent task instead");
     for (const child of await subtasks(tx, taskId)) {
       await writeAudit(tx, user.id, randomUUID(), "task_deleted", "task", child.id, child, null);
     }
@@ -141,6 +166,7 @@ export async function listArchive(db: DB, user: UserRow, workspaceId: number | n
         is_backlog: boolean;
         owner_name: string | null;
         subtask_count: number;
+        parent_title: string | null;
         archived_at: string;
         my_role: ProjectRole | null;
       }[]
@@ -148,13 +174,17 @@ export async function listArchive(db: DB, user: UserRow, workspaceId: number | n
       SELECT t.id, t.title, t.status, t.project_id, p.name AS project_name, ph.name AS phase_name,
              (p.personal_owner_id IS NOT NULL) AS is_personal, p.is_backlog, u.display_name AS owner_name,
              (SELECT COUNT(*) FROM tasks c WHERE c.parent_id = t.id)::int AS subtask_count, t.archived_at,
+             par.title AS parent_title,
              CASE WHEN ${isAdmin}::boolean THEN 'admin' ELSE m.role END AS my_role
       FROM tasks t
       JOIN projects p ON p.id = t.project_id
       JOIN project_phases ph ON ph.id = t.phase_id
       LEFT JOIN users u ON u.id = t.owner_id
+      LEFT JOIN tasks par ON par.id = t.parent_id
       LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = ${user.id}
-      WHERE t.archived_at IS NOT NULL AND t.parent_id IS NULL AND p.status <> 'archived'
+      -- Sub-tasks archived with their parent come back with it; one archived on its own is listed itself.
+      WHERE t.archived_at IS NOT NULL AND (t.parent_id IS NULL OR par.archived_at IS DISTINCT FROM t.archived_at)
+        AND p.status <> 'archived'
         AND (p.personal_owner_id = ${user.id}
              OR (p.personal_owner_id IS NULL AND p.workspace_id = ${workspaceId}::int
                  AND (p.is_backlog OR ${isAdmin}::boolean OR m.role IS NOT NULL)))
@@ -170,6 +200,7 @@ export async function listArchive(db: DB, user: UserRow, workspaceId: number | n
       isBacklog: r.is_backlog,
       ownerName: r.owner_name,
       subtaskCount: r.subtask_count,
+      parentTitle: r.parent_title,
       archivedAt: r.archived_at,
       canDelete: r.is_personal || r.is_backlog || r.my_role === "admin",
     }));

@@ -2,9 +2,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { startDragGhost, stopDragGhost } from "./dragGhost";
 
-function dragEvent(type: string, init: { clientX?: number; clientY?: number; shiftKey?: boolean } = {}) {
+function dragEvent(type: string, init: { clientX?: number; clientY?: number; shiftKey?: boolean; buttons?: number } = {}) {
   const ev = new Event(type, { bubbles: true, cancelable: true }) as DragEvent;
-  Object.assign(ev, { clientX: init.clientX ?? 0, clientY: init.clientY ?? 0, shiftKey: init.shiftKey ?? false });
+  Object.assign(ev, { clientX: init.clientX ?? 0, clientY: init.clientY ?? 0, shiftKey: init.shiftKey ?? false, buttons: init.buttons ?? 0 });
   return ev;
 }
 
@@ -34,8 +34,15 @@ afterEach(() => {
 
 describe("startDragGhost", () => {
   it("hides the browser's drag image and shows a copy of the card at the pointer", () => {
+    vi.useFakeTimers();
     const setDragImage = start(card());
     expect(setDragImage).toHaveBeenCalledOnce();
+    // The stand-in image is an element in the page (Firefox ignores one that isn't), gone once the browser has its picture.
+    const blank = setDragImage.mock.calls[0]![0] as HTMLElement;
+    expect(blank.isConnected).toBe(true);
+    vi.runAllTimers();
+    expect(blank.isConnected).toBe(false);
+    vi.useRealTimers();
     expect(ghost()).not.toBeNull();
     expect(ghost()!.style.transform).toBe("translate(100px, 50px)");
     expect(ghost()!.textContent).toContain("Write docs");
@@ -56,6 +63,10 @@ describe("startDragGhost", () => {
 
     document.dispatchEvent(dragEvent("dragover", { clientX: 310, clientY: 400, shiftKey: true }));
     expect(ghost()!.hasAttribute("data-shrunk")).toBe(true);
+    // Set as a style with a CSS transition, so it shrinks without animation frames (Firefox mid-drag).
+    const inner = ghost()!.firstElementChild as HTMLElement;
+    expect(inner.style.transform).toBe("scale(0.12)");
+    expect(inner.style.transition).toContain("transform");
 
     document.dispatchEvent(dragEvent("dragover", { clientX: 320, clientY: 400 }));
     expect(ghost()!.hasAttribute("data-shrunk")).toBe(false);
@@ -76,6 +87,12 @@ describe("startDragGhost", () => {
     expect(ghost()!.hasAttribute("data-shrunk")).toBe(true);
     document.dispatchEvent(dragEvent("dragover", { clientX: 400, clientY: 500 }));
     expect(ghost()!.hasAttribute("data-shrunk")).toBe(false);
+  });
+
+  it("stays through mouse moves with the button held, which Firefox sends mid-drag", () => {
+    start(card());
+    document.dispatchEvent(dragEvent("mousemove", { clientX: 200, clientY: 200, buttons: 1 }));
+    expect(ghost()).not.toBeNull();
   });
 
   it("is removed when the drag drops, ends, or a later mouse move shows it ended unseen", () => {

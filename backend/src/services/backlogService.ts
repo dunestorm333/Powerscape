@@ -15,7 +15,7 @@ import { requireWorkspaceUser } from "./workspaceService.js";
 import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite } from "./phaseSchedule.js";
 import { PERSONAL_PHASE_START, getTaskRow, loadPhaseList, taskDTO, toTaskDTOs, type TaskRow } from "./phaseService.js";
-import { applySiblingOrder, insertAuditedTask, leaveLinked, planOrder, saveTask } from "./taskCore.js";
+import { applySiblingOrder, insertAuditedTask, leaveLinked, planOrder, requireUnmirrored, saveTask } from "./taskCore.js";
 
 /** A workspace's hidden backlog project, if it exists yet. */
 export async function backlogProjectId(db: DB, workspaceId: number): Promise<number | null> {
@@ -120,6 +120,7 @@ export async function moveToBacklog(db: DB, user: UserRow, taskId: number, works
     const before = await getTaskRow(tx, taskId);
     await requireProjectRole(tx, user, before.project_id, "editor");
     if (before.project_id === projectId) throw badRequest("That task is already in the backlog");
+    await requireUnmirrored(tx, before);
     const fromBoard = await isPersonalProject(tx, before.project_id);
     const phaseId = await backlogPhaseId(tx, projectId);
     const batchId = randomUUID();
