@@ -366,6 +366,27 @@ Anywhere else, unzip the two files and run `pg_restore --clean --if-exists -d <d
 powerscape.dump`, then unzip the attachments into `STORAGE_DIR`. Files already in `STORAGE_DIR`
 that are not in the archive stay; empty it first for an exact copy.
 
+To restore only the database, for example to refresh a staging instance from a production backup,
+unzip `powerscape.dump` from a `powerscape-db-<timestamp>.zip` file. The dump is in custom format,
+so restore it with `pg_restore`, not `psql`. Stop the app first and start it again once the restore
+finishes. Replace `<postgres-container>` with the Postgres container's name from `docker compose ps`:
+
+```bash
+docker compose stop app
+docker exec -i <postgres-container> dropdb -U powerscape --maintenance-db=postgres --if-exists --force powerscape
+docker exec -i <postgres-container> createdb -U powerscape --maintenance-db=postgres powerscape
+docker exec -i <postgres-container> pg_restore -U powerscape -d powerscape --no-owner --no-acl < powerscape.dump
+docker compose up -d app
+```
+
+`pg_restore` keeps going after errors and prints a count at the end. Errors about roles, extensions
+or `COMMENT ON EXTENSION` are usually harmless. Add `--exit-on-error` to stop at the first error
+instead. To check the result, list the tables:
+
+```bash
+docker exec -it <postgres-container> psql -U powerscape -d powerscape -c '\dt'
+```
+
 ### Email (invitations and password resets)
 
 Email is optional. With neither `SMTP_HOST` nor `MAIL_FROM` set the app sends nothing:
