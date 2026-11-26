@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { byPriority, TASK_PRIORITY_LABEL, viewFilterKey, type BacklogTaskCreateInput, type PhaseDTO, type TaskDTO, type TaskStatus, type PhaseDependencyDTO } from "@powerscape/shared";
+import { TASK_PRIORITY_LABEL, viewFilterKey, type BacklogTaskCreateInput, type PhaseDTO, type TaskDTO, type TaskStatus, type PhaseDependencyDTO } from "@powerscape/shared";
 import { AnimatePresence } from "motion/react";
 import { useMemo, useRef, useState, type DragEvent, type FormEvent, useEffect } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
@@ -26,9 +26,9 @@ import { canNestInto, isMirrored } from "../../lib/nestTask";
 import { TaskDock } from "../projects/TaskDock";
 import { TaskSheet } from "../projects/TaskSheet";
 import { TaskRow } from "../projects/TaskRow";
-import { Button, ErrorText, PILL_GROUP } from "../shared/ui";
+import { Button, ErrorText, Modal, PILL_GROUP } from "../shared/ui";
 import { ESC_LOCAL } from "../shared/Menu";
-import { AddTaskButton, AddTaskCollapse } from "../projects/TaskForm";
+import { AddTaskButton } from "../projects/TaskForm";
 import { NoWorkspaceState } from "../workspaces/NoWorkspaceState";
 import { confirmBlockedMove } from "../../lib/blockers";
 import { BlockerChains } from "../projects/BlockerChains";
@@ -81,6 +81,14 @@ function Backlog() {
     setAdding(false);
     requestAnimationFrame(() => addButton.current?.focus());
   }
+  // The `n` shortcut opens the backlog's new-task dialog.
+  const newTaskRequest = useUiStore((s) => s.newTaskRequest);
+  const requestNewTask = useUiStore((s) => s.requestNewTask);
+  useEffect(() => {
+    if (newTaskRequest?.target !== "backlog") return;
+    requestNewTask(null);
+    setAdding(true);
+  }, [newTaskRequest, requestNewTask]);
   const [delegating, setDelegating] = useState<TaskDTO | null>(null);
   const [linking, setLinking] = useState<TaskDTO | null>(null);
   const moveToMine = useMoveToBoard();
@@ -108,8 +116,8 @@ function Backlog() {
   const top = useMemo(() => tasks.filter((t) => t.parentId === null), [tasks]);
   const parentIds = useMemo(() => [...new Set(tasks.filter((t) => t.parentId !== null).map((t) => t.parentId!))], [tasks]);
   const subtasks = useMemo(() => subtasksByParent(tasks), [tasks]);
-  // The cards shown sort High, Medium, Low, then no priority, keeping the backlog's order within each.
-  const shown = useMemo(() => [...splitHidden(top, filters, subtasks).visible].sort(byPriority), [top, filters, subtasks]);
+  // Cards keep the backlog's order: priority is shown on each card, never used to sort them.
+  const shown = useMemo(() => splitHidden(top, filters, subtasks).visible, [top, filters, subtasks]);
   const selected = task === undefined ? undefined : tasks.find((t) => t.id === task);
   // A link to a backlog task that isn't in this workspace's backlog: look the task up, and when it
   // lives in another of the user's workspaces, switch there (the backlog then shows it).
@@ -362,15 +370,14 @@ function Backlog() {
                   open={adding}
                   onToggle={() => (adding ? closeAdding() : setAdding(true))}
                   label="Add task to the backlog"
-                  controls="add-backlog-task"
                   buttonRef={addButton}
                 />
               </div>
             </div>
           </div>
-          <AddTaskCollapse open={adding}>
+          <Modal open={adding} onOpenChange={(open) => !open && closeAdding()} title="New task in the backlog" returnFocus={() => addButton.current}>
             <NewBacklogTaskForm owners={owners} onCancel={closeAdding} onCreate={(input) => createTask.mutateAsync(input).then(() => undefined)} />
-          </AddTaskCollapse>
+          </Modal>
         </div>
         {/* The grid narrows beside the task panel, as in the project focus view. */}
         <div className="flex min-h-0 flex-1">

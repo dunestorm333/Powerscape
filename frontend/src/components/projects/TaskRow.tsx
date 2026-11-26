@@ -1,9 +1,10 @@
-import { useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import type { TaskDTO } from "@powerscape/shared";
 import { Archive, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerDownRight, CornerUpRight, Copy, Ellipsis, Forward, GripVertical, Inbox, KanbanSquare, LayoutDashboard, Link2, Link2Off, MessageSquare, Milestone, Pencil, Pin, Trash2 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { isSubtaskDimmed } from "../../lib/kanbanFilters";
 import { exactTime, relativeTime } from "../../lib/activity";
+import { openBlockers } from "../../lib/blockers";
 import { formatReminder } from "../../lib/reminder";
 import { canNestInto, isMirrored } from "../../lib/nestTask";
 import { insertionIndex, subtaskDropIndex } from "../../lib/phaseCanvas";
@@ -139,6 +140,9 @@ export function TaskRow({
 }) {
   const c = useCanvas();
   const reduced = useReducedMotion() ?? false;
+  // A press in the sub-task area holds the card still: only a sub-task's own handle moves something there.
+  const [subPressed, setSubPressed] = useState(false);
+  useUntilRelease(subPressed, () => setSubPressed(false));
   const dragging = c.drag?.kind === "task" && c.drag.taskId === task.id;
   const selected = c.selectedTaskId === task.id;
 
@@ -151,7 +155,7 @@ export function TaskRow({
       data-task-row={task.id}
       data-card-id={task.id}
       data-task-selected={selected ? "" : undefined}
-      draggable={c.canEdit}
+      draggable={c.canEdit && !subPressed}
       onDragStart={(e) => {
         // motion.li types `onDragStart` as its drag-gesture handler, but it forwards the native
         // `dragstart` event to the DOM when `draggable` is set; recover the real event here.
@@ -183,9 +187,22 @@ export function TaskRow({
         selected ? "border-indigo-400" : "border-zinc-600 hover:border-zinc-500"
       } ${dragging ? "opacity-40" : ""} ${c.canEdit ? "cursor-grab active:cursor-grabbing" : ""}`}
     >
-      <TaskSection task={task} index={index} count={count} blocked={blocked} subtasks={subtasks.get(task.id)} />
+      <TaskSection task={task} index={index} count={count} blocked={blocked} subtasks={subtasks.get(task.id)} onSubtaskPress={() => setSubPressed(true)} />
     </motion.li>
   );
+}
+
+/** Runs `release` once the pointer is let go or a drag ends anywhere, while `active`. */
+function useUntilRelease(active: boolean, release: () => void) {
+  useEffect(() => {
+    if (!active) return;
+    window.addEventListener("pointerup", release);
+    window.addEventListener("dragend", release);
+    return () => {
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("dragend", release);
+    };
+  }, [active, release]);
 }
 
 /** Makes an element take a filter chip dragged from the filter bar: it highlights while the chip is over it, and a drop assigns it to `task`. */
@@ -238,12 +255,14 @@ function TaskSection({
   count,
   blocked,
   subtasks = [],
+  onSubtaskPress,
 }: {
   task: TaskDTO;
   index: number;
   count: number;
   blocked: boolean;
   subtasks?: TaskDTO[];
+  onSubtaskPress: () => void;
 }) {
   const c = useCanvas();
   const folded = subtasks.length > 0 && c.collapsedSubtasks.has(task.id);
@@ -354,6 +373,9 @@ function TaskSection({
     if (subtasks.length > 0 && folded === open) c.toggleSubtasks(task.id);
   };
 
+  // The badges row shows when any badge applies; the reminder then sits on it, or alone on its own row.
+  const badgesShown = task.dueStatus !== null || openBlockers(task).length > 0 || task.linkedWithId !== null;
+  const bodyShown = task.description.trim() !== "" || (task.latestComment !== null && descriptionOpen) || badgesShown || task.reminderAt !== null;
   return (
     <div
       data-task-section={task.id}
@@ -378,52 +400,87 @@ function TaskSection({
             : undefined
         }
       >
-        <div className="flex items-start gap-2 px-2 pb-1 pt-2">
+        <div className="flex items-start gap-1 px-2 pb-1 pt-2">
           {c.canEdit && <GripVertical size={14} className="mt-0.5 -ml-1 shrink-0 text-zinc-600 group-hover:text-zinc-400" aria-hidden />}
           <div className="flex min-w-0 flex-1 items-start gap-1.5">
             {/* Unread comments: a dot just before the title, on the title's first line. */}
             {task.hasUnreadComments && <UnreadDot surround={c.projectColor} className="mt-[9px]" />}
-            <button
-              type="button"
-              data-task-open
-              aria-haspopup="dialog"
-              onClick={() => c.openTask(task)}
-              className={`block min-w-0 flex-1 text-left font-bold leading-snug break-words hover:text-indigo-300 ${done ? "text-zinc-500 line-through" : "text-zinc-100"}`}
-            >
-              {task.title}
-            </button>
+            <div className="min-w-0 flex-1">
+              <button
+                type="button"
+                data-task-open
+                aria-haspopup="dialog"
+                onClick={() => c.openTask(task)}
+                className={`block w-full text-left font-bold leading-snug break-words hover:text-indigo-300 ${done ? "text-zinc-500 line-through" : "text-zinc-100"}`}
+              >
+                {task.title}
+              </button>
+            </div>
           </div>
 
           {(task.description.trim() || subtasks.length > 0) && (
-          <button
-            type="button"
-            aria-expanded={cardOpen}
-            aria-label={`${cardOpen ? "Collapse" : "Expand"} ${task.title}`}
-            title={cardOpen ? "Collapse task" : "Expand task"}
-            onClick={toggleCard}
-            className="shrink-0 rounded p-0.5 text-zinc-400 hover:bg-zinc-700 hover:text-zinc-100"
-          >
-            {cardOpen ? <ChevronsDownUp size={16} aria-hidden /> : <ChevronsUpDown size={16} aria-hidden />}
-          </button>
-        )}
-        {pinnedForMe && <PinnedIndicator size={16} />}
-        <BlockerHandle task={task} />
-        {c.canEdit && (
-          <Menu
-            label={`Actions for ${task.title}`}
-            trigger={<Ellipsis size={16} />}
-            items={items}
-            className="-mr-1 shrink-0 rounded p-0.5 text-zinc-500 opacity-70 hover:bg-zinc-800 hover:text-zinc-200 group-hover:opacity-100 focus-visible:opacity-100"
+            <button
+              type="button"
+              aria-expanded={cardOpen}
+              aria-label={`${cardOpen ? "Collapse" : "Expand"} ${task.title}`}
+              title={cardOpen ? "Collapse task" : "Expand task"}
+              onClick={toggleCard}
+              className="shrink-0 rounded p-0.5 text-zinc-400 hover:bg-zinc-700 hover:text-zinc-100"
+            >
+              {cardOpen ? <ChevronsDownUp size={16} aria-hidden /> : <ChevronsUpDown size={16} aria-hidden />}
+            </button>
+          )}
+          {pinnedForMe && <PinnedIndicator size={16} />}
+          <BlockerHandle task={task} />
+          {c.canEdit && (
+            <Menu
+              label={`Actions for ${task.title}`}
+              trigger={<Ellipsis size={16} />}
+              items={items}
+              className="-mr-1 shrink-0 rounded p-0.5 text-zinc-500 opacity-70 hover:bg-zinc-800 hover:text-zinc-200 group-hover:opacity-100 focus-visible:opacity-100"
+            />
+          )}
+        </div>
+        {/* Status on the left; the owner and the priority flag anchored right on the same line. Only a
+            card too narrow for them all wraps the owner and flag below. */}
+        <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 pb-2 ${c.canEdit ? "pl-[22px] pr-[22px]" : "pl-2 pr-2"}`}>
+          <StatusStepper
+            status={task.status}
+            disabled={!c.canEdit}
+            lockedReason={blocked ? "This phase is waiting on another phase" : undefined}
+            doneBlockedReason={subtasks.some((s) => s.status !== "done") ? "Complete all sub-tasks first" : undefined}
+            label={`Status of ${task.title}`}
+            onChange={(s) => c.setStatus(task, s)}
+            showLabel={false}
           />
+          <div className="ml-auto flex min-w-0 items-center gap-2">
+            <PriorityPicker priority={task.priority} disabled={!c.canEdit} label={`Priority of ${task.title}`} onChange={(p) => c.setPriority(task, p)} />
+            {/* The owner shows as their badge; the name appears only while the pointer is over it. */}
+            <span className="group/owner flex min-w-0 items-center gap-1.5" title={`Owner: ${owner}`}>
+              <Avatar name={owner} userId={task.ownerId} />
+              <span className="hidden max-w-[9rem] truncate text-xs text-zinc-400 group-hover/owner:inline">{owner}</span>
+            </span>
+          </div>
+        </div>
+        {/* Labels sit in the header, below the status row. */}
+        {tags.length > 0 && (
+          <ul aria-label="Tags" className={`flex min-w-0 flex-wrap gap-1 pb-2 pr-2 ${c.canEdit ? "pl-[22px]" : "pl-2"}`}>
+            {tags.map((t) => (
+              <li key={t.id} className="min-w-0 max-w-full">
+                <TagChip tag={t} onRemove={c.canEdit ? () => c.removeTag(task, t.id) : undefined} />
+              </li>
+            ))}
+          </ul>
         )}
       </div>
-      {task.description.trim() && (
-          // Four lines of the description across the band's full width, five on an expanded card
-          //. Clicking it opens the task's sheet, like the title; the card's expand
-          // button is what expands it. On hover it gains a border. Its text lines up with the
-          // title and the rows below it, and the right inset mirrors the left so the box sits centred.
-          // The title button is the keyboard route to the sheet, so the box needs no focus of its own.
-          <div className={`pb-2 ${c.canEdit ? "px-[26px]" : "px-2"}`}>
+      {/* The details below the band, on the card's plain surface: the description, the newest comment
+          when expanded, then the due, blocked and linked badges and the reminder. */}
+      {bodyShown && (
+        <div className={`space-y-1.5 py-2 pr-2 ${c.canEdit ? "pl-[22px]" : "pl-2"}`}>
+          {task.description.trim() && (
+            // Four lines of the description, five on an expanded card. Clicking it opens the task's
+            // sheet, like the title; the card's expand button is what expands it. On hover it gains a
+            // border. The title button is the keyboard route to the sheet, so the box needs no focus of its own.
             <div
               data-task-description
               data-expanded={descriptionOpen ? "" : undefined}
@@ -437,24 +494,19 @@ function TaskSection({
                 <RichText text={task.description} />
               </div>
             </div>
-          </div>
-        )}
-        {task.latestComment !== null && descriptionOpen && (
-          // Expanded card: directly under the description, the newest active comment
-          // of the thread — a few lines before it clamps, mentions and references read as in the
-          // sheet. Same inset as the description's own box (-m-1 p-1, the card's inset on both sides)
-          // so the highlighted rectangle lines up with it. Clicking opens the sheet at this
-          // very comment (the ?comment= deep link: it loads older pages until the comment shows,
-          // scrolls to it and highlights it); mousing over the row highlights it in the sheet's
-          // selection colours.
-          <div className={`${task.description.trim() ? "" : "pt-2"} ${c.canEdit ? "px-[26px]" : "px-2"}`}>
+          )}
+          {task.latestComment !== null && descriptionOpen && (
+            // Expanded card: the newest active comment of the thread, a few lines before it clamps.
+            // Clicking opens the sheet at this very comment (the ?comment= deep link: it loads older pages
+            // until the comment shows, scrolls to it and highlights it); mousing over the row highlights it
+            // in the sheet's selection colours.
             <button
               type="button"
               data-task-comment-preview
               onClick={() => c.openTask(task, task.latestComment?.id)}
               title={task.latestComment.text}
               aria-label={`Latest comment by ${task.latestComment.authorName}. Open ${task.title} at this comment.`}
-              className="-m-1 mb-1 flex min-w-0 items-baseline gap-1.5 rounded-md p-1 text-left text-xs leading-snug text-zinc-400 transition-colors hover:bg-amber-500/15 hover:text-zinc-200 hover:ring-2 hover:ring-amber-400/60"
+              className="-m-1 flex min-w-0 items-baseline gap-1.5 rounded-md p-1 text-left text-xs leading-snug text-zinc-400 transition-colors hover:bg-amber-500/15 hover:text-zinc-200 hover:ring-2 hover:ring-amber-400/60"
             >
               <MessageSquare size={12} aria-hidden className="shrink-0 text-zinc-500" />
               <span className="shrink-0 font-semibold text-zinc-300">{task.latestComment.authorName}</span>
@@ -463,54 +515,31 @@ function TaskSection({
                 {relativeTime(task.latestComment.createdAt, now)}
               </time>
             </button>
-          </div>
-        )}
-        {/* Status on the left, priority anchored right on the same line. The status has no text label
-            so both fit; only a card too narrow for both wraps the priority below. */}
-        <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 pb-2 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"} ${task.description.trim() ? "" : "pt-2"}`}>
-          <StatusStepper
-            status={task.status}
-            disabled={!c.canEdit}
-            lockedReason={blocked ? "This phase is waiting on another phase" : undefined}
-            doneBlockedReason={subtasks.some((s) => s.status !== "done") ? "Complete all sub-tasks first" : undefined}
-            label={`Status of ${task.title}`}
-            onChange={(s) => c.setStatus(task, s)}
-            showLabel={false}
-          />
-          <div className="ml-auto">
-            <PriorityPicker priority={task.priority} disabled={!c.canEdit} label={`Priority of ${task.title}`} onChange={(p) => c.setPriority(task, p)} />
-          </div>
+          )}
+          {badgesShown && (
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <DueBadge task={task} />
+                <BlockedBadge task={task} />
+                <LinkedBadge task={task} c={c} />
+              </div>
+              <ReminderChip task={task} />
+            </div>
+          )}
+          {!badgesShown && task.reminderAt !== null && (
+            <div className="flex justify-end">
+              <ReminderChip task={task} />
+            </div>
+          )}
         </div>
-      </div>
-      <div className={`py-2 pr-2 ${c.canEdit ? "pl-[26px]" : "pl-2"}`}>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <DueBadge task={task} />
-          <BlockedBadge task={task} />
-          <LinkedBadge task={task} c={c} />
-        </div>
-        {tags.length > 0 && (
-          <ul aria-label="Tags" className="mt-1.5 flex flex-wrap gap-1">
-            {tags.map((t) => (
-              <li key={t.id}>
-                <TagChip tag={t} onRemove={c.canEdit ? () => c.removeTag(task, t.id) : undefined} />
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-zinc-500">
-          <span className="flex min-w-0 items-center gap-1.5" title={`Owner: ${owner}`}>
-            <Avatar name={owner} userId={task.ownerId} />
-            <span className="truncate text-zinc-400">{owner}</span>
-          </span>
-          <ReminderChip task={task} />
-        </div>
-      </div>
+      )}
       {(subtasks.length > 0 || c.canEdit) && (
         <div
           data-subtask-area={task.id}
+          onPointerDown={onSubtaskPress}
           data-subtask-drop={subDrop.nesting ? "" : undefined}
           {...subDrop.areaHandlers}
-          className={`border-t border-zinc-700 py-1.5 pr-2 ${c.canEdit ? "pl-4" : "pl-1.5"} ${
+          className={`border-t border-zinc-700 py-2 pr-2 ${c.canEdit ? "pl-[22px]" : "pl-2"} ${
             subDrop.nesting ? "bg-indigo-500/10 outline-2 -outline-offset-2 outline-indigo-400" : ""
           }`}
         >
@@ -522,14 +551,14 @@ function TaskSection({
               type="button"
               aria-expanded={!folded}
               onClick={() => c.toggleSubtasks(task.id)}
-              className="mb-0.5 flex items-center gap-1 rounded text-xs text-zinc-400 hover:text-zinc-200"
+              className="mb-1 flex items-center gap-1 rounded text-xs text-zinc-400 hover:text-zinc-200"
             >
               {folded ? <ChevronRight size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
               Sub-tasks ({subtasks.filter((s) => s.status === "done").length}/{subtasks.length})
             </button>
           )}
           {subtasks.length > 0 && !folded && (
-            <ul ref={subDrop.listRef} aria-label={`Sub-tasks of ${task.title}`} className="space-y-0.5">
+            <ul ref={subDrop.listRef} aria-label={`Sub-tasks of ${task.title}`} className="divide-y divide-zinc-700/70">
               {subtasks.map((sub, i) => (
                 <SubtaskSlot key={sub.id} line={subDrop.lineAt === i}>
                   <SubtaskRow
@@ -689,6 +718,9 @@ function SubtaskRow({
     { label: "Delete sub-task", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.deleteTask(task) },
   ];
   const contextMenu = useContextMenu(`Actions for ${task.title}`, items, c.canEdit);
+  // The row drags only once its grip is pressed; the press ends with the pointer or the drag.
+  const [gripHeld, setGripHeld] = useState(false);
+  useUntilRelease(gripHeld, () => setGripHeld(false));
   return (
     <div
       data-task-row={task.id}
@@ -696,7 +728,7 @@ function SubtaskRow({
       onContextMenu={contextMenu.onContextMenu}
       data-task-selected={selected ? "" : undefined}
       aria-current={selected ? "true" : undefined}
-      draggable={c.canEdit}
+      draggable={c.canEdit && gripHeld}
       onDragStart={(e) => {
         // Its own drag, not the card's: the card (the outer draggable) must not start one too.
         e.stopPropagation();
@@ -710,7 +742,7 @@ function SubtaskRow({
         c.endDrag();
       }}
       {...assignTarget.handlers}
-      className={`group/sub relative flex items-center gap-1 rounded-md py-0.5 pr-0.5 hover:bg-zinc-800/60 ${dimmed ? "opacity-45" : ""} ${
+      className={`group/sub relative flex flex-wrap items-center gap-x-1 rounded-md py-1.5 pr-1 hover:bg-zinc-800/60 ${dimmed ? "opacity-45" : ""} ${
         dragging ? "opacity-40" : ""
       } ${selected ? "bg-indigo-500/15 outline-2 -outline-offset-2 outline-indigo-400/60" : ""} ${
         c.canEdit ? "cursor-grab active:cursor-grabbing" : ""
@@ -719,10 +751,12 @@ function SubtaskRow({
       }`}
     >
       {c.canEdit && (
+        // The grip is the only way to drag a sub-task: pressing it arms the row.
         <GripVertical
           size={12}
           data-subtask-grip
-          className="absolute top-1/2 -left-[14px] -translate-y-1/2 text-zinc-600 opacity-0 group-hover/sub:opacity-100"
+          onPointerDown={() => setGripHeld(true)}
+          className="absolute top-1/2 -left-[14px] -translate-y-1/2 cursor-grab text-zinc-600 opacity-0 group-hover/sub:opacity-100 active:cursor-grabbing"
           aria-hidden
         />
       )}
@@ -739,28 +773,31 @@ function SubtaskRow({
       />
       {/* The sub-task's own unread comments; they don't put a dot on its parent. */}
       {task.hasUnreadComments && <UnreadDot surround={c.projectColor} />}
+      {/* Status, then the owner and menu at the right; the title takes the row below, where it can wrap. */}
+      <span className="ml-auto flex shrink-0 items-center gap-1">
+        {pinnedForMe && <PinnedIndicator size={12} />}
+        <span title={`Owner: ${owner}`}>
+          <Avatar name={owner} userId={task.ownerId} />
+        </span>
+        {c.canEdit && (
+          <Menu
+            label={`Actions for ${task.title}`}
+            trigger={<Ellipsis size={14} />}
+            items={items}
+            className="shrink-0 rounded p-0.5 text-zinc-500 opacity-70 hover:bg-zinc-800 hover:text-zinc-200 group-hover/sub:opacity-100 focus-visible:opacity-100"
+          />
+        )}
+      </span>
       <button
         type="button"
         data-task-open
         aria-haspopup="dialog"
         onClick={() => c.openTask(task)}
-        className={`min-w-0 flex-1 truncate text-left text-[13px] hover:text-indigo-300 ${done ? "text-zinc-500 line-through" : "text-zinc-200"}`}
+        className={`order-last min-w-0 basis-full truncate pl-6 text-left text-[13px] hover:text-indigo-300 ${done ? "text-zinc-500 line-through" : "text-zinc-200"}`}
         title={task.title}
       >
         {task.title}
       </button>
-      {pinnedForMe && <PinnedIndicator size={12} />}
-      <span title={`Owner: ${owner}`}>
-        <Avatar name={owner} userId={task.ownerId} />
-      </span>
-      {c.canEdit && (
-        <Menu
-          label={`Actions for ${task.title}`}
-          trigger={<Ellipsis size={14} />}
-          items={items}
-          className="shrink-0 rounded p-0.5 text-zinc-500 opacity-70 hover:bg-zinc-800 hover:text-zinc-200 group-hover/sub:opacity-100 focus-visible:opacity-100"
-        />
-      )}
       {contextMenu.menu}
     </div>
   );

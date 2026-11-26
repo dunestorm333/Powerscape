@@ -21,6 +21,7 @@ import { barSpring, crossFade, instant, pageIn } from "../../lib/animations";
 import { browserStorage } from "../../lib/expandedProjects";
 import { shownLabelWidth, useLabelColumn } from "../../lib/roadmapLabel";
 import { canMoveBar } from "../../lib/moveLock";
+import { edgeRange, type BarEdge } from "../../lib/edgeMove";
 import { canReschedule, refusesMove } from "../../lib/reschedule";
 import { scheduleStatus, type ScheduleStatus } from "../../lib/timelineProgress";
 import { canChainProject, canLinkProject, chainCount, projectChainTargets } from "../../lib/projectChain";
@@ -66,6 +67,8 @@ interface DragState {
   originX: number;
   deltaDays: number;
   moved: boolean;
+  /** Set when the drag moves one edge (its start or end date) rather than the whole bar. */
+  edge?: BarEdge;
 }
 
 interface DisplayDates {
@@ -448,7 +451,10 @@ function TimelineCanvas({
     let target: { id: number; start: ISODate; end: ISODate } | null = null;
     if (drag && drag.deltaDays !== 0) {
       const p = byId.get(drag.projectId)!;
-      target = { id: p.id, ...moveRange(p.startDate, p.predictedEndDate, drag.deltaDays, cal) };
+      const range = drag.edge
+        ? edgeRange(p.startDate, p.predictedEndDate, drag.edge, drag.deltaDays, cal)
+        : moveRange(p.startDate, p.predictedEndDate, drag.deltaDays, cal);
+      target = { id: p.id, ...range };
     } else if (move.held) {
       target = { id: move.held.projectId, start: move.held.startDate, end: move.held.predictedEndDate };
     }
@@ -674,6 +680,15 @@ function TimelineCanvas({
         e.currentTarget.setPointerCapture(e.pointerId);
         setDrag({ projectId: id, originX: e.clientX, deltaDays: 0, moved: false });
       },
+      onEdgePointerDown: (edge: BarEdge, e: PointerEvent<SVGRectElement>) => {
+        const p = project();
+        if (latest.current.isMobile || latest.current.locked || latest.current.move.busy || e.button !== 0) return;
+        if (!canMoveBar(canReschedule(p), latest.current.locked)) return;
+        // The edge takes the drag: the bar's own move doesn't start under it.
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDrag({ projectId: id, originX: e.clientX, deltaDays: 0, moved: false, edge });
+      },
       onPointerMove: (e: PointerEvent<SVGGElement>) => {
         const { drag, scale } = latest.current;
         const refused = refusedDrag.current;
@@ -700,8 +715,10 @@ function TimelineCanvas({
         justDragged.current = true;
         if (drag.deltaDays !== 0) {
           const p = project();
-          const { start, end } = moveRange(p.startDate, p.predictedEndDate, drag.deltaDays, latest.current.cal);
-          if (start !== p.startDate) void move.requestMove(p, start, end);
+          const range = drag.edge
+            ? edgeRange(p.startDate, p.predictedEndDate, drag.edge, drag.deltaDays, latest.current.cal)
+            : moveRange(p.startDate, p.predictedEndDate, drag.deltaDays, latest.current.cal);
+          void move.requestMove(p, range.start, range.end);
         }
       },
       onPointerCancel: () => {

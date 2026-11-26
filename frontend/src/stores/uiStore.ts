@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { createDismissTimer, type DismissTimer } from "../lib/dismissTimer";
 import { browserStorage, readExpanded, writeExpanded } from "../lib/expandedProjects";
 import type { Zoom } from "../lib/timelineScale";
+import type { NewTaskRequest } from "../lib/newTaskTarget";
 
 export interface Toast {
   id: number;
@@ -86,6 +87,9 @@ interface UiState {
   /** A phase to bring into view once its project's panel shows its phases (e.g. from a notification). */
   phaseToFocus: number | null;
   setPhaseToFocus: (phaseId: number | null) => void;
+  /** The new-task dialog `n` asked for, until the column it names opens it. */
+  newTaskRequest: NewTaskRequest | null;
+  requestNewTask: (request: NewTaskRequest | null) => void;
   /** Roadmap projects expanded to show their phases, for `expandedFor` (the signed-in user). */
   expandedProjects: ReadonlySet<number>;
   expandedFor: number | null;
@@ -166,6 +170,8 @@ export const useUiStore = create<UiState>((set, get) => ({
     set((s) => ({ workspaceSwitching: false, workspaceSwitch: s.workspaceSwitch + (switched && s.workspaceSwitching ? 1 : 0) })),
   phaseToFocus: null,
   setPhaseToFocus: (phaseToFocus) => set({ phaseToFocus }),
+  newTaskRequest: null,
+  requestNewTask: (newTaskRequest) => set({ newTaskRequest }),
   expandedProjects: new Set(),
   expandedFor: null,
   loadExpanded: (userId) => {

@@ -7,10 +7,11 @@ import { phaseMoveLabels, phaseSlot, taskSlot } from "../../lib/phaseLayout";
 import { shortDate } from "../../lib/timelineScale";
 import { ESC_LOCAL, Menu } from "../shared/Menu";
 import { PHASE_DRAG_TYPE, useCanvas } from "./canvasContext";
+import { useUiStore } from "../../stores/uiStore";
 import { isMirrored } from "../../lib/nestTask";
 import { PhaseDependencies } from "./PhaseDependencies";
 import { PhaseEscalationBadge } from "./PhaseEscalationBadge";
-import { AddTaskButton, AddTaskCollapse, AddTaskForm } from "./TaskForm";
+import { AddTaskButton, NewTaskDialog } from "./TaskForm";
 import { TaskRow } from "./TaskRow";
 import { ChainHandle } from "./chain/ChainHandle";
 import { UNSCHEDULED_LABEL } from "../../lib/phaseCanvas";
@@ -64,11 +65,20 @@ export function PhaseLane({
   const [name, setName] = useState(phase.name);
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
-  const addFormId = `add-task-${phase.id}`;
   function closeAdding() {
     setAdding(false);
     requestAnimationFrame(() => addButton.current?.focus());
   }
+  // The `n` shortcut opens this column's new-task dialog.
+  const newTaskRequest = useUiStore((s) => s.newTaskRequest);
+  const requestNewTask = useUiStore((s) => s.requestNewTask);
+  const [addAtStart, setAddAtStart] = useState(false);
+  useEffect(() => {
+    if (!c.canEdit || newTaskRequest?.target !== String(phase.id)) return;
+    requestNewTask(null);
+    setAddAtStart(newTaskRequest.atStart);
+    setAdding(true);
+  }, [newTaskRequest, phase.id, c.canEdit, requestNewTask]);
   const { progress } = phase;
   const hidden = c.hiddenCount(phase.id);
   const complete = progress.total > 0 && progress.done === progress.total;
@@ -281,7 +291,6 @@ export function PhaseLane({
                 open={adding}
                 onToggle={() => (adding ? closeAdding() : setAdding(true))}
                 label={`Add task to ${phase.name}`}
-                controls={addFormId}
                 buttonRef={addButton}
               />
             </span>
@@ -325,13 +334,7 @@ export function PhaseLane({
       </header>
 
       {/* Under the header, outside the scrolling list, so the form opens where its button is. */}
-      {c.canEdit && (
-        <AddTaskCollapse open={adding}>
-          <div className={`border-b border-zinc-800 p-2 ${asRows ? "max-w-md" : ""}`}>
-            <AddTaskForm phase={phase} id={addFormId} onClose={closeAdding} />
-          </div>
-        </AddTaskCollapse>
-      )}
+      {c.canEdit && <NewTaskDialog phase={phase} open={adding} atStart={addAtStart} onClose={closeAdding} returnFocus={() => addButton.current} />}
 
       {/* Positioned so absolute children (screen-reader text) are clipped here, not left to stretch the canvas.
           In columns the bottom padding keeps the last card clear of the floating task dock. */}

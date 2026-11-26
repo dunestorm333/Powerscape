@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { byPriority } from "@powerscape/shared";
 import { hasActiveFilters, isSubtaskDimmed, matchesPriorities, NO_FILTERS, splitHidden, toFullIndex } from "./kanbanFilters";
 import { chipPriorities, lastChip, priorityChip, scopeChips, takePriorityKey, toggleChip, type SearchChip } from "./search";
 import { PRIORITY_COLOR } from "./priority";
@@ -23,21 +22,18 @@ describe("the Priority filter", () => {
   });
 });
 
-describe("cards sorted by priority", () => {
-  it("map a drop among the sorted cards to the server's order", () => {
-    // Server order 1..4; shown High (3), Medium (1), then none (2, 4).
+describe("cards keep their order whatever their priority", () => {
+  it("map a drop among the visible cards to the server's order", () => {
+    // Server order 1..4 with priorities mixed; the cards are shown in that same order.
     const full = [
       { id: 1, priority: "medium" as const },
       { id: 2, priority: null },
       { id: 3, priority: "high" as const },
       { id: 4, priority: null },
     ];
-    const shown = [...full].sort(byPriority);
-    expect(shown.map((c) => c.id)).toEqual([3, 1, 2, 4]);
-    // Dropping a card between 2 and 4 on screen puts it before 4 in the server's order.
-    expect(toFullIndex(full, shown, 3)).toBe(3);
-    // Before the High card on screen: before 3 in the server's order.
-    expect(toFullIndex(full, shown, 0)).toBe(2);
+    // Hiding card 2 by a filter: a drop at the visible slot 1 (before 3) lands before 3 in the server's order.
+    const visible = full.filter((c) => c.id !== 2);
+    expect(toFullIndex(full, visible, 1)).toBe(2);
     // Same order on both sides: the slot is the index.
     expect(toFullIndex(full, full, 1)).toBe(1);
   });

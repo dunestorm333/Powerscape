@@ -4,6 +4,7 @@ import { motion, type Transition } from "motion/react";
 import { memo, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { instant, shiftTransition } from "../../lib/animations";
+import type { BarEdge } from "../../lib/edgeMove";
 import { isNeutralProject, NEUTRAL_DOT_CLASS, projectColor } from "../../lib/projectColor";
 import type { TaskMember } from "../../lib/taskMembers";
 import { fillWidth, progressText, type ScheduleStatus } from "../../lib/timelineProgress";
@@ -23,10 +24,14 @@ const MAX_TAGS = 2;
 const MAX_CHIPS = 6;
 /** Chips that fit the label once each carries a remove button. */
 const MAX_REMOVABLE_CHIPS = 2;
+/** The width of a bar's start and end handles. */
+const EDGE_W = 6;
 /** Up to this many members are shown with their names; more than that shrinks to avatars so six fit the label. */
 const MAX_NAMED = 2;
 
 export interface BarHandlers {
+  /** A drag from one of the bar's edge handles: moves that edge's date only. */
+  onEdgePointerDown?: (edge: BarEdge, e: PointerEvent<SVGRectElement>) => void;
   onPointerDown: (e: PointerEvent<SVGGElement>) => void;
   onPointerMove: (e: PointerEvent<SVGGElement>) => void;
   onPointerUp: () => void;
@@ -409,6 +414,9 @@ export const ProjectBar = memo(function ProjectBar({
   const showPercent = p.progress.percent !== null && width > 150;
   const clipId = `bar-clip-${p.id}`;
   const movable = editable && !locked;
+  // The handles sit on the edges of a movable bar; a bar too narrow for two keeps only its move.
+  const { onEdgePointerDown, ...barHandlers } = handlers;
+  const showEdges = movable && onEdgePointerDown !== undefined && width >= 2 * EDGE_W + 8;
   const label = [
     `${p.name}, ${p.startDate} to ${p.predictedEndDate}`,
     progressText(p.progress),
@@ -446,7 +454,7 @@ export const ProjectBar = memo(function ProjectBar({
         // Only a movable bar keeps touches for itself; otherwise a touch drag scrolls the roadmap.
         style={{ touchAction: movable ? "none" : undefined }}
         data-drop={dropState === "none" ? undefined : dropState}
-        {...handlers}
+        {...barHandlers}
         {...drop}
       >
         <title>{label}</title>
@@ -516,6 +524,12 @@ export const ProjectBar = memo(function ProjectBar({
             {p.progress.percent !== null ? ` · ${p.progress.percent}%` : ""}
           </text>
         )}
+        {showEdges && onEdgePointerDown && (
+          <>
+            <EdgeHandle edge="start" x={0} height={blockHeight} onDown={onEdgePointerDown} />
+            <EdgeHandle edge="end" x={width - EDGE_W} height={blockHeight} onDown={onEdgePointerDown} />
+          </>
+        )}
         {dropState !== "none" && (
           <rect
             width={width}
@@ -534,6 +548,33 @@ export const ProjectBar = memo(function ProjectBar({
     </g>
   );
 });
+
+/** A bar's edge handle: a thin strip on its start or end that drags that date. */
+function EdgeHandle({
+  edge,
+  x,
+  height,
+  onDown,
+}: {
+  edge: BarEdge;
+  x: number;
+  height: number;
+  onDown: (edge: BarEdge, e: PointerEvent<SVGRectElement>) => void;
+}) {
+  return (
+    <rect
+      data-edge-handle={edge}
+      aria-hidden
+      x={x}
+      y={0}
+      width={EDGE_W}
+      height={height}
+      rx={3}
+      className="cursor-ew-resize fill-zinc-50 opacity-40 transition-opacity hover:opacity-80"
+      onPointerDown={(e) => onDown(edge, e)}
+    />
+  );
+}
 
 function BarLabel({ name, percent, className, clip }: { name: string; percent: number | null; className: string; clip: string }) {
   return (

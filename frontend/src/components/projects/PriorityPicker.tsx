@@ -12,10 +12,10 @@ function MenuMark({ color, current }: { color: string | null; current: boolean }
 }
 
 /**
- * A top-level task's priority as a dropdown, in the status slider's track: the level as a filled pill
- * in its colour (Low grey, Medium amber, High red), or a quiet flag when there is none. Its menu
- * offers the three levels and "No priority". Read-only, it shows the level alone, and nothing when
- * there is none.
+ * A top-level task's priority as a dropdown, in the status slider's track. The large size shows the
+ * level as a filled pill in its colour (Low green, Medium amber, High red); the card size shows just
+ * the flag in that colour. A quiet flag shows when there is none. Its menu offers the three levels and
+ * "No priority". Read-only, it shows the level alone, and nothing when there is none.
  */
 export function PriorityPicker({
   priority,
@@ -44,12 +44,13 @@ export function PriorityPicker({
       transition={reduced ? crossFade : pageIn}
       title={priority ? `${name} priority` : "Set a priority"}
       data-priority={priority ?? "none"}
+      style={!lg && priority ? { color: PRIORITY_COLOR[priority] } : undefined}
       className={`flex items-center gap-1 rounded-full font-medium whitespace-nowrap ${lg ? "h-8 px-3 text-sm" : "h-6 px-2 text-xs"} ${
-        priority ? PRIORITY_PILL[priority] : "text-zinc-500 hover:text-zinc-200"
+        lg ? (priority ? PRIORITY_PILL[priority] : "text-zinc-500 hover:text-zinc-200") : priority ? "" : "text-zinc-500 hover:text-zinc-200"
       }`}
     >
       <Flag size={lg ? 14 : 12} aria-hidden fill={priority ? "currentColor" : "none"} />
-      {priority && <span>{name}</span>}
+      {priority && lg && <span>{name}</span>}
       {!disabled && <ChevronDown size={lg ? 14 : 12} aria-hidden className="opacity-70" />}
     </motion.span>
   );

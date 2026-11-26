@@ -88,7 +88,6 @@ export function isSubtaskDimmed(parent: KanbanFilterable, sub: KanbanFilterable,
  */
 export function toFullIndex(fullOthers: readonly { id: number }[], visibleOthers: readonly { id: number }[], at: number): number {
   const slot = Math.max(0, Math.min(at, visibleOthers.length));
-  // Cards sort by priority on screen, so the visible order can differ from the full one even with every card shown.
   if (visibleOthers.length === fullOthers.length && visibleOthers.every((t, i) => t.id === fullOthers[i]!.id)) return slot;
   const anchor = slot < visibleOthers.length ? visibleOthers[slot] : visibleOthers.at(-1);
   if (!anchor) return fullOthers.length;

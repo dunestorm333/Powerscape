@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Archive, GanttChart, Inbox, KanbanSquare, LayoutDashboard, Settings, Users, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { newTaskRequestAtCursor, trackCursor } from "../../lib/newTaskTarget";
 import { CHORD_TIMEOUT_MS, createShortcutMatcher } from "../../lib/shortcuts";
 import { useUiStore } from "../../stores/uiStore";
 import { Modal } from "../shared/ui";
@@ -45,6 +46,8 @@ export function KeyboardShortcuts() {
   const navigate = useNavigate();
   const destinations = DESTINATIONS;
   const setCreateProjectOpen = useUiStore((s) => s.setCreateProjectOpen);
+  const requestNewTask = useUiStore((s) => s.requestNewTask);
+  useEffect(() => trackCursor(), []);
   const goMode = useUiStore((s) => s.goMode);
   const setGoMode = useUiStore((s) => s.setGoMode);
   const reduced = useReducedMotion() ?? false;
@@ -83,9 +86,13 @@ export function KeyboardShortcuts() {
       // Handled: stop the browser from acting on the key too (e.g. the quick-find on plain keys).
       e.preventDefault();
       switch (action) {
-        case "new-project":
-          setCreateProjectOpen(true);
+        case "new-project": {
+          // On a board, n adds a task to the focused column (or the first one); elsewhere it starts a project.
+          const request = newTaskRequestAtCursor();
+          if (request) requestNewTask(request);
+          else setCreateProjectOpen(true);
           break;
+        }
         case "help":
           setHelpOpen((open) => !open);
           break;
@@ -115,7 +122,7 @@ export function KeyboardShortcuts() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- armGoMode/disarmGoMode only touch a ref and the stable store setter.
-  }, [matcher, navigate, setCreateProjectOpen]);
+  }, [matcher, navigate, setCreateProjectOpen, requestNewTask]);
 
   return (
     <>
@@ -123,7 +130,7 @@ export function KeyboardShortcuts() {
         <dl className="divide-y divide-zinc-800">
           <Shortcut keys={<><Kbd>Ctrl</Kbd>+<Kbd>F</Kbd></>} label="Search (this view)" />
           <Shortcut keys={<Kbd>/</Kbd>} label="Search (All)" />
-          <Shortcut keys={<Kbd>n</Kbd>} label="New project" />
+          <Shortcut keys={<Kbd>n</Kbd>} label="New task on a board, otherwise new project" />
           {destinations.map((d) => (
             <Shortcut
               key={d.k}

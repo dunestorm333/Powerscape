@@ -133,10 +133,11 @@ describe("sub-task rows on the card", () => {
   }
   const row = () => document.querySelector<HTMLElement>('[data-subtask-row="2"]')!;
 
-  it("truncate their title with the full text as a tooltip, beside a compact toggle", () => {
+  it("show one line of their title on a row of its own, with the full text as a tooltip and a compact toggle", () => {
     showCard();
     const title = within(row()).getByRole("button", { name: LONG });
     expect(title.className).toContain("truncate");
+    expect(title.className).toContain("basis-full");
     expect(title.getAttribute("title")).toBe(LONG);
     const done = within(row()).getByRole("radio", { name: "Done" });
     expect(done.className).toContain("h-5");

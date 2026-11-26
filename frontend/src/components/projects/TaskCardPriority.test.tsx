@@ -109,11 +109,13 @@ afterEach(() => {
 });
 
 describe("the priority dropdown on a task card", () => {
-  it("shows the level and sets another from its menu", () => {
+  it("shows the level as a coloured flag and sets another from its menu", () => {
     const setPriority = vi.fn();
     show(task(1, { priority: "medium" }), [], { setPriority });
     const trigger = within(card()).getByRole("button", { name: "Priority of Task 1: Medium" });
-    expect(trigger.querySelector("[data-priority]")!.className).toContain("bg-amber-500");
+    const flag = trigger.querySelector("[data-priority]") as HTMLElement;
+    expect(flag.textContent).not.toContain("Medium");
+    expect(flag.style.color).not.toBe("");
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole("menuitem", { name: "High" }));
     expect(setPriority).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), "high");

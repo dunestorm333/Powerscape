@@ -7,11 +7,12 @@
  */
 import { NOTIFICATION_SETTING_DEFAULTS, type MeDTO, type PhaseDTO, type PhaseListDTO, type ProjectDetailDTO } from "@powerscape/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { hasReducedMotionListener, prefersReducedMotion } from "motion-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { endpoints } from "../../api/endpoints";
 import { NO_FILTERS } from "../../lib/kanbanFilters";
+import { useUiStore } from "../../stores/uiStore";
 import { PhaseCanvas } from "./PhaseCanvas";
 
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
@@ -198,27 +199,29 @@ describe("adding a task to a phase", () => {
     expect(addButton().compareDocumentPosition(handle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("unfolds the new-task form under the header and folds it away again", async () => {
+  it("opens the new-task form in a dialog and closes it again", async () => {
     mockApi([phase(1, "Design", "2030-01-07", "2030-01-18")]);
     renderCanvas(false);
     await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
     expect(addButton().getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(addButton());
+    expect(screen.getByRole("dialog", { name: "New task in Design" })).toBeTruthy();
     expect(form()).not.toBeNull();
-    expect(addButton().getAttribute("aria-expanded")).toBe("true");
-    expect(addButton().getAttribute("aria-controls")).toBe(form()!.id);
     expect(document.activeElement).toBe(screen.getByLabelText("Task title"));
 
-    // Escape folds it; it animates out rather than vanishing at once.
+    // Escape closes the dialog and returns focus to the button that opened it.
     fireEvent.keyDown(screen.getByLabelText("Task title"), { key: "Escape" });
-    expect(addButton().getAttribute("aria-expanded")).toBe("false");
     await waitFor(() => expect(form()).toBeNull());
+    expect(document.activeElement).toBe(addButton());
+  });
 
-    // The button toggles it too.
-    fireEvent.click(addButton());
-    expect(form()).not.toBeNull();
-    fireEvent.click(addButton());
-    await waitFor(() => expect(form()).toBeNull());
+  it("opens the same dialog for the n shortcut's column", async () => {
+    mockApi([phase(1, "Design", "2030-01-07", "2030-01-18")]);
+    renderCanvas(false);
+    await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
+    act(() => useUiStore.getState().requestNewTask({ target: "1", atStart: false }));
+    await waitFor(() => expect(form()).not.toBeNull());
+    expect(useUiStore.getState().newTaskRequest).toBeNull();
   });
 
   it("has no add button for a viewer", async () => {

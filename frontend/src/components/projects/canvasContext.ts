@@ -139,7 +139,7 @@ export interface CanvasApi {
   /** Deletes after a confirmation, unless `confirmed`; `onFailed` runs if it could not be deleted. */
   deleteTask: (task: TaskDTO, opts?: { confirmed?: boolean; onFailed?: () => void; onDeleted?: () => void }) => void;
   /** Resolves "cancelled" when the user backs out of the shift confirmation. */
-  createTask: (input: TaskCreateInput) => Promise<ShiftOutcome>;
+  createTask: (input: TaskCreateInput, atStart?: boolean) => Promise<ShiftOutcome>;
   renamePhase: (phase: PhaseDTO, name: string) => void;
   /** Opens the project's Schedule dialog, where every phase's dates are set, on this phase. */
   openSchedule: (phaseId: number) => void;

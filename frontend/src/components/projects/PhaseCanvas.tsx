@@ -1,5 +1,5 @@
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { byPriority, TASK_PRIORITY_LABEL, type PhaseDTO, type ProjectDetailDTO, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
+import { TASK_PRIORITY_LABEL, type PhaseDTO, type ProjectDetailDTO, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
 import { CalendarRange, ChevronsDownUp, ChevronsUpDown, Ellipsis, Plus } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -185,14 +185,14 @@ export function PhaseCanvas({
   // Each phase's top-level tasks, one card each (a linked task is still its own card).
   const groups = useMemo(() => tasksByPhase(phases, tasks), [phases, tasks]);
   // The filters hide cards (with their sub-tasks) that don't match; phases stay and count what is hidden.
-  // The cards shown sort High, Medium, Low, then no priority, keeping their order within each.
+  // Cards keep their order: priority is shown on each card, never used to sort them.
   const subtaskMap = useMemo(() => subtasksByParent(tasks), [tasks]);
   const shown = useMemo(() => {
     const visible = new Map<number, TaskDTO[]>();
     const hidden = new Map<number, number>();
     for (const [phaseId, list] of groups) {
       const split = splitHidden(list, filters, subtaskMap);
-      visible.set(phaseId, [...split.visible].sort(byPriority));
+      visible.set(phaseId, split.visible);
       hidden.set(phaseId, split.hidden);
     }
     return { visible, hidden };
@@ -554,8 +554,9 @@ export function PhaseCanvas({
       });
     },
     // Tasks have no dates of their own, so adding one never moves a phase.
-    createTask: async (input) => {
+    createTask: async (input, atStart = false) => {
       const result = await createTask.mutateAsync(input);
+      if (atStart) api.moveTask(result.task, input.phaseId, 0);
       if (input.parentId === undefined) writeToast(`Added “${result.task.title}”`, result);
       return "applied" as const;
     },

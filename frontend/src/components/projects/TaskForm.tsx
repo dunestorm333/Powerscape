@@ -6,7 +6,7 @@ import { errorMessage } from "../../api/client";
 import { barSpring, crossFade, pageIn } from "../../lib/animations";
 import { checklistItems, type ChecklistItem } from "../../lib/checklist";
 import { fromInputValue } from "../../lib/reminder";
-import { Button, ErrorText } from "../shared/ui";
+import { Button, ErrorText, Modal } from "../shared/ui";
 import { ESC_LOCAL } from "../shared/Menu";
 import { useCanvas } from "./canvasContext";
 import { SubtaskArrow } from "./SubtaskArrow";
@@ -102,7 +102,7 @@ export function AddTaskCollapse({ open, children }: { open: boolean; children: R
 }
 
 /** A phase's new-task form: title, owner (defaults to me) and an optional reminder. */
-export function AddTaskForm({ phase, id, onClose }: { phase: PhaseDTO; id?: string; onClose: () => void }) {
+export function AddTaskForm({ phase, id, atStart = false, onClose }: { phase: PhaseDTO; id?: string; atStart?: boolean; onClose: () => void }) {
   const c = useCanvas();
   const [form, setForm] = useState({ title: "", ownerId: c.defaultOwnerId, reminderAt: "" });
   const [error, setError] = useState<string | null>(null);
@@ -116,12 +116,15 @@ export function AddTaskForm({ phase, id, onClose }: { phase: PhaseDTO; id?: stri
     setError(null);
     try {
       const reminderAt = fromInputValue(form.reminderAt);
-      await c.createTask({
-        phaseId: phase.id,
-        title: form.title.trim(),
-        ownerId: form.ownerId,
-        ...(reminderAt ? { reminderAt } : {}),
-      });
+      await c.createTask(
+        {
+          phaseId: phase.id,
+          title: form.title.trim(),
+          ownerId: form.ownerId,
+          ...(reminderAt ? { reminderAt } : {}),
+        },
+        atStart,
+      );
       // Stay open for the next one, keeping the owner.
       setForm((f) => ({ ...f, title: "", reminderAt: "" }));
       titleRef.current?.focus();
@@ -189,6 +192,31 @@ export function AddTaskForm({ phase, id, onClose }: { phase: PhaseDTO; id?: stri
         </Button>
       </div>
     </form>
+  );
+}
+
+/**
+ * A phase's new-task form in a dialog over the board, with the background blurred like the other
+ * dialogs. Closing it (or finishing with Cancel) returns focus to the button that opened it.
+ */
+export function NewTaskDialog({
+  phase,
+  open,
+  atStart = false,
+  onClose,
+  returnFocus,
+}: {
+  phase: PhaseDTO;
+  open: boolean;
+  /** Puts the new task first in the phase instead of last. */
+  atStart?: boolean;
+  onClose: () => void;
+  returnFocus: () => HTMLElement | null | undefined;
+}) {
+  return (
+    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={`New task in ${phase.name}`} returnFocus={returnFocus}>
+      <AddTaskForm phase={phase} atStart={atStart} onClose={onClose} />
+    </Modal>
   );
 }
 
