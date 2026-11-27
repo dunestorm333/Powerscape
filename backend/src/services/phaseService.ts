@@ -262,6 +262,7 @@ export function toTaskDTO(
     keptTagIds: row.parent_id === null ? [] : tagIds,
     linkedWithId: row.parent_id === null ? row.linked_with_id : null,
     blockedBy: [],
+    blockedByPhases: [],
     blocking: [],
     commentCount: comments.commentCount,
     hasUnreadComments: comments.hasUnreadComments,

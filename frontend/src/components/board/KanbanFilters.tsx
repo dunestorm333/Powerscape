@@ -351,7 +351,7 @@ export function KanbanFilters({
       </div>
 
       {hasActiveFilters(value) && (
-        <Button variant="ghost" data-clear-filters className="shrink-0 !px-2 !py-1 text-xs" onClick={() => onChange(NO_FILTERS)}>
+        <Button variant="ghost" data-clear-filters className="shrink-0 !px-2 !py-1 text-xs" onClick={() => onChange({ ...NO_FILTERS, hideChains: value.hideChains })}>
           Clear filters
         </Button>
       )}

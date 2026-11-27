@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PhaseListDTO, TaskDTO } from "@powerscape/shared";
-import { as, createApiKey, createOutsider, createProject, createUser, setup, toolOk, type TestContext } from "./helpers.js";
+import { addUnscheduledPhase, as, callTool, createApiKey, createOutsider, createProject, createUser, setup, toolOk, type TestContext } from "./helpers.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
 
 let ctx: TestContext;
@@ -82,6 +82,83 @@ describe("blocker tasks", () => {
     await block(b, a);
     await as(ctx, ctx.admin, { method: "DELETE", url: `/api/tasks/${a}` });
     expect((await get(b)).blockedBy).toEqual([]);
+  });
+});
+
+const firstPhase = async (projectId: number) =>
+  ((await as(ctx, ctx.admin, { method: "GET", url: `/api/projects/${projectId}/phases` })).json() as PhaseListDTO).phases[0]!.id;
+const taskIn = async (projectId: number, phaseId: number, title: string): Promise<number> =>
+  ((await as(ctx, ctx.admin, { method: "POST", url: `/api/projects/${projectId}/tasks`, payload: { phaseId, title } })).json() as TaskResultDTO).task.id;
+const blockOnPhase = (blocked: number, phaseId: number, cookie = ctx.admin) =>
+  as(ctx, cookie, { method: "POST", url: `/api/tasks/${blocked}/blockers`, payload: { phaseId } });
+const unblockPhase = (blocked: number, phaseId: number, cookie = ctx.admin) =>
+  as(ctx, cookie, { method: "DELETE", url: `/api/tasks/${blocked}/phase-blockers/${phaseId}` });
+
+describe("blocker phases", () => {
+  it("hold a task up until every task in the phase is done, across projects, until removed", async () => {
+    const design = await firstPhase(alpha);
+    const a1 = await task(alpha, "Sketch");
+    const a2 = await task(alpha, "Review");
+    const b = await task(beta, "Build");
+    const res = await blockOnPhase(b, design);
+    expect(res.statusCode).toBe(201);
+    expect((res.json() as TaskDTO).blockedByPhases).toEqual([
+      { phaseId: design, title: "General", projectId: alpha, projectName: "Alpha", place: "roadmap", done: false, available: true },
+    ]);
+
+    // One open task still holds it up; the last one done releases it.
+    await as(ctx, ctx.admin, { method: "PATCH", url: `/api/tasks/${a1}`, payload: { status: "done" } });
+    expect((await get(b)).blockedByPhases[0]!.done).toBe(false);
+    await as(ctx, ctx.admin, { method: "PATCH", url: `/api/tasks/${a2}`, payload: { status: "done" } });
+    expect((await get(b)).blockedByPhases[0]!.done).toBe(true);
+
+    expect((await blockOnPhase(b, design)).statusCode).toBe(409);
+    expect((await unblockPhase(b, design)).statusCode).toBe(200);
+    expect((await get(b)).blockedByPhases).toEqual([]);
+    expect((await unblockPhase(b, design)).statusCode).toBe(404);
+  });
+
+  it("refuse a task's own phase and loops through the phase's tasks", async () => {
+    const general = await firstPhase(alpha);
+    const later = await addUnscheduledPhase(ctx, ctx.admin, alpha, "Later");
+    const a = await task(alpha, "A");
+    const l = await taskIn(alpha, later, "L");
+    expect((await blockOnPhase(a, general)).statusCode).toBe(400);
+    // L waits on A; A then can't wait on L's phase, nor on L itself through it.
+    expect((await block(l, a)).statusCode).toBe(201);
+    expect((await blockOnPhase(a, later)).statusCode).toBe(400);
+    // The other way round: once A waits on Later, no task in Later may make A's blocker wait on it.
+    expect((await unblock(l, a)).statusCode).toBe(200);
+    expect((await blockOnPhase(a, later)).statusCode).toBe(201);
+    expect((await block(l, a)).statusCode).toBe(400);
+  });
+
+  it("need edit rights on the task and sight of the phase, and hide a phase the reader can't see", async () => {
+    const outsider = await createOutsider(ctx, "out@example.com");
+    const theirs = await task(await myBoard(outsider.cookie), "Private", outsider.cookie);
+    expect((await blockOnPhase(theirs, await firstPhase(alpha), outsider.cookie)).statusCode).toBe(404);
+    const viewer = await createUser(ctx, "viewer@example.com");
+    const b = await task(beta, "B");
+    expect((await blockOnPhase(b, await firstPhase(alpha), viewer.cookie)).statusCode).toBe(403);
+
+    const mineBoard = await myBoard(ctx.admin);
+    await task(mineBoard, "Mine");
+    expect((await blockOnPhase(b, await firstPhase(mineBoard))).statusCode).toBe(201);
+    expect((await get(b, viewer.cookie)).blockedByPhases).toEqual([
+      { phaseId: await firstPhase(mineBoard), title: "", projectId: null, projectName: "", place: null, done: false, available: false },
+    ]);
+  });
+
+  it("are set and removed through MCP", async () => {
+    const key = await createApiKey(ctx, ctx.admin);
+    const design = await firstPhase(alpha);
+    await task(alpha, "A");
+    const b = await task(beta, "B");
+    expect((await toolOk(ctx, key, "set_task_blocker", { taskId: b, phaseId: design })).task.blockedByPhases).toEqual([
+      { phaseId: design, name: "General", projectName: "Alpha", done: false, available: true },
+    ]);
+    expect((await callTool(ctx, key, "set_task_blocker", { taskId: b, phaseId: design, blockerId: b })).isError).toBe(true);
+    expect((await toolOk(ctx, key, "set_task_blocker", { taskId: b, phaseId: design, remove: true })).task.blockedByPhases).toBeUndefined();
   });
 });
 

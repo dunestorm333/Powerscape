@@ -1,6 +1,6 @@
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { TASK_PRIORITY_LABEL, type PhaseDTO, type ProjectDetailDTO, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
-import { CalendarRange, ChevronsDownUp, ChevronsUpDown, Ellipsis, Plus } from "lucide-react";
+import { CalendarRange, ChevronsDownUp, ChevronsUpDown, Ellipsis, Link2, Link2Off, Plus } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { errorMessage } from "../../api/client";
@@ -47,6 +47,7 @@ import {
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { ErrorText, PILL_GROUP, PILL_ITEM } from "../shared/ui";
+import { ChainsToggle } from "../board/ChainsToggle";
 import { CanvasContext, sheetSearch, useCanvas, type CanvasApi, type ChainDragState, type DragItem, type DropTarget, type SheetTarget } from "./canvasContext";
 import { Menu, type MenuEntry } from "../shared/Menu";
 import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog } from "./PhaseDialogs";
@@ -66,7 +67,8 @@ import { centreOf, ChainDrag, ChainLinks, idUnder, type ChainTargeting } from ".
 import type { ReactNode } from "react";
 import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
 import { confirmBlockedMove } from "../../lib/blockers";
-import { BlockerChains } from "./BlockerChains";
+import { BlockerChains, phaseRefusal, taskAt, taskSnapPoint } from "./BlockerChains";
+import { useBlockerLinks } from "./SheetBlockers";
 import { projectColor } from "../../lib/projectColor";
 
 /**
@@ -226,6 +228,7 @@ export function PhaseCanvas({
   const phaseName = (id: number) => phases.find((p) => p.id === id)?.name ?? "another phase";
   const fail = (err: unknown) => toast({ message: errorMessage(err), tone: "error" });
   const shift = usePhaseShift(project, phases);
+  const blockerLinks = useBlockerLinks();
   const cal = useWorkingCalendar();
   const chainSourceId = chain?.sourceId ?? null;
   const linkTargets = useMemo(
@@ -598,11 +601,16 @@ export function PhaseCanvas({
   }
 
   // A dragged chain hangs from the phase's handle and snaps to a header's title row, on the side
-  // facing the handle.
+  // facing the handle. It can also land on a task, which then waits on the phase: task targets are
+  // negated ids, so they never clash with a phase's.
   const phaseTargeting: ChainTargeting = {
     anchor: () => (chainRun ? centreOf(`[data-chain-handle="${chainRun.sourceId}"]`) : null),
-    targetAt: (p) => idUnder(p, "data-phase-col"),
+    targetAt: (p) => {
+      const task = taskAt(p);
+      return task !== null ? -task : idUnder(p, "data-phase-col");
+    },
     snapPoint: (id, from) => {
+      if (id < 0) return taskSnapPoint(scrollRef.current, -id, from);
       const header = document.querySelector(`[data-phase-col="${id}"] header`);
       if (!header) return null;
       const r = header.getBoundingClientRect();
@@ -614,7 +622,7 @@ export function PhaseCanvas({
       }
       return { x: r.left + r.width / 2 >= from.x ? r.left : r.right, y: r.top + 22 };
     },
-    canLink: (id) => linkTargets?.get(id) === null,
+    canLink: (id) => (id < 0 ? chainRun !== null && phaseRefusal(chainRun.sourceId, -id, tasks) === null : linkTargets?.get(id) === null),
     scroller: () => scrollRef.current,
   };
 
@@ -664,6 +672,8 @@ export function PhaseCanvas({
                   onSchedule={() => setScheduling({ phaseId: null })}
                   canAddPhase={addsPhases}
                   onAddPhase={openAddingPhase}
+                  chainsHidden={filters.hideChains === true}
+                  onChainsHiddenChange={(hidden) => onFiltersChange({ ...filters, hideChains: hidden })}
                 />
               </div>
             </div>
@@ -775,6 +785,11 @@ export function PhaseCanvas({
           onDrop={(targetId) => {
             setChain(null);
             const source = phases.find((p) => p.id === chainRun.sourceId);
+            if (targetId < 0) {
+              const task = tasks.find((t) => t.id === -targetId);
+              if (!source || !task) return Promise.resolve("cancelled" as const);
+              return blockerLinks.addPhase(task, source).then((ok) => (ok ? ("applied" as const) : ("cancelled" as const)));
+            }
             const target = phases.find((p) => p.id === targetId);
             return source && target ? api.addDependency(target, source) : Promise.resolve("cancelled");
           }}
@@ -828,7 +843,7 @@ export function PhaseCanvas({
 }
 
 /**
- * The canvas actions: a pill of controls beside the Kanban filters. The filters get priority
+ * The canvas actions: a pill of controls beside the Kanban filters, led by the Chains toggle. The filters get priority
  * for the width; when the container is too tight for the whole pill it collapses into one "…"
  * menu carrying the same actions, so the filter bar keeps as much room as possible. The layout
  * toggle is always there, even when `canEdit` is false; the editing actions are not.
@@ -844,6 +859,8 @@ export function CanvasActionsMenu({
   onSchedule,
   canAddPhase,
   onAddPhase,
+  chainsHidden,
+  onChainsHiddenChange,
 }: {
   personal: boolean;
   canEdit: boolean;
@@ -857,8 +874,17 @@ export function CanvasActionsMenu({
   /** The viewer may add a phase; an editor who can't sees the control disabled with the reason. */
   canAddPhase: boolean;
   onAddPhase: () => void;
+  /** Whether the chains are hidden (the Chains toggle, the pill's first item). */
+  chainsHidden: boolean;
+  onChainsHiddenChange: (hidden: boolean) => void;
 }) {
   const items: MenuEntry[] = [
+    {
+      label: chainsHidden ? "Show chains" : "Hide chains",
+      icon: chainsHidden ? <Link2 size={14} aria-hidden /> : <Link2Off size={14} aria-hidden />,
+      onSelect: () => onChainsHiddenChange(!chainsHidden),
+    },
+    "separator",
     { heading: "Phase layout" },
     ...LAYOUT_MODES.map((m) => ({
       label: `${m === layoutMode ? "✓ " : ""}${LAYOUT_OPTIONS[m].label}`,
@@ -887,6 +913,8 @@ export function CanvasActionsMenu({
   return (
     <>
       <div role="group" aria-label="Canvas actions" className={`hidden @min-[900px]:inline-flex ${PILL_GROUP}`}>
+        <ChainsToggle hidden={chainsHidden} onChange={onChainsHiddenChange} what="phases and tasks" />
+        <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
         <LayoutToggle mode={layoutMode} onChange={changeLayoutMode} />
         {expandable && (
           <>

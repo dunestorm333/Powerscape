@@ -136,6 +136,23 @@ export interface TaskBlockerRefDTO {
   available: boolean;
 }
 
+/**
+ * A phase a task waits on, as the signed-in user sees it: it holds the task up until every task in
+ * it is done. A phase in a project they can't see reads as unavailable, with no names.
+ */
+export interface PhaseBlockerRefDTO {
+  phaseId: number;
+  /** The phase's name. */
+  title: string;
+  projectId: number | null;
+  projectName: string;
+  /** Where the phase lives: a roadmap project, or a column of the backlog, My board or the Team board. */
+  place: TaskBlockerRefDTO["place"];
+  /** No open task left in the phase (an empty phase counts): it no longer holds the task up. */
+  done: boolean;
+  available: boolean;
+}
+
 export interface TaskDTO {
   id: number;
   projectId: ProjectId;
@@ -178,6 +195,8 @@ export interface TaskDTO {
   linkedWithId: number | null;
   /** The tasks this one waits on: it is blocked while any of them is open. */
   blockedBy: TaskBlockerRefDTO[];
+  /** The phases this one waits on: it is blocked while any of them has an open task. */
+  blockedByPhases: PhaseBlockerRefDTO[];
   /** The tasks that wait on this one. */
   blocking: TaskBlockerRefDTO[];
   /** Comments on this task, not counting deleted ones; a sub-task's never count here. */

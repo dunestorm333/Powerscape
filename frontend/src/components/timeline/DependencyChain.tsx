@@ -2,7 +2,7 @@ import type { DependencyDTO } from "@powerscape/shared";
 import { animate } from "motion/react";
 import { memo, useEffect, useRef, useState } from "react";
 import { barSpring } from "../../lib/animations";
-import { sampleCubic, type Cubic } from "../../lib/phaseChain";
+import { orthogonalRoute, polylinePath, samplePolyline, type Point } from "../../lib/phaseChain";
 import { CHAIN_PITCH, ChainPath } from "../projects/chain/ChainLinkShape";
 
 // Theme tokens, so the metal reads on both the dark and light roadmap.
@@ -18,16 +18,14 @@ export interface Ends {
   y2: number;
 }
 
-/** The curve between the bars: finish → start by default, or between starts (SS) or ends (FF). */
-export function curveFor(type: DependencyDTO["type"], e: Ends): Cubic {
-  if (type === "SS") {
-    return { p0: { x: e.predX, y: e.y1 }, c1: { x: e.predX - 24, y: e.y1 }, c2: { x: e.succX - 24, y: e.y2 }, p3: { x: e.succX - 1, y: e.y2 } };
-  }
-  if (type === "FF") {
-    return { p0: { x: e.predEnd, y: e.y1 }, c1: { x: e.predEnd + 24, y: e.y1 }, c2: { x: e.succEnd + 24, y: e.y2 }, p3: { x: e.succEnd + 1, y: e.y2 } };
-  }
-  const c = Math.max(20, Math.min(80, Math.abs(e.succX - e.predEnd) / 2 + 16));
-  return { p0: { x: e.predEnd, y: e.y1 }, c1: { x: e.predEnd + c, y: e.y1 }, c2: { x: e.succX - c, y: e.y2 }, p3: { x: e.succX - 1, y: e.y2 } };
+/**
+ * The right-angle route between the bars: finish → start by default, or between starts (SS) or
+ * ends (FF). Straight runs are easier to follow than curves and keep to the gaps between bars.
+ */
+export function routeFor(type: DependencyDTO["type"], e: Ends): Point[] {
+  if (type === "SS") return orthogonalRoute({ x: e.predX, y: e.y1 }, "left", { x: e.succX - 1, y: e.y2 }, "left", 24);
+  if (type === "FF") return orthogonalRoute({ x: e.predEnd, y: e.y1 }, "right", { x: e.succEnd + 1, y: e.y2 }, "right", 24);
+  return orthogonalRoute({ x: e.predEnd, y: e.y1 }, "right", { x: e.succX - 1, y: e.y2 }, "left");
 }
 
 const lerpEnds = (a: Ends, b: Ends, t: number): Ends => ({
@@ -41,7 +39,7 @@ const lerpEnds = (a: Ends, b: Ends, t: number): Ends => ({
 
 /**
  * A project-to-project dependency on the roadmap, drawn as a small taut chain along the link's
- * curve (the same links as the focus view's phase chains), with a ring on each bar it's attached
+ * right-angle route (the same links as the focus view's phase chains), with a ring on each bar it's attached
  * to. When bars move, the chain follows with the bars' spring. `y1`/`y2` are the bars' centres.
  * Its link glyph (Remove link) is drawn above the bars by ChainLinkGlyph.
  */
@@ -88,16 +86,16 @@ export const DependencyChain = memo(function DependencyChain({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, instantly]);
 
-  const curve = curveFor(d.type, ends);
+  const route = routeFor(d.type, ends);
   const lag = d.lagDays ? ` ${d.lagDays > 0 ? "+" : ""}${d.lagDays}d` : "";
 
   return (
     <g data-dependency={d.id} onPointerEnter={() => onHover?.(true)} onPointerLeave={() => onHover?.(false)}>
       {/* A wide invisible stroke along the chain, so hovering near it reveals the glyph. */}
-      <path d={`M${curve.p0.x},${curve.p0.y} C${curve.c1.x},${curve.c1.y} ${curve.c2.x},${curve.c2.y} ${curve.p3.x},${curve.p3.y}`} fill="none" stroke="transparent" strokeWidth={14} />
+      <path d={polylinePath(route)} fill="none" stroke="transparent" strokeWidth={14} />
       <title>{`${d.type}${lag}`}</title>
-      <ChainPath points={sampleCubic(curve, CHAIN_PITCH)} light={LIGHT} dark={DARK} />
-      {[curve.p0, curve.p3].map((p, i) => (
+      <ChainPath points={samplePolyline(route, CHAIN_PITCH)} light={LIGHT} dark={DARK} />
+      {[route[0]!, route.at(-1)!].map((p, i) => (
         <circle key={i} cx={p.x} cy={p.y} r={2.4} fill={DARK} stroke={LIGHT} strokeWidth={1.2} />
       ))}
     </g>

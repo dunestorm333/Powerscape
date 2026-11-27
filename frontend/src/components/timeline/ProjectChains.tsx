@@ -1,4 +1,4 @@
-import { Ban, Link2, X } from "lucide-react";
+import { Ban, Link2, Unlink, X } from "lucide-react";
 import { motion, type Transition } from "motion/react";
 import type { PointerEvent } from "react";
 import { Menu } from "../shared/Menu";
@@ -124,7 +124,7 @@ export function ProjectChainTarget({
 }
 
 /**
- * The glyph at the middle of a roadmap chain, for editors of both projects: shown while the
+ * The break button (an unlink glyph) at the middle of a roadmap or task chain, for editors: shown while the
  * chain or the glyph is hovered or focused, and opening a menu with **Remove link**. Drawn above
  * the bars, since a chain often passes under one.
  */
@@ -165,7 +165,7 @@ export function ChainLinkGlyph({
                 visible ? "opacity-100" : "opacity-0"
               }`}
             >
-              <Link2 size={10} strokeWidth={2.5} aria-hidden />
+              <Unlink size={10} strokeWidth={2.5} aria-hidden />
             </span>
           }
           className="block rounded-full focus-visible:[&>span]:opacity-100 aria-expanded:[&>span]:opacity-100"

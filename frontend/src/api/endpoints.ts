@@ -210,6 +210,9 @@ export const endpoints = {
   /** Makes `taskId` wait on `blockerId`. */
   addBlocker: (taskId: number, blockerId: number) => api<TaskDTO>(`/api/tasks/${taskId}/blockers`, { method: "POST", body: { blockerId } }),
   removeBlocker: (taskId: number, blockerId: number) => api<TaskDTO>(`/api/tasks/${taskId}/blockers/${blockerId}`, { method: "DELETE" }),
+  /** Makes `taskId` wait on phase `phaseId` until every task in it is done. */
+  addPhaseBlocker: (taskId: number, phaseId: number) => api<TaskDTO>(`/api/tasks/${taskId}/blockers`, { method: "POST", body: { phaseId } }),
+  removePhaseBlocker: (taskId: number, phaseId: number) => api<TaskDTO>(`/api/tasks/${taskId}/phase-blockers/${phaseId}`, { method: "DELETE" }),
   /** The signed-in user's saved filters, by view. */
   viewFilters: () => api<ViewFiltersDTO>("/api/me/filters"),
   saveViewFilters: (key: string, filters: unknown) => api<{ filters: unknown }>(`/api/me/filters/${key}`, { method: "PUT", body: filters }),

@@ -83,17 +83,46 @@ describe("scheduling a new phase", () => {
 });
 
 describe("an unscheduled phase", () => {
-  it("can't be linked either way until it is scheduled, in the app or through MCP", async () => {
+  it("can't block another phase until it is scheduled, in the app or through MCP", async () => {
     const id = await addUnscheduledPhase(ctx, owner.cookie, pid, "Build");
-    for (const [phase, predecessorId] of [[id, general], [general, id]] as const) {
-      const res = await call(owner.cookie, "POST", `/api/phases/${phase}/dependencies`, { predecessorId });
+    const other = await addUnscheduledPhase(ctx, owner.cookie, pid, "Ship");
+    for (const phase of [general, other]) {
+      const res = await call(owner.cookie, "POST", `/api/phases/${phase}/dependencies`, { predecessorId: id });
       expect(res.statusCode).toBe(400);
       expect(res.json()).toMatchObject({ error: LINK_NEEDS_SCHEDULE });
     }
-    const mcp = await callTool(ctx, await createApiKey(ctx, owner.cookie), "add_phase_dependency", { phaseId: id, predecessorId: general });
+    const mcp = await callTool(ctx, await createApiKey(ctx, owner.cookie), "add_phase_dependency", { phaseId: general, predecessorId: id });
     expect(mcp.isError).toBe(true);
     await call(owner.cookie, "POST", `/api/phases/${id}/move`, { startDate: "2030-04-01", endDate: "2030-04-05" });
-    expect((await call(owner.cookie, "POST", `/api/phases/${id}/dependencies`, { predecessorId: general })).statusCode).toBe(201);
+    expect((await call(owner.cookie, "POST", `/api/phases/${other}/dependencies`, { predecessorId: id })).statusCode).toBe(201);
+  });
+
+  it("can wait on a scheduled phase, stays unscheduled, and reads as blocked", async () => {
+    const id = await addUnscheduledPhase(ctx, owner.cookie, pid, "Build");
+    await call(owner.cookie, "POST", `/api/projects/${pid}/tasks`, { phaseId: general, title: "Open" });
+    const res = await call(owner.cookie, "POST", `/api/phases/${id}/dependencies`, { predecessorId: general });
+    expect(res.statusCode).toBe(201);
+    expect(await dates(id)).toEqual(UNSCHEDULED);
+    expect(await phaseOf(id)).toMatchObject({ isBlocked: true, waitingOn: ["General"] });
+    // A project move carries only the dated phase, and the link stays.
+    expect((await call(owner.cookie, "POST", `/api/projects/${pid}/move`, { startDate: "2030-01-14", predictedEndDate: "2030-04-05" })).statusCode).toBe(200);
+    expect(await dates(id)).toEqual(UNSCHEDULED);
+  });
+
+  it("that waits on a scheduled phase can't be scheduled to start before it ends", async () => {
+    const id = await addUnscheduledPhase(ctx, owner.cookie, pid, "Build");
+    await call(owner.cookie, "POST", `/api/phases/${id}/dependencies`, { predecessorId: general });
+    // General runs 2030-01-07 to 2030-03-29.
+    const early = await call(owner.cookie, "POST", `/api/phases/${id}/move`, { startDate: "2030-03-04", endDate: "2030-03-08" });
+    expect(early.statusCode).toBe(409);
+    expect(early.json().details).toMatchObject({ earliestStart: "2030-03-30" });
+    const body = { phases: [{ id, startDate: "2030-03-04", endDate: "2030-03-08" }] };
+    expect((await call(owner.cookie, "POST", `/api/projects/${pid}/phases/schedule`, body)).statusCode).toBe(409);
+    expect(await dates(id)).toEqual(UNSCHEDULED);
+    // Moving General earlier in the same save makes room.
+    const both = { phases: [{ id: general, startDate: "2030-01-07", endDate: "2030-03-01" }, { id, startDate: "2030-03-04", endDate: "2030-03-08" }] };
+    expect((await call(owner.cookie, "POST", `/api/projects/${pid}/phases/schedule`, both)).statusCode).toBe(200);
+    expect(await dates(id)).toEqual({ startDate: "2030-03-04", endDate: "2030-03-08" });
   });
 
   it("stays unscheduled through a project move, which carries only dated phases", async () => {

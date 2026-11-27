@@ -17,6 +17,11 @@ export interface KanbanFilterState {
   completion: CompletionFilter;
   memberIds: readonly number[];
   priorities: readonly TaskPriority[];
+  /**
+   * Whether the chains (phase dependencies and task blockers) are hidden. It hides no task, so it
+   * isn't a filter that Clear filters resets.
+   */
+  hideChains?: boolean;
 }
 
 export const NO_FILTERS: KanbanFilterState = { tagIds: [], completion: "all", memberIds: [], priorities: [] };

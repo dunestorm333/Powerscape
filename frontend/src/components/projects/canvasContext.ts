@@ -30,7 +30,7 @@ export type DropTarget = { kind: "task"; phaseId: number; index: number } | { ki
 /** A chain being dragged from a phase's handle: where it started and what it's over. */
 export interface ChainDragState {
   sourceId: number;
-  /** The phase column under the pointer, if any. */
+  /** The phase column under the pointer, or a task as its negated id, if any. */
   overId: number | null;
 }
 
@@ -143,7 +143,7 @@ export interface CanvasApi {
   renamePhase: (phase: PhaseDTO, name: string) => void;
   /** Opens the project's Schedule dialog, where every phase's dates are set, on this phase. */
   openSchedule: (phaseId: number) => void;
-  /** The Kanban filters,  */
+  /** The Kanban filters, and whether the view's chains are hidden. */
   filters: KanbanFilterState;
   /** Moves a phase to `index` in the order. */
   placePhase: (phaseId: number, index: number) => void;

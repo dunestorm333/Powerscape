@@ -10,7 +10,7 @@
  * query, and ResizeObserver is a no-op. The API is the real `endpoints` object with each call
  * spied, so the canvas's own React Query hooks run unchanged.
  */
-import { NOTIFICATION_SETTING_DEFAULTS, type MeDTO, type PhaseDependencyDTO, type PhaseDTO, type PhaseListDTO, type ProjectDetailDTO } from "@powerscape/shared";
+import { NOTIFICATION_SETTING_DEFAULTS, type MeDTO, type PhaseDependencyDTO, type PhaseDTO, type PhaseListDTO, type ProjectDetailDTO, type TaskDTO } from "@powerscape/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { hasReducedMotionListener, prefersReducedMotion } from "motion-dom";
@@ -308,7 +308,7 @@ describe("dragging a chain from a phase handle", () => {
     expect(addDependency).not.toHaveBeenCalled();
   });
 
-  it("has no handle on an unscheduled phase, which says Unscheduled and refuses a dropped chain", async () => {
+  it("has no handle on an unscheduled phase, which says Unscheduled, but takes a chain from a scheduled one", async () => {
     const unscheduled = { ...LAUNCH, startDate: null, endDate: null };
     phaseList.phases = [DESIGN, BUILD, unscheduled];
     renderCanvas();
@@ -317,11 +317,45 @@ describe("dragging a chain from a phase handle", () => {
     expect(handle(DESIGN.id)).toBeTruthy();
     expect(within(column(LAUNCH.id)).getByText(/Unscheduled/)).toBeTruthy();
     await dragFrom(DESIGN.id, LAUNCH.id);
-    expect(within(column(LAUNCH.id)).getByText("it isn't scheduled yet")).toBeTruthy();
+    expect(within(column(LAUNCH.id)).queryByText("it isn't scheduled yet")).toBeNull();
     await release();
-    await frames(5);
+    await frames(20);
+    // Nothing has dates to move, so the link is made without a shift preview.
     expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(addDependency).toHaveBeenCalledWith(LAUNCH.id, DESIGN.id));
+  });
+
+  it("drops a chain on a task, which then waits on the phase, and refuses a task in the phase itself", async () => {
+    const card = (id: number, phaseId: number): TaskDTO => ({
+      id, projectId: PROJECT_ID, workspaceId: 1, phaseId, parentId: null, linkedWithId: null, blockedBy: [], blockedByPhases: [], blocking: [],
+      orderIndex: id, ownerId: me.id, tagIds: [], keptTagIds: [], title: `Task ${id}`, description: "", status: "todo", priority: null,
+      reminderAt: null, isPinned: false, isBacklog: false, dueStatus: null, completedAt: null, commentCount: 0, hasUnreadComments: false,
+      latestComment: null, createdAt: "", updatedAt: "",
+    });
+    phaseList = { ...phaseList, tasks: [card(11, DESIGN.id), card(12, BUILD.id)] };
+    const addPhaseBlocker = vi.spyOn(endpoints, "addPhaseBlocker").mockImplementation(async () => card(12, BUILD.id));
+    renderCanvas();
+    await screen.findByText("Task 12");
+    const cardEl = (id: number) => document.querySelector<HTMLElement>(`[data-card-id="${id}"]`)!;
+
+    // A task in the phase the chain comes from can't wait on it.
+    fireEvent.pointerDown(handle(DESIGN.id)!, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    underPointer = [cardEl(11)];
+    fireEvent.pointerMove(window, { clientX: 200, clientY: 40, pointerId: 1 });
+    await frames();
+    await release();
+    await frames(20);
+    expect(addPhaseBlocker).not.toHaveBeenCalled();
+
+    // A task in another phase can, without touching the phases' own links.
+    fireEvent.pointerDown(handle(DESIGN.id)!, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    underPointer = [cardEl(12)];
+    fireEvent.pointerMove(window, { clientX: 200, clientY: 40, pointerId: 1 });
+    await frames();
+    await release();
+    await waitFor(() => expect(addPhaseBlocker).toHaveBeenCalledWith(12, DESIGN.id));
     expect(addDependency).not.toHaveBeenCalled();
+    await waitFor(() => expect(toasts().map((t) => t.message)).toContain("“Task 12” now waits on the “Design” phase"));
   });
 
   it("dims a phase that already waits on the source, with the reason, and refuses the drop", async () => {
@@ -362,7 +396,7 @@ describe("dragging a chain from a phase handle", () => {
     renderCanvas();
     await screen.findByRole("region", { name: "Phase Design" });
     for (const p of [DESIGN, BUILD, LAUNCH]) {
-      expect(handle(p.id)?.getAttribute("title")).toBe("Drag to a phase that waits on this one");
+      expect(handle(p.id)?.getAttribute("title")).toBe("Drag to a phase or task that waits on this one");
     }
   });
 });
@@ -463,6 +497,49 @@ describe("reduced motion", () => {
     await waitFor(() => expect(addDependency).toHaveBeenCalledWith(BUILD.id, DESIGN.id));
     await frames(2);
     expect(chainSvg()).toBeNull();
+  });
+
+  it("offers to break a link while the pointer is anywhere on its chain", async () => {
+    phaseList.dependencies = [dep(5, DESIGN.id, LAUNCH.id)];
+    renderCanvas();
+    await screen.findByRole("region", { name: "Phase Design" });
+    const hit = await waitFor(() => {
+      const el = document.querySelector('[data-chain-hit="5"]');
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    const glyph = () => screen.getByRole("button", { name: /Launch waits on Design/ });
+    expect(glyph().querySelector(".lucide-unlink")).toBeNull();
+    fireEvent.pointerEnter(hit);
+    await waitFor(() => expect(glyph().querySelector(".lucide-unlink")).toBeTruthy());
+    // It stays a moment after the pointer leaves the chain, long enough to reach the glyph.
+    fireEvent.pointerLeave(hit);
+    expect(glyph().querySelector(".lucide-unlink")).toBeTruthy();
+    fireEvent.mouseEnter(glyph().closest("div.group")!);
+    await new Promise((r) => setTimeout(r, 800));
+    expect(glyph().querySelector(".lucide-unlink")).toBeTruthy();
+  });
+
+  it("shows a task chain's break button while the pointer is anywhere on the chain", async () => {
+    const card = (id: number, phaseId: number, over: Partial<TaskDTO> = {}): TaskDTO => ({
+      id, projectId: PROJECT_ID, workspaceId: 1, phaseId, parentId: null, linkedWithId: null, blockedBy: [], blockedByPhases: [], blocking: [],
+      orderIndex: id, ownerId: me.id, tagIds: [], keptTagIds: [], title: `Task ${id}`, description: "", status: "todo", priority: null,
+      reminderAt: null, isPinned: false, isBacklog: false, dueStatus: null, completedAt: null, commentCount: 0, hasUnreadComments: false,
+      latestComment: null, createdAt: "", updatedAt: "", ...over,
+    });
+    const ref = { taskId: 11, title: "Task 11", done: false, projectId: PROJECT_ID, place: "roadmap" as const, available: true };
+    phaseList = { ...phaseList, tasks: [card(11, DESIGN.id), card(12, BUILD.id, { blockedBy: [ref] })] };
+    renderCanvas();
+    await screen.findByText("Task 12");
+    const hit = await waitFor(() => {
+      const el = document.querySelector('[data-chain-hit="11>12"]');
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    const glyph = () => screen.getByRole("button", { name: /“Task 12” waits on “Task 11”/ }).querySelector("span")!;
+    expect(glyph().className).toContain("opacity-0");
+    fireEvent.pointerEnter(hit);
+    await waitFor(() => expect(glyph().className).toContain("opacity-100"));
   });
 
   it("removes a link without breaking it apart", async () => {

@@ -126,6 +126,7 @@ describe("the 1.0 schema", () => {
       "026_task_priority.sql",
       "027_view_filters.sql",
       "028_task_blockers.sql",
+      "029_task_phase_blockers.sql",
     ]);
   });
 

@@ -1,7 +1,9 @@
 import { isPhaseComplete, type PhaseDependencyDTO, type PhaseDTO } from "@powerscape/shared";
-import { Link2, Lock, X } from "lucide-react";
+import { Link2, Lock, Unlink, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLingeringHover } from "../../../hooks/useLingeringHover";
+import { crossFade } from "../../../lib/animations";
 import { assignLanes, routeLink, routeLinkVertical, samplePolyline, type Point, type RoutedLink, type RowBox } from "../../../lib/phaseChain";
 import { Menu } from "../../shared/Menu";
 import { useCanvas } from "../canvasContext";
@@ -69,7 +71,13 @@ export function ChainLinks({ container }: { container: HTMLElement | null }) {
   const reduced = useReducedMotion() ?? false;
   const asRows = c.layout === "rows";
   const boxes = useColumnBoxes(container, [c.phases, c.dependencies, c.layout]);
-  const [hot, setHot] = useState<number | null>(null);
+  // The chain under the pointer (or its glyph, or a focused glyph) is hot: brighter, with its glyph raised.
+  const [hot, hoverLink] = useLingeringHover<number>();
+  // The filter bar's Chains toggle: hidden chains fade out and stop taking the pointer.
+  const hidden = c.filters.hideChains === true;
+  // Shown again after being hidden, the chains fade straight back rather than waiting for the columns' entrance.
+  const toggled = useRef(false);
+  if (hidden) toggled.current = true;
 
   // Outgoing links of a predecessor that just completed get the brief unlock highlight.
   const wasComplete = useRef(new Map<number, boolean>());
@@ -117,7 +125,7 @@ export function ChainLinks({ container }: { container: HTMLElement | null }) {
   const drawn = useRef(new Map<number, DrawnLink>());
   const [breaks, setBreaks] = useState<{ key: number; path: Point[]; at: Point; waiting: boolean }[]>([]);
   useEffect(() => {
-    if (reduced || !container) return;
+    if (reduced || !container || hidden) return;
     const ids = new Set(c.dependencies.map((d) => d.id));
     const phaseIds = new Set(c.phases.map((p) => p.id));
     const r = container.getBoundingClientRect();
@@ -146,8 +154,13 @@ export function ChainLinks({ container }: { container: HTMLElement | null }) {
         className={`pointer-events-none absolute top-0 left-0 z-10 h-full transition-opacity duration-200 ${dragging ? "opacity-40" : ""}`}
         // Only the width follows the content. Matching scrollHeight too would hold the canvas at its tallest ever height and make it scroll.
         style={{ width: asRows ? "100%" : container.scrollWidth }}
+        data-chains={hidden ? "hidden" : "shown"}
         initial={{ opacity: 0 }}
-        animate={{ opacity: 1, transition: { delay: reduced ? 0 : 0.5, duration: 0.3 } }}
+        animate={
+          hidden
+            ? { opacity: 0, transitionEnd: { visibility: "hidden" }, transition: crossFade }
+            : { opacity: 1, visibility: "visible", transition: toggled.current ? crossFade : { delay: reduced ? 0 : 0.5, duration: 0.3 } }
+        }
       >
         <svg className="absolute inset-0 h-full w-full overflow-visible" aria-hidden>
           {links.map(({ dep, route, waiting, source }) => {
@@ -160,6 +173,19 @@ export function ChainLinks({ container }: { container: HTMLElement | null }) {
                   light={hot === dep.id ? tone.hover : tone.light}
                   dark={tone.dark}
                 />
+                {/* A wide invisible band along the chain: hovering anywhere on it raises its glyph (Remove link). */}
+                {!hidden && !dragging && (
+                  <path
+                    data-chain-hit={dep.id}
+                    d={`M${route.points.map((p) => `${p.x},${p.y}`).join(" L")}`}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth={14}
+                    style={{ pointerEvents: "stroke" }}
+                    onPointerEnter={() => hoverLink(dep.id, true)}
+                    onPointerLeave={() => hoverLink(dep.id, false)}
+                  />
+                )}
               </g>
             );
           })}
@@ -167,17 +193,29 @@ export function ChainLinks({ container }: { container: HTMLElement | null }) {
         {links.map(({ dep, route, waiting, source, target }) => {
           const label = `${target.name} waits on ${source.name}`;
           const flash = flashing.has(source.id);
+          // A hovered chain offers to break: its glyph grows and shows the unlink icon (editors only).
+          const breaking = c.canEdit && hot === dep.id;
           const glyph = (
             <span
               className={`flex h-4 w-4 items-center justify-center rounded-full bg-zinc-900 ring-1 transition-transform duration-150 group-hover:scale-125 group-focus-within:scale-125 motion-reduce:transition-none ${
-                flash
+                breaking ? "scale-125 " : ""
+              }${
+                breaking
+                  ? "text-rose-300 ring-rose-400/70"
+                  : flash
                   ? "text-emerald-300 ring-emerald-400"
                   : waiting
                     ? "text-amber-300 ring-amber-400/60"
                     : "text-indigo-300 ring-indigo-400/60"
               }`}
             >
-              {waiting ? <Lock size={9} strokeWidth={2.5} aria-hidden /> : <Link2 size={10} strokeWidth={2.5} aria-hidden />}
+              {breaking ? (
+                <Unlink size={9} strokeWidth={2.5} aria-hidden />
+              ) : waiting ? (
+                <Lock size={9} strokeWidth={2.5} aria-hidden />
+              ) : (
+                <Link2 size={10} strokeWidth={2.5} aria-hidden />
+              )}
             </span>
           );
           return (
@@ -185,10 +223,10 @@ export function ChainLinks({ container }: { container: HTMLElement | null }) {
               key={dep.id}
               className="group pointer-events-auto absolute"
               style={{ left: route.glyph.x - 8, top: route.glyph.y - 8 }}
-              onMouseEnter={() => setHot(dep.id)}
-              onMouseLeave={() => setHot((h) => (h === dep.id ? null : h))}
-              onFocus={() => setHot(dep.id)}
-              onBlur={() => setHot((h) => (h === dep.id ? null : h))}
+              onMouseEnter={() => hoverLink(dep.id, true)}
+              onMouseLeave={() => hoverLink(dep.id, false)}
+              onFocus={() => hoverLink(dep.id, true)}
+              onBlur={() => hoverLink(dep.id, false)}
             >
               {c.canEdit ? (
                 <Menu

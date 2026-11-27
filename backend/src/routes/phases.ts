@@ -25,7 +25,7 @@ import {
   updateTask,
 } from "../services/taskService.js";
 import { linkSubtasks, linkCandidates, unlinkSubtasks } from "../services/linkedSubtasksService.js";
-import { addBlocker, removeBlocker } from "../services/taskBlockerService.js";
+import { addBlocker, removeBlocker, removePhaseBlocker } from "../services/taskBlockerService.js";
 
 function parseId(value: string): number {
   const id = Number(value);
@@ -138,6 +138,10 @@ export function phaseRoutes(app: FastifyInstance, { db }: { db: DB }): void {
 
   app.delete<{ Params: { id: string; blockerId: string } }>("/api/tasks/:id/blockers/:blockerId", async (req) =>
     removeBlocker(db, requireUser(req), parseId(req.params.id), parseId(req.params.blockerId)),
+  );
+
+  app.delete<{ Params: { id: string; phaseId: string } }>("/api/tasks/:id/phase-blockers/:phaseId", async (req) =>
+    removePhaseBlocker(db, requireUser(req), parseId(req.params.id), parseId(req.params.phaseId)),
   );
 
   app.post<{ Params: { id: string } }>("/api/tasks/:id/link-subtasks", async (req) =>

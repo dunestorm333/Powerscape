@@ -57,6 +57,7 @@ function task(id: number, phaseId: number, orderIndex: number, overrides: Partia
     parentId: null,
     linkedWithId: null,
     blockedBy: [],
+    blockedByPhases: [],
     blocking: [],
     orderIndex,
     ownerId: 1,

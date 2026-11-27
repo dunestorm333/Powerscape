@@ -36,6 +36,20 @@ describe("Kanban filter bar", () => {
     expect(onChange).toHaveBeenCalledWith({ ...NO_FILTERS, completion: "done" });
   });
 
+  it("keeps hidden chains through Clear filters, and leaves the Chains toggle to the actions pill", () => {
+    const qc = new QueryClient();
+    const onChange = vi.fn();
+    const value = { ...NO_FILTERS, completion: "open" as const, hideChains: true };
+    render(
+      <QueryClientProvider client={qc}>
+        <KanbanFilters value={value} onChange={onChange} />
+      </QueryClientProvider>,
+    );
+    expect(document.querySelector("[data-chains-toggle]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(onChange).toHaveBeenLastCalledWith({ ...NO_FILTERS, hideChains: true });
+  });
+
   it("draws tag chips in their tag's gradient, faded until selected", () => {
     const qc = new QueryClient();
     qc.setQueryData(tagKeys.all, [

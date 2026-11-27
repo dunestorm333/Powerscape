@@ -1,10 +1,11 @@
 import type { TaskDTO } from "@powerscape/shared";
 import { Link2 } from "lucide-react";
-import { useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { create } from "zustand";
-import { instant } from "../../lib/animations";
-import { cubicAt, sampleCubic, type Cubic, type Point } from "../../lib/phaseChain";
+import { useLingeringHover } from "../../hooks/useLingeringHover";
+import { crossFade, instant } from "../../lib/animations";
+import { orthogonalRoute, pointAlong, polylinePath, samplePolyline, type Point } from "../../lib/phaseChain";
 import { ChainLinkGlyph, ProjectChainTarget } from "../timeline/ProjectChains";
 import { useCanvas } from "./canvasContext";
 import { centreOf, ChainBreak, ChainDrag, type ChainTargeting } from "./chain";
@@ -42,7 +43,8 @@ export function BlockerHandle({ task }: { task: TaskDTO }) {
   const c = useCanvas();
   const run = useBlockerChain((s) => s.run);
   const set = useBlockerChain((s) => s.set);
-  if (!c.canEdit) return null;
+  // Linking is only offered while the chains are shown.
+  if (!c.canEdit || c.filters.hideChains === true) return null;
   const active = run?.sourceId === task.id;
 
   function onPointerDown(e: PointerEvent<HTMLSpanElement>) {
@@ -75,8 +77,13 @@ function taskElement(root: HTMLElement, id: number): HTMLElement | null {
   return root.querySelector<HTMLElement>(`[data-subtask-row="${id}"]`) ?? root.querySelector<HTMLElement>(`[data-card-id="${id}"]`);
 }
 
+/** The column (or row) of a phase on the canvas. */
+function phaseElement(root: HTMLElement, id: number): HTMLElement | null {
+  return root.querySelector<HTMLElement>(`[data-phase-col="${id}"]`);
+}
+
 /** The task under a screen point: a sub-task row before the card it sits in. */
-function taskAt(p: Point): number | null {
+export function taskAt(p: Point): number | null {
   for (const el of document.elementsFromPoint(p.x, p.y)) {
     const hit = el.closest("[data-subtask-row]") ?? el.closest("[data-card-id]");
     if (hit) return Number(hit.getAttribute("data-subtask-row") ?? hit.getAttribute("data-card-id"));
@@ -102,32 +109,28 @@ function shows(el: HTMLElement, root: HTMLElement, p: Point): boolean {
 }
 
 /**
- * The curve between two tasks, in overlay coordinates: from the blocker's right edge to the
- * waiting task's left edge, the other way round when it lies to the left, and out of both right
+ * The right-angle route between two tasks, in overlay coordinates: from the blocker's right edge to
+ * the waiting task's left edge, the other way round when it lies to the left, and out of both right
  * edges when one sits under the other.
  */
-function curveBetween(a: DOMRect, b: DOMRect, o: DOMRect): Cubic {
+function routeBetween(a: DOMRect, b: DOMRect, o: DOMRect): Point[] {
   const y1 = a.top - o.top + ANCHOR_Y;
   const y2 = b.top - o.top + ANCHOR_Y;
   const L = (r: DOMRect) => r.left - o.left;
   const R = (r: DOMRect) => r.right - o.left;
-  if (L(b) >= R(a) - 8) {
-    const k = Math.max(20, Math.min(80, (L(b) - R(a)) / 2 + 16));
-    return { p0: { x: R(a), y: y1 }, c1: { x: R(a) + k, y: y1 }, c2: { x: L(b) - k, y: y2 }, p3: { x: L(b), y: y2 } };
-  }
-  if (R(b) <= L(a) + 8) {
-    const k = Math.max(20, Math.min(80, (L(a) - R(b)) / 2 + 16));
-    return { p0: { x: L(a), y: y1 }, c1: { x: L(a) - k, y: y1 }, c2: { x: R(b) + k, y: y2 }, p3: { x: R(b), y: y2 } };
-  }
-  const x = Math.max(R(a), R(b)) + 28;
-  return { p0: { x: R(a), y: y1 }, c1: { x, y: y1 }, c2: { x, y: y2 }, p3: { x: R(b), y: y2 } };
+  if (L(b) >= R(a) - 8) return orthogonalRoute({ x: R(a), y: y1 }, "right", { x: L(b), y: y2 }, "left");
+  if (R(b) <= L(a) + 8) return orthogonalRoute({ x: L(a), y: y1 }, "left", { x: R(b), y: y2 }, "right");
+  return orthogonalRoute({ x: R(a), y: y1 }, "right", { x: R(b), y: y2 }, "right", 28);
 }
 
 interface DrawnLink {
   key: string;
+  /** The blocker: a task, or a phase when `phase` is set. */
   blockerId: number;
+  phase: boolean;
   blockedId: number;
-  curve: Cubic;
+  /** The right-angle route, corner to corner. */
+  route: Point[];
   open: boolean;
 }
 
@@ -137,6 +140,44 @@ interface TargetBox {
   y: number;
   width: number;
   height: number;
+}
+
+/**
+ * Where a chain dragged to a task snaps: the card's (or sub-task row's) title row, on the side
+ * facing `from`. Null when the task isn't on the canvas.
+ */
+export function taskSnapPoint(scroller: HTMLElement | null, id: number, from: Point): Point | null {
+  const el = scroller && taskElement(scroller, id);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2 >= from.x ? r.left : r.right, y: r.top + ANCHOR_Y };
+}
+
+/**
+ * Why task `targetId` can't wait on phase `phaseId`, or null when it can: it is in that phase,
+ * already waits on it, or a task of the phase already waits on it here (a loop; the server checks
+ * the rest).
+ */
+export function phaseRefusal(phaseId: number, targetId: number, tasks: readonly TaskDTO[]): string | null {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const target = byId.get(targetId);
+  if (!target) return "not on this board";
+  if (target.phaseId === phaseId) return "it's in this phase";
+  if (target.blockedByPhases.some((b) => b.phaseId === phaseId)) return "already waits on this phase";
+  const seen = new Set<number>();
+  const stack = tasks.filter((t) => t.phaseId === phaseId).map((t) => t.id);
+  while (stack.length > 0) {
+    const t = byId.get(stack.pop()!);
+    const next = [...(t?.blockedBy ?? []).map((b) => b.taskId), ...tasks.filter((x) => t?.blockedByPhases.some((b) => b.phaseId === x.phaseId)).map((x) => x.id)];
+    for (const id of next) {
+      if (id === targetId) return "this phase already waits on it";
+      if (!seen.has(id)) {
+        seen.add(id);
+        stack.push(id);
+      }
+    }
+  }
+  return null;
 }
 
 /** Why `targetId` can't wait on `sourceId`, or null when it can. */
@@ -165,9 +206,10 @@ function refusal(sourceId: number, targetId: number, tasks: readonly TaskDTO[]):
 
 /**
  * Blocker links between the tasks on a board, drawn as the roadmap draws project links: a small
- * taut chain from the blocker to the task waiting on it, with a glyph (Remove link) that shows
- * while either task or the glyph is hovered. A removed link breaks apart. While a chain is dragged
- * from a card's header handle, the tasks it can link to are outlined and the others dimmed.
+ * taut chain from the blocker (a task, or a phase's column header) to the task waiting on it, with a
+ * glyph (Remove link) that shows while either task or the glyph is hovered. A removed link breaks apart. While a chain is dragged
+ * from a card's header handle, or from a phase's handle (a task can wait on a phase), the tasks it
+ * can link to are outlined and the others dimmed.
  * Lies over `scroller` (place it in the scroller's positioned parent) and follows the cards as
  * they move or scroll; links to tasks on other boards aren't drawn.
  */
@@ -182,21 +224,32 @@ export function BlockerChains({ scroller }: { scroller: HTMLElement | null }) {
   const [drawn, setDrawn] = useState<DrawnLink[]>([]);
   const [targets, setTargets] = useState<TargetBox[]>([]);
   const [hoverTask, setHoverTask] = useState<number | null>(null);
-  const [hoverGlyph, setHoverGlyph] = useState<string | null>(null);
+  // A chain under the pointer, or its glyph, shows the glyph (Remove link); it lingers so the pointer can reach it.
+  const [hoverGlyph, hoverLink] = useLingeringHover<string>();
+  // The filter bar's Chains toggle: hidden chains fade out and stop taking the pointer.
+  const hidden = c.filters.hideChains === true;
 
-  // Every link with both tasks on this board.
+  // Every link with both ends on this board: two tasks, or a phase and a task.
   const onBoard = new Set(c.tasks.map((t) => t.id));
-  const pairs = c.tasks.flatMap((t) =>
-    t.blockedBy.filter((b) => onBoard.has(b.taskId)).map((b) => ({ key: `${b.taskId}>${t.id}`, blockerId: b.taskId, blockedId: t.id, open: !b.done })),
-  );
+  const phasesHere = new Set(c.phases.map((p) => p.id));
+  const pairs = c.tasks.flatMap((t) => [
+    ...t.blockedBy
+      .filter((b) => onBoard.has(b.taskId))
+      .map((b) => ({ key: `${b.taskId}>${t.id}`, blockerId: b.taskId, phase: false, blockedId: t.id, open: !b.done })),
+    ...t.blockedByPhases
+      .filter((b) => phasesHere.has(b.phaseId))
+      .map((b) => ({ key: `p${b.phaseId}>${t.id}`, blockerId: b.phaseId, phase: true, blockedId: t.id, open: !b.done })),
+  ]);
   const pairsKey = pairs.map((p) => `${p.key}${p.open ? "o" : "d"}`).join(",");
-  const latest = useRef({ pairs, dragging: run !== null });
-  latest.current = { pairs, dragging: run !== null };
+  const latest = useRef({ pairs, dragging: run !== null || c.chain !== null });
+  // A chain dragged from a phase's handle can also land on a task (its target ids are negated).
+  const phaseChain = c.chain;
+  latest.current = { pairs, dragging: run !== null || phaseChain !== null };
 
   // Re-measured every frame while there is something to draw, so chains follow cards as they
   // animate, reflow and scroll. State only changes when the geometry does.
   useLayoutEffect(() => {
-    if (!scroller || (pairs.length === 0 && !run)) {
+    if (!scroller || (pairs.length === 0 && !run && !phaseChain)) {
       setDrawn([]);
       setTargets([]);
       return;
@@ -208,13 +261,13 @@ export function BlockerChains({ scroller }: { scroller: HTMLElement | null }) {
       if (o) {
         const next: DrawnLink[] = [];
         for (const p of latest.current.pairs) {
-          const a = taskElement(scroller, p.blockerId);
+          const a = p.phase ? phaseElement(scroller, p.blockerId) : taskElement(scroller, p.blockerId);
           const b = taskElement(scroller, p.blockedId);
           if (!a || !b) continue;
           const ra = a.getBoundingClientRect();
           const rb = b.getBoundingClientRect();
           if (!shows(a, scroller, { x: ra.left + ra.width / 2, y: ra.top + ANCHOR_Y }) || !shows(b, scroller, { x: rb.left + rb.width / 2, y: rb.top + ANCHOR_Y })) continue;
-          next.push({ ...p, curve: curveBetween(ra, rb, o) });
+          next.push({ ...p, route: routeBetween(ra, rb, o) });
         }
         const boxes: TargetBox[] = [];
         if (latest.current.dragging) {
@@ -225,7 +278,7 @@ export function BlockerChains({ scroller }: { scroller: HTMLElement | null }) {
             boxes.push({ id, x: r.left - o.left, y: r.top - o.top, width: r.width, height: r.height });
           }
         }
-        const key = JSON.stringify([next.map((l) => [l.key, l.open, l.curve]), boxes]);
+        const key = JSON.stringify([next.map((l) => [l.key, l.open, l.route]), boxes]);
         if (key !== lastKey) {
           lastKey = key;
           setDrawn(next);
@@ -236,7 +289,7 @@ export function BlockerChains({ scroller }: { scroller: HTMLElement | null }) {
     };
     tick();
     return () => cancelAnimationFrame(raf);
-  }, [scroller, pairsKey, run]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [scroller, pairsKey, run, phaseChain === null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Hovering a task shows the glyphs of its chains.
   useEffect(() => {
@@ -259,14 +312,14 @@ export function BlockerChains({ scroller }: { scroller: HTMLElement | null }) {
   const [breaks, setBreaks] = useState<{ key: number; path: Point[]; at: Point; open: boolean }[]>([]);
   useEffect(() => {
     const o = overlay.current?.getBoundingClientRect();
-    if (reduced || !o) return;
+    if (reduced || !o || hidden) return;
     const now = new Set(pairs.map((p) => p.key));
     const toScreen = (p: Point) => ({ x: p.x + o.left, y: p.y + o.top });
     const broken = [...shown.current.values()]
-      .filter((l) => !now.has(l.key) && onBoard.has(l.blockerId) && onBoard.has(l.blockedId))
-      .map((l, i) => ({ key: performance.now() + i, path: sampleCubic(l.curve, 3).map(toScreen), at: toScreen(cubicAt(l.curve, 0.5)), open: l.open }));
+      .filter((l) => !now.has(l.key) && (l.phase ? phasesHere.has(l.blockerId) : onBoard.has(l.blockerId)) && onBoard.has(l.blockedId))
+      .map((l, i) => ({ key: performance.now() + i, path: samplePolyline(l.route, 3).map(toScreen), at: toScreen(pointAlong(l.route, 0.5)), open: l.open }));
     if (broken.length > 0) setBreaks((all) => [...all, ...broken]);
-    // Runs when the links change; the curves are those drawn before.
+    // Runs when the links change; the routes are those drawn before.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pairsKey]);
   useEffect(() => {
@@ -280,12 +333,7 @@ export function BlockerChains({ scroller }: { scroller: HTMLElement | null }) {
     anchor: () => (run ? centreOf(`[data-blocker-handle="${run.sourceId}"]`) : null),
     targetAt: taskAt,
     // Snaps to the target's title row, on the side facing the handle.
-    snapPoint: (id, from) => {
-      const el = scroller && taskElement(scroller, id);
-      if (!el) return null;
-      const r = el.getBoundingClientRect();
-      return { x: r.left + r.width / 2 >= from.x ? r.left : r.right, y: r.top + ANCHOR_Y };
-    },
+    snapPoint: (id, from) => taskSnapPoint(scroller, id, from),
     canLink: (id) => sourceId !== null && refusal(sourceId, id, c.tasks) === null,
     scroller: () => scroller,
   };
@@ -300,19 +348,57 @@ export function BlockerChains({ scroller }: { scroller: HTMLElement | null }) {
 
   return (
     <>
-      <div ref={overlay} aria-hidden={drawn.length === 0 && !run} className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+      <motion.div
+        ref={overlay}
+        aria-hidden={hidden || (drawn.length === 0 && !run)}
+        data-chains={hidden ? "hidden" : "shown"}
+        initial={false}
+        animate={hidden ? { opacity: 0, transitionEnd: { visibility: "hidden" } } : { opacity: 1, visibility: "visible" }}
+        transition={crossFade}
+        className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
+      >
         <svg className={`absolute inset-0 h-full w-full overflow-visible transition-opacity duration-200 ${run ? "opacity-60" : ""}`}>
           {drawn.map((l) => {
             const tone = l.open ? TONES.open : TONES.done;
             return (
               <g key={l.key} data-blocker-chain={l.key}>
-                <ChainPath points={sampleCubic(l.curve, CHAIN_PITCH)} light={tone.light} dark={tone.dark} />
-                {[l.curve.p0, l.curve.p3].map((p, i) => (
+                <ChainPath points={samplePolyline(l.route, CHAIN_PITCH)} light={tone.light} dark={tone.dark} />
+                {/* A wide invisible band along the chain: hovering anywhere on it shows the chain's glyph. */}
+                {!run && !phaseChain && c.canEdit && (
+                  <path
+                    data-chain-hit={l.key}
+                    d={polylinePath(l.route)}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth={14}
+                    style={{ pointerEvents: hidden ? "none" : "stroke" }}
+                    onPointerEnter={() => hoverLink(l.key, true)}
+                    onPointerLeave={() => hoverLink(l.key, false)}
+                  />
+                )}
+                {[l.route[0]!, l.route.at(-1)!].map((p, i) => (
                   <circle key={i} cx={p.x} cy={p.y} r={2.4} fill={tone.dark} stroke={tone.light} strokeWidth={1.2} />
                 ))}
               </g>
             );
           })}
+          {phaseChain &&
+            !run &&
+            targets.map((t) => {
+              const reason = phaseRefusal(phaseChain.sourceId, t.id, c.tasks);
+              const over = phaseChain.overId === -t.id;
+              return (
+                <ProjectChainTarget
+                  key={t.id}
+                  x={t.x}
+                  y={t.y}
+                  width={t.width}
+                  height={t.height}
+                  state={reason === null ? (over ? "over" : "open") : over ? "blocked-over" : "blocked"}
+                  label={reason === null ? `Waits on the “${c.phases.find((ph) => ph.id === phaseChain.sourceId)?.name ?? ""}” phase` : reason}
+                />
+              );
+            })}
           {run &&
             targets.map((t) => {
               if (t.id === sourceId) return null;
@@ -331,11 +417,27 @@ export function BlockerChains({ scroller }: { scroller: HTMLElement | null }) {
               );
             })}
           {!run &&
+            !phaseChain &&
             c.canEdit &&
             drawn.map((l) => {
-              const mid = cubicAt(l.curve, 0.5);
-              const label = `“${titleOf(l.blockedId)}” waits on “${titleOf(l.blockerId)}”`;
+              const mid = pointAlong(l.route, 0.5);
               const blocked = c.findTask(l.blockedId);
+              if (l.phase) {
+                const phaseRef = blocked?.blockedByPhases.find((b) => b.phaseId === l.blockerId);
+                return (
+                  <ChainLinkGlyph
+                    key={l.key}
+                    x={mid.x}
+                    y={mid.y}
+                    transition={instant}
+                    visible={hoverGlyph === l.key || hoverTask === l.blockedId}
+                    onHover={(on) => hoverLink(l.key, on)}
+                    label={`“${titleOf(l.blockedId)}” waits on the “${c.phases.find((p) => p.id === l.blockerId)?.name ?? "other"}” phase`}
+                    onRemove={() => blocked && phaseRef && void links.removePhase(blocked, phaseRef)}
+                  />
+                );
+              }
+              const label = `“${titleOf(l.blockedId)}” waits on “${titleOf(l.blockerId)}”`;
               const ref = blocked?.blockedBy.find((b) => b.taskId === l.blockerId);
               return (
                 <ChainLinkGlyph
@@ -344,14 +446,14 @@ export function BlockerChains({ scroller }: { scroller: HTMLElement | null }) {
                   y={mid.y}
                   transition={instant}
                   visible={hoverGlyph === l.key || hoverTask === l.blockerId || hoverTask === l.blockedId}
-                  onHover={(on) => setHoverGlyph((h) => (on ? l.key : h === l.key ? null : h))}
+                  onHover={(on) => hoverLink(l.key, on)}
                   label={label}
                   onRemove={() => blocked && ref && void links.remove(blocked, ref)}
                 />
               );
             })}
         </svg>
-      </div>
+      </motion.div>
       {run && (
         <ChainDrag
           key={run.key}

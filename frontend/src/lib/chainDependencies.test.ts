@@ -2,7 +2,7 @@
  * Where a dragged chain can land, the rope behind it, and the routing of compact links.
  */
 import { describe, expect, it } from "vitest";
-import { assignLanes, breakChain, chainLinkShapes, createRope, routeLink, sampleCubic, samplePolyline, stepPieces, stepRope, type ColumnBox } from "./phaseChain";
+import { assignLanes, breakChain, chainLinkShapes, createRope, orthogonalRoute, pointAlong, routeLink, samplePolyline, stepPieces, stepRope, type ColumnBox } from "./phaseChain";
 import { chainTargets } from "./phaseDependencies";
 
 const phases = [1, 2, 3, 4].map((id) => ({ id, name: `P${id}` }));
@@ -129,13 +129,35 @@ describe("breaking a link", () => {
   });
 });
 
-describe("sampleCubic", () => {
-  it("spaces points evenly along a curve from end to end", () => {
-    const pts = sampleCubic({ p0: { x: 0, y: 0 }, c1: { x: 50, y: 0 }, c2: { x: 50, y: 100 }, p3: { x: 100, y: 100 } }, 6);
-    expect(pts[0]).toEqual({ x: 0, y: 0 });
-    expect(pts[pts.length - 1]).toEqual({ x: 100, y: 100 });
-    const gaps = pts.slice(1, -1).map((p, i) => Math.hypot(p.x - pts[i].x, p.y - pts[i].y));
-    expect(Math.min(...gaps)).toBeGreaterThan(5.5);
-    expect(Math.max(...gaps)).toBeLessThanOrEqual(6.01);
+describe("orthogonalRoute", () => {
+  const isRightAngled = (pts: { x: number; y: number }[]) =>
+    pts.slice(1).every((q, i) => q.x === pts[i]!.x || q.y === pts[i]!.y);
+
+  it("runs straight between edges at the same height", () => {
+    expect(orthogonalRoute({ x: 0, y: 10 }, "right", { x: 100, y: 10 }, "left")).toEqual([{ x: 0, y: 10 }, { x: 100, y: 10 }]);
+  });
+
+  it("jogs once halfway between facing edges", () => {
+    const r = orthogonalRoute({ x: 0, y: 10 }, "right", { x: 100, y: 60 }, "left");
+    expect(r).toEqual([{ x: 0, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 60 }, { x: 100, y: 60 }]);
+  });
+
+  it("goes round the outside of edges on the same side", () => {
+    const r = orthogonalRoute({ x: 100, y: 10 }, "right", { x: 80, y: 60 }, "right", 20);
+    expect(r).toEqual([{ x: 100, y: 10 }, { x: 120, y: 10 }, { x: 120, y: 60 }, { x: 80, y: 60 }]);
+  });
+
+  it("doubles back along the middle when the target lies behind the source", () => {
+    const r = orthogonalRoute({ x: 100, y: 0 }, "right", { x: 40, y: 40 }, "left", 16);
+    expect(r).toEqual([{ x: 100, y: 0 }, { x: 116, y: 0 }, { x: 116, y: 20 }, { x: 24, y: 20 }, { x: 24, y: 40 }, { x: 40, y: 40 }]);
+    expect(isRightAngled(r)).toBe(true);
+  });
+});
+
+describe("pointAlong", () => {
+  it("finds a point by length along a polyline", () => {
+    const pts = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 30 }];
+    expect(pointAlong(pts, 0.5)).toEqual({ x: 10, y: 10 });
+    expect(pointAlong(pts, 1)).toEqual({ x: 10, y: 30 });
   });
 });

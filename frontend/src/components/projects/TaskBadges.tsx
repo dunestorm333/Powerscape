@@ -32,10 +32,10 @@ export function DueBadge({ task }: { task: Pick<TaskDTO, "dueStatus"> }) {
 }
 
 /**
- * Blocked (amber, with a stop icon) while the task still waits on an open blocker; its title names
- * them. Nothing once every blocker is done.
+ * Blocked (amber, with a stop icon) while the task still waits on an open blocker (a task, or a
+ * phase with an open task); its title names them. Nothing once every blocker is done.
  */
-export function BlockedBadge({ task }: { task: Pick<TaskDTO, "blockedBy"> }) {
+export function BlockedBadge({ task }: { task: Pick<TaskDTO, "blockedBy" | "blockedByPhases"> }) {
   const open = openBlockers(task);
   if (open.length === 0) return null;
   const label = `Waiting on ${blockerList(open)}`;

@@ -237,6 +237,10 @@ describe("roadmap filter bar", () => {
     await ready();
     const toggle = () => document.querySelector<HTMLElement>("[data-chains-toggle]")!;
     const layer = () => document.querySelector("[data-chains]")!;
+    // A general control: the first item of the actions pill, not part of the filter bar.
+    expect(toggle().closest("[role=search]")).toBeNull();
+    expect(toggle().parentElement!.firstElementChild).toBe(toggle());
+    expect(toggle().parentElement!.textContent).toContain("New project");
     expect(toggle().getAttribute("aria-pressed")).toBe("true");
     expect(layer().getAttribute("data-chains")).toBe("shown");
     expect(document.querySelectorAll("[data-project-chain-handle]").length).toBeGreaterThan(0);

@@ -16,7 +16,7 @@ import { createTask, nestTask, promoteTask, SUBTASK_PRIORITY, updateTask, type T
 import { guarded } from "./guard.js";
 import { defineTool, type Tool, type ToolContext } from "./registry.js";
 import { loadNames, namesForTasks } from "./shape.js";
-import { addBlocker, removeBlocker } from "../services/taskBlockerService.js";
+import { addBlocker, removeBlocker, removePhaseBlocker } from "../services/taskBlockerService.js";
 import { confirmationInput, describe as describeTool, id, resolveUser, shaped, shapePhaseBrief, shapeTask, userRef } from "./writeShared.js";
 
 /** Every task tool can touch other users' tasks, so each description carries the approval rule. */
@@ -553,19 +553,24 @@ const linkTasksTool = defineTool({
     ),
 });
 
+const blockerLabel = (input: { blockerId?: number | undefined; phaseId?: number | undefined }) =>
+  input.phaseId !== undefined ? `phase ${input.phaseId}` : `task ${input.blockerId}`;
+
 const setTaskBlockerTool = defineTool({
   name: "set_task_blocker",
   description: describe(
-    "Makes a task wait on another (blockerId), across projects and boards: it shows as blocked until the blocker is done. remove: true ends the wait. Links never loop.",
+    "Makes a task wait on another task (blockerId) or on a phase (phaseId, from list_phases), across projects and boards: it shows as blocked until the blocker task is done, or until every task in the phase is done. Give exactly one of blockerId and phaseId. remove: true ends the wait. Links never loop, and a task can't wait on its own phase.",
   ),
   input: z
     .object({
       taskId: taskId.describe("The task that waits"),
-      blockerId: id.describe("The task it waits on"),
+      blockerId: id.optional().describe("The task it waits on"),
+      phaseId: id.optional().describe("The phase it waits on"),
       remove: z.boolean().optional().describe("true removes the link instead"),
       ...confirmationInput,
     })
-    .strict(),
+    .strict()
+    .refine((v) => (v.blockerId === undefined) !== (v.phaseId === undefined), { message: "Give exactly one of blockerId and phaseId" }),
   readOnly: false,
   handler: async (ctx, input) =>
     shaped(
@@ -574,11 +579,15 @@ const setTaskBlockerTool = defineTool({
         tool: "set_task_blocker",
         input,
         change: input.remove
-          ? `Task ${input.taskId} no longer waits on task ${input.blockerId}.`
-          : `Task ${input.taskId} waits on task ${input.blockerId}.`,
+          ? `Task ${input.taskId} no longer waits on ${blockerLabel(input)}.`
+          : `Task ${input.taskId} waits on ${blockerLabel(input)}.`,
         tasks: async () => [input.taskId],
-        run: (tx) =>
-          input.remove ? removeBlocker(tx, ctx.user, input.taskId, input.blockerId) : addBlocker(tx, ctx.user, input.taskId, { blockerId: input.blockerId }),
+        run: (tx) => {
+          if (input.phaseId !== undefined) {
+            return input.remove ? removePhaseBlocker(tx, ctx.user, input.taskId, input.phaseId) : addBlocker(tx, ctx.user, input.taskId, { phaseId: input.phaseId });
+          }
+          return input.remove ? removeBlocker(tx, ctx.user, input.taskId, input.blockerId!) : addBlocker(tx, ctx.user, input.taskId, { blockerId: input.blockerId! });
+        },
       }),
       async (task) => ({ task: await shapeTask(ctx.db, task) }),
     ),

@@ -186,15 +186,9 @@ export function routeLink(source: ColumnBox, target: ColumnBox, adjacent: boolea
   const sy = source.anchorY;
   const ty = target.anchorY;
   if (adjacent && target.left >= source.right) {
-    const glyph = { x: (source.right + target.left) / 2, y: (sy + ty) / 2 };
-    return {
-      d: `M${source.right},${sy} L${target.left},${ty}`,
-      points: [
-        { x: source.right, y: sy },
-        { x: target.left, y: ty },
-      ],
-      glyph,
-    };
+    // Straight across the gap, with a right-angle jog halfway when the headers sit at different heights.
+    const points = orthogonalRoute({ x: source.right, y: sy }, "right", { x: target.left, y: ty }, "left", 0);
+    return { d: polylinePath(points), points, glyph: pointAlong(points, 0.5) };
   }
   const laneY = Math.min(source.top, target.top) - ROUTE_INSET - lane * LANE_STEP;
   const x1 = source.right + ROUTE_INSET;
@@ -318,29 +312,6 @@ export function stepPieces(pieces: ChainPiece[], dt: number, gravity = 1500): vo
   }
 }
 
-/** A cubic Bézier from `p0` to `p3`, for chains that follow a curve. */
-export interface Cubic {
-  p0: Point;
-  c1: Point;
-  c2: Point;
-  p3: Point;
-}
-
-export function cubicAt({ p0, c1, c2, p3 }: Cubic, t: number): Point {
-  const u = 1 - t;
-  const a = u * u * u;
-  const b = 3 * u * u * t;
-  const c = 3 * u * t * t;
-  const d = t * t * t;
-  return { x: a * p0.x + b * c1.x + c * c2.x + d * p3.x, y: a * p0.y + b * c1.y + c * c2.y + d * p3.y };
-}
-
-/** Points every `step` px along a cubic Bézier (by arc length), both ends included. */
-export function sampleCubic(curve: Cubic, step: number): Point[] {
-  const fine = Array.from({ length: 65 }, (_, i) => cubicAt(curve, i / 64));
-  return samplePolyline(fine, step);
-}
-
 /** Where a phase row sits in the canvas content in the rows layout (px, relative to the scrolling container). */
 export interface RowBox {
   left: number;
@@ -392,4 +363,75 @@ export function routeLinkVertical(source: RowBox, target: RowBox, adjacent: bool
     { x: target.left, y: ty },
   ];
   return { d, points, glyph: { x: laneX, y: (sy + ty) / 2 } };
+}
+
+// ---- Right-angle routes ----
+
+/** Which way a chain leaves (or enters) the edge it is attached to. */
+export type RouteSide = "left" | "right";
+
+/** How far a route runs straight out of an edge before it may turn. */
+export const ROUTE_STUB = 16;
+
+/** Drops points that repeat or sit in the middle of a straight run, keeping the corners. */
+function corners(points: readonly Point[]): Point[] {
+  const out: Point[] = [];
+  for (const p of points) {
+    const last = out.at(-1);
+    if (last && Math.abs(last.x - p.x) < 0.5 && Math.abs(last.y - p.y) < 0.5) continue;
+    const prev = out.at(-2);
+    if (last && prev && ((Math.abs(prev.x - last.x) < 0.5 && Math.abs(last.x - p.x) < 0.5) || (Math.abs(prev.y - last.y) < 0.5 && Math.abs(last.y - p.y) < 0.5))) {
+      out[out.length - 1] = { ...p };
+      continue;
+    }
+    out.push({ ...p });
+  }
+  return out;
+}
+
+/**
+ * A right-angle route between two edge points: straight horizontal and vertical runs that turn at
+ * right angles, so a chain is easy to trace and runs through the gaps rather than across items.
+ * `a` leaves its edge towards `aSide`, `b` is entered from `bSide`. Facing edges meet with one jog
+ * halfway between them; edges on the same side are joined round the outside; edges facing away
+ * from each other go out, along the middle between them, and back in.
+ */
+export function orthogonalRoute(a: Point, aSide: RouteSide, b: Point, bSide: RouteSide, stub = ROUTE_STUB): Point[] {
+  const out = (p: Point, side: RouteSide) => p.x + (side === "right" ? stub : -stub);
+  const ax = out(a, aSide);
+  const bx = out(b, bSide);
+  if (aSide === bSide) {
+    const x = aSide === "right" ? Math.max(ax, bx) : Math.min(ax, bx);
+    return corners([a, { x, y: a.y }, { x, y: b.y }, b]);
+  }
+  // Facing each other with room between: one vertical run halfway.
+  if (aSide === "right" ? bx >= ax : bx <= ax) {
+    const mid = (a.x + b.x) / 2;
+    return corners([a, { x: mid, y: a.y }, { x: mid, y: b.y }, b]);
+  }
+  // Facing away: out of each edge, joined along the middle between them.
+  const midY = (a.y + b.y) / 2;
+  return corners([a, { x: ax, y: a.y }, { x: ax, y: midY }, { x: bx, y: midY }, { x: bx, y: b.y }, b]);
+}
+
+/** The point `t` (0 to 1) of the way along a polyline, by length. */
+export function pointAlong(points: readonly Point[], t: number): Point {
+  if (points.length === 0) return { x: 0, y: 0 };
+  const lengths = points.slice(1).map((q, i) => Math.hypot(q.x - points[i]!.x, q.y - points[i]!.y));
+  let left = lengths.reduce((s, l) => s + l, 0) * t;
+  for (let i = 0; i < lengths.length; i++) {
+    const len = lengths[i]!;
+    if (left <= len && len > 0) {
+      const p = points[i]!;
+      const q = points[i + 1]!;
+      return { x: p.x + ((q.x - p.x) * left) / len, y: p.y + ((q.y - p.y) * left) / len };
+    }
+    left -= len;
+  }
+  return { ...points[points.length - 1]! };
+}
+
+/** An SVG path along a polyline. */
+export function polylinePath(points: readonly Point[]): string {
+  return points.map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.y}`).join(" ");
 }

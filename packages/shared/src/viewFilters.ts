@@ -17,13 +17,14 @@ export const VIEW_FILTER_KEY = /^(?:(?:project|backlog|team|roadmap):[1-9]\d{0,9
 
 const ids = z.array(z.number().int().positive()).max(500);
 
-/** A Kanban view's filters: Completion, Tags, Members and Priority. */
+/** A Kanban view's filters: Completion, Tags, Members and Priority, and whether its chains are hidden. */
 export const kanbanFiltersSchema = z
   .object({
     tagIds: ids,
     completion: z.enum(["all", "open", "done"]),
     memberIds: ids,
     priorities: z.array(z.enum(TASK_PRIORITIES)).max(TASK_PRIORITIES.length),
+    hideChains: z.boolean().optional(),
   })
   .strict();
 

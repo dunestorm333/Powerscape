@@ -145,6 +145,8 @@ export interface TaskResult {
   linkedWithId: number | null;
   /** The tasks this one waits on, when there are any: it is blocked while any of them is open. */
   blockedBy?: BlockerResult[];
+  /** The phases this one waits on, when there are any: it is blocked while any of them has an open task. */
+  blockedByPhases?: PhaseBlockerResult[];
   /** The tasks that wait on this one, when there are any. */
   blocking?: BlockerResult[];
   orderIndex: number;
@@ -162,6 +164,18 @@ export interface BlockerResult {
   done: boolean;
   available: boolean;
 }
+
+/** A phase a task waits on; one the user can't see has no names. */
+export interface PhaseBlockerResult {
+  phaseId: number;
+  name: string;
+  projectName: string;
+  done: boolean;
+  available: boolean;
+}
+
+const phaseBlockerRefs = (refs: TaskDTO["blockedByPhases"]): PhaseBlockerResult[] =>
+  refs.map((r) => ({ phaseId: r.phaseId, name: r.title, projectName: r.projectName, done: r.done, available: r.available }));
 
 const blockerRefs = (refs: TaskDTO["blockedBy"]): BlockerResult[] =>
   refs.map((r) => ({ taskId: r.taskId, title: r.title, done: r.done, available: r.available }));
@@ -215,6 +229,7 @@ export function shapeTasks(
     isBacklog: t.isBacklog,
     linkedWithId: t.linkedWithId,
     ...(t.blockedBy.length > 0 ? { blockedBy: blockerRefs(t.blockedBy) } : {}),
+    ...(t.blockedByPhases.length > 0 ? { blockedByPhases: phaseBlockerRefs(t.blockedByPhases) } : {}),
     ...(t.blocking.length > 0 ? { blocking: blockerRefs(t.blocking) } : {}),
     orderIndex: t.orderIndex,
     completedAt: t.completedAt,

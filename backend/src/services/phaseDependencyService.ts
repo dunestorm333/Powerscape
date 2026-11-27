@@ -70,7 +70,39 @@ export async function getPhaseDependencyRow(db: DB, id: number): Promise<PhaseDe
 
 // ---- Moving a phase ----
 
-/** First dates for an unscheduled phase: both are needed, and nothing else moves. */
+/**
+ * Refuses first dates that start a newly scheduled phase before the phases it waits on end (an
+ * unscheduled phase may already wait on scheduled ones). Run after the dates are written, inside
+ * the transaction, so the refusal rolls them back.
+ */
+async function requirePlacedAfterPredecessors(tx: DB, projectId: number, placedIds: readonly number[]): Promise<void> {
+  if (placedIds.length === 0) return;
+  const schedule = await loadProjectSchedule(tx, projectId);
+  const cal = await projectCalendar(tx, projectId);
+  const blocked: { phaseId: number; earliestStart: string }[] = [];
+  for (const id of placedIds) {
+    const phase = schedule.phases.find((p) => p.id === id);
+    const earliest = earliestPhaseStart(id, schedule.phases, schedule.dependencies, cal);
+    if (phase && earliest !== null && phase.startDate < earliest) blocked.push({ phaseId: id, earliestStart: earliest });
+  }
+  if (blocked.length > 0) throw await startsTooEarly(tx, blocked);
+}
+
+/** The conflict for phases set to start before the phases they wait on end. */
+async function startsTooEarly(tx: DB, blocked: readonly { phaseId: number; earliestStart: string }[]) {
+  const names = await tx<{ id: number; name: string }[]>`
+    SELECT id, name FROM project_phases WHERE id = ANY(${blocked.map((b) => b.phaseId)}::int[])`;
+  const label = (id: number) => names.find((n) => n.id === id)?.name ?? "A phase";
+  return conflict(
+    `${blocked.map((b) => `${label(b.phaseId)} can't start before ${b.earliestStart}`).join("; ")}, when the phases it waits on finish`,
+    { earliestStart: blocked[0]!.earliestStart, blocked },
+  );
+}
+
+/**
+ * First dates for an unscheduled phase: both are needed. It may already wait on scheduled phases,
+ * so it can't start before they end; phases waiting on it (links kept through an undo) are pushed.
+ */
 async function schedulePhase(
   tx: DB,
   user: UserRow,
@@ -82,11 +114,13 @@ async function schedulePhase(
   const batchId = randomUUID();
   const w = await beginPhaseWrite(tx, user.id, batchId, phase.project_id);
   await placeUnscheduledPhases(tx, user.id, batchId, [{ id: phase.id, startDate: data.startDate, endDate: data.endDate }]);
-  const result = await completePhaseWrite(w, { touched: [phase.id] });
+  await requirePlacedAfterPredecessors(tx, phase.project_id, [phase.id]);
+  const result = await completePhaseWrite(w, { touched: [phase.id], shiftFrom: [phase.id] });
   return { ...result, batchId };
 }
 
-export const LINK_NEEDS_SCHEDULE = "Schedule this phase before linking it";
+/** An unscheduled phase has no end, so it can't hold another phase up (though it may wait on a scheduled one). */
+export const LINK_NEEDS_SCHEDULE = "Schedule this phase before another phase can wait on it";
 
 export const SCHEDULE_NEEDS_BOTH = "This phase is unscheduled: give both a start and an end date to schedule it";
 
@@ -158,15 +192,7 @@ export async function schedulePhases(db: DB, user: UserRow, projectId: number, i
     const batchId = randomUUID();
     const w = await beginPhaseWrite(tx, user.id, batchId, projectId);
     const { blocked, ...shift } = previewPhaseSchedule(edits, schedule.phases, schedule.tasks, schedule.dependencies, cal);
-    if (blocked.length > 0) {
-      const names = await tx<{ id: number; name: string }[]>`
-        SELECT id, name FROM project_phases WHERE id = ANY(${blocked.map((b) => b.phaseId)}::int[])`;
-      const label = (id: number) => names.find((n) => n.id === id)?.name ?? "A phase";
-      throw conflict(
-        `${blocked.map((b) => `${label(b.phaseId)} can't start before ${b.earliestStart}`).join("; ")}, when the phases it waits on finish`,
-        { earliestStart: blocked[0]!.earliestStart, blocked },
-      );
-    }
+    if (blocked.length > 0) throw await startsTooEarly(tx, blocked);
 
     // The project's own dates, when the dialog sets them in the same save. Its phases are already
     // given in full above (they moved with it in the dialog), so only dependent projects are
@@ -190,6 +216,7 @@ export async function schedulePhases(db: DB, user: UserRow, projectId: number, i
 
     await applyPhaseShift(tx, user.id, batchId, shift);
     await placeUnscheduledPhases(tx, user.id, batchId, placed);
+    await requirePlacedAfterPredecessors(tx, projectId, placed.map((p) => p.id));
     if (projectChanges.length > 0) {
       await applyDateChanges(tx, user.id, batchId, projectChanges);
       await carryProjectContents(
@@ -202,6 +229,7 @@ export async function schedulePhases(db: DB, user: UserRow, projectId: number, i
     }
     const result = await completePhaseWrite(w, {
       touched: [...shift.phaseChanges.map((c) => c.phaseId), ...placed.map((p) => p.id)],
+      shiftFrom: placed.map((p) => p.id),
       applied: shift,
       keepProjectStart: projectMoved,
     });
@@ -231,7 +259,8 @@ export async function addPhaseDependency(db: DB, user: UserRow, phaseId: number,
     const [predecessor] = await tx<PhaseRow[]>`SELECT * FROM project_phases WHERE id = ${data.predecessorId}`;
     // Another project's phase is reported exactly like a missing one.
     if (!predecessor || predecessor.project_id !== successor.project_id) throw notFound("Phase not found");
-    if (successor.start_date === null || predecessor.start_date === null) throw badRequest(LINK_NEEDS_SCHEDULE);
+    // A scheduled phase may block an unscheduled one, never the other way round.
+    if (predecessor.start_date === null) throw badRequest(LINK_NEEDS_SCHEDULE);
     const existing = await loadPhaseDependencies(tx, successor.project_id);
     if (existing.some((d) => d.sourcePhaseId === predecessor.id && d.targetPhaseId === successor.id)) {
       throw conflict("These phases are already linked");

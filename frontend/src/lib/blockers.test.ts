@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { TaskBlockerRefDTO } from "@powerscape/shared";
+import type { PhaseBlockerRefDTO, TaskBlockerRefDTO } from "@powerscape/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { blockedMoveWarning, blockerList, blockerTarget, confirmBlockedMove, openBlockers } from "./blockers";
 
@@ -12,13 +12,28 @@ const ref = (taskId: number, over: Partial<TaskBlockerRefDTO> = {}): TaskBlocker
   available: true,
   ...over,
 });
-const task = (blockedBy: TaskBlockerRefDTO[], status: "todo" | "in_progress" | "done" = "todo") => ({ title: "Build", status, blockedBy });
+const phaseRef = (phaseId: number, over: Partial<PhaseBlockerRefDTO> = {}): PhaseBlockerRefDTO => ({
+  phaseId,
+  title: `P${phaseId}`,
+  projectId: 1,
+  projectName: "Alpha",
+  place: "roadmap",
+  done: false,
+  available: true,
+  ...over,
+});
+const task = (blockedBy: TaskBlockerRefDTO[], status: "todo" | "in_progress" | "done" = "todo", blockedByPhases: PhaseBlockerRefDTO[] = []) => ({
+  title: "Build",
+  status,
+  blockedBy,
+  blockedByPhases,
+});
 
 afterEach(() => vi.restoreAllMocks());
 
 describe("blockers", () => {
   it("counts only blockers that aren't done", () => {
-    expect(openBlockers(task([ref(1), ref(2, { done: true })])).map((r) => r.taskId)).toEqual([1]);
+    expect(openBlockers(task([ref(1), ref(2, { done: true })])).map((r) => r.title)).toEqual(["T1"]);
   });
 
   it("names blockers for a sentence, hiding ones the reader can't see", () => {
@@ -43,6 +58,13 @@ describe("blockers", () => {
     confirm.mockClear();
     expect(confirmBlockedMove(task([]), "done")).toBe(true);
     expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("counts a phase with open tasks as a blocker, and names it as a phase", () => {
+    const t = task([ref(1)], "todo", [phaseRef(7), phaseRef(8, { done: true })]);
+    expect(openBlockers(t)).toHaveLength(2);
+    expect(blockedMoveWarning(t, "done")).toBe("“Build” is still waiting on “T1” and the “P7” phase. Move it to Done anyway?");
+    expect(blockerList([phaseRef(9, { available: false, title: "" })])).toBe("a phase you can't see");
   });
 
   it("opens a blocker where it lives, and not at all when it's out of sight", () => {

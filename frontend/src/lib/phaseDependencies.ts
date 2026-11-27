@@ -19,7 +19,10 @@ import {
 
 type PhaseLike = Pick<PhaseDTO, "id" | "name" | "orderIndex" | "progress"> & { startDate?: string | null };
 
-/** A roadmap phase without dates yet: it can't be linked until it is scheduled. */
+/**
+ * A roadmap phase without dates yet. It has no end, so no phase can wait on it until it is
+ * scheduled; it may itself wait on a scheduled phase.
+ */
 export const isUnscheduled = (p: { startDate?: string | null }) => p.startDate === null;
 
 export const UNSCHEDULED_LINK_REASON = "it isn't scheduled yet";
@@ -36,16 +39,14 @@ export interface PredecessorOption<P extends PhaseLike = PhaseLike> {
 
 /**
  * Phases that `phaseId` could depend on, in phase order: every other phase of the project that
- * isn't already a predecessor. Phases downstream of it are listed but disabled, since linking
- * them would create a loop (the API rejects that too, and its message is shown if it does).
+ * isn't already a predecessor. Unscheduled phases, and phases downstream of it (linking them would
+ * create a loop, which the API rejects too), are listed but disabled.
  */
 export function predecessorOptions<P extends PhaseLike>(
   phaseId: number,
   phases: readonly P[],
   dependencies: readonly Dep[],
 ): PredecessorOption<P>[] {
-  const self = phases.find((p) => p.id === phaseId);
-  if (self && isUnscheduled(self)) return [];
   const existing = new Set(dependencies.filter((d) => d.targetPhaseId === phaseId).map((d) => d.sourcePhaseId));
   const edges = dependencies.map((d) => ({ sourceProjectId: d.sourcePhaseId, targetProjectId: d.targetPhaseId }));
   return [...phases]
@@ -106,14 +107,19 @@ export function previewDependencyAdd(
   dependencies: readonly Pick<PhaseDependencyDTO, "sourcePhaseId" | "targetPhaseId">[],
   cal: WorkingCalendar,
 ): PhaseShiftResult {
-  const deps = [...dependencies, { sourcePhaseId: predecessorId, targetPhaseId: successorId }];
+  // Links to an unscheduled phase move nothing until it has dates, as on the server.
+  const dated = new Set(phases.map((p) => p.id));
+  const deps = [...dependencies, { sourcePhaseId: predecessorId, targetPhaseId: successorId }].filter(
+    (d) => dated.has(d.sourcePhaseId) && dated.has(d.targetPhaseId),
+  );
   return shiftDependentPhases([predecessorId], phases, tasks, deps, cal);
 }
 
 /**
  * Where a chain dragged from `sourceId` can land: every phase mapped to null when dropping
  * on it would make it depend on the source, or to the reason it can't (the phase itself, an
- * existing link, or a loop), in the picker's wording.
+ * existing link, or a loop), in the picker's wording. An unscheduled phase can take the drop; an
+ * unscheduled source can't hold any phase up.
  */
 export function chainTargets(
   sourceId: number,
@@ -129,7 +135,7 @@ export function chainTargets(
       p.id,
       p.id === sourceId
         ? "the chain starts here"
-        : isUnscheduled(p)
+        : source && isUnscheduled(source)
           ? UNSCHEDULED_LINK_REASON
           : linked.has(p.id)
             ? `already depends on ${name}`

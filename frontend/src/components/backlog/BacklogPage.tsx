@@ -27,6 +27,7 @@ import { TaskDock } from "../projects/TaskDock";
 import { TaskSheet } from "../projects/TaskSheet";
 import { TaskRow } from "../projects/TaskRow";
 import { Button, ErrorText, Modal, PILL_GROUP } from "../shared/ui";
+import { ChainsToggle } from "../board/ChainsToggle";
 import { ESC_LOCAL } from "../shared/Menu";
 import { AddTaskButton } from "../projects/TaskForm";
 import { NoWorkspaceState } from "../workspaces/NoWorkspaceState";
@@ -366,6 +367,8 @@ function Backlog() {
             <div className="flex h-[34px] shrink-0 items-center">
               {/* The same round "+" as a phase column's header. */}
               <div className={`flex ${PILL_GROUP}`}>
+                <ChainsToggle hidden={filters.hideChains === true} onChange={(hidden) => setFilters({ ...filters, hideChains: hidden })} what="tasks" />
+                <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
                 <AddTaskButton
                   open={adding}
                   onToggle={() => (adding ? closeAdding() : setAdding(true))}

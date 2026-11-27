@@ -141,6 +141,8 @@ describe("layout toggle in read-only views", () => {
     onSchedule: () => {},
     onAddPhase: () => {},
     canAddPhase: false,
+    chainsHidden: false,
+    onChainsHiddenChange: () => {},
   };
 
   // Viewers, archived projects and phones all reach the toolbar with canEdit false; My board is `personal`.
@@ -161,11 +163,26 @@ describe("layout toggle in read-only views", () => {
       // The collapsed "…" menu (narrow canvases and phones) carries the same three modes.
       fireEvent.click(screen.getByRole("button", { name: "Canvas actions" }));
       const items = screen.getAllByRole("menuitem").map((i) => i.textContent);
-      expect(items).toEqual(["Auto", "Horizontal", "✓ Vertical"]);
+      expect(items).toEqual(["Hide chains", "Auto", "Horizontal", "✓ Vertical"]);
       fireEvent.click(screen.getByRole("menuitem", { name: "Horizontal" }));
       expect(changeLayoutMode).toHaveBeenLastCalledWith("rows");
     });
   }
+
+  it("leads with the Chains toggle, in the pill and in the collapsed menu", () => {
+    const onChainsHiddenChange = vi.fn();
+    const { rerender } = render(<CanvasActionsMenu {...props} personal={false} canEdit={false} changeLayoutMode={() => {}} onChainsHiddenChange={onChainsHiddenChange} />);
+    const pill = screen.getByRole("group", { name: "Canvas actions" });
+    const toggle = pill.querySelector<HTMLElement>("[data-chains-toggle]")!;
+    expect(pill.firstElementChild).toBe(toggle);
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(toggle);
+    expect(onChainsHiddenChange).toHaveBeenCalledWith(true);
+    rerender(<CanvasActionsMenu {...props} personal={false} canEdit={false} changeLayoutMode={() => {}} chainsHidden onChainsHiddenChange={onChainsHiddenChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "Canvas actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show chains" }));
+    expect(onChainsHiddenChange).toHaveBeenLastCalledWith(false);
+  });
 
   it("shows the editing actions beside the toggle when the user can edit", () => {
     render(<CanvasActionsMenu {...props} personal={false} canEdit canAddPhase changeLayoutMode={() => {}} />);

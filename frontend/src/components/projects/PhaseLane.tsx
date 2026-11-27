@@ -217,14 +217,6 @@ export function PhaseLane({
         </div>
       )}
 
-      {/* Dimmed with a scrim: the entrance animation owns the column's own opacity. */}
-      {chainState === "blocked" && chainReason && (
-        <div className="pointer-events-none absolute inset-0 z-20 flex items-start justify-center rounded-xl bg-zinc-950/60 px-3 pt-24">
-          <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-zinc-800 px-2 py-0.5 text-xs text-zinc-300 ring-1 ring-zinc-700">
-            <Ban size={11} className="shrink-0" aria-hidden /> <span className="truncate">{chainReason}</span>
-          </span>
-        </div>
-      )}
       {chainState === "over" && (
         <div className="pointer-events-none absolute inset-x-3 top-24 z-20 flex justify-center">
           <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-indigo-500 px-2 py-0.5 text-xs font-medium text-white shadow">
@@ -233,7 +225,16 @@ export function PhaseLane({
         </div>
       )}
 
-      <header className="border-b border-zinc-800 p-3">
+      <header className="relative border-b border-zinc-800 p-3">
+        {/* A phase the chain can't link to has its header dimmed with a scrim (the entrance animation
+            owns the column's own opacity); its cards stay clear, since a task can wait on the phase. */}
+        {chainState === "blocked" && chainReason && (
+          <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-t-xl bg-zinc-950/70 px-3">
+            <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-zinc-800 px-2 py-0.5 text-xs text-zinc-300 ring-1 ring-zinc-700">
+              <Ban size={11} className="shrink-0" aria-hidden /> <span className="truncate">{chainReason}</span>
+            </span>
+          </div>
+        )}
         <div className="flex items-start gap-1.5">
           {c.canEdit && (
             <span
@@ -296,7 +297,7 @@ export function PhaseLane({
             </span>
           )}
           {asRows && !renaming && <span aria-hidden className="flex-1" />}
-          {/* An unscheduled phase can't be linked until it has dates. */}
+          {/* No phase can wait on an unscheduled one until it has dates, so it has no handle (it can still take a chain). */}
           {!c.personal && !c.teamBoard && phase.startDate !== null && <ChainHandle phaseId={phase.id} />}
           {c.canEdit && (
             <Menu

@@ -4,12 +4,14 @@ import { useCanvas } from "../canvasContext";
 
 /**
  * The chain-link handle on a phase column header, for editors only: pressing and dragging
- * pulls a chain out of it to the phase that should wait on this one. The "Depends on…" picker
- * stays the keyboard and screen-reader way to add a dependency, so the handle isn't focusable.
+ * pulls a chain out of it to the phase, or the task, that should wait on this one. The "Depends
+ * on…" picker and the task sheet's Blockers picker stay the keyboard and screen-reader way to add
+ * a link, so the handle isn't focusable.
  */
 export function ChainHandle({ phaseId }: { phaseId: number }) {
   const c = useCanvas();
-  if (!c.canEdit) return null;
+  // Linking is only offered while the chains are shown.
+  if (!c.canEdit || c.filters.hideChains === true) return null;
   const active = c.chain?.sourceId === phaseId;
 
   function onPointerDown(e: PointerEvent<HTMLSpanElement>) {
@@ -21,7 +23,7 @@ export function ChainHandle({ phaseId }: { phaseId: number }) {
   return (
     <span
       data-chain-handle={phaseId}
-      title="Drag to a phase that waits on this one"
+      title="Drag to a phase or task that waits on this one"
       aria-hidden
       onPointerDown={onPointerDown}
       className={`-mr-0.5 mt-0.5 shrink-0 cursor-grab touch-none rounded p-0.5 transition-colors active:cursor-grabbing ${

@@ -25,7 +25,7 @@ import { edgeRange, type BarEdge } from "../../lib/edgeMove";
 import { canReschedule, refusesMove } from "../../lib/reschedule";
 import { scheduleStatus, type ScheduleStatus } from "../../lib/timelineProgress";
 import { canChainProject, canLinkProject, chainCount, projectChainTargets } from "../../lib/projectChain";
-import { cubicAt, sampleCubic, type Cubic, type Point } from "../../lib/phaseChain";
+import { pointAlong, samplePolyline, type Point } from "../../lib/phaseChain";
 import { BAR_H, blockHeight, layoutRows, scheduledPhases } from "../../lib/timelineRows";
 import { bands, computeRange, Scale, shortDate, ticks, type Zoom } from "../../lib/timelineScale";
 import { useMe } from "../../queries/useAuth";
@@ -39,9 +39,10 @@ import { errorMessage } from "../../api/client";
 import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
 import { useUiStore } from "../../stores/uiStore";
 import { useIsMobile } from "../../lib/responsive";
+import { ChainsToggle } from "../board/ChainsToggle";
 import { Button, ErrorText, PILL_GROUP, PILL_ITEM } from "../shared/ui";
 import { centreOf, ChainBreak, ChainDrag, idUnder, type ChainTargeting } from "../projects/chain";
-import { curveFor, DependencyChain } from "./DependencyChain";
+import { DependencyChain, routeFor } from "./DependencyChain";
 import { ChainLinkGlyph, ProjectChainHandle, ProjectChainTarget } from "./ProjectChains";
 import { BlockedHatch, PhaseSubBars } from "./PhaseSubBars";
 import { ProjectBar, ProjectLabel, type BarHandlers } from "./ProjectRow";
@@ -225,6 +226,8 @@ function TimelineControls({
           onDragChange={onChipDrag}
         />
         <div className={`ml-auto flex shrink-0 ${PILL_GROUP}`}>
+        <ChainsToggle hidden={filters.hideChains === true} onChange={(hidden) => onFiltersChange({ ...filters, hideChains: hidden })} what="projects" />
+        <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
         <MoveLockToggle locked={locked} onToggle={toggleMoveLock} />
         <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
         <button
@@ -526,16 +529,16 @@ function TimelineCanvas({
     );
   }
 
-  // Each link's curve as drawn, so a link that goes away (Remove link, the Dependencies card, an
+  // Each link's route as drawn, so a link that goes away (Remove link, the Dependencies card, an
   // undo) can break apart where it was; links that go with a project just disappear.
-  const curves = new Map<number, { curve: Cubic; projects: [number, number] }>();
+  const routes = new Map<number, { route: Point[]; projects: [number, number] }>();
   for (const d of dependencies) {
     const pred = byId.get(d.sourceProjectId);
     const succ = byId.get(d.targetProjectId);
     if (!pred || !succ || !layout.byId.has(pred.id) || !layout.byId.has(succ.id)) continue;
     const a = scale.bar(display(pred).start, display(pred).end);
     const b = scale.bar(display(succ).start, display(succ).end);
-    const curve = curveFor(d.type, {
+    const route = routeFor(d.type, {
       predX: a.x,
       predEnd: a.x + a.width,
       succX: b.x,
@@ -543,9 +546,9 @@ function TimelineCanvas({
       y1: layout.byId.get(pred.id)!.barCenter,
       y2: layout.byId.get(succ.id)!.barCenter,
     });
-    curves.set(d.id, { curve, projects: [pred.id, succ.id] });
+    routes.set(d.id, { route, projects: [pred.id, succ.id] });
   }
-  const drawnCurves = useRef(curves);
+  const drawnRoutes = useRef(routes);
   const [breaks, setBreaks] = useState<{ key: number; path: Point[]; at: Point }[]>([]);
   useEffect(() => {
     const svg = bodyRef.current;
@@ -554,15 +557,15 @@ function TimelineCanvas({
     const ids = new Set(dependencies.map((d) => d.id));
     const r = svg.getBoundingClientRect();
     const toScreen = (p: Point) => ({ x: p.x + r.left, y: p.y + r.top });
-    const broken = [...drawnCurves.current]
+    const broken = [...drawnRoutes.current]
       .filter(([id, link]) => !ids.has(id) && link.projects.every((pid) => byId.has(pid)))
-      .map(([id, { curve }]) => ({ key: performance.now() + id, path: sampleCubic(curve, 3).map(toScreen), at: toScreen(cubicAt(curve, 0.5)) }));
+      .map(([id, { route }]) => ({ key: performance.now() + id, path: samplePolyline(route, 3).map(toScreen), at: toScreen(pointAlong(route, 0.5)) }));
     if (broken.length > 0) setBreaks((all) => [...all, ...broken]);
-    // Runs when the links change; the curves are read from the previous render.
+    // Runs when the links change; the routes are read from the previous render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dependencies]);
   useEffect(() => {
-    drawnCurves.current = curves;
+    drawnRoutes.current = routes;
   });
 
   // Dropping a filter-bar chip on a project's label or bar: a Project tags chip tags it, a Members
@@ -1133,9 +1136,9 @@ function TimelineCanvas({
               dependencies.map((d) => {
                 const pred = byId.get(d.sourceProjectId);
                 const succ = byId.get(d.targetProjectId);
-                const link = curves.get(d.id);
+                const link = routes.get(d.id);
                 if (!pred || !succ || !link || !canLinkProject(pred) || !canLinkProject(succ)) return null;
-                const mid = cubicAt(link.curve, 0.5);
+                const mid = pointAlong(link.route, 0.5);
                 return (
                   <ChainLinkGlyph
                     key={`l${d.id}`}

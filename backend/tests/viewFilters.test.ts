@@ -17,14 +17,14 @@ describe("saved view filters", () => {
     const bob = await createUser(ctx, "bob@example.com");
     expect((await as(ctx, ctx.admin, { method: "PUT", url: "/api/me/filters/project:4", payload: kanban })).statusCode).toBe(200);
     await as(ctx, ctx.admin, { method: "PUT", url: "/api/me/filters/roadmap:1", payload: { tagIds: [2], memberIds: [], hideChains: true } });
-    await as(ctx, ctx.admin, { method: "PUT", url: "/api/me/filters/board", payload: { ...kanban, completion: "all" } });
+    await as(ctx, ctx.admin, { method: "PUT", url: "/api/me/filters/board", payload: { ...kanban, completion: "all", hideChains: true } });
     await as(ctx, ctx.admin, { method: "PUT", url: "/api/me/filters/project:4", payload: { ...kanban, tagIds: [] } });
 
     const mine = (await as(ctx, ctx.admin, { method: "GET", url: "/api/me/filters" })).json();
     expect(mine).toEqual({
       "project:4": { ...kanban, tagIds: [] },
       "roadmap:1": { tagIds: [2], memberIds: [], hideChains: true },
-      board: { ...kanban, completion: "all" },
+      board: { ...kanban, completion: "all", hideChains: true },
     });
     expect((await as(ctx, bob.cookie, { method: "GET", url: "/api/me/filters" })).json()).toEqual({});
   });

@@ -45,18 +45,22 @@ describe("predecessor options", () => {
 });
 
 describe("unscheduled phases and links", () => {
-  it("offers no predecessors to an unscheduled phase, and lists unscheduled ones disabled", () => {
-    const phases = [phase(1), phase(2, { startDate: null }), phase(3)];
-    expect(predecessorOptions(2, phases, [])).toEqual([]);
+  it("lets an unscheduled phase wait on scheduled ones, never on another unscheduled one", () => {
+    const phases = [phase(1), phase(2, { startDate: null }), phase(3), phase(4, { startDate: null })];
+    const own = predecessorOptions(2, phases, []);
+    expect(own.find((o) => o.phase.id === 1)!.disabledReason).toBeNull();
+    expect(own.find((o) => o.phase.id === 4)!.disabledReason).toBe(UNSCHEDULED_LINK_REASON);
     const options = predecessorOptions(3, phases, []);
     expect(options.find((o) => o.phase.id === 2)!.disabledReason).toBe(UNSCHEDULED_LINK_REASON);
     expect(options.find((o) => o.phase.id === 1)!.disabledReason).toBeNull();
   });
 
-  it("won't drop a chain on an unscheduled phase", () => {
-    const targets = chainTargets(1, [phase(1), phase(2, { startDate: null }), phase(3)], []);
-    expect(targets.get(2)).toBe(UNSCHEDULED_LINK_REASON);
+  it("drops a chain from a scheduled phase on an unscheduled one, but never from an unscheduled one", () => {
+    const phases = [phase(1), phase(2, { startDate: null }), phase(3)];
+    const targets = chainTargets(1, phases, []);
+    expect(targets.get(2)).toBeNull();
     expect(targets.get(3)).toBeNull();
+    expect(chainTargets(2, phases, []).get(3)).toBe(UNSCHEDULED_LINK_REASON);
   });
 });
 
