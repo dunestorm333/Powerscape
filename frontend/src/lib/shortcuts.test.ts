@@ -42,7 +42,7 @@ describe("shortcut matcher", () => {
     expect(act(m, "g")).toBe(null);
     expect(act(m, "l")).toBe("backlog");
     expect(act(m, "g")).toBe(null);
-    expect(act(m, "m")).toBe("team-board");
+    expect(act(m, "u")).toBe("team-board");
     expect(act(m, "g")).toBe(null);
     expect(act(m, "t")).toBe("team");
     expect(act(m, "g")).toBe(null);
