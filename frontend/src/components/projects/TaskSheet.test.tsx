@@ -162,7 +162,7 @@ describe("the task sheet's footer", () => {
 
   it("drops the actions the card's menu already offers", () => {
     showSheet(parent);
-    for (const name of [/Move up/, /Move down/, /Eliminate/, /Delegate/, /Move to backlog/, /Make sub-task of/, /Duplicate/, /Link sub-tasks/, /Move to Team board/, /Move to my board/]) {
+    for (const name of [/Move up/, /Move down/, /Eliminate/, /Delegate/, /Move to backlog/, /Make sub-task of/, /Duplicate/, /Link sub-tasks/, /Move to Unscheduled/, /Move to my board/]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
     expect(screen.queryByRole("region", { name: "Task actions" })).toBeNull();

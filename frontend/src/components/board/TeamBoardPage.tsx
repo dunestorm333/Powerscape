@@ -6,9 +6,11 @@ import { PhaseCanvas } from "../projects/PhaseCanvas";
 import { ErrorText } from "../shared/ui";
 
 /**
- * The Team board at /team-board: the phase canvas of the workspace's hidden shared project, like
- * My board but open to every member of the workspace, with the workspace's tags and members, and
- * without phase dependency links, the date ruler and the project inspector.
+ * The Unscheduled board at /unscheduled: every unscheduled phase of the workspace on one canvas. The
+ * board's own phases (a hidden shared project every member edits) come first, then each project's
+ * unscheduled phases with a chip naming the project; those follow their project's rules and leave
+ * the board once scheduled. Like My board it has the workspace's tags and members, and no phase
+ * dependency links, date ruler or project inspector.
  */
 export function TeamBoardPage() {
   const project = useTeamBoard();
@@ -18,7 +20,7 @@ export function TeamBoardPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <h1 className="sr-only">Team board</h1>
+      <h1 className="sr-only">Unscheduled</h1>
       <div className="relative min-h-0 flex-1">
         {project.data ? (
           <PhaseCanvas detail={project.data} teamBoard filters={filters} onFiltersChange={setFilters} />

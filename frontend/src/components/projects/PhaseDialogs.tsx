@@ -4,12 +4,110 @@ import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/client";
 import { ESC_LOCAL } from "../shared/Menu";
 import { Button, ErrorText, Field, Modal } from "../shared/ui";
+import { useProjects } from "../../queries/useProjects";
+import { usePhaseList } from "../../queries/usePhases";
+import type { PhaseDeleteChoice } from "../../api/endpoints";
 import { useCanvas } from "./canvasContext";
 
+/** An Unscheduled board phase stays on the board alone until it is linked to a project. */
+const TEAM_ONLY = "";
+
 /**
- * Delete a phase. A phase with tasks can't simply be deleted: the dialog offers to move
- * them to another phase first. The server's refusal (e.g. the last phase, or tasks that would
- * start before the target can) is shown as is.
+ * The projects an Unscheduled board phase can be linked to: the workspace's roadmap projects that aren't
+ * archived and where the viewer may add phases (owners and admins), by name.
+ */
+function useLinkTargets() {
+  const { data } = useProjects();
+  return (data?.projects ?? [])
+    .filter((p) => p.myRole === "admin" && p.status !== "archived")
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The project picker shared by the new-phase form and the Link dialog. */
+function ProjectSelect({ value, onChange, allowNone }: { value: string; onChange: (value: string) => void; allowNone: boolean }) {
+  const targets = useLinkTargets();
+  return (
+    <select className="input py-1.5" value={value} onChange={(e) => onChange(e.target.value)}>
+      {allowNone && <option value={TEAM_ONLY}>No project</option>}
+      {!allowNone && value === TEAM_ONLY && (
+        <option value={TEAM_ONLY} disabled>
+          {targets.length === 0 ? "No project you can add phases to" : "Choose a project"}
+        </option>
+      )}
+      {targets.map((p) => (
+        <option key={p.id} value={String(p.id)}>
+          {p.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/**
+ * Links one of the Unscheduled board's own phases to a project: the phase and its tasks become that
+ * project's last phase, still unscheduled, so they stay on the board under the project's name.
+ */
+export function LinkPhaseDialog({
+  phase,
+  onClose,
+  onLink,
+}: {
+  phase: PhaseDTO | null;
+  onClose: () => void;
+  onLink: (phase: PhaseDTO, projectId: number) => Promise<unknown>;
+}) {
+  return (
+    <Modal
+      open={phase !== null}
+      onOpenChange={(open) => !open && onClose()}
+      title={phase ? `Link “${phase.name}” to a project` : "Link to a project"}
+      description="The phase and its tasks become the project's last phase. It stays here, unscheduled, until it is scheduled in the project. Its project's owner or an admin can take it out of the project again."
+    >
+      {phase && <LinkPhaseForm key={phase.id} phase={phase} onClose={onClose} onLink={onLink} />}
+    </Modal>
+  );
+}
+
+function LinkPhaseForm({ phase, onClose, onLink }: { phase: PhaseDTO; onClose: () => void; onLink: (phase: PhaseDTO, projectId: number) => Promise<unknown> }) {
+  const [target, setTarget] = useState(TEAM_ONLY);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (target === TEAM_ONLY) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onLink(phase, Number(target));
+      onClose();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <Field label="Project">
+        <ProjectSelect value={target} onChange={setTarget} allowNone={false} />
+      </Field>
+      <ErrorText error={error} />
+      <div className="flex justify-end gap-2">
+        <Button onClick={onClose}>Cancel</Button>
+        <Button type="submit" variant="primary" disabled={busy || target === TEAM_ONLY}>
+          {busy ? "Linking…" : "Link phase"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Delete a phase. A phase with tasks offers two ways: move them to another phase of its project
+ * (the default), or archive them (the checkbox, unticked until chosen). The server's refusal (e.g. My board's last
+ * column, or started work moving into a blocked phase) is shown as is.
  */
 export function DeletePhaseDialog({
   phase,
@@ -20,8 +118,9 @@ export function DeletePhaseDialog({
   phase: PhaseDTO | null;
   taskCount: number;
   onClose: () => void;
-  onDelete: (phase: PhaseDTO, moveTasksTo: number | undefined) => Promise<unknown>;
+  onDelete: (phase: PhaseDTO, choice: PhaseDeleteChoice) => Promise<unknown>;
 }) {
+  const many = taskCount === 1 ? "it" : "them";
   return (
     <Modal
       open={phase !== null}
@@ -29,7 +128,7 @@ export function DeletePhaseDialog({
       title={phase ? `Delete “${phase.name}”?` : "Delete phase"}
       description={
         taskCount > 0
-          ? `It still has ${taskCount} task${taskCount === 1 ? "" : "s"}. Choose a phase to move ${taskCount === 1 ? "it" : "them"} to.`
+          ? `It still has ${taskCount} task${taskCount === 1 ? "" : "s"}. Move ${many} to another phase, or archive ${many}. You can undo this afterwards.`
           : "The phase has no tasks. You can undo this afterwards."
       }
     >
@@ -47,23 +146,32 @@ function DeletePhaseForm({
   phase: PhaseDTO;
   taskCount: number;
   onClose: () => void;
-  onDelete: (phase: PhaseDTO, moveTasksTo: number | undefined) => Promise<unknown>;
+  onDelete: (phase: PhaseDTO, choice: PhaseDeleteChoice) => Promise<unknown>;
 }) {
   const c = useCanvas();
-  const others = c.phases.filter((p) => p.id !== phase.id);
+  // Tasks only move within their project, to any of its phases: on Unscheduled the canvas shows
+  // only its unscheduled ones, so the project's own list is read too.
+  const { data: list } = usePhaseList(phase.projectId);
+  const siblings = (list?.phases ?? c.phases).filter((p) => p.projectId === phase.projectId);
+  const others = siblings.filter((p) => p.id !== phase.id);
   // Default to the next phase (merging forward), else the previous one.
-  const at = c.phases.findIndex((p) => p.id === phase.id);
-  const fallback = c.phases[at + 1] ?? c.phases[at - 1];
-  const [target, setTarget] = useState<number | "">(fallback?.id ?? "");
+  const at = siblings.findIndex((p) => p.id === phase.id);
+  const fallback = siblings[at + 1] ?? siblings[at - 1];
+  const [picked, setPicked] = useState<number | "" | null>(null);
+  const target = picked ?? fallback?.id ?? "";
+  // Unticked, the tasks move (the default); ticked, they are archived. With nowhere to move them, archiving is the only way.
+  const [archiveTicked, setArchiveTicked] = useState(false);
+  const archive = taskCount > 0 && (archiveTicked || others.length === 0);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (taskCount > 0 && !archive && target === "") return;
     setBusy(true);
     setError(null);
     try {
-      await onDelete(phase, taskCount > 0 && target !== "" ? target : undefined);
+      await onDelete(phase, taskCount === 0 ? {} : archive ? { archiveTasks: true } : { moveTasksTo: target as number });
       onClose();
     } catch (err) {
       setError(err);
@@ -74,22 +182,41 @@ function DeletePhaseForm({
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      {taskCount > 0 && others.length > 0 && (
-        <Field label="Move its tasks to">
-          <select className="input" value={target} onChange={(e) => setTarget(e.target.value ? Number(e.target.value) : "")}>
-            {others.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </Field>
+      {taskCount > 0 && (
+        <>
+          {others.length > 0 ? (
+            <Field label="Move its tasks to">
+              <select className="input" value={target} disabled={archive} onChange={(e) => setPicked(e.target.value ? Number(e.target.value) : "")}>
+                {others.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ) : (
+            <p className="text-sm text-zinc-400">This project has no other phase to move them to, so they can only be archived.</p>
+          )}
+          <label className={`flex items-start gap-2 text-sm ${others.length === 0 ? "opacity-70" : "cursor-pointer"}`}>
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-rose-500"
+              checked={archive}
+              disabled={others.length === 0}
+              onChange={(e) => setArchiveTicked(e.target.checked)}
+            />
+            <span>
+              <span className="font-medium text-rose-300">Archive its tasks instead</span>
+              <span className="block text-xs text-zinc-500">They can be restored from Archived.</span>
+            </span>
+          </label>
+        </>
       )}
       <ErrorText error={error} />
       <div className="flex justify-end gap-2">
         <Button onClick={onClose}>Cancel</Button>
-        <Button type="submit" variant="danger" disabled={busy}>
-          {busy ? "Deleting…" : taskCount > 0 ? "Move tasks and delete" : "Delete phase"}
+        <Button type="submit" variant={taskCount > 0 && !archive ? "primary" : "danger"} disabled={busy || (taskCount > 0 && !archive && target === "")}>
+          {busy ? "Deleting…" : taskCount === 0 ? "Delete phase" : archive ? "Archive tasks and delete" : "Move tasks and delete"}
         </Button>
       </div>
     </form>
@@ -174,10 +301,12 @@ export function AddPhaseColumn({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreate: (name: string) => Promise<unknown>;
+  /** The phase's name, and on the Unscheduled board the project to link it to (null: the board alone). */
+  onCreate: (name: string, projectId: number | null) => Promise<unknown>;
 }) {
   const c = useCanvas();
   const [name, setName] = useState("");
+  const [project, setProject] = useState(TEAM_ONLY);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [wasOpen, setWasOpen] = useState(false);
@@ -187,6 +316,7 @@ export function AddPhaseColumn({
     setWasOpen(open);
     if (open) {
       setName("");
+      setProject(TEAM_ONLY);
       setError(null);
     }
   }
@@ -201,7 +331,7 @@ export function AddPhaseColumn({
     setBusy(true);
     setError(null);
     try {
-      await onCreate(name.trim());
+      await onCreate(name.trim(), project === TEAM_ONLY ? null : Number(project));
       onOpenChange(false);
     } catch (err) {
       setError(errorMessage(err));
@@ -230,6 +360,11 @@ export function AddPhaseColumn({
           <Field label="Name">
             <input autoFocus className="input py-1.5" maxLength={200} required value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
+          {c.teamBoard && (
+            <Field label="Project">
+              <ProjectSelect value={project} onChange={setProject} allowNone />
+            </Field>
+          )}
           {error && <ErrorText error={new Error(error)} />}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => onOpenChange(false)}>

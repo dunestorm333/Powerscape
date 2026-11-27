@@ -57,7 +57,7 @@ export interface Names {
 
 const ids = (values: Iterable<number | null> | undefined) => [...new Set([...(values ?? [])].filter((v): v is number => v !== null))];
 
-/** Personal boards and the shared backlog are hidden projects; they are named as the app shows them. */
+/** Personal boards and the backlog are hidden projects; they are named as the app shows them. */
 const hiddenProjectName = (row: { name: string; personal_owner_id: number | null; is_backlog: boolean }) =>
   row.personal_owner_id !== null ? "My board" : row.is_backlog ? "Backlog" : row.name;
 

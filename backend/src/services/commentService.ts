@@ -522,7 +522,7 @@ async function readSummaries(db: DB, user: UserRow, task: TaskRow, marked: reado
  * GET /api/tasks/:id/reference-candidates: what the `!` picker offers — the tasks
  * and sub-tasks of the commented task's own project, not archived, other than that task itself,
  * by title. Access matches reading the task; everything on offer lives in a project the asker can
- * already see. The shared backlog and each personal board are single projects, so this one rule
+ * already see. The backlog and each personal board are single projects, so this one rule
  * is the plan's scope rules for free.
  */
 export async function referenceCandidates(db: DB, user: UserRow, taskId: number): Promise<ReferenceCandidateListDTO> {

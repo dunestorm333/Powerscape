@@ -8,7 +8,8 @@ export type PageTab = "roadmap" | "board" | "backlog" | "team-board" | "team" | 
  */
 export function pageTab(pathname: string): PageTab {
   const first = pathname.split("/")[1] ?? "";
-  if (first === "board" || first === "backlog" || first === "team-board" || first === "team" || first === "archived" || first === "settings" || first === "profile") return first;
+  if (first === "unscheduled") return "team-board";
+  if (first === "board" || first === "backlog" || first === "team" || first === "archived" || first === "settings" || first === "profile") return first;
   return "roadmap";
 }
 
@@ -16,8 +17,8 @@ export function pageTab(pathname: string): PageTab {
 export const PAGE_LABEL: Record<PageTab, string> = {
   roadmap: "Roadmap",
   board: "My board",
-  backlog: "Shared Backlog",
-  "team-board": "Team board",
+  backlog: "Backlog",
+  "team-board": "Unscheduled",
   team: "Team",
   archived: "Archived",
   settings: "Settings",

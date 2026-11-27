@@ -10,7 +10,7 @@ import { invalidateActivity } from "./useActivity";
 import { tagKeys } from "./useTags";
 import { teamBoardKey } from "./useTeamBoard";
 
-/** The workspace's shared backlog: one phase and every task in it, in the shared order. */
+/** The workspace's backlog: one phase and every task in it, in the shared order. */
 export const backlogKey = ["backlog"] as const;
 
 export function useBacklog() {
@@ -64,7 +64,7 @@ export function useCreateBacklogTask() {
   });
 }
 
-/** Moves any editable task into the shared backlog. */
+/** Moves any editable task into the backlog. */
 export function useMoveToBacklog() {
   const qc = useQueryClient();
   const toast = useBacklogToast();

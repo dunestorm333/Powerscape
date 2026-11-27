@@ -2,7 +2,7 @@ import { z } from "zod";
 
 const positiveId = z.number().int().positive();
 
-/** A task created straight into the shared backlog: its owner is optional and defaults to none. */
+/** A task created straight into the backlog: its owner is optional and defaults to none. */
 export const backlogTaskCreateSchema = z
   .object({
     title: z.string().trim().min(1).max(300),
@@ -11,7 +11,7 @@ export const backlogTaskCreateSchema = z
   })
   .strict();
 
-/** Moving an existing task (with its sub-tasks) to the shared backlog. */
+/** Moving an existing task (with its sub-tasks) to the backlog. */
 export const taskMoveToBacklogSchema = z.object({}).strict();
 
 /** The workspace-wide order of the backlog's cards. */

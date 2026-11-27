@@ -1,7 +1,7 @@
 import type { TaskDTO } from "@powerscape/shared";
 import { Link2 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { create } from "zustand";
 import { useLingeringHover } from "../../hooks/useLingeringHover";
 import { crossFade, instant } from "../../lib/animations";
@@ -11,6 +11,7 @@ import { useCanvas } from "./canvasContext";
 import { centreOf, ChainBreak, ChainDrag, type ChainTargeting } from "./chain";
 import { CHAIN_PITCH, ChainPath } from "./chain/ChainLinkShape";
 import { useBlockerLinks } from "./SheetBlockers";
+import { clipOutside, routeAround, type Box, type Hole, type RouteEnd, type RouteScene } from "./chain/blockerRoute";
 
 /** A blocker chain being dragged out of a card's header handle. */
 interface Run {
@@ -123,6 +124,52 @@ function routeBetween(a: DOMRect, b: DOMRect, o: DOMRect): Point[] {
   return orthogonalRoute({ x: R(a), y: y1 }, "right", { x: R(b), y: y2 }, "right", 28);
 }
 
+/** A DOM rect in the overlay's coordinates. */
+function boxIn(r: DOMRect, o: DOMRect): Box {
+  return { left: r.left - o.left, top: r.top - o.top, right: r.right - o.left, bottom: r.bottom - o.top };
+}
+
+/**
+ * Everything a chain keeps clear of, in the overlay's coordinates: each phase column (or row) and
+ * its header, and each card where it shows (a card scrolled out of its column isn't in the way).
+ */
+function measureScene(scroller: HTMLElement, o: DOMRect): RouteScene {
+  const phases = [...scroller.querySelectorAll<HTMLElement>("[data-phase-col], [data-phase-group]")].map((el) => {
+    const header = el.querySelector<HTMLElement>(":scope > header");
+    return { box: boxIn(el.getBoundingClientRect(), o), header: header ? boxIn(header.getBoundingClientRect(), o) : null };
+  });
+  const cards: Box[] = [];
+  for (const el of scroller.querySelectorAll<HTMLElement>("[data-card-id]")) {
+    const card = boxIn(el.getBoundingClientRect(), o);
+    const col = el.closest<HTMLElement>("[data-phase-col]");
+    const clip = col ? boxIn(col.getBoundingClientRect(), o) : card;
+    const shown = {
+      left: Math.max(card.left, clip.left),
+      top: Math.max(card.top, clip.top),
+      right: Math.min(card.right, clip.right),
+      bottom: Math.min(card.bottom, clip.bottom),
+    };
+    if (shown.right > shown.left && shown.bottom > shown.top) cards.push(shown);
+  }
+  return { phases, cards, bounds: { left: 0, top: 0, right: o.width, bottom: o.height } };
+}
+
+/** Where a chain attaches to a task or phase: a sub-task's chain leaves from its card's edge, at the sub-task's height. */
+function routeEnd(el: HTMLElement, o: DOMRect, phase: boolean): RouteEnd {
+  const r = el.getBoundingClientRect();
+  const card = phase ? null : el.closest<HTMLElement>("[data-card-id]");
+  const box = boxIn(card ? card.getBoundingClientRect() : r, o);
+  return { box, y: r.top - o.top + ANCHOR_Y, phase };
+}
+
+/** The chain controls on the canvas, which blocker chains are drawn beneath. */
+function measureHoles(scroller: HTMLElement, o: DOMRect): Hole[] {
+  return [...scroller.querySelectorAll<HTMLElement>("[data-chain-glyph], [data-chain-handle], [data-blocker-handle]")].map((el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left - o.left, y: r.top - o.top, width: r.width, height: r.height, round: el.hasAttribute("data-chain-glyph") };
+  });
+}
+
 interface DrawnLink {
   key: string;
   /** The blocker: a task, or a phase when `phase` is set. */
@@ -221,8 +268,10 @@ export function BlockerChains({ scroller }: { scroller: HTMLElement | null }) {
   const overId = useBlockerChain((s) => s.overId);
   const set = useBlockerChain((s) => s.set);
   const overlay = useRef<HTMLDivElement>(null);
+  const clipId = `blocker-chain-clip-${useId().replace(/:/g, "")}`;
   const [drawn, setDrawn] = useState<DrawnLink[]>([]);
   const [targets, setTargets] = useState<TargetBox[]>([]);
+  const [holes, setHoles] = useState<{ holes: Hole[]; width: number; height: number }>({ holes: [], width: 0, height: 0 });
   const [hoverTask, setHoverTask] = useState<number | null>(null);
   // A chain under the pointer, or its glyph, shows the glyph (Remove link); it lingers so the pointer can reach it.
   const [hoverGlyph, hoverLink] = useLingeringHover<string>();
@@ -256,10 +305,14 @@ export function BlockerChains({ scroller }: { scroller: HTMLElement | null }) {
     }
     let raf = 0;
     let lastKey = "";
+    // Routing around everything is the costly part, so it only runs again when the layout moved.
+    let lastScene = "";
+    let routes = new Map<string, Point[]>();
     const tick = () => {
       const o = overlay.current?.getBoundingClientRect();
       if (o) {
         const next: DrawnLink[] = [];
+        const ends: { p: (typeof latest.current.pairs)[number]; a: RouteEnd; b: RouteEnd; ra: DOMRect; rb: DOMRect }[] = [];
         for (const p of latest.current.pairs) {
           const a = p.phase ? phaseElement(scroller, p.blockerId) : taskElement(scroller, p.blockerId);
           const b = taskElement(scroller, p.blockedId);
@@ -267,8 +320,17 @@ export function BlockerChains({ scroller }: { scroller: HTMLElement | null }) {
           const ra = a.getBoundingClientRect();
           const rb = b.getBoundingClientRect();
           if (!shows(a, scroller, { x: ra.left + ra.width / 2, y: ra.top + ANCHOR_Y }) || !shows(b, scroller, { x: rb.left + rb.width / 2, y: rb.top + ANCHOR_Y })) continue;
-          next.push({ ...p, route: routeBetween(ra, rb, o) });
+          ends.push({ p, a: routeEnd(a, o, p.phase), b: routeEnd(b, o, false), ra, rb });
         }
+        if (ends.length > 0) {
+          const scene = measureScene(scroller, o);
+          const sceneKey = JSON.stringify([scene, ends.map((e) => [e.p.key, e.a, e.b])]);
+          if (sceneKey !== lastScene) {
+            lastScene = sceneKey;
+            routes = new Map(ends.map((e) => [e.p.key, routeAround(scene, e.a, e.b) ?? routeBetween(e.ra, e.rb, o)]));
+          }
+        }
+        for (const e of ends) next.push({ ...e.p, route: routes.get(e.p.key) ?? routeBetween(e.ra, e.rb, o) });
         const boxes: TargetBox[] = [];
         if (latest.current.dragging) {
           for (const el of scroller.querySelectorAll<HTMLElement>("[data-card-id], [data-subtask-row]")) {
@@ -278,11 +340,13 @@ export function BlockerChains({ scroller }: { scroller: HTMLElement | null }) {
             boxes.push({ id, x: r.left - o.left, y: r.top - o.top, width: r.width, height: r.height });
           }
         }
-        const key = JSON.stringify([next.map((l) => [l.key, l.open, l.route]), boxes]);
+        const cut = next.length > 0 ? measureHoles(scroller, o) : [];
+        const key = JSON.stringify([next.map((l) => [l.key, l.open, l.route]), boxes, cut, o.width, o.height]);
         if (key !== lastKey) {
           lastKey = key;
           setDrawn(next);
           setTargets(boxes);
+          setHoles({ holes: cut, width: o.width, height: o.height });
         }
       }
       raf = requestAnimationFrame(tick);
@@ -358,10 +422,15 @@ export function BlockerChains({ scroller }: { scroller: HTMLElement | null }) {
         className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
       >
         <svg className={`absolute inset-0 h-full w-full overflow-visible transition-opacity duration-200 ${run ? "opacity-60" : ""}`}>
+          <defs>
+            <clipPath id={clipId}>
+              <path clipRule="evenodd" d={clipOutside(holes.holes, holes.width, holes.height)} />
+            </clipPath>
+          </defs>
           {drawn.map((l) => {
             const tone = l.open ? TONES.open : TONES.done;
             return (
-              <g key={l.key} data-blocker-chain={l.key}>
+              <g key={l.key} data-blocker-chain={l.key} clipPath={holes.holes.length > 0 ? `url(#${clipId})` : undefined}>
                 <ChainPath points={samplePolyline(l.route, CHAIN_PITCH)} light={tone.light} dark={tone.dark} />
                 {/* A wide invisible band along the chain: hovering anywhere on it shows the chain's glyph. */}
                 {!run && !phaseChain && c.canEdit && (

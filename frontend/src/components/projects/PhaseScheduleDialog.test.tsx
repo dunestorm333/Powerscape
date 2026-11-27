@@ -76,3 +76,33 @@ describe("scheduling an unscheduled phase", () => {
     expect(document.querySelector('[data-unscheduled-phase="11"]')).toBeTruthy();
   });
 });
+
+describe("removing a phase's schedule", () => {
+  it("takes the selected phase's dates away and saves it as unscheduled", async () => {
+    const onSave = open("admin");
+    fireEvent.click(screen.getByRole("button", { name: /^Build/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Remove schedule/ }));
+    const row = document.querySelector<HTMLElement>('[data-unscheduled-phase="10"]')!;
+    expect(row.textContent).toContain("unscheduled");
+    expect(screen.getByText("1 unscheduled")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Save dates/ }));
+    await vi.waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0]![0]).toEqual({ phases: [], unschedule: [10] });
+  });
+
+  it("is undone in the dialog by pinning the phase's days again", () => {
+    open("admin");
+    fireEvent.click(screen.getByRole("button", { name: /^Build/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Remove schedule/ }));
+    fireEvent.click(document.querySelector('[data-unscheduled-phase="10"] button')!);
+    fireEvent.click(document.querySelector('[data-day="2030-01-07"]')!);
+    fireEvent.click(document.querySelector('[data-day="2030-01-18"]')!);
+    expect(document.querySelector('[data-unscheduled-phase="10"]')).toBeNull();
+    expect(screen.getByText("No changes")).toBeTruthy();
+  });
+
+  it("isn't offered to someone who can't reschedule", () => {
+    open("editor");
+    expect(screen.queryByRole("button", { name: /Remove schedule/ })).toBeNull();
+  });
+});

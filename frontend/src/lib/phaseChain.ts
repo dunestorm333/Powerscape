@@ -374,7 +374,7 @@ export type RouteSide = "left" | "right";
 export const ROUTE_STUB = 16;
 
 /** Drops points that repeat or sit in the middle of a straight run, keeping the corners. */
-function corners(points: readonly Point[]): Point[] {
+export function corners(points: readonly Point[]): Point[] {
   const out: Point[] = [];
   for (const p of points) {
     const last = out.at(-1);

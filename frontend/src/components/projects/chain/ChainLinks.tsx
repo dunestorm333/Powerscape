@@ -221,6 +221,7 @@ export function ChainLinks({ container }: { container: HTMLElement | null }) {
           return (
             <div
               key={dep.id}
+              data-chain-glyph={dep.id}
               className="group pointer-events-auto absolute"
               style={{ left: route.glyph.x - 8, top: route.glyph.y - 8 }}
               onMouseEnter={() => hoverLink(dep.id, true)}

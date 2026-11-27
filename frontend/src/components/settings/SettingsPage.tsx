@@ -267,19 +267,19 @@ export function GeneralSection() {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-56 flex-1">
-          <span className="font-medium">Team board colour</span>
-          <span className="block text-xs text-zinc-500">The colour this workspace's Team board wears for everyone.</span>
+          <span className="font-medium">Unscheduled board colour</span>
+          <span className="block text-xs text-zinc-500">The colour this workspace's Unscheduled board wears for everyone.</span>
         </div>
         {isAdmin ? (
           <SwatchPicker
             value={(settings?.teamBoardColor ?? DEFAULT_TEAM_BOARD_COLOR).toLowerCase()}
             onChange={(teamBoardColor) => update.mutate({ teamBoardColor }, { onError })}
-            label="Team board colour"
+            label="Unscheduled board colour"
           />
         ) : (
           <span
             role="img"
-            aria-label="Team board colour"
+            aria-label="Unscheduled board colour"
             title="Only admins can change this"
             className="size-5 rounded-full border border-zinc-600"
             style={{ backgroundColor: settings?.teamBoardColor ?? DEFAULT_TEAM_BOARD_COLOR }}
@@ -367,7 +367,7 @@ export function WorkspacesSection() {
       <div>
         <h2 className="font-semibold">Workspaces</h2>
         <p className="text-xs text-zinc-500">
-          Each workspace has its own roadmap, shared backlog, tags, members and working calendar. A workspace can be deleted only when it has no
+          Each workspace has its own roadmap, backlog, tags, members and working calendar. A workspace can be deleted only when it has no
           projects (archived ones included) and no backlog tasks, and the last one can't be deleted.
         </p>
       </div>

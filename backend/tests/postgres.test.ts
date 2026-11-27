@@ -127,6 +127,7 @@ describe("the 1.0 schema", () => {
       "027_view_filters.sql",
       "028_task_blockers.sql",
       "029_task_phase_blockers.sql",
+      "030_unscheduled_board_name.sql",
     ]);
   });
 
@@ -172,7 +173,7 @@ describe("the 1.0 schema", () => {
 
   it("upgrades a database whose projects had a colour, which goes while projects load untagged", async () => {
     await ctx.db`ALTER TABLE projects DROP COLUMN primary_tag_id`;
-    // Workspaces and the Team board came later: without them, so the columns come back in their original order.
+    // Workspaces and the Unscheduled board came later: without them, so the columns come back in their original order.
     await ctx.db`ALTER TABLE projects DROP COLUMN is_team_board`;
     await ctx.db`ALTER TABLE projects DROP COLUMN workspace_id`;
     await ctx.db`DROP TABLE project_tag_links`;

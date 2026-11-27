@@ -71,8 +71,8 @@ describe("search helpers", () => {
 });
 
 describe("search scope", () => {
-  it("lists All, Roadmap, My board and Shared Backlog crumbs", () => {
-    expect(SEARCH_SCOPES.map((s) => s.label)).toEqual(["All", "Roadmap", "My board", "Shared Backlog", "Team board"]);
+  it("lists All, Roadmap, My board and Backlog crumbs", () => {
+    expect(SEARCH_SCOPES.map((s) => s.label)).toEqual(["All", "Roadmap", "My board", "Backlog", "Unscheduled"]);
   });
 
   it("starts in the current view", () => {
@@ -81,7 +81,7 @@ describe("search scope", () => {
     expect(defaultScopeFor("/projects/3/tasks/9")).toBe("roadmap");
     expect(defaultScopeFor("/board")).toBe("board");
     expect(defaultScopeFor("/backlog")).toBe("backlog");
-    expect(defaultScopeFor("/team-board")).toBe("team-board");
+    expect(defaultScopeFor("/unscheduled")).toBe("team-board");
     expect(defaultScopeFor("/team")).toBe("all");
     expect(defaultScopeFor("/settings")).toBe("all");
   });
@@ -94,16 +94,16 @@ describe("search scope", () => {
     expect(scopeForShortcut(e("Digit5"))).toBeNull();
   });
 
-  it("limits the Team board scope to its tasks and opens them on /team-board", () => {
-    const team = { id: 4, title: "Plan offsite", status: "todo" as const, priority: null, reminderAt: null, projectId: 60, projectName: "Team board", phaseId: 61, phaseName: "General", isPersonal: false, isBacklog: false, isTeamBoard: true };
+  it("limits the Unscheduled board scope to its tasks and opens them on /unscheduled", () => {
+    const team = { id: 4, title: "Plan offsite", status: "todo" as const, priority: null, reminderAt: null, projectId: 60, projectName: "Unscheduled", phaseId: 61, phaseName: "General", isPersonal: false, isBacklog: false, isTeamBoard: true };
     const mixed: SearchResultsDTO = { ...results, tasks: [...results.tasks, team] };
     const only = limitToScope(mixed, "team-board");
     expect(only.tasks.map((t) => t.id)).toEqual([4]);
     expect(only.projects).toEqual([]);
     expect(limitToScope(mixed, "roadmap").tasks.map((t) => t.id)).toEqual([1]);
     const item = flattenGroups(groupResults(only))[0]!;
-    expect(item.detail).toBe("Team board");
-    expect(targetFor(item)).toEqual({ to: "/team-board", search: { task: 4 } });
+    expect(item.detail).toBe("Unscheduled");
+    expect(targetFor(item)).toEqual({ to: "/unscheduled", search: { task: 4 } });
   });
 
   it("keeps only the active scope's results, so board results never reach the Roadmap or the reverse", () => {

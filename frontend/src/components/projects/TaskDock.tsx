@@ -56,11 +56,11 @@ const TARGETS: Record<Target, TargetSpec> = {
     label: "Backlog",
     dragAction: "Backlog",
     icon: Inbox,
-    title: "Backlog: move the task to the workspace's shared backlog",
+    title: "Backlog: move the task to the workspace's backlog",
     className: "border-amber-500/40 bg-amber-500/10 text-amber-300",
     dataAttr: null,
     run: (c, task) => {
-      // A task already in the shared backlog has nowhere to go.
+      // A task already in the backlog has nowhere to go.
       if (!task.isBacklog) c.moveToBacklog(task);
     },
     takesSubtask: leavesList,
@@ -86,10 +86,10 @@ const TARGETS: Record<Target, TargetSpec> = {
     takesSubtask: leavesList,
   },
   team: {
-    label: "Team board",
+    label: "Unscheduled",
     dragAction: "Move",
     icon: LayoutDashboard,
-    title: "Team board: move the task to the workspace's shared Team board",
+    title: "Unscheduled: move the task to the workspace's Unscheduled board",
     className: "border-violet-500/40 bg-violet-500/10 text-violet-300",
     dataAttr: null,
     run: (c, task) => c.moveToTeamBoard(task),
@@ -228,7 +228,7 @@ function useLossesFor(c: CanvasApi, task: TaskDTO | undefined, dragging: boolean
  * CanvasApi flags) is greyed out and takes no drop. Each target's drop behaviour lives in one place
  * (`TARGETS`). The card menu is the keyboard route.
  * A card dragged close to a target shows a note listing everything that drop would change on it.
- * Holding Shift over My board, Team board or Roadmap (or holding the card there a moment, for
+ * Holding Shift over My board, Unscheduled or Roadmap (or holding the card there a moment, for
  * touch screens) pops out a picker of destinations: a board's columns, or the roadmap's projects,
  * phases and tasks, where dropping on a task nests the card as its sub-task.
  * While the `g` chord's go-to hint is up (`uiStore.goMode`) the dock slides off screen

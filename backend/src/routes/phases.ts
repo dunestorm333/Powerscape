@@ -68,12 +68,14 @@ export function phaseRoutes(app: FastifyInstance, { db }: { db: DB }): void {
     updatePhase(db, requireUser(req), parseId(req.params.id), req.body),
   );
 
-  app.delete<{ Params: { id: string }; Querystring: { moveTasksTo?: string } }>("/api/phases/:id", async (req) =>
+  /** Deletes a phase, moving its tasks to `moveTasksTo`, or archiving them with `archiveTasks=1`. */
+  app.delete<{ Params: { id: string }; Querystring: { moveTasksTo?: string; archiveTasks?: string } }>("/api/phases/:id", async (req) =>
     deletePhase(
       db,
       requireUser(req),
       parseId(req.params.id),
       req.query.moveTasksTo === undefined ? null : parseId(req.query.moveTasksTo),
+      { archiveTasks: req.query.archiveTasks === "1" || req.query.archiveTasks === "true" },
     ),
   );
 

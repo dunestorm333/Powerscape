@@ -5,7 +5,7 @@ import type { UserRow } from "../services/authService.js";
 import { archiveTask, restoreTask } from "../services/archiveService.js";
 import { linkSubtasks, unlinkSubtasks } from "../services/linkedSubtasksService.js";
 import { taskDTO } from "../services/phaseService.js";
-import { moveToTeamBoard } from "../services/teamBoardService.js";
+import { moveTaskOnTeamBoard, moveToTeamBoard } from "../services/teamBoardService.js";
 import { moveToBacklog } from "../services/backlogService.js";
 import { moveToBoard, moveToRoadmap } from "../services/personalBoardService.js";
 import { requireWorkspace } from "../services/workspaceService.js";
@@ -667,12 +667,12 @@ const setTaskSubscriberTool = defineTool({
 const moveToTeamBoardTool = defineTool({
   name: "move_to_team_board",
   description: describe(
-    "Moves a task (with its sub-tasks; a sub-task alone becomes a top-level task) onto its workspace's Team board, to the end of column phaseId (default: the first). It keeps its owner when that person is in the workspace, else you become its owner; tags of My board become the workspace's tags of the same name. A task from another workspace goes through My board first. Undoable in the app.",
+    "Moves a task (with its sub-tasks; a sub-task alone becomes a top-level task) onto its workspace's Unscheduled board, to the end of one of the board's own columns, phaseId (default: the first; a project's column takes move_on_team_board or move_to_roadmap). It keeps its owner when that person is in the workspace, else you become its owner; tags of My board become the workspace's tags of the same name. A task from another workspace goes through My board first. Undoable in the app.",
   ),
   input: z
     .object({
       taskId,
-      phaseId: id.optional().describe("The Team board column it lands in (get_team_board); the first by default"),
+      phaseId: id.optional().describe("The Unscheduled board column it lands in (get_team_board); the first by default"),
       workspaceId: id.optional().describe("The workspace (list_workspaces); your current one when omitted"),
       ...confirmationInput,
     })
@@ -684,9 +684,37 @@ const moveToTeamBoardTool = defineTool({
         ctx,
         tool: "move_to_team_board",
         input: { taskId: tid, confirmation, workspaceId, phaseId },
-        change: `Move task ${tid} with its sub-tasks to the Team board.`,
+        change: `Move task ${tid} with its sub-tasks to the Unscheduled board.`,
         tasks: async () => [tid],
         run: async (tx) => moveToTeamBoard(tx, ctx.user, tid, await requireWorkspace(tx, ctx.user, workspaceId), phaseId === undefined ? {} : { phaseId }),
+      }),
+      async (r) => ({ task: await shapeTask(ctx.db, await taskDTO(ctx.db, tid)), batchId: r.batchId }),
+    ),
+});
+
+const moveOnTeamBoardTool = defineTool({
+  name: "move_on_team_board",
+  description: describe(
+    "Moves a top-level task (with its sub-tasks) between columns of its workspace's Unscheduled board (get_team_board), which may belong to different projects: the board's own columns and every project's unscheduled phases. You need edit rights on both projects. It keeps its owner, tags and subscribers; a link sharing its sub-tasks with another task ends when it changes project. Started or finished work can't go into a blocked phase. Undoable in the app.",
+  ),
+  input: z
+    .object({
+      taskId,
+      phaseId: id.describe("The Unscheduled board column it lands in (get_team_board)"),
+      orderIndex: z.number().int().min(0).optional().describe("Its position among the column's tasks; the end by default"),
+      ...confirmationInput,
+    })
+    .strict(),
+  readOnly: false,
+  handler: async (ctx, { taskId: tid, confirmation, phaseId, orderIndex }) =>
+    shaped(
+      await guarded({
+        ctx,
+        tool: "move_on_team_board",
+        input: { taskId: tid, confirmation, phaseId, orderIndex },
+        change: `Move task ${tid} with its sub-tasks to Unscheduled board column ${phaseId}.`,
+        tasks: async () => [tid],
+        run: (tx) => moveTaskOnTeamBoard(tx, ctx.user, tid, orderIndex === undefined ? { phaseId } : { phaseId, orderIndex }),
       }),
       async (r) => ({ task: await shapeTask(ctx.db, await taskDTO(ctx.db, tid)), batchId: r.batchId }),
     ),
@@ -695,7 +723,7 @@ const moveToTeamBoardTool = defineTool({
 const moveToBacklogTool = defineTool({
   name: "move_to_backlog",
   description: describe(
-    "Moves a task (with its sub-tasks; a sub-task alone becomes a top-level task) into its workspace's shared backlog (a My board task into workspaceId). It keeps its owner unless they aren't in that workspace; its reminder is removed, as backlog tasks have none. Undoable in the app.",
+    "Moves a task (with its sub-tasks; a sub-task alone becomes a top-level task) into its workspace's backlog (a My board task into workspaceId). It keeps its owner unless they aren't in that workspace; its reminder is removed, as backlog tasks have none. Undoable in the app.",
   ),
   input: z
     .object({
@@ -749,7 +777,7 @@ const moveToMyBoardTool = defineTool({
 const moveToRoadmapTool = defineTool({
   name: "move_to_roadmap",
   description: describe(
-    "Moves a task from My board, the backlog or the Team board (with its sub-tasks; a sub-task alone becomes a top-level task) into a phase of a roadmap project you can edit. An unowned task becomes yours. A backlog or Team board task stays in its workspace; a My board task can go to any of yours. To move a task between phases of the same project, use update_task's phaseId. Undoable in the app.",
+    "Moves a task from My board, the backlog or the Unscheduled board (with its sub-tasks; a sub-task alone becomes a top-level task) into a phase of a roadmap project you can edit. An unowned task becomes yours. A backlog or Unscheduled task stays in its workspace; a My board task can go to any of yours. To move a task between phases of the same project, use update_task's phaseId. Undoable in the app.",
   ),
   input: z
     .object({
@@ -812,6 +840,7 @@ export const taskWriteTools: readonly Tool[] = [
   setTaskBlockerTool,
   setTaskSubscriberTool,
   moveToTeamBoardTool,
+  moveOnTeamBoardTool,
   moveToBacklogTool,
   moveToMyBoardTool,
   moveToRoadmapTool,

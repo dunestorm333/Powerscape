@@ -644,7 +644,7 @@ describe("task references", () => {
     expect((await req("GET", `/api/tasks/${task.id}/reference-candidates`, out.cookie)).statusCode).toBe(404);
     expect((await req("GET", `/api/tasks/${task.id}/reference-candidates`, vic.cookie)).statusCode).toBe(200);
 
-    // The shared backlog counts as one project; a My board task offers only that board.
+    // The backlog counts as one project; a My board task offers only that board.
     const idea = await ok<TaskDTO>(req("POST", "/api/backlog/tasks", sam.cookie, { title: "Idea" }));
     const idea2 = await ok<TaskDTO>(req("POST", "/api/backlog/tasks", sam.cookie, { title: "Idea 2" }));
     expect((await refCandidates(idea.id, sam.cookie)).tasks.map((t) => t.id)).toEqual([idea2.id]);

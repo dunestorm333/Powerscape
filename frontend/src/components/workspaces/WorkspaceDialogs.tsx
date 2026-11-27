@@ -55,7 +55,7 @@ export function NewWorkspaceDialog({
       open={open}
       onOpenChange={(next) => !next && close()}
       title="New workspace"
-      description="A workspace has its own roadmap, shared backlog, tags, members and working calendar. You'll be its first admin."
+      description="A workspace has its own roadmap, backlog, tags, members and working calendar. You'll be its first admin."
       returnFocus={returnFocus}
     >
       <form onSubmit={submit} className="space-y-4">
@@ -151,7 +151,7 @@ export function ManageMembersDialog({
       open={open}
       onOpenChange={(next) => !next && onClose()}
       title={`Members of ${workspace.name}`}
-      description="Members see this workspace's roadmap and shared backlog. Admins also manage its members, every project in it and its tags."
+      description="Members see this workspace's roadmap and backlog. Admins also manage its members, every project in it and its tags."
       wide
       returnFocus={returnFocus}
     >

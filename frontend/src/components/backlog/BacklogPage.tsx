@@ -52,9 +52,9 @@ const NO_PHASE: PhaseDTO = {
   updatedAt: "",
 };
 
-/** The workspace's shared backlog at /backlog: an unscheduled grid of everyone's backlog tasks. */
+/** The workspace's backlog at /backlog: an unscheduled grid of everyone's backlog tasks. */
 export function BacklogPage() {
-  if (useHasNoWorkspace()) return <NoWorkspaceState page="shared backlog" />;
+  if (useHasNoWorkspace()) return <NoWorkspaceState page="backlog" />;
   return <Backlog />;
 }
 
@@ -302,6 +302,9 @@ function Backlog() {
     filters,
     placePhase: () => {},
     deletePhase: () => {},
+    openInProject: () => {},
+    linkPhase: () => {},
+    unlinkPhase: () => {},
     addDependency: async () => "cancelled" as ShiftOutcome,
     removeDependency: () => {},
     focusPhase: () => {},
@@ -353,7 +356,7 @@ function Backlog() {
   return (
     <CanvasContext.Provider value={api}>
       <div className="flex h-full min-h-0 flex-col">
-        <h1 className="sr-only">Shared Backlog</h1>
+        <h1 className="sr-only">Backlog</h1>
         {/* The filter row stays above the scrolling grid so it is anchored to the top of the view
             while tasks scroll (the header rule in AGENTS.md). The filters get priority for the width;
             the view's CTA sits at the right as the pill's filled item, like the canvas actions pill. */}

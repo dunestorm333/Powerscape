@@ -26,7 +26,7 @@ export interface ActivityRef {
   name: string;
 }
 
-/** Where a task sits: a roadmap project's phase, the shared backlog, or someone's My board. */
+/** Where a task sits: a roadmap project's phase, the backlog, or someone's My board. */
 export type ActivityPlace =
   | { kind: "project"; project: ActivityRef; phase: ActivityRef }
   | { kind: "backlog"; phase: ActivityRef }

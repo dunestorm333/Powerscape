@@ -51,7 +51,7 @@ function leaving(task: TaskDTO, ctx: LossContext, moveWithoutParent: boolean): s
   if (ctx.source === "backlog") out.push("Leaves the backlog");
   else if (ctx.source === "roadmap") out.push(phase ? `Leaves the phase ${quote(phase)}` : "Leaves its phase");
   else {
-    const board = ctx.source === "mine" ? "My board" : "the Team board";
+    const board = ctx.source === "mine" ? "My board" : "the Unscheduled board";
     out.push(phase ? `Leaves the column ${quote(phase)} on ${board}` : `Leaves ${board}`);
   }
   if (task.linkedWithId !== null) {

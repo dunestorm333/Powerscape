@@ -55,7 +55,7 @@ export const colorTag = z
 
 /** The app's accent colour: the profile colour of users who have not picked their own. */
 export const DEFAULT_ACCENT_COLOR = "#6366f1";
-/** The Team board's colour until a workspace admin picks another (emerald-500). */
+/** The Unscheduled board's colour until a workspace admin picks another (emerald-500). */
 export const DEFAULT_TEAM_BOARD_COLOR = "#10b981";
 
 export const PASSWORD_MIN_LENGTH = 12;
@@ -503,9 +503,15 @@ export const phaseScheduleSchema = z
       .strict()
       .refine(dateRange, dateRangeMessage)
       .optional(),
+    /** Scheduled phases whose dates are removed: they become unscheduled again. */
+    unschedule: z.array(positiveId).optional(),
   })
   .strict()
-  .refine((v) => v.phases.length > 0 || v.project !== undefined, {
+  .refine((v) => !v.unschedule?.some((id) => v.phases.some((p) => p.id === id)), {
+    message: "A phase can't be given dates and unscheduled at once",
+    path: ["unschedule"],
+  })
+  .refine((v) => v.phases.length > 0 || v.project !== undefined || (v.unschedule?.length ?? 0) > 0, {
     message: "List at least one phase or the project's dates",
   });
 

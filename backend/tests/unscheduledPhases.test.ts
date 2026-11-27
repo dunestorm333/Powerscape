@@ -161,3 +161,36 @@ describe("project progress", () => {
   });
 });
 
+
+describe("removing a phase's schedule", () => {
+  it("makes it unscheduled again with the Schedule dialog's save, drops the links of phases that waited on it, and undoes in one step", async () => {
+    const build = await addUnscheduledPhase(ctx, owner.cookie, pid, "Build");
+    const scheduled = await call(owner.cookie, "POST", `/api/projects/${pid}/phases/schedule`, {
+      phases: [{ id: general, startDate: "2030-01-07", endDate: "2030-02-01" }, { id: build, startDate: "2030-02-04", endDate: "2030-02-15" }],
+    });
+    expect(scheduled.statusCode).toBe(200);
+    expect((await call(owner.cookie, "POST", `/api/phases/${build}/dependencies`, { predecessorId: general })).statusCode).toBe(201);
+
+    // Only the owner or an admin may; an editor can preview it.
+    const body = { phases: [], unschedule: [general] };
+    expect((await call(editor.cookie, "POST", `/api/projects/${pid}/phases/schedule`, body)).statusCode).toBe(403);
+    expect((await call(editor.cookie, "POST", `/api/projects/${pid}/phases/schedule/preview`, body)).statusCode).toBe(200);
+    expect(await dates(general)).toEqual({ startDate: "2030-01-07", endDate: "2030-02-01" });
+
+    const removed = await call(owner.cookie, "POST", `/api/projects/${pid}/phases/schedule`, body);
+    expect(removed.statusCode).toBe(200);
+    expect(await dates(general)).toEqual(UNSCHEDULED);
+    expect(await dates(build)).toEqual({ startDate: "2030-02-04", endDate: "2030-02-15" });
+    expect(((await call(owner.cookie, "GET", `/api/projects/${pid}/phases`)).json() as PhaseListDTO).dependencies).toEqual([]);
+
+    // Not twice, and never with dates in the same save.
+    expect((await call(owner.cookie, "POST", `/api/projects/${pid}/phases/schedule`, body)).statusCode).toBe(400);
+    const both = { phases: [{ id: build, startDate: "2030-02-04", endDate: "2030-02-15" }], unschedule: [build] };
+    expect((await call(owner.cookie, "POST", `/api/projects/${pid}/phases/schedule`, both)).statusCode).toBe(400);
+
+    const undone = await call(owner.cookie, "POST", `/api/audit/batches/${(removed.json() as { batchId: string }).batchId}/undo`);
+    expect(undone.statusCode, undone.body).toBe(200);
+    expect(await dates(general)).toEqual({ startDate: "2030-01-07", endDate: "2030-02-01" });
+    expect(((await call(owner.cookie, "GET", `/api/projects/${pid}/phases`)).json() as PhaseListDTO).dependencies).toHaveLength(1);
+  });
+});

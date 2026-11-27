@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Building2 } from "lucide-react";
 
 /**
- * What the roadmap, the shared backlog and Team Overview show to someone who belongs to no
+ * What the roadmap, the backlog and Team Overview show to someone who belongs to no
  * workspace (every membership removed): ask an admin, and the pages that still work without one.
  */
 export function NoWorkspaceState({ page }: { page: string }) {

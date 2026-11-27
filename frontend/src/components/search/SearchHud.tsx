@@ -213,7 +213,7 @@ export function SearchHud() {
     setInput("");
     inputRef.current?.blur();
     if (t.to === "/projects/$projectId" && t.phaseId !== undefined) setPhaseToFocus(t.phaseId);
-    if (t.to === "/board" || t.to === "/backlog" || t.to === "/team-board") void navigate({ to: t.to, search: t.search ?? {} });
+    if (t.to === "/board" || t.to === "/backlog" || t.to === "/unscheduled") void navigate({ to: t.to, search: t.search ?? {} });
     else void navigate({ to: t.to, params: t.params });
   }
 

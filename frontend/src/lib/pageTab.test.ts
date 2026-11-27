@@ -6,7 +6,7 @@ describe("pageTab", () => {
     expect(pageTab("/")).toBe("roadmap");
     expect(pageTab("/board")).toBe("board");
     expect(pageTab("/backlog")).toBe("backlog");
-    expect(pageTab("/team-board")).toBe("team-board");
+    expect(pageTab("/unscheduled")).toBe("team-board");
     expect(pageTab("/team")).toBe("team");
     expect(pageTab("/settings")).toBe("settings");
     expect(pageTab("/profile")).toBe("profile");

@@ -106,7 +106,7 @@ export async function moveToBoard(db: DB, user: UserRow, taskId: number, input: 
 }
 
 /**
- * Moves a top-level task of the caller's personal board or the shared backlog into a phase of a
+ * Moves a top-level task of the caller's personal board or the backlog into a phase of a
  * project they can edit, under the rules of creating a task there. It stays theirs (the backlog
  * keeps its owner), sub-tasks go with it, and a backlog task keeps its reminder off. A sub-task
  * moves on its own and becomes a task there. One undoable batch.

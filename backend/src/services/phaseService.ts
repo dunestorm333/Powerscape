@@ -21,7 +21,7 @@ import { badRequest, conflict, forbidden, notFound } from "../errors.js";
 import { personalZone, projectZone, workspaceNow, workspaceToday, workspaceZone } from "./workspaceTime.js";
 import { loadCommentSummaries, NO_COMMENTS, type CommentSummary } from "./commentSummary.js";
 import { currentViewerId } from "./requestContext.js";
-import { AddPhaseForbidden, hasRole, isPersonalProject, projectWorkspaceId, requireProjectRole } from "./accessService.js";
+import { AddPhaseForbidden, hasRole, isPersonalProject, isTeamBoardProject, projectWorkspaceId, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { deletePhaseDependency, type PhaseDependencyRow } from "./phaseDependencyService.js";
@@ -34,6 +34,9 @@ import {
 import { getProjectRow } from "./projectService.js";
 import { loadBlockerRefs } from "./blockerRefs.js";
 import { loadCalendar } from "./workspaceSettingsService.js";
+import { loadTeamBoardList } from "./teamBoardService.js";
+import { backlogPhaseId, ensureBacklogProject } from "./backlogService.js";
+import { leaveLinked, saveTask } from "./taskCore.js";
 
 export interface PhaseRow {
   id: number;
@@ -55,7 +58,7 @@ export interface TaskRow {
   phase_id: number;
   parent_id: number | null;
   order_index: number;
-  /** Null only in the shared backlog. */
+  /** Null only in the backlog. */
   owner_id: number | null;
   title: string;
   description: string;
@@ -223,7 +226,7 @@ export async function taskDTO(db: DB, id: number): Promise<TaskDTO> {
   return (await toTaskDTOs(db, [await getTaskRow(db, id)]))[0]!;
 }
 
-/** Ids of the projects that are the shared backlog, among `projectIds`. */
+/** Ids of the projects that are the backlog, among `projectIds`. */
 export async function backlogProjects(db: DB, projectIds: readonly number[]): Promise<Set<number>> {
   const ids = [...new Set(projectIds)];
   if (ids.length === 0) return new Set();
@@ -331,10 +334,39 @@ export function completionPatch(before: Pick<TaskRow, "status">, after: Pick<Tas
   return {};
 }
 
+/** Archives every task of a phase still on it (a card with its sub-tasks), ending links to other tasks' sub-tasks. */
+async function archivePhaseTasks(tx: DB, userId: number, batchId: string, phaseId: number): Promise<Set<number>> {
+  const touched = new Set<number>();
+  const archivedAt = nowISO();
+  const cards = await tx<TaskRow[]>`SELECT * FROM tasks WHERE phase_id = ${phaseId} AND parent_id IS NULL AND archived_at IS NULL ORDER BY order_index, id`;
+  for (const card of cards) {
+    for (const id of await leaveLinked(tx, userId, batchId, card)) touched.add(id);
+    const kids = await tx<TaskRow[]>`SELECT * FROM tasks WHERE parent_id = ${card.id} AND archived_at IS NULL ORDER BY id`;
+    for (const kid of kids) await saveTask(tx, userId, batchId, kid, { archived_at: archivedAt });
+    await saveTask(tx, userId, batchId, await getTaskRow(tx, card.id), { archived_at: archivedAt });
+  }
+  return touched;
+}
+
+/**
+ * Where a deleted phase's archived tasks are kept: the project's first other phase, or, when it has
+ * none left, the workspace's backlog.
+ */
+async function archiveHome(tx: DB, phase: PhaseRow): Promise<PhaseRow> {
+  const [other] = await tx<PhaseRow[]>`
+    SELECT * FROM project_phases WHERE project_id = ${phase.project_id} AND id <> ${phase.id} ORDER BY order_index, id LIMIT 1`;
+  if (other) return other;
+  const workspaceId = await projectWorkspaceId(tx, phase.project_id);
+  if (workspaceId === null) throw conflict("This phase's tasks have nowhere to be kept");
+  return getPhaseRow(tx, await backlogPhaseId(tx, await ensureBacklogProject(tx, workspaceId)));
+}
+
 // ---- Phase API ----
 
 export async function listPhases(db: DB, user: UserRow, projectId: number): Promise<PhaseListDTO> {
   await requireProjectRole(db, user, projectId, "viewer");
+  // The Unscheduled board also gathers every project's unscheduled phases.
+  if (await isTeamBoardProject(db, projectId)) return loadTeamBoardList(db, user, projectId);
   return loadPhaseList(db, projectId, user.id);
 }
 
@@ -359,16 +391,16 @@ export async function createPhase(db: DB, user: UserRow, projectId: number, inpu
   return transaction(db, async (tx) => {
     const role = await requireProjectRole(tx, user, projectId, "viewer");
     const project = await getProjectRow(tx, projectId);
-    if (project.is_backlog) throw badRequest("The shared backlog has no phases to add");
+    if (project.is_backlog) throw badRequest("The backlog has no phases to add");
     const personal = await isPersonalProject(tx, projectId);
     // A roadmap project's phases are added by its owner and admins; the columns of My board and
-    // the Team board by anyone who can edit them.
+    // the Unscheduled board by anyone who can edit them.
     const board = personal || project.is_team_board;
     if (!board && role !== "admin") throw new AddPhaseForbidden(projectId);
     if (board && !hasRole(role, "editor")) throw forbidden();
     const { next } = await single(tx<{ next: number }[]>`
       SELECT COALESCE(MAX(order_index) + 1, 0) AS next FROM project_phases WHERE project_id = ${projectId}`);
-    // My board's columns keep the placeholder start every personal phase has; the Team board's
+    // My board's columns keep the placeholder start every personal phase has; the Unscheduled board's
     // phases are always unscheduled, like a new roadmap phase.
     const startDate = personal ? PERSONAL_PHASE_START : null;
     const [row] = await tx<PhaseRow[]>`
@@ -439,16 +471,30 @@ export interface PhaseDeleteResult extends PhaseScheduleResult {
   batchId: string;
 }
 
-export async function deletePhase(db: DB, user: UserRow, phaseId: number, moveTasksTo: number | null): Promise<PhaseDeleteResult> {
+/**
+ * Deletes a phase. Its tasks move to `moveTasksTo`, another phase of the same project; or, with
+ * `archiveTasks`, they are archived instead. Archived tasks still need a phase, so they are kept in
+ * another phase of the project, or in the workspace's backlog when the project has none, and a
+ * restore puts them back there. One undoable batch.
+ */
+export async function deletePhase(
+  db: DB,
+  user: UserRow,
+  phaseId: number,
+  moveTasksTo: number | null,
+  { archiveTasks = false }: { archiveTasks?: boolean } = {},
+): Promise<PhaseDeleteResult> {
   return transaction(db, async (tx) => {
     const phase = await getPhaseRow(tx, phaseId);
     await requireProjectRole(tx, user, phase.project_id, "editor");
     const { phaseCount } = await single(tx<{ phaseCount: number }[]>`
       SELECT COUNT(*) AS "phaseCount" FROM project_phases WHERE project_id = ${phase.project_id}`);
-    if (phaseCount <= 1) throw conflict("A project needs at least one phase");
-    const tasks = await tx<TaskRow[]>`SELECT * FROM tasks WHERE phase_id = ${phaseId} ORDER BY order_index, id`;
+    // A roadmap project may have no phases; My board keeps a column for the tasks moved onto it.
+    if (phaseCount <= 1 && (await isPersonalProject(tx, phase.project_id))) throw conflict("My board needs at least one column");
     const batchId = randomUUID();
     const w = await beginPhaseWrite(tx, user.id, batchId, phase.project_id);
+    const unlinked = archiveTasks ? await archivePhaseTasks(tx, user.id, batchId, phaseId) : new Set<number>();
+    const tasks = await tx<TaskRow[]>`SELECT * FROM tasks WHERE phase_id = ${phaseId} ORDER BY order_index, id`;
     // Its links go with it. They are removed first, so a target that only waited on this phase
     // (merging two consecutive phases) is not treated as blocked by it; and audited before the
     // phase, so undo restores the phase first, then its links, then moves the tasks back.
@@ -458,17 +504,21 @@ export async function deletePhase(db: DB, user: UserRow, phaseId: number, moveTa
     for (const link of links) await deletePhaseDependency(tx, user.id, batchId, link, phase.project_id);
     let target: PhaseRow | null = null;
     if (tasks.length > 0) {
-      if (moveTasksTo === null) throw conflict("This phase still has tasks. Move or delete them first.");
-      target = await getPhaseRow(tx, moveTasksTo);
-      if (target.project_id !== phase.project_id || target.id === phaseId) {
-        throw badRequest("Tasks can only move to another phase of the same project");
+      if (archiveTasks) {
+        target = await archiveHome(tx, phase);
+      } else {
+        if (moveTasksTo === null) throw conflict("This phase still has tasks. Move or archive them first.");
+        target = await getPhaseRow(tx, moveTasksTo);
+        if (target.project_id !== phase.project_id || target.id === phaseId) {
+          throw badRequest("Tasks can only move to another phase of the same project");
+        }
+        const targetBlocked = await isPhaseBlocked(tx, target);
+        // To-do gate: started or finished work can't move into a blocked phase (archived tasks aren't work on it).
+        if (targetBlocked && tasks.some((t) => t.status !== "todo" && t.archived_at === null)) await requireUnblocked(tx, target);
       }
       const { base } = await single(tx<{ base: number }[]>`SELECT COUNT(*) AS base FROM tasks WHERE phase_id = ${target.id}`);
-      const targetBlocked = await isPhaseBlocked(tx, target);
-      // To-do gate: started or finished work can't move into a blocked phase.
-      if (targetBlocked && tasks.some((t) => t.status !== "todo")) await requireUnblocked(tx, target);
       for (const [i, before] of tasks.entries()) {
-        const after: TaskRow = { ...before, phase_id: target.id, order_index: base + i, updated_at: nowISO() };
+        const after: TaskRow = { ...before, project_id: target.project_id, phase_id: target.id, order_index: base + i, updated_at: nowISO() };
         await writeTaskRow(tx, after);
         await writeAudit(tx, user.id, batchId, "task_updated", "task", before.id, before, after);
       }
@@ -477,7 +527,8 @@ export async function deletePhase(db: DB, user: UserRow, phaseId: number, moveTa
     await writeAudit(tx, user.id, batchId, "phase_deleted", "phase", phaseId, phase, null);
     await compactPhaseOrder(tx, user.id, batchId, phase.project_id);
     // Moved tasks can re-block successors (the phases keep their dates).
-    const into = target ? [target.id] : [];
+    const into = target && !archiveTasks ? [target.id] : [];
+    for (const id of unlinked) if (id !== phaseId) into.push(id);
     const result = await completePhaseWrite(w, { touched: into });
     return { batchId, ...result };
   });

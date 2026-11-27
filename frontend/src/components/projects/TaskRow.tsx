@@ -47,11 +47,11 @@ export function Avatar({ name, userId }: { name: string; userId?: number | null 
   );
 }
 
-/** The menu items that move a task between the roadmap, the personal board and the shared backlog. */
+/** The menu items that move a task between the roadmap, the personal board and the backlog. */
 function moveEntries(task: TaskDTO, c: CanvasApi): MenuEntry[] {
   const roadmap: MenuEntry = { label: "Move to roadmap…", icon: <Milestone size={14} />, onSelect: () => c.moveToRoadmap(task) };
   const board: MenuEntry = { label: "Move to my board…", icon: <KanbanSquare size={14} />, onSelect: () => c.moveToBoard(task) };
-  const team: MenuEntry = { label: "Move to Team board", icon: <LayoutDashboard size={14} />, onSelect: () => c.moveToTeamBoard(task) };
+  const team: MenuEntry = { label: "Move to Unscheduled", icon: <LayoutDashboard size={14} />, onSelect: () => c.moveToTeamBoard(task) };
   if (c.backlog) return [board, team, roadmap];
   if (c.personal) return [team, roadmap];
   return c.teamBoard ? [board, roadmap] : [board, team];

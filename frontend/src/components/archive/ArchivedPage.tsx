@@ -18,7 +18,7 @@ const archivedOn = (iso: string) => `Archived ${new Date(iso).toLocaleDateString
 
 /** Where a task lived: its project and phase, or the board or backlog it was on. */
 function taskPlace(t: ArchivedTaskDTO): string {
-  if (t.isBacklog) return "Shared Backlog";
+  if (t.isBacklog) return "Backlog";
   if (t.isPersonal) return "My board";
   return `${t.projectName} / ${t.phaseName}`;
 }
@@ -47,7 +47,7 @@ function Row({ children, actions }: { children: React.ReactNode; actions: React.
 /**
  * The Archived page at /archived: archived projects and tasks. Each can be restored, or deleted
  * for good (after a confirmation that says it can't be undone). Restore is for anyone who can edit
- * the item; deleting for good is for project admins (and, on My board and the shared backlog,
+ * the item; deleting for good is for project admins (and, on My board and the backlog,
  * whoever can edit the task).
  */
 export function ArchivedPage() {

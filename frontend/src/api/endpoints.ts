@@ -74,6 +74,9 @@ import type {
   TaskMoveToBacklogInput,
   TaskMoveToBoardInput,
   TaskMoveToTeamBoardInput,
+  TeamBoardPhaseLinkInput,
+  TeamBoardPhaseUnlinkInput,
+  TeamBoardTaskMoveInput,
   TaskMoveToRoadmapInput,
   TaskLinkInput,
   TaskNestInput,
@@ -161,6 +164,12 @@ export async function uploadTaskImage(taskId: number, file: File): Promise<Image
 export interface ProjectTagsResult {
   tagIds: number[];
   primaryTagId: number | null;
+}
+
+/** What happens to a deleted phase's tasks: they move to another phase of its project, or are archived. */
+export interface PhaseDeleteChoice {
+  moveTasksTo?: number;
+  archiveTasks?: boolean;
 }
 
 export const endpoints = {
@@ -293,10 +302,12 @@ export const endpoints = {
       method: "POST",
       body: { phaseIds },
     }),
-  deletePhase: (id: number, moveTasksTo?: number) =>
-    api<PhaseWriteResultDTO>(`/api/phases/${id}${moveTasksTo === undefined ? "" : `?moveTasksTo=${moveTasksTo}`}`, {
-      method: "DELETE",
-    }),
+  /** Deletes a phase, moving its tasks to `moveTasksTo` or archiving them. */
+  deletePhase: (id: number, choice: PhaseDeleteChoice = {}) =>
+    api<PhaseWriteResultDTO>(
+      `/api/phases/${id}${choice.archiveTasks ? "?archiveTasks=1" : choice.moveTasksTo === undefined ? "" : `?moveTasksTo=${choice.moveTasksTo}`}`,
+      { method: "DELETE" },
+    ),
   createTask: (projectId: number, body: TaskCreateInput) =>
     api<TaskWriteResultDTO>(`/api/projects/${projectId}/tasks`, { method: "POST", body }),
   duplicateTask: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/duplicate`, { method: "POST" }),
@@ -337,9 +348,9 @@ export const endpoints = {
     api<ProjectTagsResult>(`/api/projects/${projectId}/tags`, { method: "POST", body }),
   setTaskTags: (taskId: number, tagIds: number[]) => api<TaskDTO & { batchId: string | null }>(`/api/tasks/${taskId}/tags`, { method: "PUT", body: { tagIds } }),
   personalProject: () => api<ProjectDetailDTO>("/api/personal-project"),
-  /** The current workspace's shared Team board: a hidden project every member edits. */
+  /** The current workspace's Unscheduled board: a hidden project every member edits. */
   teamBoard: () => api<ProjectDetailDTO>("/api/team-board"),
-  // ---- The shared backlog ----
+  // ---- The backlog ----
   backlog: () => api<BacklogDTO>("/api/backlog"),
   createBacklogTask: (body: BacklogTaskCreateInput) =>
     api<TaskDTO & { batchId: string }>("/api/backlog/tasks", { method: "POST", body }),
@@ -351,6 +362,15 @@ export const endpoints = {
     api<TaskDTO & { batchId: string | null }>(`/api/tasks/${taskId}/move-to-board`, { method: "POST", body }),
   moveTaskToTeamBoard: (taskId: number, body: TaskMoveToTeamBoardInput = {}) =>
     api<TaskDTO & { batchId: string }>(`/api/tasks/${taskId}/move-to-team-board`, { method: "POST", body }),
+  /** Moves a task to another phase on the Unscheduled board, possibly of another project. */
+  moveTaskOnTeamBoard: (taskId: number, body: TeamBoardTaskMoveInput) =>
+    api<TaskDTO & { batchId: string }>(`/api/tasks/${taskId}/team-board-move`, { method: "POST", body }),
+  /** Links one of the Unscheduled board's own phases to a project, as that project's last phase. */
+  linkPhase: (phaseId: number, body: TeamBoardPhaseLinkInput) =>
+    api<PhaseDTO & { batchId: string }>(`/api/phases/${phaseId}/link`, { method: "POST", body }),
+  /** Takes a project's unscheduled phase back to the Unscheduled board, with no project. */
+  unlinkPhase: (phaseId: number, body: TeamBoardPhaseUnlinkInput = {}) =>
+    api<PhaseDTO & { batchId: string }>(`/api/phases/${phaseId}/unlink`, { method: "POST", body }),
   moveTaskToRoadmap: (taskId: number, body: TaskMoveToRoadmapInput) =>
     api<TaskDTO & { batchId: string | null }>(`/api/tasks/${taskId}/move-to-roadmap`, { method: "POST", body }),
   teamOverview: () => api<TeamOverviewDTO>("/api/overview/team"),

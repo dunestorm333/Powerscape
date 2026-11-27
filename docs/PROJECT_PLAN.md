@@ -185,7 +185,7 @@ Every project has **subscribers** — users who are accountable or need visibili
 ### 2.6 Task Actions & Due Status
 
 Tasks have no priority field. A floating **task dock** at the bottom centre of the project
-focus view, My board and the shared backlog holds the actions a task can be dropped on; the same
+focus view, My board and the backlog holds the actions a task can be dropped on; the same
 actions are in the card's "..." menu and in the task sheet:
 
 - **Pin** takes the task over (its owner becomes the signed-in user) and pins it in a **Pinned**
@@ -193,9 +193,9 @@ actions are in the card's "..." menu and in the task sheet:
   button on the card and in the task sheet does the same, and unpins. A task leaves the group
   when it is unpinned, done, deleted, archived or reassigned. Completed tasks can't be pinned. A sub-task can be dragged onto the dock
   too: Pin, Delegate, Archive and Eliminate (Shift) act on it where it is, and Backlog, My board,
-  Team board and Roadmap move it there as a task of its own. A sub-task shared with a linked
+  Unscheduled and Roadmap move it there as a task of its own. A sub-task shared with a linked
   task only takes Pin, Delegate and Eliminate until the two are unlinked.
-- **Backlog** moves the task to the workspace's **shared backlog**: one grid of unscheduled
+- **Backlog** moves the task to the workspace's **backlog**: one grid of unscheduled
   tasks for everyone, outside any project phase, with its own saved order. Backlog tasks have
   no reminder and may have no owner.
 - **Delegate** opens the owner picker; the task is handed over once another member is chosen,
@@ -482,7 +482,7 @@ tasks
 ├── phase_id (FK → project_phases, ON DELETE RESTRICT, NOT NULL) — must belong to the same project
 ├── parent_id (FK → tasks, ON DELETE CASCADE, nullable) — set on a sub-task (one level deep)
 ├── order_index (integer)                 — position within the phase, or among a task's sub-tasks
-├── owner_id (FK → users, ON DELETE RESTRICT) — **singular owner**; NULL only in the shared backlog
+├── owner_id (FK → users, ON DELETE RESTRICT) — **singular owner**; NULL only in the backlog
 ├── title
 ├── description (TEXT)
 ├── status (enum: todo, in_progress, review, done)
@@ -605,8 +605,8 @@ startup (`schema_migrations`, one transaction per file, under an advisory lock).
 | **Roadmap (Timeline)** | Primary view — horizontal scrollable Gantt chart with project bars, dependency arrows, and drag handles. Each project row is a label block to the left of its bar: colour dot, title, and up to three lines of description when one is set (§2.1). |
 | **Project Focus** | Opening a project zooms its bar out into a view that fills the window below the header, in the project's colour, covering the roadmap (§5.5). Shows the project's phases laid out across its dates, each with its tasks as a checklist (progress bar and percentage, "Waiting on" badges, phase dependencies, due status), overall project progress, and the project's details, members, **subscribers (project + task level)** and project dependencies. |
 | **My board** | A private board per user, laid out like a project's focus view, without phase links or dates. |
-| **Shared Backlog** | One workspace-wide grid of unscheduled tasks. |
-| **Team board** | One shared board per workspace, laid out like My board (phases as columns, no phase links or dates) but editable by every member of the workspace, with the workspace's tags and members. Reached at `/team-board` and with `g` then `m`. |
+| **Backlog** | One workspace-wide grid of unscheduled tasks. |
+| **Unscheduled** | One shared board per workspace, laid out like My board (phases as columns, no phase links or dates), with the workspace's tags and members. It shows every unscheduled phase of the workspace, whole: first the phases with no project, which every member of the workspace edits, then each roadmap project's unscheduled phases in roadmap order, boxed together under the project's name (which opens the project). A project's phase follows that project's rules (read-only for members who can't edit it), moves within its box (reordering it in the project around its scheduled phases) or, dragged out of the box or with Remove from project (its owner or an admin), leaves the project with its tasks and becomes a phase with no project, and leaves the board once it is scheduled there. Cards can be dragged between any columns, across projects too. A new phase can be added with no project or straight to a project. Dropping a phase with no project into a project's box links it to that project at that place (its owner or an admin; the column menu's Link to project… is the keyboard route). Reached at `/unscheduled` and with `g` then `m`. |
 | **Team Overview** | Per-user workload view (open tasks assigned, tasks per project). |
 | **Archived** | Archived projects and tasks, to restore or delete permanently. |
 | **Settings** | A sidebar page every user has (`g` then `s`), with up to three tabs. Global (the Global Admin only): account, workspaces, mail, the notification template, backups, invitations and team management. Workspace (the Global Admin and the current workspace's admins): the workspace's working weekends and time zone. Tags (everyone; a member sees only this tab): the workspace's task and project tags and the user's own My board tags. |
@@ -912,7 +912,7 @@ SEARCH AND TAGS
                                              in use on them, plus members found by name.
                                              scope=board: only the user's own personal-board tasks and
                                              the tags on them; no projects, phases or members.
-                                             scope=backlog: only the shared backlog's tasks, the tags
+                                             scope=backlog: only the backlog's tasks, the tags
                                              on them and members found by name.
                                              owners=1,2 / tags=3,4 / projects=5 / phases=6: the search
                                              bar's filter chips (Phase 6.12). They narrow only the task

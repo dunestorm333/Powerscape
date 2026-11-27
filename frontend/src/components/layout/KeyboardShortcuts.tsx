@@ -24,8 +24,8 @@ interface Destination {
 const DESTINATIONS: Destination[] = [
   { k: "r", label: "Roadmap", icon: GanttChart },
   { k: "b", label: "Board", icon: KanbanSquare },
-  { k: "l", label: "Shared Backlog", icon: Inbox },
-  { k: "m", label: "Team board", icon: LayoutDashboard },
+  { k: "m", label: "Unscheduled", icon: LayoutDashboard },
+  { k: "l", label: "Backlog", icon: Inbox },
   { k: "t", label: "Team", icon: Users },
   { k: "a", label: "Archived", icon: Archive },
   { k: "s", label: "Settings", icon: Settings },
@@ -106,7 +106,7 @@ export function KeyboardShortcuts() {
           void navigate({ to: "/backlog" });
           break;
         case "team-board":
-          void navigate({ to: "/team-board" });
+          void navigate({ to: "/unscheduled" });
           break;
         case "team":
           void navigate({ to: "/team" });

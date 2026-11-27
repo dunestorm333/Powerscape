@@ -362,7 +362,7 @@ function PinnedLink({ task, children }: { task: PinnedTaskDTO; children: ReactNo
 /** One Pinned entry: the title, then where it lives (with its workspace when not the current one) and when it's due. */
 export function PinnedEntry({ task, workspaceNames }: { task: PinnedTaskDTO; workspaceNames: ReadonlyMap<number, string> }) {
   const me = useMe();
-  const where = task.isBacklog ? "Shared Backlog" : task.isPersonal ? "My board" : task.projectName;
+  const where = task.isBacklog ? "Backlog" : task.isPersonal ? "My board" : task.projectName;
   const workspace = task.workspaceId !== null && task.workspaceId !== me.currentWorkspaceId ? workspaceNames.get(task.workspaceId) : undefined;
   const place = workspace ? `${workspace} · ${where}` : where;
   return (
@@ -498,14 +498,14 @@ function Sidebar() {
   const items = [
     { to: "/", label: "Roadmap", icon: GanttChart, exact: true },
     { to: "/board", label: "My board", icon: KanbanSquare },
-    { to: "/backlog", label: "Shared Backlog", icon: Inbox },
-    { to: "/team-board", label: "Team board", icon: LayoutDashboard },
+    { to: "/unscheduled", label: "Unscheduled", icon: LayoutDashboard },
+    { to: "/backlog", label: "Backlog", icon: Inbox },
     { to: "/team", label: "Team", icon: Users },
     { to: "/archived", label: "Archived", icon: Archive },
     { to: "/settings", label: "Settings", icon: Settings },
   ] as const;
   // The workspace's pages sit in a group under its badge; My board is outside it, at the bottom.
-  const GROUPED = new Set<string>(["/", "/backlog", "/team-board", "/team", "/archived"]);
+  const GROUPED = new Set<string>(["/", "/unscheduled", "/backlog", "/team", "/archived"]);
   const grouped = items.filter((item) => GROUPED.has(item.to));
   const outside = items.filter((item) => !GROUPED.has(item.to) && item.to !== "/board");
   const board = items.filter((item) => item.to === "/board");
@@ -517,9 +517,9 @@ function Sidebar() {
   const teamColor = useWorkspaceSettings().data?.teamBoardColor ?? DEFAULT_TEAM_BOARD_COLOR;
   const renderLink = (item: (typeof items)[number]) => {
     const { to, label, icon: Icon } = item;
-    // My board is the user's own page, so its highlight wears their profile colour; the Team board's
+    // My board is the user's own page, so its highlight wears their profile colour; the Unscheduled board's
     // wears the colour its workspace's admins chose.
-    const accent = to === "/board" ? me.accentColor : to === "/team-board" ? teamColor : undefined;
+    const accent = to === "/board" ? me.accentColor : to === "/unscheduled" ? teamColor : undefined;
     const personal = accent !== undefined;
     return (
       <Link

@@ -1,5 +1,5 @@
 import { type ISODate, type PhaseDTO, type ProjectDTO } from "@powerscape/shared";
-import { CalendarRange, Info, Rows3, StretchHorizontal, TriangleAlert } from "lucide-react";
+import { CalendarOff, CalendarRange, Info, Rows3, StretchHorizontal, TriangleAlert } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
 import { rangeLabel } from "../../lib/dateRange";
@@ -118,10 +118,14 @@ function ScheduleForm({
   const [mode, setMode] = useState<PinMode>("start");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  // Scheduled phases whose dates are removed on save. Pinning a day gives one dates again.
+  const [cleared, setCleared] = useState<number[]>([]);
 
   const selected = typeof selectedId === "number" ? (draft.find((r) => r.id === selectedId) ?? null) : null;
+  const removed = saved.filter((r) => cleared.includes(r.id) && !draft.some((d) => d.id === r.id));
   // A selected phase that still has no dates in the draft: the next pin gives it its first ones.
-  const placing = typeof selectedId === "number" && !selected ? (unscheduled.find((p) => p.id === selectedId) ?? null) : null;
+  const placing =
+    typeof selectedId === "number" && !selected ? ([...unscheduled, ...removed].find((p) => p.id === selectedId) ?? null) : null;
   const stillUnscheduled = unscheduled.filter((p) => !draft.some((r) => r.id === p.id));
   const edits = changedRows(saved, draft);
   const errors = rowErrors(draft, { startDate: projectDraft.startDate, predictedEndDate: projectDraft.endDate });
@@ -130,7 +134,7 @@ function ScheduleForm({
   const projectPinned = projectDraft.startDate !== project.startDate || projectDraft.endDate !== project.predictedEndDate;
   const projectEnd = extension !== null && (edits.length > 0 || projectPinned) ? extension : projectDraft.endDate;
   const projectChanged = projectDraft.startDate !== project.startDate || projectEnd !== project.predictedEndDate;
-  const dirty = edits.length > 0 || projectChanged;
+  const dirty = edits.length > 0 || projectChanged || removed.length > 0;
   // The calendar opens on the target's saved start, so pinning a day doesn't move it.
   const focusStart = selectedId === "project" ? project.startDate : saved.find((r) => r.id === selectedId)?.startDate;
 
@@ -147,6 +151,7 @@ function ScheduleForm({
     }
     if (placing) {
       setDraft((rows) => [...rows, { id: placing.id, name: placing.name, startDate: day, endDate: day }]);
+      setCleared((ids) => ids.filter((id) => id !== placing.id));
       setMode("end");
       return;
     }
@@ -154,6 +159,14 @@ function ScheduleForm({
     const { row, next } = pinDay(selected, mode, day);
     setDraft((rows) => rows.map((r) => (r.id === row.id ? row : r)));
     setMode(next);
+  }
+
+  /** Takes the selected phase's dates away; it is saved as unscheduled unless a day is pinned for it again. */
+  function removeSchedule() {
+    if (readOnly || !selected) return;
+    setDraft((rows) => rows.filter((r) => r.id !== selected.id));
+    if (saved.some((r) => r.id === selected.id)) setCleared((ids) => [...ids, selected.id]);
+    setMode("start");
   }
 
   function compact() {
@@ -179,6 +192,7 @@ function ScheduleForm({
       const change: ScheduleSaveInput = {
         phases: edits,
         ...(projectChanged ? { project: { startDate: projectDraft.startDate, predictedEndDate: projectEnd } } : {}),
+        ...(removed.length > 0 ? { unschedule: removed.map((r) => r.id) } : {}),
       };
       // Backing out of the shift confirmation keeps the dialog and its pins.
       if ((await onSave(change)) !== "cancelled") onClose();
@@ -286,6 +300,30 @@ function ScheduleForm({
               </li>
             );
           })}
+          {removed.map((p) => {
+            const active = p.id === selectedId;
+            return (
+              <li key={p.id} data-unscheduled-phase={p.id}>
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => select(p.id)}
+                  className={`w-full rounded-lg border border-dashed px-3 py-2.5 text-left transition-colors ${
+                    active ? "border-indigo-400/70 bg-indigo-400/10" : "border-zinc-700 hover:border-zinc-600 hover:bg-zinc-800/60"
+                  }`}
+                >
+                  <span className="flex items-center gap-2 font-medium">
+                    <span className="size-2.5 shrink-0 rounded-full border border-dashed border-zinc-500" aria-hidden />
+                    <span className="truncate" title={p.name}>{p.name}</span>
+                    <span className="ml-auto shrink-0 text-xs font-normal text-indigo-300">unscheduled</span>
+                  </span>
+                  <span className="mt-0.5 block text-xs text-zinc-500">
+                    Was {rangeLabel({ start: p.startDate, end: p.endDate })}. Phases waiting on it stop waiting.
+                  </span>
+                </button>
+              </li>
+            );
+          })}
           {order.length === 0 && <li className="text-sm text-zinc-500">This project has no phases yet.</li>}
         </ul>
         </div>
@@ -319,7 +357,16 @@ function ScheduleForm({
                 "Pick a phase to pin its dates."
               )}
             </p>
-            {!readOnly && <PinModeToggle mode={mode} onChange={setMode} />}
+            {!readOnly && (
+              <div className="flex flex-wrap items-center gap-2">
+                {selected && (
+                  <Button onClick={removeSchedule} className="!px-2.5 text-xs" title={`Remove ${selected.name}'s dates: it goes back to Unscheduled`}>
+                    <CalendarOff size={14} aria-hidden /> Remove schedule
+                  </Button>
+                )}
+                <PinModeToggle mode={mode} onChange={setMode} />
+              </div>
+            )}
           </div>
           <ScheduleCalendar
             className="min-h-0 flex-1 max-md:max-h-[55vh]"
@@ -361,9 +408,13 @@ function ScheduleForm({
           <CalendarRange size={13} aria-hidden />{" "}
           {!dirty
             ? "No changes"
-            : [edits.length > 0 ? `${edits.length} phase${edits.length === 1 ? "" : "s"}` : null, projectChanged ? "project dates" : null]
+            : [
+                edits.length > 0 ? `${edits.length} phase${edits.length === 1 ? "" : "s"} changed` : null,
+                removed.length > 0 ? `${removed.length} unscheduled` : null,
+                projectChanged ? "project dates changed" : null,
+              ]
                 .filter(Boolean)
-                .join(" · ") + " changed"}
+                .join(" · ")}
         </span>
         <div className="flex gap-2">
           <Button onClick={onClose}>Cancel</Button>

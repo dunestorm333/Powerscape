@@ -1,7 +1,7 @@
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { PhaseCreateInput, PhaseListDTO, PhaseScheduleInput, PhaseUpdateInput, TaskCreateInput, TaskDTO, TaskNestInput, TaskPromoteInput, TaskUpdateInput } from "@powerscape/shared";
 import { errorMessage } from "../api/client";
-import { endpoints, type PhaseWriteResultDTO } from "../api/endpoints";
+import { endpoints, type PhaseDeleteChoice, type PhaseWriteResultDTO } from "../api/endpoints";
 import { moveSubtaskInList, moveTaskInList, patchTask, removeTask, reorderPhasesInList } from "../lib/phaseCanvas";
 import { useUiStore } from "../stores/uiStore";
 import { projectKeys, useApplyDateChanges } from "./useProjects";
@@ -62,6 +62,8 @@ export function useProjectSubscribers(projectId: number, enabled = true) {
 export function invalidateProject(qc: QueryClient, projectId: number) {
   return Promise.all([
     qc.invalidateQueries({ queryKey: phaseKeys.list(projectId) }),
+    // The Unscheduled board shows other projects' phases, so their lists (and the board's) may have moved too.
+    qc.invalidateQueries({ queryKey: phaseKeys.all }),
     qc.invalidateQueries({ queryKey: projectKeys.all }),
     qc.invalidateQueries({ queryKey: ["tasks"] }),
     qc.invalidateQueries({ queryKey: pinnedKey }),
@@ -156,7 +158,7 @@ export function useReorderPhases(projectId: number) {
 export function useDeletePhase(projectId: number) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, moveTasksTo }: { id: number; moveTasksTo?: number }) => endpoints.deletePhase(id, moveTasksTo),
+    mutationFn: ({ id, ...choice }: { id: number } & PhaseDeleteChoice) => endpoints.deletePhase(id, choice),
     onSettled: () => invalidateProject(qc, projectId),
   });
 }
@@ -166,7 +168,11 @@ export function useDeletePhase(projectId: number) {
 export function useCreateTask(projectId: number) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: TaskCreateInput) => endpoints.createTask(projectId, input),
+    // On the Unscheduled board a phase may belong to another project: the task is created there.
+    mutationFn: (input: TaskCreateInput) => {
+      const phase = qc.getQueryData<PhaseListDTO>(phaseKeys.list(projectId))?.phases.find((p) => p.id === input.phaseId);
+      return endpoints.createTask(phase?.projectId ?? projectId, input);
+    },
     onSettled: () => invalidateProject(qc, projectId),
   });
 }
@@ -233,6 +239,48 @@ export function useUpdateTask(projectId: number) {
     mutationFn: ({ id, input }: { id: number; input: TaskUpdateInput }) => endpoints.updateTask(id, input),
     onMutate: ({ id, input }) => applyOptimistic(qc, projectId, optimisticTaskEdit(id, input)),
     onError: (_err, _vars, context) => rollback(qc, projectId, context),
+    onSettled: () => invalidateProject(qc, projectId),
+  });
+}
+
+/**
+ * Moves a card to another phase of the Unscheduled board, which may belong to another project (POST
+ * /api/tasks/:id/team-board-move). Applied to the board's cache straight away, rolled back on refusal.
+ */
+export function useTeamBoardMove(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, phaseId, orderIndex }: { id: number; phaseId: number; orderIndex: number }) =>
+      endpoints.moveTaskOnTeamBoard(id, { phaseId, orderIndex }),
+    onMutate: ({ id, phaseId, orderIndex }) =>
+      applyOptimistic(qc, projectId, (list) => {
+        const moved = moveTaskInList(list, id, phaseId, orderIndex);
+        // The card (and its sub-tasks) now belong to the phase's project.
+        const target = list.phases.find((p) => p.id === phaseId)?.projectId;
+        if (target === undefined) return moved;
+        return { ...moved, tasks: moved.tasks.map((t) => (t.id === id || t.parentId === id ? { ...t, projectId: target } : t)) };
+      }),
+    onError: (_err, _vars, context) => rollback(qc, projectId, context),
+    onSettled: () => invalidateProject(qc, projectId),
+  });
+}
+
+/** Links one of the Unscheduled board's own phases to a project (POST /api/phases/:id/link). */
+export function useLinkPhase(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, projectId: target, beforePhaseId }: { id: number; projectId: number; beforePhaseId?: number }) =>
+      endpoints.linkPhase(id, beforePhaseId === undefined ? { projectId: target } : { projectId: target, beforePhaseId }),
+    onSettled: () => invalidateProject(qc, projectId),
+  });
+}
+
+/** Takes a project's unscheduled phase back to the Unscheduled board (POST /api/phases/:id/unlink). */
+export function useUnlinkPhase(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, beforePhaseId }: { id: number; beforePhaseId?: number }) =>
+      endpoints.unlinkPhase(id, beforePhaseId === undefined ? {} : { beforePhaseId }),
     onSettled: () => invalidateProject(qc, projectId),
   });
 }

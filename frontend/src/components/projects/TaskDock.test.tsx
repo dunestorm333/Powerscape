@@ -89,11 +89,11 @@ describe("dragging a sub-task onto the dock", () => {
     expect(c.moveToBoard).toHaveBeenCalledWith(sub);
   });
 
-  it("moves it to the backlog, the Team board or the roadmap, and archives it, on its own", () => {
+  it("moves it to the backlog, the Unscheduled board or the roadmap, and archives it, on its own", () => {
     const c = showDock({ moveToTeamBoard: vi.fn(), moveToRoadmap: vi.fn(), delegate: vi.fn() } as Partial<CanvasApi>);
     const calls: [RegExp, keyof CanvasApi][] = [
       [/^Backlog:/, "moveToBacklog"],
-      [/^Team board:/, "moveToTeamBoard"],
+      [/^Unscheduled:/, "moveToTeamBoard"],
       [/^Archive:/, "archive"],
       [/^Delegate:/, "delegate"],
     ];
@@ -108,7 +108,7 @@ describe("dragging a sub-task onto the dock", () => {
   it("dims and refuses the moves for a sub-task mirrored in a linked task's list", () => {
     const parent = { id: 1, parentId: null, title: "Parent", linkedWithId: 9 } as unknown as TaskDTO;
     const c = showDock({ tasks: [parent, sub] });
-    for (const name of ["Backlog", "Archive", "Team board"]) {
+    for (const name of ["Backlog", "Archive", "Unscheduled"]) {
       const el = target(new RegExp(`^${name}: unlink`));
       expect(el.getAttribute("aria-disabled")).toBe("true");
       expect(el.className).toContain("opacity-35");
@@ -149,7 +149,7 @@ describe("dragging a sub-task onto the dock", () => {
     expect(dragOver(mine)).toBe(false);
     fireEvent.drop(mine);
     expect(c.moveToBoard).not.toHaveBeenCalled();
-    expect(dragOver(target(/^Team board:/))).toBe(true);
+    expect(dragOver(target(/^Unscheduled:/))).toBe(true);
   });
 });
 
@@ -194,13 +194,13 @@ function showDockOn(over: Partial<CanvasApi>) {
   return { c, targets };
 }
 
-const LABELS = ["Pin", "Delegate", "Backlog", "My board", "Team board", "Roadmap", "Archive"];
+const LABELS = ["Pin", "Delegate", "Backlog", "My board", "Unscheduled", "Roadmap", "Archive"];
 
 const VIEWS: { name: string; flags: Partial<CanvasApi>; current: string }[] = [
   { name: "a project's focus view", flags: {}, current: "Roadmap" },
   { name: "My board", flags: { personal: true }, current: "My board" },
   { name: "the backlog", flags: { backlog: true }, current: "Backlog" },
-  { name: "the Team board", flags: { teamBoard: true }, current: "Team board" },
+  { name: "the Unscheduled board", flags: { teamBoard: true }, current: "Unscheduled" },
 ];
 
 describe("the dock on every view", () => {
@@ -224,7 +224,7 @@ describe("the dock on every view", () => {
     expect([...word!.children].map((l) => l.textContent)).toEqual(["M", "O", "V", "E"]);
     expect(arrow!.tagName.toLowerCase()).toBe("svg");
     const inGroup = targets.filter((t) => group.contains(t)).map((t) => t.textContent);
-    expect(inGroup).toEqual(["Backlog", "My board", "Team board", "Roadmap"]);
+    expect(inGroup).toEqual(["Backlog", "My board", "Unscheduled", "Roadmap"]);
     expect(group.closest("[hidden]")).toBeNull();
     expect(screen.queryByRole("button", { name: /move to/i })).toBeNull();
   });
@@ -236,7 +236,7 @@ describe("the dock on every view", () => {
     fireEvent.drop(target("My board"));
     expect(c.moveToBoard).not.toHaveBeenCalled();
 
-    fireEvent.drop(target("Team board"));
+    fireEvent.drop(target("Unscheduled"));
     expect(c.moveToTeamBoard).toHaveBeenCalledWith(task);
   });
 });
@@ -263,7 +263,7 @@ const phaseOf = (id: number, projectId: number, name: string) =>
   ({ id, projectId, name, isBlocked: false, waitingOn: [] }) as unknown as PhaseDTO;
 const epic = { ...card, id: 80, projectId: 7, phaseId: 71, title: "Epic", reminderAt: null } as TaskDTO;
 
-/** A query client with the pickers' data loaded: My board, the Team board and one roadmap project. */
+/** A query client with the pickers' data loaded: My board, the Unscheduled board and one roadmap project. */
 function pickerQueries(): QueryClient {
   const qc = queries();
   qc.setQueryData(["personal-project"], { project: { id: 50 } });
@@ -361,7 +361,7 @@ describe("the picker of destinations", () => {
     try {
       vi.useFakeTimers();
       dragCard();
-      dragOn(target(/^Team board:/));
+      dragOn(target(/^Unscheduled:/));
       act(() => void vi.advanceTimersByTime(300));
       expect(picker()).toBeNull();
       act(() => void vi.advanceTimersByTime(300));
@@ -376,7 +376,7 @@ describe("the picker of destinations", () => {
     try {
       vi.useFakeTimers();
       dragCard();
-      dragOn(target(/^Team board:/));
+      dragOn(target(/^Unscheduled:/));
       act(() => void vi.advanceTimersByTime(2000));
       expect(picker()).toBeNull();
     } finally {
@@ -384,10 +384,10 @@ describe("the picker of destinations", () => {
     }
   });
 
-  it("drops into a Team board column", async () => {
+  it("drops into an Unscheduled board column", async () => {
     const move = vi.spyOn(endpoints, "moveTaskToTeamBoard").mockResolvedValue({ ...card, batchId: "b" });
     const c = dragCard();
-    shiftOn(target(/^Team board:/));
+    shiftOn(target(/^Unscheduled:/));
     const inbox = within(picker()!).getByTitle("Inbox");
     expect(dragOn(inbox)).toBe(true);
     fireEvent.drop(inbox);
@@ -453,7 +453,7 @@ describe("the picker of destinations", () => {
         qc,
       );
     const { rerender } = render(ui(c));
-    shiftOn(target(/^Team board:/));
+    shiftOn(target(/^Unscheduled:/));
     expect(picker()).not.toBeNull();
     rerender(ui(spyCanvas({ personal: true, drag: null, findTask: () => card, tasks: [card], phases: [] })));
     return waitFor(() => expect(picker()).toBeNull());
@@ -478,7 +478,7 @@ describe("a dock too narrow for all its targets", () => {
     // On the roadmap, its own (greyed) Roadmap target folds first, then Archive.
     expect(within(dock).queryByTitle(/^Roadmap/)).toBeNull();
     expect(within(dock).queryByTitle(/^Archive/)).toBeNull();
-    expect(within(dock).getByTitle(/^Team board/)).toBeTruthy();
+    expect(within(dock).getByTitle(/^Unscheduled/)).toBeTruthy();
     expect(within(dock).getByRole("button", { name: "More targets" })).toBeTruthy();
     // Icon-only: the labels are kept for screen readers.
     expect(within(dock).getByText("Pin").className).toContain("sr-only");

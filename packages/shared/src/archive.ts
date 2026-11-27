@@ -30,7 +30,7 @@ export interface ArchivedTaskDTO {
   /** The task it was a sub-task of, when it was archived on its own; null for a top-level task. */
   parentTitle: string | null;
   archivedAt: string;
-  /** Delete permanently: project admins; anyone who can edit it on a personal board or the shared backlog. */
+  /** Delete permanently: project admins; anyone who can edit it on a personal board or the backlog. */
   canDelete: boolean;
 }
 

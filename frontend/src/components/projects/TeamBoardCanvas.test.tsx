@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 /*
- * The Team board's canvas: the workspace's shared project, shown like My board without phase links,
+ * The Unscheduled board's canvas: the workspace's shared project, shown like My board without phase links,
  * a date ruler or a Schedule action, while a roadmap project's canvas keeps them. jsdom has no
  * layout, so the browser stand-ins are the same as the chain tests'; the API is the real
  * `endpoints` object with each call spied.
  */
 import { NOTIFICATION_SETTING_DEFAULTS, type MeDTO, type PhaseDTO, type PhaseListDTO, type ProjectDetailDTO } from "@powerscape/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { hasReducedMotionListener, prefersReducedMotion } from "motion-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { endpoints } from "../../api/endpoints";
@@ -107,7 +107,7 @@ function detail(): ProjectDetailDTO {
       id: PROJECT_ID,
       ownerId: 1,
       workspaceId: 1,
-      name: "Team board",
+      name: "Unscheduled",
       description: "",
       color: null,
       tagIds: [],
@@ -143,12 +143,12 @@ function mockApi(phases: PhaseDTO[]) {
   vi.spyOn(endpoints, "phases").mockResolvedValue(list);
 }
 
-function renderCanvas(teamBoard: boolean) {
+function renderCanvas(teamBoard: boolean, filters = NO_FILTERS) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } });
   qc.setQueryData(["me"], me);
   return render(
     <QueryClientProvider client={qc}>
-      <PhaseCanvas detail={detail()} teamBoard={teamBoard} filters={NO_FILTERS} onFiltersChange={() => {}} />
+      <PhaseCanvas detail={detail()} teamBoard={teamBoard} filters={filters} onFiltersChange={() => {}} />
     </QueryClientProvider>,
   );
 }
@@ -163,7 +163,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("the Team board canvas", () => {
+describe("the Unscheduled board canvas", () => {
   it("has no phase links, schedule action, dates or subscribers, but still adds phases", async () => {
     mockApi([phase(1, "General", "2000-01-01", null), phase(2, "Doing", "2000-01-01", null)]);
     renderCanvas(true);
@@ -237,5 +237,121 @@ describe("adding a task to a phase", () => {
     );
     await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
     expect(screen.queryByRole("button", { name: "Add task to Design" })).toBeNull();
+  });
+});
+
+describe("the Unscheduled board's columns from projects", () => {
+  const apollo = { id: 9, name: "Apollo", color: "#0ea5e9" };
+  function fromProject(id: number, name: string, canEdit: boolean): PhaseDTO {
+    return { ...phase(id, name, null, null), projectId: apollo.id, board: { project: apollo, canEdit } };
+  }
+
+  it("boxes each project's columns under its name and lets the viewer edit only where the project lets them", async () => {
+    mockApi([
+      { ...phase(1, "General", null, null), board: { project: null, canEdit: true } },
+      fromProject(2, "Later", false),
+      fromProject(3, "Ideas", true),
+    ]);
+    renderCanvas(true);
+    await waitFor(() => expect(document.querySelector('[data-phase-col="3"]')).not.toBeNull());
+    const col = (id: number) => document.querySelector<HTMLElement>(`[data-phase-col="${id}"]`)!;
+    const group = screen.getByRole("region", { name: "Project Apollo" });
+    // The project's phases sit in its box; a phase with no project stays outside every box.
+    expect(group.contains(col(2)) && group.contains(col(3))).toBe(true);
+    expect(col(1).closest("[data-phase-group]")).toBeNull();
+    expect(within(group).getByRole("button", { name: "Apollo" })).toBeTruthy();
+    // A read-only project's column takes no new tasks and can't be moved; an editable one can.
+    expect(screen.queryByRole("button", { name: "Add task to Later" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Add task to Ideas" })).toBeTruthy();
+    expect(col(2).querySelector("[title='Drag to reorder phases']")).toBeNull();
+    expect(col(3).querySelector("[title='Drag to reorder phases']")).not.toBeNull();
+    // Every project's column can be opened in its project, read-only ones included.
+    expect(screen.getByRole("button", { name: "Actions for phase Later" })).toBeTruthy();
+  });
+
+  it("reorders a project's phase within its box by reordering it in the project, around its scheduled phases", async () => {
+    mockApi([fromProject(2, "Later", true), fromProject(3, "Ideas", true)]);
+    renderCanvas(true);
+    await waitFor(() => expect(document.querySelector('[data-phase-col="3"]')).not.toBeNull());
+    // The project itself: a scheduled phase between its two unscheduled ones.
+    vi.mocked(endpoints.phases).mockResolvedValue({
+      phases: [phase(2, "Later", null, null), phase(5, "Now", "2030-01-07", "2030-01-18"), phase(3, "Ideas", null, null)],
+      dependencies: [],
+      tasks: [],
+      progress: { done: 0, total: 0, percent: null },
+    });
+    const reorder = vi.spyOn(endpoints, "reorderPhases").mockResolvedValue({} as never);
+    fireEvent.click(screen.getByRole("button", { name: "Actions for phase Ideas" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Move left/ }));
+    await waitFor(() => expect(reorder).toHaveBeenCalledWith(9, [3, 5, 2]));
+  });
+
+  it("takes a project's phase out of its project from the column menu", async () => {
+    mockApi([fromProject(2, "Later", true), fromProject(3, "Ideas", true)]);
+    renderCanvas(true);
+    await waitFor(() => expect(document.querySelector('[data-phase-col="3"]')).not.toBeNull());
+    const unlink = vi.spyOn(endpoints, "unlinkPhase").mockResolvedValue({ batchId: "b" } as never);
+    fireEvent.click(screen.getByRole("button", { name: "Actions for phase Ideas" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Remove from Apollo/ }));
+    await waitFor(() => expect(unlink).toHaveBeenCalledWith(3, {}));
+  });
+
+  it("offers each project, and No project, as a filter that shows only those phases", async () => {
+    const board = [{ ...phase(1, "General", null, null), board: { project: null, canEdit: true } }, fromProject(2, "Later", true)];
+    mockApi(board);
+    renderCanvas(true);
+    await waitFor(() => expect(document.querySelector('[data-phase-col="2"]')).not.toBeNull());
+    const projects = screen.getAllByRole("group", { name: "Projects" })[0]!;
+    expect(within(projects).getAllByRole("button").map((b) => b.textContent)).toEqual(["No project", "Apollo"]);
+    cleanup();
+
+    mockApi(board);
+    renderCanvas(true, { ...NO_FILTERS, projectIds: [9] });
+    await waitFor(() => expect(document.querySelector('[data-phase-col="2"]')).not.toBeNull());
+    expect(document.querySelector('[data-phase-col="1"]')).toBeNull();
+    cleanup();
+
+    mockApi(board);
+    renderCanvas(true, { ...NO_FILTERS, projectIds: [PROJECT_ID] });
+    await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
+    expect(document.querySelector('[data-phase-group]')).toBeNull();
+  });
+
+  it("takes a project's phase out of its project when it is dragged out of the box", async () => {
+    mockApi([fromProject(2, "Later", true), fromProject(3, "Ideas", true)]);
+    renderCanvas(true);
+    await waitFor(() => expect(document.querySelector('[data-phase-col="3"]')).not.toBeNull());
+    const unlink = vi.spyOn(endpoints, "unlinkPhase").mockResolvedValue({ batchId: "b" } as never);
+    const dataTransfer = { setData: () => {}, getData: () => "", setDragImage: () => {}, effectAllowed: "", dropEffect: "" };
+    expect(document.querySelector("[data-leave-project]")).toBeNull();
+    fireEvent.dragStart(document.querySelector('[data-phase-col="3"] [title="Drag to reorder phases"]')!, { dataTransfer });
+    const zone = await waitFor(() => document.querySelector<HTMLElement>("[data-leave-project]")!);
+    expect(zone.textContent).toContain("Drop here to take it out of Apollo");
+    expect(zone.closest("[data-phase-group]")).toBeNull();
+    fireEvent.dragOver(zone, { dataTransfer });
+    fireEvent.drop(zone, { dataTransfer });
+    await waitFor(() => expect(unlink).toHaveBeenCalledWith(3, {}));
+  });
+
+  it("deletes a project's phase, moving its tasks to another phase of the project by default or archiving them", async () => {
+    mockApi([fromProject(2, "Later", true), fromProject(3, "Ideas", true)]);
+    const list = (tasks: PhaseListDTO["tasks"]) => ({ phases: [fromProject(2, "Later", true), fromProject(3, "Ideas", true)], dependencies: [], tasks, progress: { done: 0, total: 0, percent: null } });
+    vi.mocked(endpoints.phases).mockResolvedValue(list([{ id: 50, phaseId: 3, parentId: null, projectId: 9, title: "Moon base", description: "", status: "todo", ownerId: 1, priority: null, isPinned: false, reminderAt: null, linkedWithId: null, orderIndex: 0, tagIds: [], blockedBy: [], blockedByPhases: [], blocks: [], latestComment: null, commentCount: 0 } as never]));
+    renderCanvas(true);
+    await waitFor(() => expect(document.querySelector('[data-phase-col="3"]')).not.toBeNull());
+    const remove = vi.spyOn(endpoints, "deletePhase").mockResolvedValue({ batchId: "b", phaseChanges: [] } as never);
+    fireEvent.click(screen.getByRole("button", { name: "Actions for phase Ideas" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Delete phase/ }));
+    const dialog = await screen.findByRole("dialog", { name: /Delete “Ideas”/ });
+    // Moving is the default: the form's own button, with the project's other phase picked.
+    expect(within(dialog).getByRole("combobox")).toHaveProperty("value", "2");
+    const archive = within(dialog).getByRole("checkbox", { name: /Archive its tasks instead/ });
+    expect(archive).toHaveProperty("checked", false);
+    expect(within(dialog).getByRole("button", { name: "Move tasks and delete" })).toBeTruthy();
+    // Ticking the box archives them instead.
+    fireEvent.click(archive);
+    expect(within(dialog).getByRole("combobox")).toHaveProperty("disabled", true);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Archive tasks and delete" }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith(3, { archiveTasks: true }));
   });
 });

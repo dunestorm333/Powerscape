@@ -18,6 +18,11 @@ export interface KanbanFilterState {
   memberIds: readonly number[];
   priorities: readonly TaskPriority[];
   /**
+   * Unscheduled only: the projects whose phases show, whole (the board's own project id stands for
+   * the phases with no project). It hides columns, not tasks, so tasks are never matched against it.
+   */
+  projectIds?: readonly number[];
+  /**
    * Whether the chains (phase dependencies and task blockers) are hidden. It hides no task, so it
    * isn't a filter that Clear filters resets.
    */
@@ -50,7 +55,7 @@ export function filterTasks<T extends KanbanFilterable>(tasks: readonly T[], f: 
 }
 
 export function hasActiveFilters(f: KanbanFilterState): boolean {
-  return f.tagIds.length > 0 || f.completion !== "all" || f.memberIds.length > 0 || f.priorities.length > 0;
+  return f.tagIds.length > 0 || f.completion !== "all" || f.memberIds.length > 0 || f.priorities.length > 0 || (f.projectIds?.length ?? 0) > 0;
 }
 
 export function toggleId(ids: readonly number[], id: number): number[] {

@@ -22,7 +22,7 @@ export interface NotificationTarget {
   taskId?: number;
   /** The task is on the user's personal board, which opens at /board. */
   personal?: boolean;
-  /** The task is in the shared backlog, which opens at /backlog. */
+  /** The task is in the backlog, which opens at /backlog. */
   backlog?: boolean;
   /** A comment on the task: the task sheet opens scrolled to it, briefly highlighted. */
   commentId?: number;

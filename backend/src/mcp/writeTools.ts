@@ -23,6 +23,7 @@ import { markAllNotificationsRead, markNotification } from "../services/notifica
 import { addPhaseDependency, movePhase, previewPhaseShift, removePhaseDependency } from "../services/phaseDependencyService.js";
 import { createPhase, getPhaseRow, reorderPhases, updatePhase } from "../services/phaseService.js";
 import { createProject, getProjectDetail, updateProject } from "../services/projectService.js";
+import { linkBoardPhase, unlinkBoardPhase } from "../services/teamBoardService.js";
 import { requireWorkspace } from "../services/workspaceService.js";
 import { resolveProjectTagNames, setProjectTags, type ResolvedProjectTagNames } from "../services/projectTagService.js";
 import { removeProjectSubscriber, setProjectSubscriber } from "../services/subscriberService.js";
@@ -457,6 +458,56 @@ const createPhaseTool = defineTool({
     ),
 });
 
+const linkTeamBoardPhaseTool = defineTool({
+  name: "link_team_board_phase",
+  description: describe(
+    "Links one of the Unscheduled board's own columns (get_team_board, project null) to a roadmap project of the same workspace: the phase and all its tasks become that project's last phase, still unscheduled, so they stay on the Unscheduled board under the project's name until the phase is scheduled. unlink_team_board_phase takes it back. Only the project's owner, a project admin or a system admin can link a phase to it.",
+    { dates: true },
+  ),
+  input: z.object({ phaseId, projectId }).strict(),
+  readOnly: false,
+  handler: async (ctx, { phaseId: phid, projectId: pid }) =>
+    shaped(
+      await guarded({
+        ctx,
+        tool: "link_team_board_phase",
+        input: { phaseId: phid, projectId: pid },
+        change: `Link Unscheduled board phase ${phid}, with its tasks, to project ${pid}.`,
+        dateProjects: async () => [pid],
+        run: (tx) => linkBoardPhase(tx, ctx.user, phid, { projectId: pid }),
+      }),
+      (r) => ({ phase: shapePhaseBrief(r), batchId: r.batchId }),
+    ),
+});
+
+const unlinkTeamBoardPhaseTool = defineTool({
+  name: "unlink_team_board_phase",
+  description: describe(
+    "Takes a roadmap project's unscheduled phase, with all its tasks, out of the project and back to its workspace's Unscheduled board as a column with no project (get_team_board, project null), before beforePhaseId among those columns or at their end. The links it waits on go, since the board has no phase links. Only the project's owner, a project admin or a system admin can take a phase off it.",
+    { dates: true },
+  ),
+  input: z.object({ phaseId, beforePhaseId: id.optional().describe("One of the board's own columns to put it before; the end by default") }).strict(),
+  readOnly: false,
+  handler: async (ctx, { phaseId: phid, beforePhaseId }) => {
+    // The project it leaves, read before the move (afterwards it is on the board).
+    let leaves = 0;
+    return shaped(
+      await guarded({
+        ctx,
+        tool: "unlink_team_board_phase",
+        input: { phaseId: phid, beforePhaseId },
+        change: `Take phase ${phid}, with its tasks, out of its project to the Unscheduled board.`,
+        dateProjects: async () => [leaves],
+        run: async (tx) => {
+          leaves = (await getPhaseRow(tx, phid)).project_id;
+          return unlinkBoardPhase(tx, ctx.user, phid, beforePhaseId === undefined ? {} : { beforePhaseId });
+        },
+      }),
+      (r) => ({ phase: shapePhaseBrief(r), batchId: r.batchId }),
+    );
+  },
+});
+
 const updatePhaseTool = defineTool({
   name: "update_phase",
   description: describe("Renames a phase or changes its description; dates change through preview_phase_move and apply_phase_move."),
@@ -623,6 +674,8 @@ export const writeTools: readonly Tool[] = [
   removeProjectDependencyTool,
   setProjectSubscriberTool,
   createPhaseTool,
+  linkTeamBoardPhaseTool,
+  unlinkTeamBoardPhaseTool,
   updatePhaseTool,
   reorderPhasesTool,
   previewPhaseMoveTool,

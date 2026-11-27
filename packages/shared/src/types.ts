@@ -98,6 +98,16 @@ export interface PhaseDTO {
   escalation: PhaseEscalation;
   createdAt: string;
   updatedAt: string;
+  /** Set only on the Unscheduled board, which gathers phases from several projects. */
+  board?: TeamBoardPhaseDTO;
+}
+
+/** Where an Unscheduled board column comes from, and what the viewer may do with it. */
+export interface TeamBoardPhaseDTO {
+  /** The roadmap project the phase belongs to; null for one of the board's own (team-only) phases. */
+  project: { id: number; name: string; color: string | null } | null;
+  /** The viewer may edit the phase and its tasks (the project's own rules). */
+  canEdit: boolean;
 }
 
 export interface PhaseDependencyDTO {
@@ -131,7 +141,7 @@ export interface TaskBlockerRefDTO {
   /** Done, or archived: either way it no longer holds the other task up. */
   done: boolean;
   projectId: number | null;
-  /** Where the task lives, to open it: a roadmap project, the backlog, My board or the Team board. */
+  /** Where the task lives, to open it: a roadmap project, the backlog, My board or the Unscheduled board. */
   place: "roadmap" | "backlog" | "board" | "team-board" | null;
   available: boolean;
 }
@@ -146,7 +156,7 @@ export interface PhaseBlockerRefDTO {
   title: string;
   projectId: number | null;
   projectName: string;
-  /** Where the phase lives: a roadmap project, or a column of the backlog, My board or the Team board. */
+  /** Where the phase lives: a roadmap project, or a column of the backlog, My board or the Unscheduled board. */
   place: TaskBlockerRefDTO["place"];
   /** No open task left in the phase (an empty phase counts): it no longer holds the task up. */
   done: boolean;
@@ -162,7 +172,7 @@ export interface TaskDTO {
   /** The task this is a sub-task of; null for a top-level task. Sub-tasks are one level deep. */
   parentId: number | null;
   orderIndex: number;
-  /** Null for an unowned task; only tasks in the shared backlog may be unowned. */
+  /** Null for an unowned task; only tasks in the backlog may be unowned. */
   ownerId: number | null;
   title: string;
   description: string;
@@ -178,7 +188,7 @@ export interface TaskDTO {
   reminderAt: LocalDateTime | null;
   /** Due today / overdue from the reminder in the workspace's time zone; null when neither (or done). */
   dueStatus: DueStatus;
-  /** True when the task lives in the workspace's shared backlog, outside every project phase. */
+  /** True when the task lives in the workspace's backlog, outside every project phase. */
   isBacklog: boolean;
   completedAt: string | null;
   /** Ids of the task's tags; resolve names and colours from GET /api/tags. Always empty for sub-tasks. */
@@ -585,7 +595,7 @@ export interface WorkspaceSettingsDTO {
    * The IANA time zone of the CURRENT workspace: what "today" and reminder times are read in.
    */
   timeZone: string;
-  /** The colour the CURRENT workspace's Team board wears; its admins choose it. */
+  /** The colour the CURRENT workspace's Unscheduled board wears; its admins choose it. */
   teamBoardColor: string;
   /**
    * The master switch for notification emails (Settings > Email), app-wide. Off, no notification

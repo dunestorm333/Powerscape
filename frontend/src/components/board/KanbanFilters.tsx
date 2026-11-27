@@ -235,17 +235,21 @@ const togglePriority = (list: readonly TaskPriority[], p: TaskPriority) => (list
 
 /**
  * Filter bar for Kanban boards: Completion status, Priority and Tags (any of the selected) and,
- * when `members` is given, Members.
+ * when `members` is given, Members. Unscheduled also passes `projects`, whose chips show only the
+ * selected projects' phases.
  */
 export function KanbanFilters({
   value,
   onChange,
   members,
+  projects,
   addMember,
 }: {
   value: KanbanFilterState;
   onChange: (next: KanbanFilterState) => void;
   members?: { id: number; name: string }[];
+  /** The projects whose phases are on the board, each with its colour; null colour for "No project". */
+  projects?: { id: number; name: string; color: string | null }[];
   /** Shows a + after the members that adds a workspace user to this project; omit when the user can't. */
   addMember?: { projectId: number; memberIds: readonly number[] };
 }) {
@@ -303,10 +307,31 @@ export function KanbanFilters({
     drag: dragProps({ what: "member", id: m.id }, m.name),
   }));
 
-  const { rootRef, leadingRef: completionRef, measureRef, hidden } = useChipOverflow([priorityChips, tagChips, memberChips], hasActiveFilters(value));
+  const projectChips: Chip[] = (projects ?? []).map((p) => ({
+    key: `project-${p.id}`,
+    id: p.id,
+    name: p.name,
+    color: p.color ?? undefined,
+    on: value.projectIds?.includes(p.id) ?? false,
+    title: (on) => (on ? `Stop filtering by ${p.name}` : `Show only ${p.name === "No project" ? "the phases with no project" : `${p.name}'s phases`}`),
+    toggle: () => onChange({ ...value, projectIds: toggleId(value.projectIds ?? [], p.id) }),
+    // A project isn't something a task can be given, so its chip isn't dragged.
+    drag: {},
+  }));
+
+  const { rootRef, leadingRef: completionRef, measureRef, hidden } = useChipOverflow(
+    [projectChips, priorityChips, tagChips, memberChips],
+    hasActiveFilters(value),
+  );
 
   const pillContent = (hide: ReadonlySet<string>) => (
     <>
+      {projectChips.length > 0 && (
+        <>
+          <ChipSection label="Projects" chips={projectChips} hidden={hide} draggable={false} />
+          <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
+        </>
+      )}
       <ChipSection label="Priority" chips={priorityChips} hidden={hide} draggable={canvas?.canEdit === true} />
       {(tagChips.length > 0 || canvas?.canEdit || memberChips.length > 0 || addMember) && <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />}
       <ChipSection label="Tags" chips={tagChips} hidden={hide} draggable={canvas?.canEdit === true} action={canvas?.canEdit ? <AddTagButton /> : undefined} />
@@ -342,7 +367,7 @@ export function KanbanFilters({
         ))}
       </div>
 
-      <div role="group" aria-label="Priority, tags and members" className="inline-flex min-w-0 items-center rounded-2xl border border-zinc-700 bg-zinc-950/60 p-1">
+      <div role="group" aria-label={projectChips.length > 0 ? "Projects, priority, tags and members" : "Priority, tags and members"} className="inline-flex min-w-0 items-center rounded-2xl border border-zinc-700 bg-zinc-950/60 p-1">
         {pillContent(hidden)}
       </div>
       {/* An invisible copy with every chip, measured to see how many fit. */}

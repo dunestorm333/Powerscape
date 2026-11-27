@@ -13,7 +13,7 @@ function parseId(value: string): number {
 
 type WorkspaceQuery = { Querystring: { workspaceId?: string } };
 
-/** Each workspace's shared backlog: the current workspace's, or the one `?workspaceId=` names. */
+/** Each workspace's backlog: the current workspace's, or the one `?workspaceId=` names. */
 export function backlogRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   app.get<WorkspaceQuery>("/api/backlog", async (req) => {
     const user = requireUser(req);

@@ -22,7 +22,7 @@ The design and the decisions behind it are in [docs/PROJECT_PLAN.md](docs/PROJEC
 - **Small and medium teams that want their data in-house.** It runs from one
   `docker compose up`, with invite-only accounts and no external services required.
 - **Mixing team and personal work.** Each person has a private board, and tasks move between it,
-  the shared backlog and the roadmap.
+  the backlog and the roadmap.
 
 ## Features
 
@@ -72,7 +72,7 @@ The design and the decisions behind it are in [docs/PROJECT_PLAN.md](docs/PROJEC
 
 - **My board**: a private board per person, laid out like a project, with undoable moves to and
   from the roadmap
-- **Shared Backlog**: a workspace-wide grid of unscheduled tasks with its own order
+- **Backlog**: a workspace-wide grid of unscheduled tasks with its own order
 - **Team**: an overview of each person's workload
 - **Archived**: archived projects and tasks, which can be restored or deleted for good
 - The same Completion, Tags and Members filters on every board
@@ -130,7 +130,7 @@ tools too, so a read-only key can call them:
 | `list_projects`, `get_project` | Roadmap projects (filter by name, status, tags, owner, pinned, archived) and one project with its links and members, plus its phases and tasks with `include` |
 | `list_phases` | A project's phases with dates, progress, blocked state and phase dependencies |
 | `list_tasks`, `get_task` | Tasks by project, phase, owner, tags, status or due status, with sub-tasks, tags and owner (`compact` for leaner results); one task in full, with its latest comments when `includeComments` is set |
-| `get_my_board`, `get_backlog`, `list_pinned_tasks` | Your My board, the shared backlog and your Pinned list |
+| `get_my_board`, `get_backlog`, `list_pinned_tasks` | Your My board, the backlog and your Pinned list |
 | `list_schedule` | Projects, phases and task reminders in a date range |
 | `search` | The Search HUD, with its scopes and filters |
 | `list_tags` | The workspace's tags |
@@ -223,7 +223,7 @@ admin in the terminal. After that, invite people from **Settings**.
 `postgres-data` volume. The Vite dev server proxies `/api` to the API on port 8080 (`API_PORT`).
 
 To fill a database with a realistic sample workspace (eight users, six projects across every
-status, phases and dependencies, tags, linked sub-tasks, personal boards, the shared backlog,
+status, phases and dependencies, tags, linked sub-tasks, personal boards, the backlog,
 invitations and notifications; password `Password123`):
 
 ```bash

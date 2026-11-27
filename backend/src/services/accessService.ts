@@ -57,9 +57,9 @@ export async function projectRoleFor(db: DB, user: UserRow, projectId: number): 
   // admins: there is nobody to manage (no members, subscribers or links).
   if (project.personal_owner_id != null) return project.personal_owner_id === user.id ? "editor" : null;
   if (project.workspace_id == null || !(await entersWorkspace(db, user, project.workspace_id))) return null;
-  // The shared backlog is visible to, and editable by, every member of its workspace.
+  // The backlog is visible to, and editable by, every member of its workspace.
   if (project.is_backlog) return "editor";
-  // The Team board is open to the whole workspace too; its admins keep their admin role.
+  // The Unscheduled board is open to the whole workspace too; its admins keep their admin role.
   if (project.is_team_board && !(await administersWorkspace(db, user, project.workspace_id))) return "editor";
   if (await administersWorkspace(db, user, project.workspace_id)) return "admin";
   const [member] = await db<{ role: ProjectRole }[]>`
@@ -136,13 +136,13 @@ export async function isBacklogProject(db: DB, projectId: number): Promise<boole
 /** For roadmap-only features (project edits, schedule moves, project and phase links). */
 export async function rejectPersonalProject(db: DB, projectId: number): Promise<void> {
   if (await isPersonalProject(db, projectId)) throw badRequest("Not available on your personal board");
-  if (await isBacklogProject(db, projectId)) throw badRequest("Not available in the shared backlog");
-  if (await isTeamBoardProject(db, projectId)) throw badRequest("Not available on the Team board");
+  if (await isBacklogProject(db, projectId)) throw badRequest("Not available in the backlog");
+  if (await isTeamBoardProject(db, projectId)) throw badRequest("Not available on the Unscheduled board");
 }
 
 /**
  * A SQL condition on a `projects` row aliased `p`: the project is one the user can see. Their own
- * My board, and every project (roadmap, backlog and Team board) of a workspace they may enter.
+ * My board, and every project (roadmap, backlog and Unscheduled) of a workspace they may enter.
  */
 export function visibleProjectSql(db: DB, user: UserRow) {
   const isGlobalAdmin = user.system_role === "global_admin";

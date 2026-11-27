@@ -33,7 +33,7 @@ const backlogTask = (cookie: string, extra: Record<string, unknown> = {}) =>
 const backlog = (cookie: string) => get<BacklogDTO>(cookie, "/api/backlog");
 const undo = (batchId: string) => json(ctx.admin, "POST", `/api/audit/batches/${batchId}/undo`);
 
-describe("the shared backlog", () => {
+describe("the backlog", () => {
   it("creates unowned tasks, lists them for everyone, and saves one workspace order", async () => {
     const bob = await createUser(ctx, "bob@example.com");
     const a = await backlogTask(ctx.admin);

@@ -2,7 +2,7 @@ import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { TASK_PRIORITY_LABEL, type PhaseDTO, type ProjectDetailDTO, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
 import { CalendarRange, ChevronsDownUp, ChevronsUpDown, Ellipsis, Link2, Link2Off, Plus } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { errorMessage } from "../../api/client";
 import { endpoints } from "../../api/endpoints";
 import { crossFade, pageIn, pageOut } from "../../lib/animations";
@@ -43,14 +43,18 @@ import {
   useUpdatePhase,
   useUpdateTask,
   useWriteToast,
+  useLinkPhase,
+  useUnlinkPhase,
+  useTeamBoardMove,
 } from "../../queries/usePhases";
 import { useUsers } from "../../queries/useTeam";
+import { useProjects } from "../../queries/useProjects";
 import { useUiStore } from "../../stores/uiStore";
 import { ErrorText, PILL_GROUP, PILL_ITEM } from "../shared/ui";
 import { ChainsToggle } from "../board/ChainsToggle";
 import { CanvasContext, sheetSearch, useCanvas, type CanvasApi, type ChainDragState, type DragItem, type DropTarget, type SheetTarget } from "./canvasContext";
 import { Menu, type MenuEntry } from "../shared/Menu";
-import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog } from "./PhaseDialogs";
+import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog, LinkPhaseDialog } from "./PhaseDialogs";
 import { PhaseScheduleDialog } from "./PhaseScheduleDialog";
 import { LAYOUT_MODES, LAYOUT_OPTIONS, LayoutToggle } from "./LayoutToggle";
 
@@ -84,6 +88,16 @@ function CanvasLayoutScope({ layout, children }: { layout: PhaseLayout; children
 }
 
 /**
+ * One Unscheduled column's scope: a project's phase follows that project's rules, so the viewer
+ * may edit some columns and only read others.
+ */
+function CanvasColumnScope({ canEdit, children }: { canEdit: boolean; children: ReactNode }) {
+  const api = useCanvas();
+  const value = useMemo(() => (api.canEdit === canEdit ? api : { ...api, canEdit }), [api, canEdit]);
+  return <CanvasContext.Provider value={value}>{children}</CanvasContext.Provider>;
+}
+
+/**
  * The focus view's main area: a date ruler, then the project's phases in order as columns,
  * each a checklist of its tasks. Tasks can be ticked, added, edited, reordered, moved between
  * phases and reclassified (drag, or the row's menu), and opened in a detail sheet; phases can be
@@ -104,7 +118,7 @@ export function PhaseCanvas({
    * ruler or the subscribers/project inspector; the task sheet follows `?task=` instead of the project URL.
    */
   personal?: boolean;
-  /** The workspace's shared Team board (/team-board): the personal board's canvas, shared by the workspace. */
+  /** The workspace's Unscheduled board (/unscheduled): the personal board's canvas, shared by the workspace. */
   teamBoard?: boolean;
   /** Held by the caller so they survive switching tabs in the focus view. */
   filters: KanbanFilterState;
@@ -136,6 +150,9 @@ export function PhaseCanvas({
   const writeToast = useWriteToast(projectId);
 
   const updateTask = useUpdateTask(projectId);
+  const teamMove = useTeamBoardMove(projectId);
+  const linkPhase = useLinkPhase(projectId);
+  const unlinkPhase = useUnlinkPhase(projectId);
   const setTags = useSetTaskTags(projectId);
   const createTask = useCreateTask(projectId);
   const deleteTask = useDeleteTask(projectId);
@@ -163,6 +180,7 @@ export function PhaseCanvas({
   const [scheduling, setScheduling] = useState<{ phaseId: number | null } | null>(null);
   const [roadmapping, setRoadmapping] = useState<TaskDTO | null>(null);
   const [deleting, setDeleting] = useState<PhaseDTO | null>(null);
+  const [linkingPhase, setLinkingPhase] = useState<PhaseDTO | null>(null);
   const [addingPhase, setAddingPhase] = useState(false);
   const [collapsedSubtasks, setCollapsedSubtasks] = useState<ReadonlySet<number>>(new Set());
   const [descriptionsOpen, setDescriptionsOpen] = useState(false);
@@ -183,6 +201,34 @@ export function PhaseCanvas({
   // Editors can work on tasks but not add phases: those are the owner's and admins'.
   const addsPhases = canEdit && canAddPhase(project, personal || teamBoard);
   const phases = useMemo(() => list?.phases ?? [], [list]);
+  /**
+   * Unscheduled's layout: runs of phases that share a project, in board order. The phases with no
+   * project come first, loose; each project's unscheduled phases follow in a group of their own.
+   * Elsewhere the whole canvas is one run.
+   */
+  const boardGroups = useMemo(() => {
+    const out: { project: NonNullable<PhaseDTO["board"]>["project"]; phases: PhaseDTO[]; offset: number }[] = [];
+    phases.forEach((p, i) => {
+      const project = teamBoard ? (p.board?.project ?? null) : null;
+      const last = out.at(-1);
+      if (last && (last.project?.id ?? null) === (project?.id ?? null)) last.phases.push(p);
+      else out.push({ project, phases: [p], offset: i });
+    });
+    return out;
+  }, [phases, teamBoard]);
+  // Unscheduled's Projects filter: "No project" (the board's own phases) and each project on the board.
+  const boardProjects = useMemo(() => {
+    if (!teamBoard) return undefined;
+    const list: { id: number; name: string; color: string | null }[] = [];
+    if (phases.some((p) => !p.board?.project)) list.push({ id: projectId, name: "No project", color: null });
+    for (const g of boardGroups) if (g.project && !list.some((p) => p.id === g.project!.id)) list.push(g.project);
+    return list;
+  }, [teamBoard, phases, boardGroups, projectId]);
+  // Only the selected projects that are still on the board count; with none, every phase shows.
+  const shownProjects = useMemo(() => {
+    const picked = (filters.projectIds ?? []).filter((id) => boardProjects?.some((p) => p.id === id));
+    return picked.length > 0 ? new Set(picked) : null;
+  }, [filters.projectIds, boardProjects]);
   const tasks = useMemo(() => list?.tasks ?? [], [list]);
   // Each phase's top-level tasks, one card each (a linked task is still its own card).
   const groups = useMemo(() => tasksByPhase(phases, tasks), [phases, tasks]);
@@ -221,11 +267,13 @@ export function PhaseCanvas({
     return personal && options.length === 0 ? [{ id: me.id, name: me.displayName }] : options;
   }, [detail.members, subscribers, personal, me.id, me.displayName]);
   const names = useMemo(() => new Map(users.map((u) => [u.id, u.displayName])), [users]);
-  // Neither My board nor the Team board has dates: no ruler, schedule or phase links.
+  // Neither My board nor the Unscheduled board has dates: no ruler, schedule or phase links.
   const dateless = personal || teamBoard;
-  const boardPath = teamBoard ? "/team-board" : "/board";
+  const boardPath = teamBoard ? "/unscheduled" : "/board";
   const dependencies = useMemo(() => (dateless ? [] : (list?.dependencies ?? [])), [list, dateless]);
   const phaseName = (id: number) => phases.find((p) => p.id === id)?.name ?? "another phase";
+  const { data: projectList } = useProjects();
+  const projectName = (id: number) => projectList?.projects.find((p) => p.id === id)?.name ?? "the project";
   const fail = (err: unknown) => toast({ message: errorMessage(err), tone: "error" });
   const shift = usePhaseShift(project, phases);
   const blockerLinks = useBlockerLinks();
@@ -293,7 +341,7 @@ export function PhaseCanvas({
 
   // The done burst wears the project's colour; My board has no project, so it keeps the shared palette.
   const burstColor = personal ? undefined : projectColor(project);
-  // My board wears the user's profile colour, the Team board its workspace's colour.
+  // My board wears the user's profile colour, the Unscheduled board its workspace's colour.
   const accent = teamBoard ? projectColor(project) : me.accentColor;
 
   /** Saves a task from its sheet (one undoable batch); a failure is shown in the sheet. */
@@ -327,11 +375,15 @@ export function PhaseCanvas({
     const edited = new Set(change.phases.map((e) => e.id));
     const project = change.project;
     const count = change.phases.length;
-    const title = project
-      ? count > 0
-        ? `Save the project's dates and ${count} phase${count === 1 ? "" : "s"}?`
-        : "Save the project's dates?"
-      : `Save new dates for ${count} phase${count === 1 ? "" : "s"}?`;
+    const cleared = change.unschedule?.length ?? 0;
+    const phases = (n: number) => `${n} phase${n === 1 ? "" : "s"}`;
+    // "the project's dates", "new dates for 2 phases", "the schedule of 1 phase", joined.
+    const parts = [
+      project ? "the project's dates" : null,
+      count > 0 ? (project ? phases(count) : `new dates for ${phases(count)}`) : null,
+      cleared > 0 ? `${count > 0 || project ? "remove " : ""}the schedule of ${phases(cleared)}` : null,
+    ].filter((part): part is string => part !== null);
+    const title = cleared > 0 && count === 0 && !project ? `Remove the schedule of ${phases(cleared)}?` : `Save ${parts.join(" and ")}?`;
     return shift.request({
       kind: "schedule",
       editedPhaseIds: [...edited],
@@ -341,12 +393,13 @@ export function PhaseCanvas({
       apply: () => schedulePhases.mutateAsync(change),
       onApplied: (result) => {
         const moved = result.projectChanges?.filter((c) => c.projectId !== projectId).length ?? 0;
-        const what =
-          count > 0 && project
-            ? `Updated the project's dates and ${count} phase${count === 1 ? "" : "s"}`
-            : count > 0
-              ? `Updated the dates of ${count} phase${count === 1 ? "" : "s"}`
-              : "Updated the project's dates";
+        const what = [
+          project ? "Updated the project's dates" : null,
+          count > 0 ? (project ? `and ${phases(count)}` : `Updated the dates of ${phases(count)}`) : null,
+          cleared > 0 ? `${project || count > 0 ? "and removed" : "Removed"} the schedule of ${phases(cleared)}` : null,
+        ]
+          .filter((part): part is string => part !== null)
+          .join(" ");
         const message = [what, moved > 0 ? `${moved} dependent project${moved === 1 ? "" : "s"} moved` : null]
           .filter((part): part is string => part !== null)
           .join(" · ");
@@ -356,6 +409,72 @@ export function PhaseCanvas({
         });
       },
     });
+  }
+
+  const projectOf = (id: number | undefined) => phases.find((p) => p.id === id)?.board?.project ?? null;
+  // A project's phase being dragged on Unscheduled: dropping it outside every box takes it out of its project.
+  const leaving = teamBoard && drag?.kind === "phase" ? projectOf(drag.phaseId) : null;
+  // The drag that is over the space outside the boxes, so an earlier drag never lights it.
+  const [outFor, setOutFor] = useState<DragItem | null>(null);
+  const overOut = leaving !== null && outFor === drag;
+  const setOverOut = (on: boolean) => setOutFor(on ? drag : null);
+  const isOutside = (target: EventTarget | null) => !(target instanceof Element && target.closest("[data-phase-group], [data-phase-col]"));
+  function dropOutside() {
+    const phase = drag?.kind === "phase" ? phases.find((p) => p.id === drag.phaseId) : undefined;
+    setOverOut(false);
+    setDrag(null);
+    setDrop(null);
+    if (phase) api.unlinkPhase(phase);
+  }
+
+  /**
+   * Unscheduled: `next` is the board's phase order after a move, and `group` the project whose
+   * column it was dropped on (null: a phase with no project; undefined: moved from its menu, so it
+   * stays in its group). A phase with no project moves among the others, or, dropped in a project's
+   * group, is linked to that project at that place. A project's phase moves within its group, which
+   * reorders it in its project (its scheduled phases keep their places), or, dropped among the
+   * phases with no project, leaves its project.
+   */
+  function placeOnBoard(phaseId: number, next: number[], group: number | null | undefined) {
+    const from = projectOf(phaseId);
+    const at = next.indexOf(phaseId);
+    if (from === null) {
+      const into = group == null ? null : phases.find((p) => p.board?.project?.id === group)?.board?.project ?? null;
+      if (into === null) {
+        const own = next.filter((id) => projectOf(id) === null);
+        reorderPhases.mutate(own, { onSuccess: (result) => writeToast(`Moved ${phaseName(phaseId)}`, result), onError: fail });
+        return;
+      }
+      const after = next[at + 1];
+      const beforePhaseId = after !== undefined && projectOf(after)?.id === into.id ? after : undefined;
+      linkPhase.mutate(
+        { id: phaseId, projectId: into.id, beforePhaseId },
+        { onSuccess: (result) => writeToast(`Linked ${phaseName(phaseId)} to ${into.name}`, result), onError: fail },
+      );
+      return;
+    }
+    if (group === null) {
+      // Dropped among the phases with no project: it leaves its project and lands there.
+      const after = next[at + 1];
+      unlinkPhase.mutate(
+        { id: phaseId, beforePhaseId: after !== undefined && projectOf(after) === null ? after : undefined },
+        { onSuccess: (result) => writeToast(`Took ${phaseName(phaseId)} out of ${from.name}`, result), onError: fail },
+      );
+      return;
+    }
+    const order = next.filter((id) => projectOf(id)?.id === from.id);
+    void endpoints
+      .phases(from.id)
+      .then((list) => {
+        // The project's scheduled phases keep their places; its unscheduled ones take the new order.
+        const queue = [...order];
+        const mine = new Set(order);
+        const all = list.phases.map((p) => (mine.has(p.id) ? queue.shift()! : p.id));
+        if (all.every((id, i) => id === list.phases[i]!.id)) return;
+        return endpoints.reorderPhases(from.id, all).then((result) => writeToast(`Moved ${phaseName(phaseId)} in ${from.name}`, result));
+      })
+      .catch(fail)
+      .finally(() => void invalidateProject(qc, projectId));
   }
 
   const api: CanvasApi = {
@@ -441,9 +560,17 @@ export function PhaseCanvas({
       const siblings = all.filter((t) => !mine(t));
       const visibleSiblings = (shown.visible.get(phaseId) ?? []).filter((t) => !mine(t));
       const at = toFullIndex(siblings, visibleSiblings, index);
+      const target = phases.find((p) => p.id === phaseId);
       if (phaseId === task.phaseId) {
         if (all.findIndex(mine) === at) return;
         patch(task, { orderIndex: at }, null);
+      } else if (target && target.projectId !== task.projectId) {
+        // Unscheduled: the task moves into another project's phase (or the board's own).
+        const where = target.board?.project ? `${target.name} (${target.board.project.name})` : target.name;
+        teamMove.mutate(
+          { id: task.id, phaseId, orderIndex: at },
+          { onSuccess: (result) => writeToast(`Moved “${task.title}” to ${where}`, result), onError: fail },
+        );
       } else {
         patch(task, { phaseId, orderIndex: at }, `Moved “${task.title}” to ${phaseName(phaseId)}`);
       }
@@ -565,16 +692,33 @@ export function PhaseCanvas({
     },
     renamePhase: (phase, name) => updatePhase.mutate({ id: phase.id, name }, { onError: fail }),
     openSchedule: (phaseId) => setScheduling({ phaseId }),
-    placePhase: (phaseId, index) => {
+    placePhase: (phaseId, index, group) => {
       const ids = phases.map((p) => p.id);
       const next = moveIdTo(ids, phaseId, index);
       if (next.every((id, i) => id === ids[i])) return;
-      reorderPhases.mutate(next, {
-        onSuccess: (result) => writeToast(`Moved ${phaseName(phaseId)}`, result),
-        onError: fail,
-      });
+      if (!teamBoard) {
+        reorderPhases.mutate(next, {
+          onSuccess: (result) => writeToast(`Moved ${phaseName(phaseId)}`, result),
+          onError: fail,
+        });
+        return;
+      }
+      placeOnBoard(phaseId, next, group);
     },
     deletePhase: setDeleting,
+    openInProject: (phase) => {
+      setPhaseToFocus(phase.id);
+      void navigate({ to: "/projects/$projectId", params: { projectId: String(phase.projectId) } });
+    },
+    linkPhase: setLinkingPhase,
+    unlinkPhase: (phase) => {
+      const from = phase.board?.project;
+      if (!from) return;
+      unlinkPhase.mutate(
+        { id: phase.id },
+        { onSuccess: (result) => writeToast(`Took ${phase.name} out of ${from.name}`, result), onError: fail },
+      );
+    },
     focusPhase,
     addDependency: (phase, predecessor) =>
       shift
@@ -658,6 +802,7 @@ export function PhaseCanvas({
                 value={filters}
                 onChange={onFiltersChange}
                 members={personal ? undefined : owners}
+                projects={boardProjects}
                 addMember={!dateless && project.myRole === "admin" && project.status !== "archived" ? { projectId, memberIds: detail.members.map((m) => m.userId) } : undefined}
               />
               <div className="flex h-[34px] shrink-0 items-center">
@@ -714,6 +859,25 @@ export function PhaseCanvas({
                       setScroller(el);
                     }}
                     data-phase-layout={layout}
+                    onDragOver={(e) => {
+                      if (!leaving) return;
+                      if (!isOutside(e.target)) {
+                        if (overOut) setOverOut(false);
+                        return;
+                      }
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "move";
+                      if (drop) setDrop(null);
+                      if (!overOut) setOverOut(true);
+                    }}
+                    onDragLeave={(e) => {
+                      if (overOut && !scrollRef.current?.contains(e.relatedTarget as Node | null)) setOverOut(false);
+                    }}
+                    onDrop={(e) => {
+                      if (!leaving || !isOutside(e.target)) return;
+                      e.preventDefault();
+                      dropOutside();
+                    }}
                     className={`relative flex h-full gap-6 ${
                       asRows
                         ? /* pb keeps the last element one row gap (24px) above the floating dock (it sits 16px up and is ~44px tall) */
@@ -722,31 +886,74 @@ export function PhaseCanvas({
                           `h-scroll items-stretch overflow-x-auto overflow-y-hidden scroll-px-6 px-6 pt-6 pb-3 ${skipsColumns ? "pt-8" : ""}`
                     }`}
                   >
-                    {phases.map((phase, i) => {
-                      const slot = others.indexOf(phase);
-                      const edge =
-                        phaseDrop === null || slot === -1
-                          ? null
-                          : phaseDrop === slot
-                            ? "before"
-                            : slot === others.length - 1 && phaseDrop === others.length
-                              ? "after"
-                              : null;
+                    {boardGroups.map((group) => {
+                      if (shownProjects && !shownProjects.has(group.project?.id ?? projectId)) return null;
+                      const lanes = group.phases.map((phase, i) => {
+                        const slot = others.indexOf(phase);
+                        const edge =
+                          phaseDrop === null || slot === -1
+                            ? null
+                            : phaseDrop === slot
+                              ? "before"
+                              : slot === others.length - 1 && phaseDrop === others.length
+                                ? "after"
+                                : null;
+                        return (
+                          <CanvasColumnScope key={phase.id} canEdit={canEdit && (phase.board?.canEdit ?? true)}>
+                            <PhaseLane
+                              phase={phase}
+                              tasks={shown.visible.get(phase.id) ?? []}
+                              position={{ index: i, count: group.phases.length, offset: group.offset }}
+                              phaseDropEdge={edge}
+                            />
+                          </CanvasColumnScope>
+                        );
+                      });
+                      if (group.project === null) return lanes;
+                      const project = group.project;
+                      const firstGroup = boardGroups.find((g) => g.project !== null) === group;
                       return (
-                        <PhaseLane
-                          key={phase.id}
-                          phase={phase}
-                          tasks={shown.visible.get(phase.id) ?? []}
-                          position={{ index: i, count: phases.length }}
-                          phaseDropEdge={edge}
-                        />
+                        <Fragment key={`project-${project.id}`}>
+                        {firstGroup && (
+                          <AnimatePresence>
+                            {leaving && (
+                              <motion.div
+                                key="leave-project"
+                                data-leave-project
+                                initial={motionReduced ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
+                                animate={{ opacity: 1, scale: 1 }}
+                                exit={{ opacity: 0, transition: crossFade }}
+                                transition={motionReduced ? crossFade : pageIn}
+                                className={`flex shrink-0 items-center justify-center rounded-xl border-2 border-dashed p-4 text-center text-xs transition-colors ${
+                                  asRows ? "h-20 w-full" : "w-44 self-stretch"
+                                } ${overOut ? "border-indigo-400 bg-indigo-500/10 text-indigo-200" : "border-zinc-700 text-zinc-500"}`}
+                              >
+                                <span className="max-w-full">
+                                  Drop here to take it out of <strong className="break-words">{leaving.name}</strong>
+                                </span>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                        )}
+                        <ProjectGroup project={project} rows={asRows} onOpen={() => void navigate({ to: "/projects/$projectId", params: { projectId: String(project.id) } })}>
+                          {lanes}
+                        </ProjectGroup>
+                        </Fragment>
                       );
                     })}
                     {addsPhases && (
                     <AddPhaseColumn
                       open={addingPhase}
                       onOpenChange={setAddingPhase}
-                      onCreate={(name) => createPhase.mutateAsync({ name }).then((result) => writeToast(`Added phase ${name}`, result))}
+                      onCreate={async (name, linkTo) => {
+                        if (linkTo === null) {
+                          writeToast(`Added phase ${name}`, await createPhase.mutateAsync({ name }));
+                          return;
+                        }
+                        // Linked straight away: the phase is added, unscheduled, to the end of that project.
+                        const created = await endpoints.createPhase(linkTo, { name }).finally(() => void invalidateProject(qc, projectId));
+                        writeToast(`Added phase ${name} to ${projectName(linkTo)}`, created);
+                      }}
                     />
                     )}
                     <ChainLinks container={scroller} />
@@ -817,14 +1024,23 @@ export function PhaseCanvas({
           void invalidateProject(qc, projectId);
         }}
       />
+      {teamBoard && (
+        <LinkPhaseDialog
+          phase={linkingPhase}
+          onClose={() => setLinkingPhase(null)}
+          onLink={(phase, target) =>
+            linkPhase.mutateAsync({ id: phase.id, projectId: target }).then((result) => writeToast(`Linked ${phase.name} to ${projectName(target)}`, result))
+          }
+        />
+      )}
       <DeletePhaseDialog
         phase={deleting}
         taskCount={deleting ? tasks.filter((t) => t.phaseId === deleting.id).length : 0}
         onClose={() => setDeleting(null)}
-        onDelete={(phase, moveTasksTo) =>
+        onDelete={(phase, choice) =>
           deletePhase
-            .mutateAsync({ id: phase.id, moveTasksTo })
-            .then((result) => writeToast(`Deleted phase ${phase.name}`, result))
+            .mutateAsync({ id: phase.id, ...choice })
+            .then((result) => writeToast(choice.archiveTasks ? `Deleted phase ${phase.name} and archived its tasks` : `Deleted phase ${phase.name}`, result))
         }
       />
       {!dateless && (
@@ -839,6 +1055,53 @@ export function PhaseCanvas({
       )}
       <MoveToRoadmapDialog task={roadmapping} onClose={() => setRoadmapping(null)} onMoved={() => sheetTaskId === roadmapping?.id && closeTask()} />
     </CanvasContext.Provider>
+  );
+}
+
+/**
+ * One project's unscheduled phases on Unscheduled, in a box named after the project. The name
+ * opens the project; its phases are scheduled there.
+ */
+/** How a project's box fades: solid along its top, gone a little way down. */
+const GROUP_FADE = "linear-gradient(to bottom, black 0, black 12px, transparent 140px)";
+
+function ProjectGroup({
+  project,
+  rows,
+  onOpen,
+  children,
+}: {
+  project: { id: number; name: string; color: string | null };
+  rows: boolean;
+  onOpen: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      data-phase-group={project.id}
+      aria-label={`Project ${project.name}`}
+      className={`relative flex shrink-0 gap-6 px-4 pt-11 pb-4 ${rows ? "w-full flex-col" : "min-h-0"}`}
+    >
+      {/* The box is drawn at the top only: its outline and tint fade to nothing further down, so the
+          groups frame their columns without boxing the board in. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 rounded-2xl border border-zinc-600 bg-zinc-800/25"
+        style={{ maskImage: GROUP_FADE, WebkitMaskImage: GROUP_FADE }}
+      />
+      <header className="absolute inset-x-4 top-2.5 flex min-w-0">
+        <button
+          type="button"
+          onClick={onOpen}
+          title={`${project.name}: open the project, where its phases are scheduled`}
+          className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-950/60 px-2.5 py-0.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:text-white"
+        >
+          <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: projectColor({ color: project.color }) }} />
+          <span className="truncate">{project.name}</span>
+        </button>
+      </header>
+      {children}
+    </section>
   );
 }
 

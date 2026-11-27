@@ -13,7 +13,7 @@ import {
   type PhaseMoveResultDTO,
   type ProjectChangeDTO,
 } from "@powerscape/shared";
-import { transaction, type DB } from "../db/postgres.js";
+import { nowISO, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, notFound } from "../errors.js";
 import { rejectPersonalProject, requireProjectRole, requireReschedule } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
@@ -32,7 +32,7 @@ import {
   unscheduledPhaseIds,
   type PhaseScheduleResult,
 } from "./phaseSchedule.js";
-import { getPhaseRow, type PhaseRow } from "./phaseService.js";
+import { getPhaseRow, writePhaseRow, type PhaseRow } from "./phaseService.js";
 import { getProjectRow } from "./projectService.js";
 import { changedDates, projectCalendar, requireWorkingDates } from "./workspaceSettingsService.js";
 
@@ -167,12 +167,16 @@ export async function previewPhaseShift(db: DB, user: UserRow, phaseId: number, 
  * Sets the dates of several phases of a project at once (the Schedule dialog). The dates are
  * applied exactly as given; phases that wait on them are pushed later only where a dependency is
  * violated, never an edited one: edits that break a dependency among themselves are refused with
- * the earliest start allowed. Reminders move with their phases. One audit batch.
+ * the earliest start allowed. Reminders move with their phases. Phases listed in `unschedule` lose
+ * their dates first (see unschedulePhases). One audit batch.
  */
 export async function schedulePhases(db: DB, user: UserRow, projectId: number, input: unknown, opts: { preview?: boolean } = {}): Promise<PhaseMoveResult> {
   const data = phaseScheduleSchema.parse(input);
   return transaction(db, async (tx) => {
     await requireReschedule(tx, user, projectId, opts);
+    const batchId = randomUUID();
+    const w = await beginPhaseWrite(tx, user.id, batchId, projectId);
+    const cleared = await unschedulePhases(tx, user.id, batchId, projectId, data.unschedule ?? []);
     const schedule = await loadProjectSchedule(tx, projectId);
     const unscheduled = await unscheduledPhaseIds(tx, projectId);
     const known = new Set(schedule.phases.map((p) => p.id));
@@ -189,8 +193,6 @@ export async function schedulePhases(db: DB, user: UserRow, projectId: number, i
       ...edits.flatMap((p) => changedDates([p.startDate, current.get(p.id)!.startDate], [p.endDate, current.get(p.id)!.endDate])),
       ...placed.flatMap((p) => [p.startDate, p.endDate]),
     );
-    const batchId = randomUUID();
-    const w = await beginPhaseWrite(tx, user.id, batchId, projectId);
     const { blocked, ...shift } = previewPhaseSchedule(edits, schedule.phases, schedule.tasks, schedule.dependencies, cal);
     if (blocked.length > 0) throw await startsTooEarly(tx, blocked);
 
@@ -228,13 +230,40 @@ export async function schedulePhases(db: DB, user: UserRow, projectId: number, i
       await notifyProjectsDelayed(tx, user.id, projectChanges, await getProjectRow(tx, projectId), projectId);
     }
     const result = await completePhaseWrite(w, {
-      touched: [...shift.phaseChanges.map((c) => c.phaseId), ...placed.map((p) => p.id)],
+      touched: [...shift.phaseChanges.map((c) => c.phaseId), ...placed.map((p) => p.id), ...cleared],
       shiftFrom: placed.map((p) => p.id),
       applied: shift,
       keepProjectStart: projectMoved,
     });
     return { ...result, projectChanges, batchId };
   });
+}
+
+/**
+ * Removes the dates of scheduled phases of the project, making them unscheduled again. An
+ * unscheduled phase can't hold another phase up, so the links of phases that wait on it go too;
+ * the phases it waits on stay linked. Its tasks keep their reminders. Returns the phases whose
+ * blocked state may have changed.
+ */
+async function unschedulePhases(tx: DB, userId: number, batchId: string, projectId: number, ids: readonly number[]): Promise<number[]> {
+  const touched: number[] = [];
+  for (const id of new Set(ids)) {
+    const before = await getPhaseRow(tx, id);
+    // Another project's phase is reported exactly like a missing one.
+    if (before.project_id !== projectId) throw notFound("Phase not found");
+    if (before.start_date === null) throw badRequest("That phase is already unscheduled");
+    const links = await tx<PhaseDependencyRow[]>`
+      SELECT id, source_phase_id, target_phase_id FROM phase_dependencies WHERE source_phase_id = ${id} ORDER BY id`;
+    for (const link of links) {
+      await deletePhaseDependency(tx, userId, batchId, link, projectId);
+      touched.push(link.target_phase_id);
+    }
+    const after: PhaseRow = { ...before, start_date: null, end_date: null, updated_at: nowISO() };
+    await writePhaseRow(tx, after);
+    await writeAudit(tx, userId, batchId, "phase_updated", "phase", id, before, after);
+    touched.push(id);
+  }
+  return touched;
 }
 
 /** Dry run of schedulePhases: the same changes, nothing written. */

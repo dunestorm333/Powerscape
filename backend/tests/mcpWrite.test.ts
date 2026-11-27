@@ -90,7 +90,7 @@ describe("which write tools exist", () => {
       expect(tool.description, tool.name).toContain("only once the user approves it");
     }
     expect(writeTools.find((t) => t.name === "add_task_comment")!.description).toContain("needs no approval");
-    for (const name of ["apply_project_move", "apply_phase_move", "create_phase", "add_phase_dependency", "add_project_dependency", "preview_project_move"]) {
+    for (const name of ["apply_project_move", "apply_phase_move", "create_phase", "link_team_board_phase", "unlink_team_board_phase", "add_phase_dependency", "add_project_dependency", "preview_project_move"]) {
       expect(ALL_TOOLS.find((t) => t.name === name)!.description).toContain("only the project's owner, a project admin or a system admin");
     }
   });
@@ -351,7 +351,7 @@ describe("project and phase dates only for owners and admins", () => {
   });
 });
 
-describe("the Team board", () => {
+describe("the Unscheduled board", () => {
   it("is read, written and searched through MCP, and a task is moved onto it", async () => {
     const board = await toolOk(ctx, editor.key, "get_team_board", {});
     expect(board.columns).toHaveLength(1);

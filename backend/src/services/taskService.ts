@@ -531,7 +531,7 @@ export interface TaskFilter {
   due?: "due_today" | "overdue";
 }
 
-/** Cross-project task list: only projects the user can see (and the shared backlog). */
+/** Cross-project task list: only projects the user can see (and the backlog). */
 export async function listTasks(db: DB, user: UserRow, filter: TaskFilter): Promise<TaskDTO[]> {
   if (filter.projectId !== undefined) await requireProjectRole(db, user, filter.projectId, "viewer");
   if (filter.workspaceId !== undefined && !(await entersWorkspace(db, user, filter.workspaceId))) throw notFound("Workspace not found");
@@ -555,7 +555,7 @@ export async function listTasks(db: DB, user: UserRow, filter: TaskFilter): Prom
 
 /**
  * The caller's Pinned list: their open tasks flagged as pinned, across every project they can
- * still see (the shared backlog included), ordered by reminder (earliest first, tasks without
+ * still see (the backlog included), ordered by reminder (earliest first, tasks without
  * one last). A task leaves the list when it is done, unpinned, deleted or reassigned.
  */
 export async function listPinnedTasks(db: DB, user: UserRow): Promise<PinnedTaskDTO[]> {

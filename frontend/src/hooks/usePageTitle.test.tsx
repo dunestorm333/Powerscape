@@ -70,7 +70,7 @@ describe("the page title", () => {
   it.each([
     ["/", "Roadmap – Powerscape"],
     ["/board", "My board – Powerscape"],
-    ["/backlog", "Shared Backlog – Powerscape"],
+    ["/backlog", "Backlog – Powerscape"],
     ["/team", "Team – Powerscape"],
     ["/archived", "Archived – Powerscape"],
     ["/settings", "Settings – Powerscape"],
@@ -127,7 +127,7 @@ describe("the page title", () => {
     expect(document.title).toBe("Task Z < My board – Powerscape");
     cleanup();
     await open("/backlog?task=30");
-    expect(document.title).toBe("Backlog task < Shared Backlog – Powerscape");
+    expect(document.title).toBe("Backlog task < Backlog – Powerscape");
   });
 
   it("chains a sub-task to its parent task", async () => {
@@ -161,7 +161,7 @@ describe("the page title", () => {
     expect(document.title).toBe("My board – Powerscape");
     cleanup();
     await open("/backlog?task=30");
-    expect(document.title).toBe("Shared Backlog – Powerscape");
+    expect(document.title).toBe("Backlog – Powerscape");
   });
 
   it("falls back to the view for a missing or inaccessible project or task", async () => {
@@ -173,6 +173,6 @@ describe("the page title", () => {
     expect(document.title).toBe("Project Y < Roadmap – Powerscape");
     cleanup();
     await open("/backlog?task=99");
-    expect(document.title).toBe("Shared Backlog – Powerscape");
+    expect(document.title).toBe("Backlog – Powerscape");
   });
 });

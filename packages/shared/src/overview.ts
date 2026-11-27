@@ -30,13 +30,13 @@ export interface SearchTaskHit {
   phaseName: string;
   /** On the signed-in user's personal board (project/phase are the hidden personal ones). */
   isPersonal: boolean;
-  /** In the workspace's shared backlog (project/phase are the hidden backlog ones). */
+  /** In the workspace's backlog (project/phase are the hidden backlog ones). */
   isBacklog: boolean;
-  /** On the workspace's Team board (project/phase are the hidden Team board ones). */
+  /** On the workspace's Unscheduled board (project/phase are the hidden Unscheduled ones). */
   isTeamBoard: boolean;
 }
 
-/** The shared backlog view: the one hidden project's phase and every task in it. */
+/** The backlog view: the one hidden project's phase and every task in it. */
 export interface BacklogDTO {
   projectId: number;
   phase: import("./types.js").PhaseDTO;
@@ -78,7 +78,7 @@ export type SearchKind = "tasks" | "members" | "tags" | "projects" | "phases";
  */
 export type SearchCompletion = "open" | "complete";
 
-/** Where a search runs: everywhere, the shared roadmap, the user's own private board, the shared backlog, or the workspace's Team board. */
+/** Where a search runs: everywhere, the shared roadmap, the user's own private board, the backlog, or the workspace's Unscheduled board. */
 export type SearchScope = "all" | "roadmap" | "board" | "backlog" | "team-board";
 
 /** Results of GET /api/search?q=, limited to what the signed-in user can access. */

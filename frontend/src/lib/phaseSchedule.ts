@@ -102,6 +102,8 @@ export function shiftRows(rows: readonly ScheduleRow[], days: number, cal: Worki
 export interface ScheduleSaveInput {
   phases: PhaseDateEdit[];
   project?: { startDate: ISODate; predictedEndDate: ISODate };
+  /** Scheduled phases whose dates are removed, so they are unscheduled again. */
+  unschedule?: number[];
 }
 
 export type PinMode = "start" | "end";

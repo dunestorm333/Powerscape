@@ -386,7 +386,7 @@ const getMyBoard = defineTool({
 const getTeamBoardTool = defineTool({
   name: "get_team_board",
   description:
-    "A workspace's Team board (your current workspace's unless workspaceId is given): one shared board every workspace member edits, its columns (phases, always unscheduled) and tasks, filterable and paged. Its projectId works with list_tasks and create_task; move_to_team_board puts a task on it.",
+    "A workspace's Unscheduled board (your current workspace's unless workspaceId is given): every unscheduled phase of the workspace, as columns with their tasks, filterable and paged. First the board's own columns (project null: a hidden shared project every member edits, whose projectId works with list_tasks and create_task), then each roadmap project's unscheduled phases, naming the project; those follow the project's rules (canEdit) and leave the board once scheduled. move_to_team_board puts a task in one of its own columns, move_on_team_board moves a task between any of its columns (across projects too), and link_team_board_phase links one of its own columns to a project.",
   input: z
     .object({
       workspaceId: id.optional().describe("The workspace (list_workspaces); your current one when omitted"),
@@ -403,7 +403,13 @@ const getTeamBoardTool = defineTool({
     return {
       workspaceId,
       projectId: project.id,
-      columns: list.phases.map((p) => ({ id: p.id, name: p.name, orderIndex: p.orderIndex, progress: p.progress })),
+      columns: list.phases.map((p) => ({
+        id: p.id,
+        name: p.name,
+        project: p.board?.project ? { id: p.board.project.id, name: p.board.project.name } : null,
+        canEdit: p.board?.canEdit ?? false,
+        progress: p.progress,
+      })),
       ...(await taskPage(db, user, list.tasks, input, input)),
     };
   },
@@ -411,7 +417,7 @@ const getTeamBoardTool = defineTool({
 
 const getBacklogTool = defineTool({
   name: "get_backlog",
-  description: "A workspace's shared backlog (your current workspace's unless workspaceId is given), in its shared order; filterable and paged.",
+  description: "A workspace's backlog (your current workspace's unless workspaceId is given), in its shared order; filterable and paged.",
   input: z
     .object({ workspaceId: id.optional().describe("The workspace (list_workspaces); your current one when omitted"), ...taskFilterInput, ...pageInput })
     .strict(),
@@ -519,7 +525,7 @@ const searchTool = defineTool({
   input: z
     .object({
       query: z.string().max(300).default("").describe("Text to match (case-insensitive); may be empty when kinds or filters are given"),
-      scope: z.enum(["all", "roadmap", "board", "backlog", "team-board"]).optional().describe("Where to search: everywhere (default), the roadmap, your My board, the backlog, or the workspace's Team board"),
+      scope: z.enum(["all", "roadmap", "board", "backlog", "team-board"]).optional().describe("Where to search: everywhere (default), the roadmap, your My board, the backlog, or the workspace's Unscheduled board"),
       kinds: z.array(z.enum(["tasks", "members", "tags", "projects", "phases"])).optional().describe("Only these kinds of result"),
       ownerIds: z.array(userRef).optional().describe('Only tasks owned by any of these users (ids, or "me")'),
       tagIds: z.array(id).optional().describe("Only tasks with any of these tags"),

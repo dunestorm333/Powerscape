@@ -1,5 +1,5 @@
 import type { PhaseDTO, TaskDTO } from "@powerscape/shared";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Ban, CalendarRange, CircleCheck, Ellipsis, GripVertical, Link2, Pencil, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Ban, CalendarRange, CircleCheck, Ellipsis, FolderInput, FolderOutput, GripVertical, Link2, Pencil, SquareArrowOutUpRight, Trash2 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { progressLabel, subtasksByParent } from "../../lib/phaseCanvas";
@@ -49,12 +49,19 @@ export function PhaseLane({
   phase: PhaseDTO;
   /** The phase's top-level tasks the filters show, one card each. */
   tasks: TaskDTO[];
-  /** Position in the phase order, for Move left/right (up/down in rows). */
-  position: { index: number; count: number };
+  /**
+   * Position in the phase order, for Move left/right (up/down in rows). On Unscheduled it counts
+   * within the phase's group, which starts `offset` phases into the board.
+   */
+  position: { index: number; count: number; offset?: number };
   /** Where a dragged phase would land relative to this column (or row). */
   phaseDropEdge: "before" | "after" | null;
 }) {
   const c = useCanvas();
+  // On Unscheduled a project's phases sit in their project's group.
+  const source = c.teamBoard ? (phase.board?.project ?? null) : null;
+  const reorderable = c.canEdit;
+  const offset = position.offset ?? 0;
   const asRows = c.layout === "rows";
   const moveLabels = phaseMoveLabels(c.layout);
   const subtasks = useMemo(() => subtasksByParent(c.tasks), [c.tasks]);
@@ -132,8 +139,8 @@ export function PhaseLane({
       if (c.drop?.kind !== "task" || c.drop.phaseId !== phase.id || c.drop.index !== at) {
         c.setDrop({ kind: "task", phaseId: phase.id, index: at });
       }
-    } else if (drag.phaseId === phase.id) {
-      // Over its own column: no move.
+    } else if (drag.phaseId === phase.id || (c.teamBoard && !acceptsPhase(drag.phaseId))) {
+      // Over its own column, or (on Unscheduled) a group it can't join: no move.
       if (c.drop) c.setDrop(null);
     } else {
       const r = sectionRef.current!.getBoundingClientRect();
@@ -141,6 +148,16 @@ export function PhaseLane({
       const at = phaseSlot(c.layout, others.findIndex((p) => p.id === phase.id), r, { x: e.clientX, y: e.clientY });
       if (c.drop?.kind !== "phase" || c.drop.index !== at) c.setDrop({ kind: "phase", index: at });
     }
+  }
+
+  /**
+   * On Unscheduled a phase moves within its group, or between a project's group and the phases
+   * with no project: into a group links it to that project, out of one takes it off its project.
+   * It never goes straight from one project's group to another's.
+   */
+  function acceptsPhase(draggedId: number): boolean {
+    const from = c.phases.find((p) => p.id === draggedId)?.board?.project?.id ?? null;
+    return from === null || source === null || from === source.id;
   }
 
   function onDrop(e: DragEvent) {
@@ -155,7 +172,7 @@ export function PhaseLane({
       const moving = c.findTask(c.drag.taskId);
       if (moving && draggingTask) c.promoteTask(moving, { phaseId: drop.phaseId, index: drop.index });
     } else if (c.drag.kind === "phase" && drop?.kind === "phase") {
-      c.placePhase(c.drag.phaseId, drop.index);
+      c.placePhase(c.drag.phaseId, drop.index, c.teamBoard ? (source?.id ?? null) : undefined);
     }
     c.endDrag();
   }
@@ -236,7 +253,7 @@ export function PhaseLane({
           </div>
         )}
         <div className="flex items-start gap-1.5">
-          {c.canEdit && (
+          {reorderable && (
             <span
               draggable
               title="Drag to reorder phases"
@@ -299,36 +316,71 @@ export function PhaseLane({
           {asRows && !renaming && <span aria-hidden className="flex-1" />}
           {/* No phase can wait on an unscheduled one until it has dates, so it has no handle (it can still take a chain). */}
           {!c.personal && !c.teamBoard && phase.startDate !== null && <ChainHandle phaseId={phase.id} />}
-          {c.canEdit && (
+          {(c.canEdit || source !== null) && (
             <Menu
               label={`Actions for phase ${phase.name}`}
               trigger={<Ellipsis size={16} />}
               className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
-              items={[
-                {
-                  label: "Rename",
-                  icon: <Pencil size={14} />,
-                  onSelect: () => {
-                    setName(phase.name);
-                    setRenaming(true);
-                  },
-                },
-                ...(c.personal || c.teamBoard ? [] : [{ label: "Schedule…", icon: <CalendarRange size={14} />, onSelect: () => c.openSchedule(phase.id) }]),
-                {
-                  label: moveLabels.back,
-                  icon: asRows ? <ArrowUp size={14} /> : <ArrowLeft size={14} />,
-                  disabled: position.index === 0,
-                  onSelect: () => c.placePhase(phase.id, position.index - 1),
-                },
-                {
-                  label: moveLabels.forward,
-                  icon: asRows ? <ArrowDown size={14} /> : <ArrowRight size={14} />,
-                  disabled: position.index >= position.count - 1,
-                  onSelect: () => c.placePhase(phase.id, position.index + 1),
-                },
-                "separator",
-                { label: "Delete phase…", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.deletePhase(phase) },
-              ]}
+              items={
+                source !== null
+                  ? [
+                      // A project's phase is scheduled, reordered and deleted in its project.
+                      { label: `Open in ${source.name}`, icon: <SquareArrowOutUpRight size={14} />, onSelect: () => c.openInProject(phase) },
+                      ...(c.canEdit
+                        ? [
+                            {
+                              label: "Rename",
+                              icon: <Pencil size={14} />,
+                              onSelect: () => {
+                                setName(phase.name);
+                                setRenaming(true);
+                              },
+                            },
+                            {
+                              label: moveLabels.back,
+                              icon: asRows ? <ArrowUp size={14} /> : <ArrowLeft size={14} />,
+                              disabled: position.index === 0,
+                              onSelect: () => c.placePhase(phase.id, offset + position.index - 1),
+                            },
+                            {
+                              label: moveLabels.forward,
+                              icon: asRows ? <ArrowDown size={14} /> : <ArrowRight size={14} />,
+                              disabled: position.index >= position.count - 1,
+                              onSelect: () => c.placePhase(phase.id, offset + position.index + 1),
+                            },
+                            "separator" as const,
+                            { label: `Remove from ${source.name}`, icon: <FolderOutput size={14} />, onSelect: () => c.unlinkPhase(phase) },
+                            { label: "Delete phase…", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.deletePhase(phase) },
+                          ]
+                        : []),
+                    ]
+                  : [
+                      {
+                        label: "Rename",
+                        icon: <Pencil size={14} />,
+                        onSelect: () => {
+                          setName(phase.name);
+                          setRenaming(true);
+                        },
+                      },
+                      ...(c.personal || c.teamBoard ? [] : [{ label: "Schedule…", icon: <CalendarRange size={14} />, onSelect: () => c.openSchedule(phase.id) }]),
+                      ...(c.teamBoard ? [{ label: "Link to project…", icon: <FolderInput size={14} />, onSelect: () => c.linkPhase(phase) }] : []),
+                      {
+                        label: moveLabels.back,
+                        icon: asRows ? <ArrowUp size={14} /> : <ArrowLeft size={14} />,
+                        disabled: position.index === 0,
+                        onSelect: () => c.placePhase(phase.id, offset + position.index - 1),
+                      },
+                      {
+                        label: moveLabels.forward,
+                        icon: asRows ? <ArrowDown size={14} /> : <ArrowRight size={14} />,
+                        disabled: position.index >= position.count - 1,
+                        onSelect: () => c.placePhase(phase.id, offset + position.index + 1),
+                      },
+                      "separator",
+                      { label: "Delete phase…", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.deletePhase(phase) },
+                    ]
+              }
             />
           )}
         </div>
