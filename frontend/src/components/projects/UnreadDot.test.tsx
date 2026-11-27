@@ -177,3 +177,13 @@ describe("Comment… in the card menu", () => {
     });
   }
 });
+
+describe("the card's chain handle", () => {
+  it("is offered on a board, but not on the backlog, which draws no chains", () => {
+    showCard([task(1)]);
+    expect(document.querySelector("[data-blocker-handle]")).toBeTruthy();
+    cleanup();
+    showCard([task(1, { isBacklog: true })], { backlog: true });
+    expect(document.querySelector("[data-blocker-handle]")).toBeNull();
+  });
+});

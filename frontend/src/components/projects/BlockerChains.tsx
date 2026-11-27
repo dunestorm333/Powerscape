@@ -43,8 +43,8 @@ export function BlockerHandle({ task }: { task: TaskDTO }) {
   const c = useCanvas();
   const run = useBlockerChain((s) => s.run);
   const set = useBlockerChain((s) => s.set);
-  // Linking is only offered while the chains are shown.
-  if (!c.canEdit || c.filters.hideChains === true) return null;
+  // Linking is only offered while the chains are shown, and the backlog draws none.
+  if (!c.canEdit || c.backlog || c.filters.hideChains === true) return null;
   const active = run?.sourceId === task.id;
 
   function onPointerDown(e: PointerEvent<HTMLSpanElement>) {

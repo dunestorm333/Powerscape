@@ -27,12 +27,10 @@ import { TaskDock } from "../projects/TaskDock";
 import { TaskSheet } from "../projects/TaskSheet";
 import { TaskRow } from "../projects/TaskRow";
 import { Button, ErrorText, Modal, PILL_GROUP } from "../shared/ui";
-import { ChainsToggle } from "../board/ChainsToggle";
 import { ESC_LOCAL } from "../shared/Menu";
 import { AddTaskButton } from "../projects/TaskForm";
 import { NoWorkspaceState } from "../workspaces/NoWorkspaceState";
 import { confirmBlockedMove } from "../../lib/blockers";
-import { BlockerChains } from "../projects/BlockerChains";
 import { errorMessage } from "../../api/client";
 
 const NO_PHASE: PhaseDTO = {
@@ -104,8 +102,6 @@ function Backlog() {
   const [parenting, setParenting] = useState<TaskDTO | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
-  // The grid as state too, so the blocker chains lying over it can find it once it mounts.
-  const [gridEl, setGridEl] = useState<HTMLDivElement | null>(null);
 
   const tasks = useMemo(() => data?.tasks ?? [], [data]);
   const phase: PhaseDTO = data ? { ...NO_PHASE, ...data.phase, startDate: null, endDate: null } : NO_PHASE;
@@ -367,8 +363,6 @@ function Backlog() {
             <div className="flex h-[34px] shrink-0 items-center">
               {/* The same round "+" as a phase column's header. */}
               <div className={`flex ${PILL_GROUP}`}>
-                <ChainsToggle hidden={filters.hideChains === true} onChange={(hidden) => setFilters({ ...filters, hideChains: hidden })} what="tasks" />
-                <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
                 <AddTaskButton
                   open={adding}
                   onToggle={() => (adding ? closeAdding() : setAdding(true))}
@@ -387,12 +381,8 @@ function Backlog() {
           <div className="relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col">
             {/* h-scroll: the wrapping grid can still run sideways on very narrow windows (a 280 px
                 minimum column), where it gets the same grabbable bar as the other scrollers. */}
-            <BlockerChains scroller={gridEl} />
             <div
-              ref={(el) => {
-                gridRef.current = el;
-                setGridEl(el);
-              }}
+              ref={gridRef}
               className="h-scroll min-h-0 flex-1 overflow-y-auto px-6 pt-6 pb-28"
             >
               {error ? (
