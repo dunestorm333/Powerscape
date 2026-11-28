@@ -3,15 +3,13 @@ import { type PhaseDTO, type ProjectDetailDTO, type TaskDTO } from "@powerscape/
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { errorMessage } from "../../api/client";
-import { endpoints } from "../../api/endpoints";
 import { crossFade, pageIn, pageOut } from "../../lib/animations";
 import { contrastText } from "../../lib/color";
-import { usePhaseShift, type ShiftOutcome } from "../../hooks/usePhaseShift";
+import { usePhaseShift } from "../../hooks/usePhaseShift";
 import { type KanbanFilterState } from "../../lib/kanbanFilters";
-import { datedPhases, defaultOwnerId, moveIdTo, ownerOptions } from "../../lib/phaseCanvas";
-import { chainTargets, previewDependencyAdd } from "../../lib/phaseDependencies";
+import { defaultOwnerId, ownerOptions } from "../../lib/phaseCanvas";
+import { chainTargets } from "../../lib/phaseDependencies";
 import { usePhaseLayout } from "../../lib/phaseLayout";
-import type { ScheduleSaveInput } from "../../lib/phaseSchedule";
 import { useIsMobile } from "../../lib/responsive";
 import { canAddPhase } from "../../lib/reschedule";
 import { useQueryClient } from "@tanstack/react-query";
@@ -19,7 +17,7 @@ import { useMe } from "../../queries/useAuth";
 import { browserStorage } from "../../lib/expandedProjects";
 import { KanbanFilters } from "../board/KanbanFilters";
 import { MoveToRoadmapDialog } from "../board/MoveToRoadmapDialog";
-import { useAddPhaseDependency, useCreatePhase, useDeletePhase, invalidateProject, usePhaseList, useProjectSubscribers, useRemovePhaseDependency, useSchedulePhases, useReorderPhases, useUpdatePhase, useWriteToast, useLinkPhase, useUnlinkPhase } from "../../queries/usePhases";
+import { invalidateProject, usePhaseList, useProjectSubscribers, useWriteToast } from "../../queries/usePhases";
 import { useUsers } from "../../queries/useTeam";
 import { useProjects } from "../../queries/useProjects";
 import { useUiStore } from "../../stores/uiStore";
@@ -33,6 +31,8 @@ import { LeaveProjectZone, ProjectGroup } from "./canvas/ProjectGroup";
 import { useBoardView } from "./canvas/useBoardView";
 import { useTaskSheetRoute } from "./canvas/useTaskSheetRoute";
 import { useTaskActions } from "./canvas/useTaskActions";
+import { usePhaseActions } from "./canvas/usePhaseActions";
+import { PhaseChainDrag, type ChainRun } from "./canvas/PhaseChainDrag";
 
 import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
@@ -40,9 +40,9 @@ import { LinkSubtasksDialog } from "./LinkSubtasksDialog";
 import { NestTaskDialog } from "./NestTaskDialog";
 import { TaskDock } from "./TaskDock";
 import { TaskSheet } from "./TaskSheet";
-import { centreOf, ChainDrag, ChainLinks, idUnder, type ChainTargeting } from "./chain";
+import { ChainLinks } from "./chain";
 import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
-import { BlockerChains, phaseRefusal, taskAt, taskSnapPoint } from "./BlockerChains";
+import { BlockerChains } from "./BlockerChains";
 import { useBlockerLinks } from "./SheetBlockers";
 import { projectColor } from "../../lib/projectColor";
 
@@ -89,16 +89,7 @@ export function PhaseCanvas({
   const toast = useUiStore((s) => s.toast);
   const writeToast = useWriteToast(projectId);
 
-  const linkPhase = useLinkPhase(projectId);
-  const unlinkPhase = useUnlinkPhase(projectId);
   const qc = useQueryClient();
-  const createPhase = useCreatePhase(projectId);
-  const updatePhase = useUpdatePhase(projectId);
-  const reorderPhases = useReorderPhases(projectId);
-  const deletePhase = useDeletePhase(projectId);
-  const schedulePhases = useSchedulePhases(projectId);
-  const addDependency = useAddPhaseDependency(projectId);
-  const removeDependency = useRemovePhaseDependency(projectId);
   const navigate = useNavigate();
   const phaseToFocus = useUiStore((s) => s.phaseToFocus);
   const setPhaseToFocus = useUiStore((s) => s.setPhaseToFocus);
@@ -122,7 +113,7 @@ export function PhaseCanvas({
   // A chain dragged from a phase handle: `chain` while it's held, `chainRun` until its
   // retract or connect animation ends.
   const [chain, setChain] = useState<ChainDragState | null>(null);
-  const [chainRun, setChainRun] = useState<{ key: number; sourceId: number; start: { x: number; y: number } } | null>(null);
+  const [chainRun, setChainRun] = useState<ChainRun | null>(null);
 
   const canEdit = !isMobile && project.myRole !== "viewer" && project.status !== "archived";
   // Editors can work on tasks but not add phases: those are the owner's and admins'.
@@ -207,53 +198,15 @@ export function PhaseCanvas({
     fail,
   });
 
-  /**
-   * Saves the Schedule dialog: the phases whose dates were edited and, when it changed them, the
-   * project's own dates, all as entered. Phases that wait on them and would be pushed, or other
-   * projects that would move, are confirmed first (usePhaseShift); a refusal because the edits
-   * break a dependency is shown in the dialog.
-   */
-  function saveSchedule(change: ScheduleSaveInput): Promise<ShiftOutcome> {
-    const edited = new Set(change.phases.map((e) => e.id));
-    const project = change.project;
-    const count = change.phases.length;
-    const cleared = change.unschedule?.length ?? 0;
-    const phases = (n: number) => `${n} phase${n === 1 ? "" : "s"}`;
-    // "the project's dates", "new dates for 2 phases", "the schedule of 1 phase", joined.
-    const parts = [
-      project ? "the project's dates" : null,
-      count > 0 ? (project ? phases(count) : `new dates for ${phases(count)}`) : null,
-      cleared > 0 ? `${count > 0 || project ? "remove " : ""}the schedule of ${phases(cleared)}` : null,
-    ].filter((part): part is string => part !== null);
-    const title = cleared > 0 && count === 0 && !project ? `Remove the schedule of ${phases(cleared)}?` : `Save ${parts.join(" and ")}?`;
-    return shift.request({
-      kind: "schedule",
-      editedPhaseIds: [...edited],
-      projectEnd: project?.predictedEndDate,
-      title,
-      preview: () => endpoints.previewPhaseSchedule(projectId, change),
-      apply: () => schedulePhases.mutateAsync(change),
-      onApplied: (result) => {
-        const moved = result.projectChanges?.filter((c) => c.projectId !== projectId).length ?? 0;
-        const what = [
-          project ? "Updated the project's dates" : null,
-          count > 0 ? (project ? `and ${phases(count)}` : `Updated the dates of ${phases(count)}`) : null,
-          cleared > 0 ? `${project || count > 0 ? "and removed" : "Removed"} the schedule of ${phases(cleared)}` : null,
-        ]
-          .filter((part): part is string => part !== null)
-          .join(" ");
-        const message = [what, moved > 0 ? `${moved} dependent project${moved === 1 ? "" : "s"} moved` : null]
-          .filter((part): part is string => part !== null)
-          .join(" · ");
-        writeToast(message, {
-          ...result,
-          phaseChanges: result.phaseChanges.filter((c) => !edited.has(c.phaseId)),
-        });
-      },
-    });
-  }
+  const {
+    actions: phaseActions,
+    saveSchedule,
+    projectOf,
+    addPhase,
+    linkPhaseTo,
+    removePhase,
+  } = usePhaseActions({ projectId, teamBoard, phases, tasks, dependencies, phaseName, projectName, shift, cal, writeToast, fail });
 
-  const projectOf = (id: number | undefined) => phases.find((p) => p.id === id)?.board?.project ?? null;
   // A project's phase being dragged on Unscheduled: dropping it outside every box takes it out of its project.
   const leaving = teamBoard && drag?.kind === "phase" ? projectOf(drag.phaseId) : null;
   // The drag that is over the space outside the boxes, so an earlier drag never lights it.
@@ -267,56 +220,6 @@ export function PhaseCanvas({
     setDrag(null);
     setDrop(null);
     if (phase) api.unlinkPhase(phase);
-  }
-
-  /**
-   * Unscheduled: `next` is the board's phase order after a move, and `group` the project whose
-   * column it was dropped on (null: a phase with no project; undefined: moved from its menu, so it
-   * stays in its group). A phase with no project moves among the others, or, dropped in a project's
-   * group, is linked to that project at that place. A project's phase moves within its group, which
-   * reorders it in its project (its scheduled phases keep their places), or, dropped among the
-   * phases with no project, leaves its project.
-   */
-  function placeOnBoard(phaseId: number, next: number[], group: number | null | undefined) {
-    const from = projectOf(phaseId);
-    const at = next.indexOf(phaseId);
-    if (from === null) {
-      const into = group == null ? null : phases.find((p) => p.board?.project?.id === group)?.board?.project ?? null;
-      if (into === null) {
-        const own = next.filter((id) => projectOf(id) === null);
-        reorderPhases.mutate(own, { onSuccess: (result) => writeToast(`Moved ${phaseName(phaseId)}`, result), onError: fail });
-        return;
-      }
-      const after = next[at + 1];
-      const beforePhaseId = after !== undefined && projectOf(after)?.id === into.id ? after : undefined;
-      linkPhase.mutate(
-        { id: phaseId, projectId: into.id, beforePhaseId },
-        { onSuccess: (result) => writeToast(`Linked ${phaseName(phaseId)} to ${into.name}`, result), onError: fail },
-      );
-      return;
-    }
-    if (group === null) {
-      // Dropped among the phases with no project: it leaves its project and lands there.
-      const after = next[at + 1];
-      unlinkPhase.mutate(
-        { id: phaseId, beforePhaseId: after !== undefined && projectOf(after) === null ? after : undefined },
-        { onSuccess: (result) => writeToast(`Took ${phaseName(phaseId)} out of ${from.name}`, result), onError: fail },
-      );
-      return;
-    }
-    const order = next.filter((id) => projectOf(id)?.id === from.id);
-    void endpoints
-      .phases(from.id)
-      .then((list) => {
-        // The project's scheduled phases keep their places; its unscheduled ones take the new order.
-        const queue = [...order];
-        const mine = new Set(order);
-        const all = list.phases.map((p) => (mine.has(p.id) ? queue.shift()! : p.id));
-        if (all.every((id, i) => id === list.phases[i]!.id)) return;
-        return endpoints.reorderPhases(from.id, all).then((result) => writeToast(`Moved ${phaseName(phaseId)} in ${from.name}`, result));
-      })
-      .catch(fail)
-      .finally(() => void invalidateProject(qc, projectId));
   }
 
   const api: CanvasApi = {
@@ -367,85 +270,21 @@ export function PhaseCanvas({
     pickParent: setParenting,
     linkSubtasks: setLinking,
     moveToRoadmap: setRoadmapping,
-    renamePhase: (phase, name) => updatePhase.mutate({ id: phase.id, name }, { onError: fail }),
     openSchedule: (phaseId) => setScheduling({ phaseId }),
-    placePhase: (phaseId, index, group) => {
-      const ids = phases.map((p) => p.id);
-      const next = moveIdTo(ids, phaseId, index);
-      if (next.every((id, i) => id === ids[i])) return;
-      if (!teamBoard) {
-        reorderPhases.mutate(next, {
-          onSuccess: (result) => writeToast(`Moved ${phaseName(phaseId)}`, result),
-          onError: fail,
-        });
-        return;
-      }
-      placeOnBoard(phaseId, next, group);
-    },
     deletePhase: setDeleting,
     openInProject: (phase) => {
       setPhaseToFocus(phase.id);
       void navigate({ to: "/projects/$projectId", params: { projectId: String(phase.projectId) } });
     },
     linkPhase: setLinkingPhase,
-    unlinkPhase: (phase) => {
-      const from = phase.board?.project;
-      if (!from) return;
-      unlinkPhase.mutate(
-        { id: phase.id },
-        { onSuccess: (result) => writeToast(`Took ${phase.name} out of ${from.name}`, result), onError: fail },
-      );
-    },
     focusPhase,
-    addDependency: (phase, predecessor) =>
-      shift
-        .request({
-          kind: "dependency",
-          title: `Make “${phase.name}” depend on “${predecessor.name}”?`,
-          preview: async () => previewDependencyAdd(phase.id, predecessor.id, datedPhases(phases), tasks, dependencies, cal),
-          apply: () => addDependency.mutateAsync({ phaseId: phase.id, predecessorId: predecessor.id }),
-          onApplied: (result) => writeToast(`${phase.name} now waits for ${predecessor.name}`, result),
-        })
-        .catch((err: unknown) => {
-          fail(err);
-          return "cancelled" as const;
-        }),
-    removeDependency: (phase, dependencyId, other) =>
-      removeDependency.mutate(
-        { phaseId: phase.id, dependencyId },
-        { onSuccess: (result) => writeToast(`${phase.name} no longer waits for ${other.name}`, result), onError: fail },
-      ),
+    ...phaseActions,
   };
 
   if (!list) {
     return isLoading ? <p className="p-6 text-zinc-400">Loading phases…</p> : <div className="p-6"><ErrorText error={error} /></div>;
   }
 
-  // A dragged chain hangs from the phase's handle and snaps to a header's title row, on the side
-  // facing the handle. It can also land on a task, which then waits on the phase: task targets are
-  // negated ids, so they never clash with a phase's.
-  const phaseTargeting: ChainTargeting = {
-    anchor: () => (chainRun ? centreOf(`[data-chain-handle="${chainRun.sourceId}"]`) : null),
-    targetAt: (p) => {
-      const task = taskAt(p);
-      return task !== null ? -task : idUnder(p, "data-phase-col");
-    },
-    snapPoint: (id, from) => {
-      if (id < 0) return taskSnapPoint(scrollRef.current, -id, from);
-      const header = document.querySelector(`[data-phase-col="${id}"] header`);
-      if (!header) return null;
-      const r = header.getBoundingClientRect();
-      if (asRows) {
-        // Rows are linked top to bottom: snap to the header's top edge below the handle, the row's bottom
-        // edge above it, at the handle's own x so the chain hangs straight down (or up) rather than slanting.
-        const rowBottom = header.parentElement?.getBoundingClientRect().bottom ?? r.bottom;
-        return { x: from.x, y: r.top + r.height / 2 >= from.y ? r.top : rowBottom };
-      }
-      return { x: r.left + r.width / 2 >= from.x ? r.left : r.right, y: r.top + 22 };
-    },
-    canLink: (id) => (id < 0 ? chainRun !== null && phaseRefusal(chainRun.sourceId, -id, tasks) === null : linkTargets?.get(id) === null),
-    scroller: () => scrollRef.current,
-  };
 
   // Columns sit far enough apart to show the chain between neighbours. Links that skip columns
   // are routed over them, which needs a little room above.
@@ -604,15 +443,7 @@ export function PhaseCanvas({
                     <AddPhaseColumn
                       open={addingPhase}
                       onOpenChange={setAddingPhase}
-                      onCreate={async (name, linkTo) => {
-                        if (linkTo === null) {
-                          writeToast(`Added phase ${name}`, await createPhase.mutateAsync({ name }));
-                          return;
-                        }
-                        // Linked straight away: the phase is added, unscheduled, to the end of that project.
-                        const created = await endpoints.createPhase(linkTo, { name }).finally(() => void invalidateProject(qc, projectId));
-                        writeToast(`Added phase ${name} to ${projectName(linkTo)}`, created);
-                      }}
+                      onCreate={addPhase}
                     />
                     )}
                     <ChainLinks container={scroller} />
@@ -642,27 +473,17 @@ export function PhaseCanvas({
       </div>
 
       {chainRun && (
-        <ChainDrag
-          key={chainRun.key}
-          sourceId={chainRun.sourceId}
-          targeting={phaseTargeting}
-          start={chainRun.start}
-          onOver={(overId) => setChain((ch) => (ch && ch.overId !== overId ? { ...ch, overId } : ch))}
-          onDrop={(targetId) => {
-            setChain(null);
-            const source = phases.find((p) => p.id === chainRun.sourceId);
-            if (targetId < 0) {
-              const task = tasks.find((t) => t.id === -targetId);
-              if (!source || !task) return Promise.resolve("cancelled" as const);
-              return blockerLinks.addPhase(task, source).then((ok) => (ok ? ("applied" as const) : ("cancelled" as const)));
-            }
-            const target = phases.find((p) => p.id === targetId);
-            return source && target ? api.addDependency(target, source) : Promise.resolve("cancelled");
-          }}
-          onDone={() => {
-            setChain(null);
-            setChainRun(null);
-          }}
+        <PhaseChainDrag
+          run={chainRun}
+          rows={asRows}
+          phases={phases}
+          tasks={tasks}
+          linkTargets={linkTargets}
+          scrollRef={scrollRef}
+          setChain={setChain}
+          blockerLinks={blockerLinks}
+          addDependency={api.addDependency}
+          onEnd={() => setChainRun(null)}
         />
       )}
       {shift.dialog}
@@ -687,20 +508,14 @@ export function PhaseCanvas({
         <LinkPhaseDialog
           phase={linkingPhase}
           onClose={() => setLinkingPhase(null)}
-          onLink={(phase, target) =>
-            linkPhase.mutateAsync({ id: phase.id, projectId: target }).then((result) => writeToast(`Linked ${phase.name} to ${projectName(target)}`, result))
-          }
+          onLink={linkPhaseTo}
         />
       )}
       <DeletePhaseDialog
         phase={deleting}
         taskCount={deleting ? tasks.filter((t) => t.phaseId === deleting.id).length : 0}
         onClose={() => setDeleting(null)}
-        onDelete={(phase, choice) =>
-          deletePhase
-            .mutateAsync({ id: phase.id, ...choice })
-            .then((result) => writeToast(choice.archiveTasks ? `Deleted phase ${phase.name} and archived its tasks` : `Deleted phase ${phase.name}`, result))
-        }
+        onDelete={removePhase}
       />
       {!dateless && (
         <PhaseScheduleDialog
