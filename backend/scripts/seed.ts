@@ -27,14 +27,7 @@ import {
 } from "@powerscape/shared";
 import { DEVELOPMENT_DATABASE_URL } from "../src/config.js";
 import { migrate, openDatabase, redact, single, type Sql } from "../src/db/postgres.js";
-import {
-  createInvitation,
-  createSession,
-  hashPassword,
-  setInvitationGrants,
-  type UserRow,
-} from "../src/services/authService.js";
-import { addMember as addWorkspaceMember, createWorkspace, ensureDefaultWorkspace } from "../src/services/workspaceService.js";
+import { createInvitation, createSession, setInvitationGrants } from "../src/services/authService.js";
 import { createBacklogTask } from "../src/services/backlogService.js";
 import { linkSubtasks } from "../src/services/linkedSubtasksService.js";
 import { addDependency } from "../src/services/moveService.js";
@@ -49,8 +42,10 @@ import { createProjectTag, setProjectTags } from "../src/services/projectTagServ
 import { createTag, setTaskTags } from "../src/services/tagService.js";
 import { createTask, updateTask } from "../src/services/taskService.js";
 import { chance, pick, random } from "./seed/random.js";
+import type { SeedContext } from "./seed/context.js";
+import { seedUsers, seedWorkspaces } from "./seed/steps/users.js";
+import { seedTags } from "./seed/steps/tags.js";
 import { PASSWORD, people, peopleKeys, type PersonKey } from "./seed/data/people.js";
-import { extraTags, PROJECT_TAGS, TAGS, type TagKey } from "./seed/data/tags.js";
 import { projects, type PhaseSpec, type ProjectSpec } from "./seed/data/projects.js";
 import { backlogTasks, personalTasks } from "./seed/data/boards.js";
 
@@ -83,73 +78,12 @@ const today = todayISO();
 /** The working day `n` days from today (negative: in the past). */
 const day = (n: number) => cal.addWorkingDays(today, n);
 
-// ---- Deterministic randomness ----
+// ---- Users, workspaces and tags ----
 
-
-// ---- Users ----
-
-const users = new Map<PersonKey, { id: number; row: UserRow }>();
-const hash = await hashPassword(PASSWORD, 10);
-for (const key of peopleKeys) {
-  const p = people[key];
-  const [row] = await sql<UserRow[]>`
-    INSERT INTO users (email, display_name, password_hash, system_role)
-    VALUES (${p.email}, ${p.name}, ${hash}, ${p.role})
-    RETURNING *`;
-  users.set(key, { id: row!.id, row: row! });
-}
-const admin = users.get("ada")!.row;
-const person = (key: PersonKey) => users.get(key)!;
-
-// ---- Workspaces ----
-// Everyone works in "Default"; a few people also belong to "Marketing", where Carol is the admin.
-
-const defaultWorkspace = await ensureDefaultWorkspace(sql);
-for (const key of peopleKeys) {
-  const role = key === "ada" || people[key].defaultAdmin ? "admin" : "member";
-  await sql`INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (${defaultWorkspace}, ${person(key).id}, ${role})`;
-}
-const marketing = (await createWorkspace(sql, admin, "Marketing")).id;
-for (const [key, role] of [["carol", "admin"], ["grace", "member"], ["erin", "member"]] as const) {
-  await addWorkspaceMember(sql, admin, marketing, person(key).id, role);
-}
-// Creating "Marketing" switched the admin to it; everyone starts in "Default".
-await sql`UPDATE users SET current_workspace_id = ${defaultWorkspace}`;
-
-// ---- Tags ----
-
-
-const projectTagIds = new Map<string, number>();
-for (const tag of PROJECT_TAGS) projectTagIds.set(tag.name, (await createProjectTag(sql, admin, defaultWorkspace, tag)).id);
-const tagIds = new Map<TagKey, number>();
-for (const tag of TAGS) tagIds.set(tag.key, (await createTag(sql, admin, defaultWorkspace, { name: tag.name, color: tag.color })).id);
-
-/** Each person's personal tags for My board, made on first use with the workspace tag's name and colour. */
-const personalTagIds = new Map<string, number>();
-async function personalTag(owner: UserRow, key: TagKey): Promise<number | undefined> {
-  const id = `${owner.id}:${key}`;
-  const tag = TAGS.find((t) => t.key === key);
-  if (!tag) return undefined;
-  if (!personalTagIds.has(id)) {
-    personalTagIds.set(id, (await createTag(sql, owner, null, { name: tag.name, color: tag.color, scope: "personal" })).id);
-  }
-  return personalTagIds.get(id);
-}
-
-/**
- * Attaches a phase's tags plus anything the task asks for, with one extra tag now and then. On
- * My board (`personal`) the tags are the actor's personal ones.
- */
-async function tagTask(actor: UserRow, taskId: number, tags: readonly TagKey[], extra: readonly TagKey[] = [], personal = false): Promise<void> {
-  const keys = new Set<TagKey>([...tags, ...extra]);
-  if (extra.length === 0 && chance(0.2)) keys.add(pick(extraTags));
-  const ids: number[] = [];
-  for (const key of keys) {
-    const id = personal ? await personalTag(actor, key) : tagIds.get(key);
-    if (id !== undefined) ids.push(id);
-  }
-  if (ids.length > 0) await setTaskTags(sql, actor, taskId, { tagIds: ids });
-}
+const { admin, person } = await seedUsers(sql);
+const { defaultWorkspace, marketing } = await seedWorkspaces(sql, admin, person);
+const ctx: SeedContext = { sql, admin, person, day, defaultWorkspace, marketing };
+const { projectTagIds, tagTask } = await seedTags(ctx);
 
 // ---- Project content ----
 
