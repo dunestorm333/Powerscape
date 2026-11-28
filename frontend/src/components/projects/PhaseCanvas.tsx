@@ -1,30 +1,27 @@
 import { useNavigate } from "@tanstack/react-router";
-import { type PhaseDTO, type ProjectDetailDTO, type TaskDTO } from "@powerscape/shared";
+import type { ProjectDetailDTO } from "@powerscape/shared";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { errorMessage } from "../../api/client";
 import { crossFade, pageIn, pageOut } from "../../lib/animations";
 import { contrastText } from "../../lib/color";
 import { usePhaseShift } from "../../hooks/usePhaseShift";
-import { type KanbanFilterState } from "../../lib/kanbanFilters";
+import type { KanbanFilterState } from "../../lib/kanbanFilters";
 import { defaultOwnerId, ownerOptions } from "../../lib/phaseCanvas";
 import { chainTargets } from "../../lib/phaseDependencies";
 import { usePhaseLayout } from "../../lib/phaseLayout";
 import { useIsMobile } from "../../lib/responsive";
 import { canAddPhase } from "../../lib/reschedule";
-import { useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../../queries/useAuth";
 import { browserStorage } from "../../lib/expandedProjects";
 import { KanbanFilters } from "../board/KanbanFilters";
-import { MoveToRoadmapDialog } from "../board/MoveToRoadmapDialog";
-import { invalidateProject, usePhaseList, useProjectSubscribers, useWriteToast } from "../../queries/usePhases";
+import { usePhaseList, useProjectSubscribers, useWriteToast } from "../../queries/usePhases";
 import { useUsers } from "../../queries/useTeam";
 import { useProjects } from "../../queries/useProjects";
 import { useUiStore } from "../../stores/uiStore";
 import { ErrorText } from "../shared/ui";
 import { CanvasContext, type CanvasApi, type ChainDragState, type DragItem, type DropTarget } from "./canvasContext";
-import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog, LinkPhaseDialog } from "./PhaseDialogs";
-import { PhaseScheduleDialog } from "./PhaseScheduleDialog";
+import { AddPhaseColumn } from "./PhaseDialogs";
 import { CanvasActionsMenu } from "./canvas/CanvasActionsMenu";
 import { CanvasColumnScope, CanvasLayoutScope } from "./canvas/CanvasScopes";
 import { LeaveProjectZone, ProjectGroup } from "./canvas/ProjectGroup";
@@ -33,11 +30,10 @@ import { useTaskSheetRoute } from "./canvas/useTaskSheetRoute";
 import { useTaskActions } from "./canvas/useTaskActions";
 import { usePhaseActions } from "./canvas/usePhaseActions";
 import { PhaseChainDrag, type ChainRun } from "./canvas/PhaseChainDrag";
+import { CanvasDialogs, useCanvasDialogs } from "./canvas/CanvasDialogs";
 
 import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
-import { LinkSubtasksDialog } from "./LinkSubtasksDialog";
-import { NestTaskDialog } from "./NestTaskDialog";
 import { TaskDock } from "./TaskDock";
 import { TaskSheet } from "./TaskSheet";
 import { ChainLinks } from "./chain";
@@ -89,21 +85,13 @@ export function PhaseCanvas({
   const toast = useUiStore((s) => s.toast);
   const writeToast = useWriteToast(projectId);
 
-  const qc = useQueryClient();
   const navigate = useNavigate();
   const phaseToFocus = useUiStore((s) => s.phaseToFocus);
   const setPhaseToFocus = useUiStore((s) => s.setPhaseToFocus);
 
   const [drag, setDrag] = useState<DragItem | null>(null);
   const [drop, setDrop] = useState<DropTarget>(null);
-  const [delegating, setDelegating] = useState<TaskDTO | null>(null);
-  const [linking, setLinking] = useState<TaskDTO | null>(null);
-  const [parenting, setParenting] = useState<TaskDTO | null>(null);
-  /** The Schedule dialog: closed, or open on a phase (null: the first phase). */
-  const [scheduling, setScheduling] = useState<{ phaseId: number | null } | null>(null);
-  const [roadmapping, setRoadmapping] = useState<TaskDTO | null>(null);
-  const [deleting, setDeleting] = useState<PhaseDTO | null>(null);
-  const [linkingPhase, setLinkingPhase] = useState<PhaseDTO | null>(null);
+  const dialogs = useCanvasDialogs();
   const [addingPhase, setAddingPhase] = useState(false);
   const [collapsedSubtasks, setCollapsedSubtasks] = useState<ReadonlySet<number>>(new Set());
   const [descriptionsOpen, setDescriptionsOpen] = useState(false);
@@ -173,7 +161,6 @@ export function PhaseCanvas({
   }, [phaseToFocus, phases, setPhaseToFocus]);
 
   const { sheetTaskId, openTask, closeTask, sheetWidth, changeSheetWidth } = useTaskSheetRoute({ personal, teamBoard, projectId, scrollRef });
-
 
   // The done burst wears the project's colour; My board has no project, so it keeps the shared palette.
   const burstColor = personal ? undefined : projectColor(project);
@@ -265,18 +252,12 @@ export function PhaseCanvas({
     },
     scroller: () => scrollRef.current,
     ...taskActions,
-    delegate: (task) => setDelegating(task),
+    ...dialogs.openers,
     openTask,
-    pickParent: setParenting,
-    linkSubtasks: setLinking,
-    moveToRoadmap: setRoadmapping,
-    openSchedule: (phaseId) => setScheduling({ phaseId }),
-    deletePhase: setDeleting,
     openInProject: (phase) => {
       setPhaseToFocus(phase.id);
       void navigate({ to: "/projects/$projectId", params: { projectId: String(phase.projectId) } });
     },
-    linkPhase: setLinkingPhase,
     focusPhase,
     ...phaseActions,
   };
@@ -284,7 +265,6 @@ export function PhaseCanvas({
   if (!list) {
     return isLoading ? <p className="p-6 text-zinc-400">Loading phases…</p> : <div className="p-6"><ErrorText error={error} /></div>;
   }
-
 
   // Columns sit far enough apart to show the chain between neighbours. Links that skip columns
   // are routed over them, which needs a little room above.
@@ -330,7 +310,7 @@ export function PhaseCanvas({
                   expandable={expandable}
                   descriptionsOpen={descriptionsOpen}
                   onToggleDescriptions={toggleDescriptions}
-                  onSchedule={() => setScheduling({ phaseId: null })}
+                  onSchedule={() => dialogs.openSchedule(null)}
                   canAddPhase={addsPhases}
                   onAddPhase={openAddingPhase}
                   chainsHidden={filters.hideChains === true}
@@ -487,47 +467,25 @@ export function PhaseCanvas({
         />
       )}
       {shift.dialog}
-      <DelegateDialog
-        task={delegating}
-        onClose={() => setDelegating(null)}
-        onConfirm={(task, ownerId) => {
-          setDelegating(null);
-          patch(task, { ownerId }, `Delegated “${task.title}” to ${names.get(ownerId) ?? "them"}`);
-        }}
+      <CanvasDialogs
+        dialogs={dialogs}
+        projectId={projectId}
+        project={project}
+        teamBoard={teamBoard}
+        dateless={dateless}
+        phases={phases}
+        tasks={tasks}
+        names={names}
+        phaseName={phaseName}
+        sheetTaskId={sheetTaskId}
+        closeTask={closeTask}
+        patch={patch}
+        nestTask={api.nestTask}
+        linkPhaseTo={linkPhaseTo}
+        removePhase={removePhase}
+        saveSchedule={saveSchedule}
+        writeToast={writeToast}
       />
-      <NestTaskDialog task={parenting} tasks={tasks} phaseName={phaseName} onClose={() => setParenting(null)} onPick={(task, parent) => api.nestTask(task, parent)} />
-      <LinkSubtasksDialog
-        task={linking}
-        onClose={() => setLinking(null)}
-        onLinked={(task, partner, result) => {
-          writeToast(`Linked sub-tasks of “${task.title}” and “${partner.title}”`, result);
-          void invalidateProject(qc, projectId);
-        }}
-      />
-      {teamBoard && (
-        <LinkPhaseDialog
-          phase={linkingPhase}
-          onClose={() => setLinkingPhase(null)}
-          onLink={linkPhaseTo}
-        />
-      )}
-      <DeletePhaseDialog
-        phase={deleting}
-        taskCount={deleting ? tasks.filter((t) => t.phaseId === deleting.id).length : 0}
-        onClose={() => setDeleting(null)}
-        onDelete={removePhase}
-      />
-      {!dateless && (
-        <PhaseScheduleDialog
-          open={scheduling !== null}
-          initialPhaseId={scheduling?.phaseId ?? null}
-          onClose={() => setScheduling(null)}
-          project={project}
-          phases={phases}
-          onSave={saveSchedule}
-        />
-      )}
-      <MoveToRoadmapDialog task={roadmapping} onClose={() => setRoadmapping(null)} onMoved={() => sheetTaskId === roadmapping?.id && closeTask()} />
     </CanvasContext.Provider>
   );
 }
