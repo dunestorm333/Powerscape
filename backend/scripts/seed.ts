@@ -23,23 +23,18 @@ import { defaultCalendar as cal, todayISO } from "@powerscape/shared";
 import { DEVELOPMENT_DATABASE_URL } from "../src/config.js";
 import { migrate, openDatabase, redact, single, type Sql } from "../src/db/postgres.js";
 import { createInvitation, createSession, setInvitationGrants } from "../src/services/authService.js";
-import { createBacklogTask } from "../src/services/backlogService.js";
 import { listNotifications, markAllNotificationsRead, markNotification } from "../src/services/notificationService.js";
-import { ensurePersonalProject } from "../src/services/personalBoardService.js";
-import { schedulePhases } from "../src/services/phaseDependencyService.js";
-import { createPhase } from "../src/services/phaseService.js";
-import { addMember, createProject } from "../src/services/projectService.js";
 import { runReminderCheck } from "../src/services/reminderJob.js";
-import { createProjectTag, setProjectTags } from "../src/services/projectTagService.js";
-import { createTag, setTaskTags } from "../src/services/tagService.js";
-import { createTask, updateTask } from "../src/services/taskService.js";
 import type { SeedContext } from "./seed/context.js";
 import { seedUsers, seedWorkspaces } from "./seed/steps/users.js";
 import { seedTags } from "./seed/steps/tags.js";
 import { seedProjects } from "./seed/steps/projects.js";
 import { seedProjectLinks } from "./seed/steps/projectLinks.js";
+import { seedPersonalBoards } from "./seed/steps/personalBoards.js";
+import { seedBacklog } from "./seed/steps/backlog.js";
+import { seedMarketing } from "./seed/steps/marketing.js";
+import { seedPins } from "./seed/steps/pins.js";
 import { PASSWORD, people, peopleKeys } from "./seed/data/people.js";
-import { backlogTasks, personalTasks } from "./seed/data/boards.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -82,111 +77,12 @@ const { projectTagIds, tagTask } = await seedTags(ctx);
 const built = await seedProjects(ctx, { projectTagIds, tagTask });
 await seedProjectLinks(ctx, built);
 
-// ---- Personal boards ----
+// ---- Boards, the Marketing workspace and pins ----
 
-
-for (const key of peopleKeys) {
-  const user = person(key);
-  const boardId = await ensurePersonalProject(sql, user.row);
-  const [phase] = await sql<{ id: number }[]>`
-    SELECT id FROM project_phases WHERE project_id = ${boardId} ORDER BY order_index, id LIMIT 1`;
-  for (const task of personalTasks[key]) {
-    const created = await createTask(sql, user.row, boardId, {
-      phaseId: phase!.id,
-      title: task.title,
-      ownerId: user.id,
-      status: task.status,
-    });
-    if (task.pinned) await updateTask(sql, user.row, created.task.id, { isPinned: true });
-    await tagTask(user.row, created.task.id, task.tags, [], true);
-  }
-}
-
-// A couple of boards have a second column for things that can wait.
-for (const key of ["ada", "grace"] as const) {
-  const user = person(key);
-  const boardId = await ensurePersonalProject(sql, user.row);
-  const someday = await createPhase(sql, user.row, boardId, { name: "Someday" });
-  const title = key === "ada" ? "Learn the new analytics tool" : "Clean up the old component docs";
-  const created = await createTask(sql, user.row, boardId, {
-    phaseId: someday.id,
-    title,
-    ownerId: user.id,
-    status: "todo",
-  });
-  await tagTask(user.row, created.task.id, key === "ada" ? ["data"] : ["design", "docs"], [], true);
-}
-
-// ---- Shared backlog ----
-
-for (const task of backlogTasks) {
-  const created = await createBacklogTask(sql, admin, defaultWorkspace, {
-    title: task.title,
-    ownerId: task.owner ? person(task.owner).id : null,
-  });
-  await tagTask(admin, created.id, task.tags);
-}
-
-// ---- The Marketing workspace ----
-// A small second workspace: its own tags, one project and a short backlog.
-
-{
-  const carol = person("carol");
-  await sql`UPDATE users SET current_workspace_id = ${marketing} WHERE id = ${carol.id}`;
-  const brand = await createProjectTag(sql, carol.row, marketing, { name: "Brand", color: "#ec4899" });
-  const campaign = await createTag(sql, carol.row, marketing, { name: "campaign", color: "#f59e0b" });
-  const social = await createTag(sql, carol.row, marketing, { name: "social", color: "#3b82f6" });
-  const launch = await createProject(sql, carol.row, {
-    name: "Spring campaign",
-    description: "The spring product campaign across email, social and the blog.",
-    status: "active",
-    startDate: day(-10),
-    predictedEndDate: day(30),
-  });
-  await setProjectTags(sql, carol.row, launch.id, { tagIds: [brand.id] });
-  await addMember(sql, carol.row, launch.id, person("grace").id, "editor");
-  const plan = await createPhase(sql, carol.row, launch.id, { name: "Plan" });
-  const run = await createPhase(sql, carol.row, launch.id, { name: "Run" });
-  await schedulePhases(sql, carol.row, launch.id, {
-    phases: [
-      { id: plan.id, startDate: day(-10), endDate: day(5) },
-      { id: run.id, startDate: day(6), endDate: day(30) },
-    ],
-  });
-  for (const [phase, title, owner, tag] of [
-    [plan, "Draft the campaign brief", "carol", campaign],
-    [plan, "Pick the hero images", "grace", campaign],
-    [run, "Schedule the social posts", "grace", social],
-    [run, "Write the launch email", "carol", campaign],
-  ] as const) {
-    const task = await createTask(sql, carol.row, launch.id, { phaseId: phase.id, title, ownerId: person(owner).id });
-    await setTaskTags(sql, carol.row, task.task.id, { tagIds: [tag.id] });
-  }
-  for (const title of ["Refresh the press kit", "Audit the newsletter list", "Plan the summer webinar"]) {
-    const created = await createBacklogTask(sql, carol.row, marketing, { title });
-    await setTaskTags(sql, carol.row, created.id, { tagIds: [social.id] });
-  }
-  await sql`UPDATE users SET current_workspace_id = ${defaultWorkspace} WHERE id = ${carol.id}`;
-}
-
-// ---- At least one pinned task per person ----
-// Explicit pins above cover most people; this catches anyone a later edit left without one.
-
-for (const key of peopleKeys) {
-  const user = person(key);
-  const [pinned] = await sql<{ id: number }[]>`
-    SELECT t.id FROM tasks t JOIN projects p ON p.id = t.project_id
-    WHERE t.owner_id = ${user.id} AND t.is_pinned AND t.status <> 'done' AND t.parent_id IS NULL
-    LIMIT 1`;
-  if (pinned) continue;
-  const [candidate] = await sql<{ id: number; personal_owner_id: number | null }[]>`
-    SELECT t.id, p.personal_owner_id FROM tasks t JOIN projects p ON p.id = t.project_id
-    WHERE t.owner_id = ${user.id} AND t.parent_id IS NULL AND t.status <> 'done'
-      AND p.status NOT IN ('completed', 'archived')
-    ORDER BY t.project_id, t.phase_id, t.order_index, t.id LIMIT 1`;
-  if (!candidate) continue;
-  await updateTask(sql, candidate.personal_owner_id === user.id ? user.row : admin, candidate.id, { isPinned: true });
-}
+await seedPersonalBoards(ctx, tagTask);
+await seedBacklog(ctx, tagTask);
+await seedMarketing(ctx);
+await seedPins(ctx);
 
 // ---- Invitations and sessions ----
 
