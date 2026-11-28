@@ -1,4 +1,4 @@
-import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { TASK_PRIORITY_LABEL, type PhaseDTO, type ProjectDetailDTO, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -7,9 +7,9 @@ import { endpoints } from "../../api/endpoints";
 import { crossFade, pageIn, pageOut } from "../../lib/animations";
 import { contrastText } from "../../lib/color";
 import { usePhaseShift, type ShiftOutcome } from "../../hooks/usePhaseShift";
-import { splitHidden, toFullIndex, type KanbanFilterState } from "../../lib/kanbanFilters";
+import { toFullIndex, type KanbanFilterState } from "../../lib/kanbanFilters";
 import { celebrate } from "../../lib/confetti";
-import { completesPhase, datedPhases, defaultOwnerId, moveIdTo, ownerOptions, subtaskPosition, subtasksByParent, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
+import { completesPhase, datedPhases, defaultOwnerId, moveIdTo, ownerOptions, subtaskPosition, toggledStatus } from "../../lib/phaseCanvas";
 import { chainTargets, previewDependencyAdd } from "../../lib/phaseDependencies";
 import { usePhaseLayout } from "../../lib/phaseLayout";
 import type { ScheduleSaveInput } from "../../lib/phaseSchedule";
@@ -20,7 +20,6 @@ import { useMe } from "../../queries/useAuth";
 import { useMoveToBoard, useMoveToTeamBoard } from "../../queries/usePersonalBoard";
 import { useMoveToBacklog } from "../../queries/useBacklog";
 import { browserStorage } from "../../lib/expandedProjects";
-import { readSheetWidth, writeSheetWidth } from "../../lib/sheetWidth";
 import { useSetTaskTags } from "../../queries/useTags";
 import { KanbanFilters } from "../board/KanbanFilters";
 import { MoveToRoadmapDialog } from "../board/MoveToRoadmapDialog";
@@ -50,12 +49,14 @@ import { useUsers } from "../../queries/useTeam";
 import { useProjects } from "../../queries/useProjects";
 import { useUiStore } from "../../stores/uiStore";
 import { ErrorText } from "../shared/ui";
-import { CanvasContext, sheetSearch, type CanvasApi, type ChainDragState, type DragItem, type DropTarget, type SheetTarget } from "./canvasContext";
+import { CanvasContext, type CanvasApi, type ChainDragState, type DragItem, type DropTarget } from "./canvasContext";
 import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog, LinkPhaseDialog } from "./PhaseDialogs";
 import { PhaseScheduleDialog } from "./PhaseScheduleDialog";
 import { CanvasActionsMenu } from "./canvas/CanvasActionsMenu";
 import { CanvasColumnScope, CanvasLayoutScope } from "./canvas/CanvasScopes";
 import { LeaveProjectZone, ProjectGroup } from "./canvas/ProjectGroup";
+import { useBoardView } from "./canvas/useBoardView";
+import { useTaskSheetRoute } from "./canvas/useTaskSheetRoute";
 
 import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
@@ -102,12 +103,6 @@ export function PhaseCanvas({
   const projectId = project.id;
   const me = useMe();
   const isMobile = useIsMobile();
-  // The task panel's width, dragged by the user and kept in this browser.
-  const [sheetWidth, setSheetWidth] = useState(() => readSheetWidth(browserStorage()));
-  const changeSheetWidth = (width: number) => {
-    setSheetWidth(width);
-    writeSheetWidth(browserStorage(), width);
-  };
   // Auto / Horizontal / Vertical, kept per user in this browser; Auto follows the window (not the panel).
   // Every role gets the toggle, read-only ones included (viewers, archived projects, phones).
   const { mode: layoutMode, setMode: changeLayoutMode, layout } = usePhaseLayout(browserStorage(), me.id);
@@ -165,63 +160,16 @@ export function PhaseCanvas({
   // retract or connect animation ends.
   const [chain, setChain] = useState<ChainDragState | null>(null);
   const [chainRun, setChainRun] = useState<{ key: number; sourceId: number; start: { x: number; y: number } } | null>(null);
-  // The task sheet follows the URL (/projects/:id/tasks/:taskId); focus returns to what opened it.
-  const { taskId: taskParam } = useParams({ strict: false }) as { taskId?: string };
-  const { task: taskSearch } = useSearch({ strict: false }) as { task?: number };
-  const sheetTaskId = personal || teamBoard ? (taskSearch ?? null) : taskParam ? Number(taskParam) : null;
-  const opener = useRef<HTMLElement | null>(null);
 
   const canEdit = !isMobile && project.myRole !== "viewer" && project.status !== "archived";
   // Editors can work on tasks but not add phases: those are the owner's and admins'.
   const addsPhases = canEdit && canAddPhase(project, personal || teamBoard);
-  const phases = useMemo(() => list?.phases ?? [], [list]);
-  /**
-   * Unscheduled's layout: runs of phases that share a project, in board order. The phases with no
-   * project come first, loose; each project's unscheduled phases follow in a group of their own.
-   * Elsewhere the whole canvas is one run.
-   */
-  const boardGroups = useMemo(() => {
-    const out: { project: NonNullable<PhaseDTO["board"]>["project"]; phases: PhaseDTO[]; offset: number }[] = [];
-    phases.forEach((p, i) => {
-      const project = teamBoard ? (p.board?.project ?? null) : null;
-      const last = out.at(-1);
-      if (last && (last.project?.id ?? null) === (project?.id ?? null)) last.phases.push(p);
-      else out.push({ project, phases: [p], offset: i });
-    });
-    return out;
-  }, [phases, teamBoard]);
-  // Unscheduled's Projects filter: "No project" (the board's own phases) and each project on the board.
-  const boardProjects = useMemo(() => {
-    if (!teamBoard) return undefined;
-    const list: { id: number; name: string; color: string | null }[] = [];
-    if (phases.some((p) => !p.board?.project)) list.push({ id: projectId, name: "No project", color: null });
-    for (const g of boardGroups) if (g.project && !list.some((p) => p.id === g.project!.id)) list.push(g.project);
-    return list;
-  }, [teamBoard, phases, boardGroups, projectId]);
-  // Only the selected projects that are still on the board count; with none, every phase shows.
-  const shownProjects = useMemo(() => {
-    const picked = (filters.projectIds ?? []).filter((id) => boardProjects?.some((p) => p.id === id));
-    return picked.length > 0 ? new Set(picked) : null;
-  }, [filters.projectIds, boardProjects]);
-  const tasks = useMemo(() => list?.tasks ?? [], [list]);
-  // Each phase's top-level tasks, one card each (a linked task is still its own card).
-  const groups = useMemo(() => tasksByPhase(phases, tasks), [phases, tasks]);
-  // The filters hide cards (with their sub-tasks) that don't match; phases stay and count what is hidden.
-  // Cards keep their order: priority is shown on each card, never used to sort them.
-  const subtaskMap = useMemo(() => subtasksByParent(tasks), [tasks]);
-  const shown = useMemo(() => {
-    const visible = new Map<number, TaskDTO[]>();
-    const hidden = new Map<number, number>();
-    for (const [phaseId, list] of groups) {
-      const split = splitHidden(list, filters, subtaskMap);
-      visible.set(phaseId, split.visible);
-      hidden.set(phaseId, split.hidden);
-    }
-    return { visible, hidden };
-  }, [groups, filters, subtaskMap]);
-  const parentIds = useMemo(() => [...new Set(tasks.filter((t) => t.parentId !== null).map((t) => t.parentId!))], [tasks]);
-  // The board-wide expand control shows when there is something to expand: sub-tasks or descriptions.
-  const expandable = useMemo(() => tasks.some((t) => t.parentId !== null || t.description.trim() !== ""), [tasks]);
+  const { phases, tasks, boardGroups, boardProjects, shownProjects, groups, shown, parentIds, expandable } = useBoardView({
+    list,
+    teamBoard,
+    projectId,
+    filters,
+  });
   // Opening shows every description and unfolds every sub-task list; closing folds them all.
   const toggleDescriptions = () => {
     const open = !descriptionsOpen;
@@ -243,7 +191,6 @@ export function PhaseCanvas({
   const names = useMemo(() => new Map(users.map((u) => [u.id, u.displayName])), [users]);
   // Neither My board nor the Unscheduled board has dates: no ruler, schedule or phase links.
   const dateless = personal || teamBoard;
-  const boardPath = teamBoard ? "/unscheduled" : "/board";
   const dependencies = useMemo(() => (dateless ? [] : (list?.dependencies ?? [])), [list, dateless]);
   const phaseName = (id: number) => phases.find((p) => p.id === id)?.name ?? "another phase";
   const { data: projectList } = useProjects();
@@ -271,47 +218,8 @@ export function PhaseCanvas({
     requestAnimationFrame(() => focusPhase(phaseToFocus));
   }, [phaseToFocus, phases, setPhaseToFocus]);
 
-  // The sheet narrows the canvas beside it, which can leave the task it opened at its right edge
-  // clipped. Scroll just enough to keep the selected row in the visible area left of the panel.
-  useEffect(() => {
-    if (sheetTaskId === null) return;
-    const frame = requestAnimationFrame(() => {
-      scrollRef.current
-        ?.querySelector<HTMLElement>(`[data-task-row="${sheetTaskId}"]`)
-        ?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [sheetTaskId]);
+  const { sheetTaskId, openTask, closeTask, sheetWidth, changeSheetWidth } = useTaskSheetRoute({ personal, teamBoard, projectId, scrollRef });
 
-  function openTask(task: TaskDTO, at?: SheetTarget) {
-    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    // Jump again even when the sheet is already open at this part (the URL won't change).
-    if (at !== undefined) useUiStore.getState().bumpSheetJump();
-    if (personal || teamBoard) void navigate({ to: boardPath, search: (prev) => ({ ...prev, task: task.id, ...sheetSearch(at) }) });
-    else
-      void navigate({
-        to: "/projects/$projectId/tasks/$taskId",
-        params: { projectId: String(projectId), taskId: String(task.id) },
-        search: sheetSearch(at),
-      });
-  }
-
-  function closeTask() {
-    const taskId = sheetTaskId;
-    const closed = personal || teamBoard
-      ? navigate({ to: boardPath, search: (prev) => ({ ...prev, task: undefined, comment: undefined, section: undefined }) })
-      : navigate({ to: "/projects/$projectId", params: { projectId: String(projectId) } });
-    void closed.then(() =>
-      // After the canvas stops being inert: back to what opened the sheet, else the task's row.
-      requestAnimationFrame(() => {
-        const back = opener.current?.isConnected
-          ? opener.current
-          : scrollRef.current?.querySelector<HTMLElement>(`[data-task-row="${taskId}"] [data-task-open]`);
-        back?.focus();
-        opener.current = null;
-      }),
-    );
-  }
 
   // The done burst wears the project's colour; My board has no project, so it keeps the shared palette.
   const burstColor = personal ? undefined : projectColor(project);
