@@ -1,19 +1,16 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { projectColor } from "../../lib/projectColor";
-import { moveRange, todayISO, viewFilterKey, type DependencyDTO, type ISODate, type ProjectListItemDTO } from "@powerscape/shared";
+import { todayISO, viewFilterKey, type DependencyDTO, type ISODate, type ProjectListItemDTO } from "@powerscape/shared";
 import { CalendarDays, Plus } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useMoveProject } from "../../hooks/useMoveProject";
 import { hasRoadmapFilters, matchesRoadmapFilters, NO_ROADMAP_FILTERS } from "../../lib/roadmapFilters";
-import { useAddProjectTag, useProjectTags } from "../../queries/useProjectTags";
 import { useViewFilters } from "../../queries/useViewFilters";
 import { barSpring, crossFade, instant } from "../../lib/animations";
 import { browserStorage } from "../../lib/expandedProjects";
 import { shownLabelWidth, useLabelColumn } from "../../lib/roadmapLabel";
-import { canMoveBar } from "../../lib/moveLock";
-import { edgeRange, type BarEdge } from "../../lib/edgeMove";
-import { canReschedule, refusesMove } from "../../lib/reschedule";
+import { canReschedule } from "../../lib/reschedule";
 import { canChainProject, canLinkProject, chainCount, projectChainTargets } from "../../lib/projectChain";
 import { pointAlong, samplePolyline, type Point } from "../../lib/phaseChain";
 import { BAR_H, blockHeight, layoutRows, scheduledPhases } from "../../lib/timelineRows";
@@ -22,9 +19,7 @@ import { useMe } from "../../queries/useAuth";
 import { usePhaseLists, type PhaseListState } from "../../queries/usePhases";
 import { useUsers } from "../../queries/useTeam";
 import { taskMembers } from "../../lib/taskMembers";
-import { useAddProjectMember, useLinkProjects, useProjectMemberIds, useProjectEditors, useProjects, useUndo, useUnlinkProjects } from "../../queries/useProjects";
-import { useQueryClient } from "@tanstack/react-query";
-import { projectKeys } from "../../queries/useProjects";
+import { useLinkProjects, useProjectMemberIds, useProjectEditors, useProjects, useUndo, useUnlinkProjects } from "../../queries/useProjects";
 import { errorMessage } from "../../api/client";
 import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
 import { useUiStore } from "../../stores/uiStore";
@@ -34,15 +29,16 @@ import { centreOf, ChainBreak, ChainDrag, idUnder, type ChainTargeting } from ".
 import { DependencyChain, routeFor } from "./DependencyChain";
 import { ChainLinkGlyph, ProjectChainHandle, ProjectChainTarget } from "./ProjectChains";
 import { BlockedHatch, PhaseSubBars } from "./PhaseSubBars";
-import { ProjectBar, ProjectLabel, type BarHandlers } from "./ProjectRow";
-import { canDropOnProject, chipFromEvent, type ChipDrag } from "./chipDrag";
+import { ProjectBar, ProjectLabel } from "./ProjectRow";
+import { canDropOnProject, type ChipDrag } from "./chipDrag";
 import { TimelineControls } from "./TimelineControls";
 import { TimelineHeader } from "./TimelineHeader";
 import { TimelineLabels } from "./TimelineLabels";
 import { TimelineGridLayer } from "./TimelineGridLayer";
-import { useSchedulePreview, type DragState } from "./useSchedulePreview";
+import { useSchedulePreview } from "./useSchedulePreview";
 import { useTimelinePan } from "./useTimelinePan";
-import type { DropHandlers, DropState } from "./ProjectRow";
+import { useBarDrag } from "./useBarDrag";
+import { useChipDrop } from "./useChipDrop";
 
 export function TimelineView() {
   const { data, isLoading, error } = useProjects();
@@ -191,11 +187,14 @@ function TimelineCanvas({
   const toggleExpanded = useUiStore((s) => s.toggleExpanded);
   const setPhaseToFocus = useUiStore((s) => s.setPhaseToFocus);
   const locked = useUiStore((s) => s.moveLocked);
-  const [drag, setDrag] = useState<DragState | null>(null);
-  const [hoverId, setHoverId] = useState<number | null>(null);
-  const justDragged = useRef(false);
-  // A drag started on a bar the user may not reschedule: it never moves, and warns once it travels.
-  const refusedDrag = useRef<{ projectId: number; originX: number; warned: boolean } | null>(null);
+  const byId = useMemo(() => new Map(allProjects.map((p) => [p.id, p])), [allProjects]);
+  // Opens a project's focus view (navigate is read through a ref so this stays the same function).
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
+  const openProject = useCallback((projectId: number) => {
+    void navigateRef.current({ to: "/projects/$projectId", params: { projectId: String(projectId) } });
+  }, []);
+  const { drag, hoverId, handlersFor } = useBarDrag({ byId, scale, move, locked, isMobile, cal, openProject });
   const bodyRef = useRef<SVGSVGElement>(null);
   const toast = useUiStore((s) => s.toast);
   const linkProjects = useLinkProjects();
@@ -218,8 +217,6 @@ function TimelineCanvas({
   useEffect(() => () => {
     if (hoverLeave.current) clearTimeout(hoverLeave.current);
   }, []);
-
-  const byId = useMemo(() => new Map(allProjects.map((p) => [p.id, p])), [allProjects]);
 
   // Phases load only for expanded projects (one cached query each, shared with the focus view).
   const expandedIds = useMemo(() => projects.filter((p) => expanded.has(p.id)).map((p) => p.id), [projects, expanded]);
@@ -350,92 +347,8 @@ function TimelineCanvas({
     drawnRoutes.current = routes;
   });
 
-  // Dropping a filter-bar chip on a project's label or bar: a Project tags chip tags it, a Members
-  // chip adds that person as an editor. Neither looks at the move lock or starts a move.
-  const projectTags = useProjectTags();
-  const qc = useQueryClient();
-  const addTag = useAddProjectTag();
-  const addMember = useAddProjectMember();
-  const [dropOver, setDropOver] = useState<number | null>(null);
+  const { dropFor, dropState } = useChipDrop({ byId, users, chipDrag, onChipDrag, toast });
 
-  function applyChip(p: ProjectListItemDTO, chip: ChipDrag) {
-    if (!canDropOnProject(p, chip.what)) return;
-    if (chip.what === "tag") {
-      const tag = projectTags.data?.find((t) => t.id === chip.id);
-      if (!tag) return;
-      if (p.tagIds.includes(tag.id)) {
-        toast({ message: `${p.name} already has the tag ${tag.name}` });
-        return;
-      }
-      addTag.mutate(
-        { projectId: p.id, tagId: tag.id },
-        {
-          onSuccess: () => toast({ message: `Tagged ${p.name} with ${tag.name}` }),
-          onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
-        },
-      );
-      return;
-    }
-    const name = users.data?.find((u) => u.id === chip.id)?.displayName ?? "That person";
-    const known = qc.getQueryData<{ userId: number }[]>(projectKeys.members(p.id));
-    if (chip.id === p.ownerId || known?.some((m) => m.userId === chip.id)) {
-      toast({ message: `${name} is already on ${p.name}` });
-      return;
-    }
-    addMember.mutate(
-      { projectId: p.id, userId: chip.id },
-      {
-        onSuccess: () => toast({ message: `Added ${name} to ${p.name} as an editor` }),
-        onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
-      },
-    );
-  }
-
-  // Handlers are created once per project and read the latest state through a ref, so memoised
-  // rows don't re-render on every hover or pointer move.
-  const latest = useRef({ drag, scale, move, byId, navigate, locked, isMobile, cal, chipDrag, applyChip });
-  latest.current = { drag, scale, move, byId, navigate, locked, isMobile, cal, chipDrag, applyChip };
-
-  const dropCache = useRef(new Map<number, DropHandlers>());
-  const dropFor = (id: number): DropHandlers => {
-    let h = dropCache.current.get(id);
-    if (h) return h;
-    const accepts = (e: { dataTransfer: DataTransfer | null }) => {
-      const chip = latest.current.chipDrag ?? chipFromEvent(e);
-      const p = latest.current.byId.get(id);
-      return chip && p && canDropOnProject(p, chip.what) ? { chip, p } : null;
-    };
-    const over = (e: React.DragEvent) => {
-      if (!accepts(e)) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "copy";
-      setDropOver(id);
-    };
-    h = {
-      onDragEnter: over,
-      onDragOver: over,
-      onDragLeave: (e) => {
-        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
-        setDropOver((o) => (o === id ? null : o));
-      },
-      onDrop: (e) => {
-        const hit = accepts(e);
-        setDropOver(null);
-        if (!hit) return;
-        e.preventDefault();
-        onChipDrag(null);
-        latest.current.applyChip(hit.p, hit.chip);
-      },
-    };
-    dropCache.current.set(id, h);
-    return h;
-  };
-  const dropState = (p: ProjectListItemDTO): DropState =>
-    !chipDrag || !canDropOnProject(p, chipDrag.what) ? "none" : dropOver === p.id ? "over" : "target";
-
-  const openProject = useCallback((projectId: number) => {
-    void latest.current.navigate({ to: "/projects/$projectId", params: { projectId: String(projectId) } });
-  }, []);
   const openPhase = useCallback(
     (projectId: number, phaseId: number) => {
       setPhaseToFocus(phaseId);
@@ -443,104 +356,6 @@ function TimelineCanvas({
     },
     [setPhaseToFocus, openProject],
   );
-
-  const handlerCache = useRef(new Map<number, BarHandlers>());
-  const handlersFor = (id: number): BarHandlers => {
-    let h = handlerCache.current.get(id);
-    if (h) return h;
-    const project = () => latest.current.byId.get(id)!;
-    h = {
-      onPointerDown: (e: PointerEvent<SVGGElement>) => {
-        const p = project();
-        if (latest.current.isMobile || latest.current.locked || latest.current.move.busy || e.button !== 0) return;
-        // From here the bar takes the drag, so the roadmap doesn't scroll with it.
-        if (refusesMove(p)) {
-          e.stopPropagation();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          refusedDrag.current = { projectId: id, originX: e.clientX, warned: false };
-          return;
-        }
-        if (!canMoveBar(canReschedule(p), latest.current.locked)) return;
-        e.stopPropagation();
-        e.currentTarget.setPointerCapture(e.pointerId);
-        setDrag({ projectId: id, originX: e.clientX, deltaDays: 0, moved: false });
-      },
-      onEdgePointerDown: (edge: BarEdge, e: PointerEvent<SVGRectElement>) => {
-        const p = project();
-        if (latest.current.isMobile || latest.current.locked || latest.current.move.busy || e.button !== 0) return;
-        if (!canMoveBar(canReschedule(p), latest.current.locked)) return;
-        // The edge takes the drag: the bar's own move doesn't start under it.
-        e.stopPropagation();
-        e.currentTarget.setPointerCapture(e.pointerId);
-        setDrag({ projectId: id, originX: e.clientX, deltaDays: 0, moved: false, edge });
-      },
-      onPointerMove: (e: PointerEvent<SVGGElement>) => {
-        const { drag, scale } = latest.current;
-        const refused = refusedDrag.current;
-        if (refused?.projectId === id && !refused.warned && Math.abs(e.clientX - refused.originX) > 3) {
-          refused.warned = true;
-          latest.current.move.refuseMove(id);
-        }
-        if (drag?.projectId !== id) return;
-        const dx = e.clientX - drag.originX;
-        const deltaDays = scale.days(dx);
-        const moved = drag.moved || Math.abs(dx) > 3;
-        if (deltaDays !== drag.deltaDays || moved !== drag.moved) setDrag({ ...drag, deltaDays, moved });
-      },
-      onPointerUp: () => {
-        // A refused drag ends where it began; it opens nothing if it travelled.
-        if (refusedDrag.current?.projectId === id) {
-          if (refusedDrag.current.warned) justDragged.current = true;
-          refusedDrag.current = null;
-        }
-        const { drag, move } = latest.current;
-        if (drag?.projectId !== id) return;
-        setDrag(null);
-        if (!drag.moved) return;
-        justDragged.current = true;
-        if (drag.deltaDays !== 0) {
-          const p = project();
-          const range = drag.edge
-            ? edgeRange(p.startDate, p.predictedEndDate, drag.edge, drag.deltaDays, latest.current.cal)
-            : moveRange(p.startDate, p.predictedEndDate, drag.deltaDays, latest.current.cal);
-          void move.requestMove(p, range.start, range.end);
-        }
-      },
-      onPointerCancel: () => {
-        refusedDrag.current = null;
-        setDrag(null);
-      },
-      onClick: () => {
-        if (justDragged.current) {
-          justDragged.current = false;
-          return;
-        }
-        openProject(id);
-      },
-      onKeyDown: (e: KeyboardEvent<SVGGElement>) => {
-        const p = project();
-        const { move, locked } = latest.current;
-        if (e.key === "Enter") openProject(id);
-        if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !latest.current.isMobile && !locked && refusesMove(p)) {
-          e.preventDefault();
-          move.refuseMove(id);
-          return;
-        }
-        if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !latest.current.isMobile && canMoveBar(canReschedule(p), locked) && !move.busy) {
-          e.preventDefault();
-          const step = (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 7 : 1);
-          const { start, end } = moveRange(p.startDate, p.predictedEndDate, step, latest.current.cal);
-          void move.requestMove(p, start, end);
-        }
-      },
-      onPointerEnter: () => setHoverId(id),
-      onPointerLeave: () => setHoverId((h) => (h === id ? null : h)),
-      onFocus: () => setHoverId(id),
-      onBlur: () => setHoverId((h) => (h === id ? null : h)),
-    };
-    handlerCache.current.set(id, h);
-    return h;
-  };
 
   const rowTransition = paused ? instant : barSpring;
   const { major, minor } = ticks(scale, zoom);
