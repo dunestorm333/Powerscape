@@ -55,10 +55,14 @@ export function PhaseChainDrag({
       if (!header) return null;
       const r = header.getBoundingClientRect();
       if (rows) {
-        // Rows are linked top to bottom: snap to the header's top edge below the handle, the row's bottom
-        // edge above it, at the handle's own x so the chain hangs straight down (or up) rather than slanting.
-        const rowBottom = header.parentElement?.getBoundingClientRect().bottom ?? r.bottom;
-        return { x: from.x, y: r.top + r.height / 2 >= from.y ? r.top : rowBottom };
+        // Rows pack side by side and wrap. A phase on another line is linked through its top edge (below
+        // the handle) or bottom edge (above it), at the handle's x where the phase spans it so the chain
+        // hangs straight; one on the handle's own line snaps to the side facing it, as in columns.
+        const box = header.parentElement?.getBoundingClientRect() ?? r;
+        if (from.y < box.top || from.y > box.bottom) {
+          const x = Math.min(Math.max(from.x, box.left + 16), box.right - 16);
+          return { x, y: box.top >= from.y ? box.top : box.bottom };
+        }
       }
       return { x: r.left + r.width / 2 >= from.x ? r.left : r.right, y: r.top + 22 };
     },

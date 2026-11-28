@@ -1,7 +1,7 @@
 /*
- * The phase canvas's layout: phases as full-width rows with their cards running left to right
- * (shown as Horizontal) or as columns with their cards stacked (shown as Vertical). The viewer picks
- * Auto, Horizontal or Vertical. Auto, the default, follows the window: rows only in a very wide
+ * The phase canvas's layout: phases as wide rows with their cards running left to right, packed
+ * side by side and wrapping onto further lines like text (shown as
+ * Horizontal), or as columns with their cards stacked (shown as Vertical). The viewer picks Auto, Horizontal or Vertical. Auto, the default, follows the window: rows only in a very wide
  * window (a wide desktop monitor), columns otherwise. A locked choice overrides it. The choice is
  * remembered per user in this browser: storage can be missing or throw, in which case reads say
  * Auto and writes are dropped.
@@ -152,15 +152,12 @@ export function taskSlot(layout: PhaseLayout, rects: readonly Rect[], pointer: {
 
 /**
  * The phase slot a dragged phase would take when held over `over`: before or after it by the
- * pointer's Y against its midpoint in rows, or X in columns.
- * `overIndex` is the phase's index among the other phases.
+ * pointer's X against its midpoint. Both layouts run phases left to right (rows wrap onto further
+ * lines), so the same rule serves both. `overIndex` is the phase's index among the other phases.
  */
-export function phaseSlot(layout: PhaseLayout, overIndex: number, over: Rect, pointer: { x: number; y: number }): number {
-  const after = layout === "rows" ? pointer.y > over.top + over.height / 2 : pointer.x > over.left + over.width / 2;
-  return overIndex + (after ? 1 : 0);
+export function phaseSlot(over: Rect, overIndex: number, pointer: { x: number; y: number }): number {
+  return overIndex + (pointer.x > over.left + over.width / 2 ? 1 : 0);
 }
 
-/** The phase menu's two move entries: left and right across, up and down in rows. */
-export function phaseMoveLabels(layout: PhaseLayout): { back: string; forward: string } {
-  return layout === "rows" ? { back: "Move up", forward: "Move down" } : { back: "Move left", forward: "Move right" };
-}
+/** The phase menu's two move entries: phases run left to right in both layouts. */
+export const PHASE_MOVE_LABELS = { back: "Move left", forward: "Move right" } as const;

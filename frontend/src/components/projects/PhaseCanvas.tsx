@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import type { ProjectDetailDTO } from "@powerscape/shared";
+import type { PhaseDTO, ProjectDetailDTO } from "@powerscape/shared";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { errorMessage } from "../../api/client";
@@ -36,7 +36,8 @@ import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
 import { TaskDock } from "./TaskDock";
 import { TaskSheet } from "./TaskSheet";
-import { ChainLinks } from "./chain";
+import { ChainLinks, WrapArrows } from "./chain";
+import { ScheduleDivider } from "./canvas/ScheduleDivider";
 import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
 import { BlockerChains } from "./BlockerChains";
 import { useBlockerLinks } from "./SheetBlockers";
@@ -378,15 +379,20 @@ export function PhaseCanvas({
                     }}
                     className={`relative flex h-full gap-6 ${
                       asRows
-                        ? /* pb keeps the last element one row gap (24px) above the floating dock (it sits 16px up and is ~44px tall) */
-                          `flex-col overflow-x-hidden overflow-y-auto scroll-py-6 pr-6 pt-6 pb-21 ${skipsColumns ? "pl-12" : "pl-6"}`
+                        ? /* Phases pack left to right and wrap onto further lines, each as tall as its own content.
+                             pb keeps the last element one row gap (24px) above the floating dock (it sits 16px up and is ~44px tall) */
+                          `flex-wrap content-start items-start overflow-x-hidden overflow-y-auto scroll-py-6 pr-6 pt-6 pb-21 ${skipsColumns ? "pl-12" : "pl-6"}`
                         : /* h-scroll keeps a grabbable sideways bar in the pb-3 */
                           `h-scroll items-stretch overflow-x-auto overflow-y-hidden scroll-px-6 px-6 pt-6 pb-3 ${skipsColumns ? "pt-8" : ""}`
                     }`}
                   >
                     {boardGroups.map((group) => {
                       if (shownProjects && !shownProjects.has(group.project?.id ?? projectId)) return null;
-                      const lanes = group.phases.map((phase, i) => {
+                      // My board's columns have no dates but aren't unscheduled: only a roadmap phase is.
+                      const isUnscheduled = (p: PhaseDTO) => p.startDate === null && !personal;
+                      // Phases are numbered in order among the scheduled ones ("2/3"); unscheduled ones aren't numbered.
+                      const scheduled = group.phases.filter((p) => !isUnscheduled(p));
+                      const lanes = group.phases.flatMap((phase, i) => {
                         const slot = others.indexOf(phase);
                         const edge =
                           phaseDrop === null || slot === -1
@@ -396,16 +402,23 @@ export function PhaseCanvas({
                               : slot === others.length - 1 && phaseDrop === others.length
                                 ? "after"
                                 : null;
-                        return (
+                        const n = scheduled.indexOf(phase);
+                        const prev = group.phases[i - 1];
+                        const lane = (
                           <CanvasColumnScope key={phase.id} canEdit={canEdit && (phase.board?.canEdit ?? true)}>
                             <PhaseLane
                               phase={phase}
                               tasks={shown.visible.get(phase.id) ?? []}
                               position={{ index: i, count: group.phases.length, offset: group.offset }}
+                              number={n === -1 ? null : { index: n, count: scheduled.length }}
                               phaseDropEdge={edge}
                             />
                           </CanvasColumnScope>
                         );
+                        // Where the order passes between scheduled and unscheduled phases, a divider marks it.
+                        return prev && isUnscheduled(prev) !== isUnscheduled(phase)
+                          ? [<ScheduleDivider key={`divider-${phase.id}`} rows={asRows} />, lane]
+                          : [lane];
                       });
                       if (group.project === null) return lanes;
                       const project = group.project;
@@ -428,6 +441,7 @@ export function PhaseCanvas({
                       onCreate={addPhase}
                     />
                     )}
+                    {asRows && <WrapArrows container={scroller} />}
                     <ChainLinks container={scroller} />
                   </div>
                   <BlockerChains scroller={scroller} />

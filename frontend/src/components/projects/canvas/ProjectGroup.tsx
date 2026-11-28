@@ -8,7 +8,8 @@ const GROUP_FADE = "linear-gradient(to bottom, black 0, black 12px, transparent 
 
 /**
  * One project's unscheduled phases on Unscheduled, in a box named after the project. The name
- * opens the project; its phases are scheduled there.
+ * opens the project; its phases are scheduled there. In rows the box is only as wide as its phases
+ * (up to the whole line), so boxes and unlinked phases pack side by side and wrap like the phases do.
  */
 export function ProjectGroup({
   project,
@@ -25,7 +26,7 @@ export function ProjectGroup({
     <section
       data-phase-group={project.id}
       aria-label={`Project ${project.name}`}
-      className={`relative flex shrink-0 gap-6 px-4 pt-11 pb-4 ${rows ? "w-full flex-col" : "min-h-0"}`}
+      className={`relative flex shrink-0 gap-6 px-4 pt-11 pb-4 ${rows ? "max-w-full flex-wrap content-start items-start" : "min-h-0"}`}
     >
       {/* The box is drawn at the top only: its outline and tint fade to nothing further down, so the
           groups frame their columns without boxing the board in. */}

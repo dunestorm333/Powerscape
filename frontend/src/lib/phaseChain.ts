@@ -322,47 +322,57 @@ export interface RowBox {
   anchorY: number;
 }
 
-/** How far in from a row's left edge the link between neighbouring rows runs, in px. */
+/** How far in from a phase's left edge the link down to the next line runs, in px. */
 const ROW_ANCHOR_X = 28;
+/** Half the gap between phases (gap-6 on the canvas), where links run between them, in px. */
+const HALF_GAP = 12;
+
+/** True when two boxes sit on the same line of the wrapped rows layout. */
+function sameLine(a: RowBox, b: RowBox): boolean {
+  return Math.abs(a.top - b.top) < 1;
+}
 
 /**
- * The compact connector between phase rows (rows layout), the transpose of `routeLink`:
- * neighbouring rows get a short straight link down the gap between them (predecessor's bottom edge
- * to the dependent's top edge); other pairs run out of the predecessor's left edge, down the gutter
- * beside the rows in between, and into the dependent's left edge. `lane` stacks routed links.
+ * A connector in the rows layout, where phases pack left to right and wrap onto further lines.
+ * Phases on the same line are linked as columns are (`routeLink`: across the gap, or over the
+ * tops of the phases between). Neighbours on different lines get a link from the predecessor's
+ * bottom down into the gap above the dependent's line, across, and into its top. Any other pair
+ * runs out of the predecessor's left edge into the gap beside it, up into the gap above its line,
+ * along to the gutter at the canvas's left (`gutter`, the lines' left edge), down to the gap above
+ * the dependent's line, along to the gap beside the dependent and into its left edge, so it never
+ * crosses task cards. `lane` stacks routed links that overlap.
  */
-export function routeLinkVertical(source: RowBox, target: RowBox, adjacent: boolean, lane: number): RoutedLink {
+export function routeLinkWrapped(source: RowBox, target: RowBox, adjacent: boolean, lane: number, gutter: number): RoutedLink {
+  if (sameLine(source, target)) return routeLink(source, target, adjacent, lane);
   if (adjacent && target.top >= source.bottom) {
-    const x = source.left + ROW_ANCHOR_X;
-    return {
-      d: `M${x},${source.bottom} L${x},${target.top}`,
-      points: [
-        { x, y: source.bottom },
-        { x, y: target.top },
-      ],
-      glyph: { x, y: (source.bottom + target.top) / 2 },
-    };
+    const x1 = source.left + ROW_ANCHOR_X;
+    const x2 = target.left + ROW_ANCHOR_X;
+    const gapY = target.top - HALF_GAP;
+    const points = corners([
+      { x: x1, y: source.bottom },
+      { x: x1, y: gapY },
+      { x: x2, y: gapY },
+      { x: x2, y: target.top },
+    ]);
+    return { d: polylinePath(points), points, glyph: pointAlong(points, 0.5) };
   }
-  const laneX = Math.min(source.left, target.left) - ROUTE_INSET - lane * LANE_STEP;
-  const sy = source.anchorY;
-  const ty = target.anchorY;
-  const r = 4;
-  const dir = ty >= sy ? 1 : -1;
-  const d = [
-    `M${source.left},${sy}`,
-    `H${laneX + r}`,
-    `Q${laneX},${sy} ${laneX},${sy + r * dir}`,
-    `V${ty - r * dir}`,
-    `Q${laneX},${ty} ${laneX + r},${ty}`,
-    `H${target.left}`,
-  ].join(" ");
-  const points = [
-    { x: source.left, y: sy },
-    { x: laneX, y: sy },
-    { x: laneX, y: ty },
-    { x: target.left, y: ty },
-  ];
-  return { d, points, glyph: { x: laneX, y: (sy + ty) / 2 } };
+  const shift = lane * LANE_STEP;
+  const laneX = gutter - HALF_GAP - shift;
+  const sx = source.left - HALF_GAP + Math.min(shift, HALF_GAP - 4);
+  const tx = target.left - HALF_GAP + Math.min(shift, HALF_GAP - 4);
+  const sGap = source.top - HALF_GAP - shift;
+  const tGap = target.top - HALF_GAP - shift;
+  const points = corners([
+    { x: source.left, y: source.anchorY },
+    { x: sx, y: source.anchorY },
+    { x: sx, y: sGap },
+    { x: laneX, y: sGap },
+    { x: laneX, y: tGap },
+    { x: tx, y: tGap },
+    { x: tx, y: target.anchorY },
+    { x: target.left, y: target.anchorY },
+  ]);
+  return { d: polylinePath(points), points, glyph: { x: laneX, y: (sGap + tGap) / 2 } };
 }
 
 // ---- Right-angle routes ----
@@ -434,4 +444,23 @@ export function pointAlong(points: readonly Point[], t: number): Point {
 /** An SVG path along a polyline. */
 export function polylinePath(points: readonly Point[]): string {
   return points.map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.y}`).join(" ");
+}
+
+/**
+ * The flow arrow from the last phase on a line of the rows layout to the first phase on the next
+ * line, so the reading order carries on past the wrap: out of the earlier phase's right edge at its
+ * title row, down the gap or margin beside it to the gap above the next line, back along that gap,
+ * and down into the next phase's top, ending at its edge (where the arrowhead goes).
+ */
+export function wrapArrowRoute(from: RowBox, to: RowBox): Point[] {
+  const outX = from.right + HALF_GAP;
+  const gapY = to.top - HALF_GAP;
+  const inX = to.left + ROW_ANCHOR_X;
+  return corners([
+    { x: from.right, y: from.anchorY },
+    { x: outX, y: from.anchorY },
+    { x: outX, y: gapY },
+    { x: inX, y: gapY },
+    { x: inX, y: to.top },
+  ]);
 }

@@ -4,7 +4,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLingeringHover } from "../../../hooks/useLingeringHover";
 import { crossFade } from "../../../lib/animations";
-import { assignLanes, routeLink, routeLinkVertical, samplePolyline, type Point, type RoutedLink, type RowBox } from "../../../lib/phaseChain";
+import { assignLanes, routeLink, routeLinkWrapped, samplePolyline, type Point, type RoutedLink, type RowBox } from "../../../lib/phaseChain";
 import { Menu } from "../../shared/Menu";
 import { useCanvas } from "../canvasContext";
 import { ChainBreak } from "./ChainBreak";
@@ -101,6 +101,8 @@ export function ChainLinks({ container }: { container: HTMLElement | null }) {
   const routed = valid.filter((d) => order.get(d.targetPhaseId)! !== order.get(d.sourcePhaseId)! + 1);
   const lanes = assignLanes(routed.map((d) => ({ id: d.id, from: order.get(d.sourcePhaseId)!, to: order.get(d.targetPhaseId)! })));
 
+  // In rows, links between lines run down the canvas's left edge, just left of the lines.
+  const gutter = Math.min(...[...boxes.values()].map((b) => b.left));
   const links: DrawnLink[] = [];
   for (const dep of valid) {
     const sb = boxes.get(dep.sourcePhaseId);
@@ -113,11 +115,11 @@ export function ChainLinks({ container }: { container: HTMLElement | null }) {
       dep,
       source,
       target,
-      route: (asRows ? routeLinkVertical : routeLink)(sb, tb, adjacent, lanes.get(dep.id) ?? 0),
+      route: asRows ? routeLinkWrapped(sb, tb, adjacent, lanes.get(dep.id) ?? 0, gutter) : routeLink(sb, tb, adjacent, lanes.get(dep.id) ?? 0),
       waiting: !isPhaseComplete(source.progress),
     });
   }
-  // Keyboard order follows the canvas: left to right, then top to bottom (top to bottom in rows).
+  // Keyboard order follows the canvas: left to right, then top to bottom (in rows, line by line).
   links.sort((a, b) => (asRows ? a.route.glyph.y - b.route.glyph.y || a.route.glyph.x - b.route.glyph.x : a.route.glyph.x - b.route.glyph.x || a.route.glyph.y - b.route.glyph.y));
 
   // A link removed while both its phases remain (Remove link, a chip's remove, an undo) breaks
