@@ -2,32 +2,26 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import { projectColor } from "../../lib/projectColor";
 import { todayISO, viewFilterKey, type DependencyDTO, type ISODate, type ProjectListItemDTO } from "@powerscape/shared";
 import { CalendarDays, Plus } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useMoveProject } from "../../hooks/useMoveProject";
 import { hasRoadmapFilters, matchesRoadmapFilters, NO_ROADMAP_FILTERS } from "../../lib/roadmapFilters";
 import { useViewFilters } from "../../queries/useViewFilters";
-import { barSpring, crossFade, instant } from "../../lib/animations";
+import { barSpring, instant } from "../../lib/animations";
 import { browserStorage } from "../../lib/expandedProjects";
 import { shownLabelWidth, useLabelColumn } from "../../lib/roadmapLabel";
 import { canReschedule } from "../../lib/reschedule";
-import { canChainProject, canLinkProject, chainCount, projectChainTargets } from "../../lib/projectChain";
-import { pointAlong, samplePolyline, type Point } from "../../lib/phaseChain";
-import { BAR_H, blockHeight, layoutRows, scheduledPhases } from "../../lib/timelineRows";
+import { blockHeight, layoutRows, scheduledPhases } from "../../lib/timelineRows";
 import { bands, computeRange, Scale, ticks, type Zoom } from "../../lib/timelineScale";
 import { useMe } from "../../queries/useAuth";
 import { usePhaseLists, type PhaseListState } from "../../queries/usePhases";
 import { useUsers } from "../../queries/useTeam";
 import { taskMembers } from "../../lib/taskMembers";
-import { useLinkProjects, useProjectMemberIds, useProjectEditors, useProjects, useUndo, useUnlinkProjects } from "../../queries/useProjects";
-import { errorMessage } from "../../api/client";
+import { useProjectMemberIds, useProjectEditors, useProjects } from "../../queries/useProjects";
 import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
 import { useUiStore } from "../../stores/uiStore";
 import { useIsMobile } from "../../lib/responsive";
 import { Button, ErrorText } from "../shared/ui";
-import { centreOf, ChainBreak, ChainDrag, idUnder, type ChainTargeting } from "../projects/chain";
-import { DependencyChain, routeFor } from "./DependencyChain";
-import { ChainLinkGlyph, ProjectChainHandle, ProjectChainTarget } from "./ProjectChains";
 import { BlockedHatch, PhaseSubBars } from "./PhaseSubBars";
 import { ProjectBar, ProjectLabel } from "./ProjectRow";
 import { canDropOnProject, type ChipDrag } from "./chipDrag";
@@ -39,6 +33,8 @@ import { useSchedulePreview } from "./useSchedulePreview";
 import { useTimelinePan } from "./useTimelinePan";
 import { useBarDrag } from "./useBarDrag";
 import { useChipDrop } from "./useChipDrop";
+import { useProjectChains } from "./useProjectChains";
+import { ChainAnimations, ChainOverlayLayer, DependencyChainLayer } from "./ProjectChainLayers";
 
 export function TimelineView() {
   const { data, isLoading, error } = useProjects();
@@ -197,26 +193,6 @@ function TimelineCanvas({
   const { drag, hoverId, handlersFor } = useBarDrag({ byId, scale, move, locked, isMobile, cal, openProject });
   const bodyRef = useRef<SVGSVGElement>(null);
   const toast = useUiStore((s) => s.toast);
-  const linkProjects = useLinkProjects();
-  const unlinkProjects = useUnlinkProjects();
-  const undo = useUndo();
-  // A chain dragged from a bar's handle: `chain` while it's held, `chainRun` until its
-  // retract or connect animation ends.
-  const [chain, setChain] = useState<{ sourceId: number; overId: number | null } | null>(null);
-  const [chainRun, setChainRun] = useState<{ key: number; sourceId: number; start: Point } | null>(null);
-  // The chain under the pointer shows its glyph, which lingers briefly so the pointer can cross a
-  // bar (the chain runs under it) to reach the glyph.
-  const [hoverLink, setHoverLink] = useState<number | null>(null);
-  const hoverLeave = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hoverChain = useCallback((id: number, on: boolean) => {
-    if (hoverLeave.current) clearTimeout(hoverLeave.current);
-    hoverLeave.current = null;
-    if (on) setHoverLink(id);
-    else hoverLeave.current = setTimeout(() => setHoverLink((h) => (h === id ? null : h)), 700);
-  }, []);
-  useEffect(() => () => {
-    if (hoverLeave.current) clearTimeout(hoverLeave.current);
-  }, []);
 
   // Phases load only for expanded projects (one cached query each, shared with the focus view).
   const expandedIds = useMemo(() => projects.filter((p) => expanded.has(p.id)).map((p) => p.id), [projects, expanded]);
@@ -254,97 +230,18 @@ function TimelineCanvas({
 
   const { statuses, display, conflictIds } = useSchedulePreview({ allProjects, dependencies, byId, drag, held: move.held, today, cal });
 
-  const chainSourceId = chain?.sourceId ?? null;
-  const chainTargets = useMemo(
-    () => (chainSourceId === null ? null : projectChainTargets(chainSourceId, allProjects, dependencies)),
-    [chainSourceId, allProjects, dependencies],
-  );
-  const chainTargeting: ChainTargeting = {
-    anchor: () => (chainRun ? centreOf(`[data-project-chain-handle="${chainRun.sourceId}"]`) : null),
-    targetAt: (p) => idUnder(p, "data-project-target"),
-    // Snaps to the start of the bar's title strip (finish → start), or its end if it lies behind.
-    snapPoint: (id, from) => {
-      const bar = document.querySelector(`[data-project-bar="${id}"]`);
-      if (!bar) return null;
-      const r = bar.getBoundingClientRect();
-      return { x: r.left + r.width / 2 >= from.x ? r.left : r.right, y: r.top + BAR_H / 2 };
-    },
-    canLink: (id) => chainTargets?.get(id) === null,
-    scroller: () => scrollRef.current,
-  };
-  const nameOf = (id: number) => byId.get(id)?.name ?? "another project";
-
-  function linkTo(targetId: number): Promise<"applied" | "cancelled"> {
-    const sourceId = chainRun?.sourceId;
-    setChain(null);
-    if (sourceId === undefined) return Promise.resolve("cancelled");
-    return linkProjects.mutateAsync({ successorId: targetId, predecessorId: sourceId }).then(
-      (result) => {
-        const shifted = result.changes.length;
-        toast({
-          message: `${nameOf(targetId)} now waits for ${nameOf(sourceId)}${shifted ? `, and ${shifted} project${shifted === 1 ? "" : "s"} moved` : ""}`,
-          action: { label: "Undo", onClick: () => undo.mutate(result.batchId) },
-        });
-        return "applied" as const;
-      },
-      (err: unknown) => {
-        toast({ message: errorMessage(err), tone: "error" });
-        return "cancelled" as const;
-      },
-    );
-  }
-
-  function unlink(d: DependencyDTO) {
-    unlinkProjects.mutate(
-      { projectId: d.targetProjectId, dependencyId: d.id },
-      {
-        onSuccess: ({ batchId }) =>
-          toast({
-            message: `${nameOf(d.targetProjectId)} no longer waits for ${nameOf(d.sourceProjectId)}`,
-            action: { label: "Undo", onClick: () => undo.mutate(batchId) },
-          }),
-        onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
-      },
-    );
-  }
-
-  // Each link's route as drawn, so a link that goes away (Remove link, the Dependencies card, an
-  // undo) can break apart where it was; links that go with a project just disappear.
-  const routes = new Map<number, { route: Point[]; projects: [number, number] }>();
-  for (const d of dependencies) {
-    const pred = byId.get(d.sourceProjectId);
-    const succ = byId.get(d.targetProjectId);
-    if (!pred || !succ || !layout.byId.has(pred.id) || !layout.byId.has(succ.id)) continue;
-    const a = scale.bar(display(pred).start, display(pred).end);
-    const b = scale.bar(display(succ).start, display(succ).end);
-    const route = routeFor(d.type, {
-      predX: a.x,
-      predEnd: a.x + a.width,
-      succX: b.x,
-      succEnd: b.x + b.width,
-      y1: layout.byId.get(pred.id)!.barCenter,
-      y2: layout.byId.get(succ.id)!.barCenter,
-    });
-    routes.set(d.id, { route, projects: [pred.id, succ.id] });
-  }
-  const drawnRoutes = useRef(routes);
-  const [breaks, setBreaks] = useState<{ key: number; path: Point[]; at: Point }[]>([]);
-  useEffect(() => {
-    const svg = bodyRef.current;
-    // Hidden chains have nothing to break.
-    if (reduced || hideChains || !svg) return;
-    const ids = new Set(dependencies.map((d) => d.id));
-    const r = svg.getBoundingClientRect();
-    const toScreen = (p: Point) => ({ x: p.x + r.left, y: p.y + r.top });
-    const broken = [...drawnRoutes.current]
-      .filter(([id, link]) => !ids.has(id) && link.projects.every((pid) => byId.has(pid)))
-      .map(([id, { route }]) => ({ key: performance.now() + id, path: samplePolyline(route, 3).map(toScreen), at: toScreen(pointAlong(route, 0.5)) }));
-    if (broken.length > 0) setBreaks((all) => [...all, ...broken]);
-    // Runs when the links change; the routes are read from the previous render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dependencies]);
-  useEffect(() => {
-    drawnRoutes.current = routes;
+  const chains = useProjectChains({
+    allProjects,
+    dependencies,
+    byId,
+    layout,
+    scale,
+    display,
+    reduced,
+    hideChains,
+    bodyRef,
+    scrollRef,
+    toast,
   });
 
   const { dropFor, dropState } = useChipDrop({ byId, users, chipDrag, onChipDrag, toast });
@@ -384,7 +281,7 @@ function TimelineCanvas({
     onDragging: setResizingLabels,
   };
 
-  const { panning, scrollWithKeys, startPan, movePan, endPan, swallowPanClick } = useTimelinePan({ labelW, chainActive: chainRun !== null });
+  const { panning, scrollWithKeys, startPan, movePan, endPan, swallowPanClick } = useTimelinePan({ labelW, chainActive: chains.chainRun !== null });
 
   return (
     <div
@@ -478,36 +375,16 @@ function TimelineCanvas({
               active={active}
             />
 
-            {/* Hidden chains fade out and stop taking the pointer; the links still hold the dates. */}
-            <motion.g
-              data-chains={hideChains ? "hidden" : "shown"}
-              initial={false}
-              animate={{ opacity: hideChains ? 0 : 1 }}
-              transition={crossFade}
-              style={{ pointerEvents: hideChains ? "none" : "auto" }}
-            >
-            {dependencies.map((d) => {
-              const pred = byId.get(d.sourceProjectId);
-              const succ = byId.get(d.targetProjectId);
-              if (!pred || !succ || !layout.byId.has(pred.id) || !layout.byId.has(succ.id)) return null;
-              const a = scale.bar(display(pred).start, display(pred).end);
-              const b = scale.bar(display(succ).start, display(succ).end);
-              return (
-                <DependencyChain
-                  key={d.id}
-                  dependency={d}
-                  predX={a.x}
-                  predWidth={a.width}
-                  succX={b.x}
-                  succWidth={b.width}
-                  y1={layout.byId.get(pred.id)!.barCenter}
-                  y2={layout.byId.get(succ.id)!.barCenter}
-                  instantly={drag !== null || paused}
-                  onHover={(on) => hoverChain(d.id, on)}
-                />
-              );
-            })}
-            </motion.g>
+            <DependencyChainLayer
+              dependencies={dependencies}
+              byId={byId}
+              layout={layout}
+              scale={scale}
+              display={display}
+              hideChains={hideChains}
+              instantly={drag !== null || paused}
+              hoverChain={chains.hoverChain}
+            />
 
             {projects.map((p) => {
               const row = layout.byId.get(p.id)!;
@@ -556,92 +433,23 @@ function TimelineCanvas({
               );
             })}
 
-            {/* Chains: link glyphs, drop targets while one is dragged, and each linkable bar's handle. */}
-            {!chain &&
-              !hideChains &&
-              dependencies.map((d) => {
-                const pred = byId.get(d.sourceProjectId);
-                const succ = byId.get(d.targetProjectId);
-                const link = routes.get(d.id);
-                if (!pred || !succ || !link || !canLinkProject(pred) || !canLinkProject(succ)) return null;
-                const mid = pointAlong(link.route, 0.5);
-                return (
-                  <ChainLinkGlyph
-                    key={`l${d.id}`}
-                    x={mid.x}
-                    y={mid.y}
-                    transition={drag !== null ? instant : rowTransition}
-                    visible={hoverLink === d.id}
-                    onHover={(on) => hoverChain(d.id, on)}
-                    label={`${succ.name} waits on ${pred.name}`}
-                    onRemove={() => unlink(d)}
-                  />
-                );
-              })}
-            {chain &&
-              projects.map((p) => {
-                const reason = chainTargets?.get(p.id);
-                if (reason === undefined || p.id === chain.sourceId) return null;
-                const row = layout.byId.get(p.id)!;
-                const g = scale.bar(display(p).start, display(p).end);
-                const over = chain.overId === p.id;
-                return (
-                  <ProjectChainTarget
-                    key={`t${p.id}`}
-                    x={g.x}
-                    y={row.barTop}
-                    width={g.width}
-                    height={blockHeight(row)}
-                    state={reason === null ? (over ? "over" : "open") : over ? "blocked-over" : "blocked"}
-                    label={reason === null ? `Waits on ${nameOf(chain.sourceId)}` : reason}
-                  />
-                );
-              })}
-            {/* Linking can shift dates, so the chain handles are only offered while unlocked, and
-                not while the chains are hidden. */}
-            {!drag?.moved &&
-              !locked &&
-              !hideChains &&
-              projects.filter(canChainProject).map((p) => {
-                const g = scale.bar(display(p).start, display(p).end);
-                return (
-                  <ProjectChainHandle
-                    key={`h${p.id}`}
-                    projectId={p.id}
-                    name={p.name}
-                    x={g.x + g.width}
-                    y={layout.byId.get(p.id)!.barCenter}
-                    transition={rowTransition}
-                    active={chain?.sourceId === p.id}
-                    chained={chainCount(p.id, dependencies)}
-                    onStart={(pointer) => {
-                      if (chainRun) return;
-                      setChain({ sourceId: p.id, overId: null });
-                      setChainRun({ key: Date.now(), sourceId: p.id, start: pointer });
-                    }}
-                  />
-                );
-              })}
+            <ChainOverlayLayer
+              chains={chains}
+              projects={projects}
+              dependencies={dependencies}
+              byId={byId}
+              layout={layout}
+              scale={scale}
+              display={display}
+              hideChains={hideChains}
+              drag={drag}
+              locked={locked}
+              rowTransition={rowTransition}
+            />
           </svg>
         </div>
       </div>
-      {chainRun && (
-        <ChainDrag
-          key={chainRun.key}
-          sourceId={chainRun.sourceId}
-          targeting={chainTargeting}
-          start={chainRun.start}
-          onOver={(overId) => setChain((c) => (c && c.overId !== overId ? { ...c, overId } : c))}
-          onDrop={linkTo}
-          onDone={() => {
-            setChain(null);
-            setChainRun(null);
-          }}
-        />
-      )}
-      {breaks.map((b) => (
-        <ChainBreak key={b.key} path={b.path} at={b.at} tone="metal" onDone={() => setBreaks((all) => all.filter((x) => x !== b))} />
-      ))}
+      <ChainAnimations chains={chains} />
     </div>
   );
 }
