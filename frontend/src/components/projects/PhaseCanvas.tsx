@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { TASK_PRIORITY_LABEL, type PhaseDTO, type ProjectDetailDTO, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
+import { type PhaseDTO, type ProjectDetailDTO, type TaskDTO } from "@powerscape/shared";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { errorMessage } from "../../api/client";
@@ -7,9 +7,8 @@ import { endpoints } from "../../api/endpoints";
 import { crossFade, pageIn, pageOut } from "../../lib/animations";
 import { contrastText } from "../../lib/color";
 import { usePhaseShift, type ShiftOutcome } from "../../hooks/usePhaseShift";
-import { toFullIndex, type KanbanFilterState } from "../../lib/kanbanFilters";
-import { celebrate } from "../../lib/confetti";
-import { completesPhase, datedPhases, defaultOwnerId, moveIdTo, ownerOptions, subtaskPosition, toggledStatus } from "../../lib/phaseCanvas";
+import { type KanbanFilterState } from "../../lib/kanbanFilters";
+import { datedPhases, defaultOwnerId, moveIdTo, ownerOptions } from "../../lib/phaseCanvas";
 import { chainTargets, previewDependencyAdd } from "../../lib/phaseDependencies";
 import { usePhaseLayout } from "../../lib/phaseLayout";
 import type { ScheduleSaveInput } from "../../lib/phaseSchedule";
@@ -17,34 +16,10 @@ import { useIsMobile } from "../../lib/responsive";
 import { canAddPhase } from "../../lib/reschedule";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../../queries/useAuth";
-import { useMoveToBoard, useMoveToTeamBoard } from "../../queries/usePersonalBoard";
-import { useMoveToBacklog } from "../../queries/useBacklog";
 import { browserStorage } from "../../lib/expandedProjects";
-import { useSetTaskTags } from "../../queries/useTags";
 import { KanbanFilters } from "../board/KanbanFilters";
 import { MoveToRoadmapDialog } from "../board/MoveToRoadmapDialog";
-import {
-  useAddPhaseDependency,
-  useCreatePhase,
-  useCreateTask,
-  useDeletePhase,
-  useDeleteTask,
-  useDuplicateTask,
-  invalidateProject,
-  useNestTask,
-  usePromoteTask,
-  usePhaseList,
-  useProjectSubscribers,
-  useRemovePhaseDependency,
-  useSchedulePhases,
-  useReorderPhases,
-  useUpdatePhase,
-  useUpdateTask,
-  useWriteToast,
-  useLinkPhase,
-  useUnlinkPhase,
-  useTeamBoardMove,
-} from "../../queries/usePhases";
+import { useAddPhaseDependency, useCreatePhase, useDeletePhase, invalidateProject, usePhaseList, useProjectSubscribers, useRemovePhaseDependency, useSchedulePhases, useReorderPhases, useUpdatePhase, useWriteToast, useLinkPhase, useUnlinkPhase } from "../../queries/usePhases";
 import { useUsers } from "../../queries/useTeam";
 import { useProjects } from "../../queries/useProjects";
 import { useUiStore } from "../../stores/uiStore";
@@ -57,17 +32,16 @@ import { CanvasColumnScope, CanvasLayoutScope } from "./canvas/CanvasScopes";
 import { LeaveProjectZone, ProjectGroup } from "./canvas/ProjectGroup";
 import { useBoardView } from "./canvas/useBoardView";
 import { useTaskSheetRoute } from "./canvas/useTaskSheetRoute";
+import { useTaskActions } from "./canvas/useTaskActions";
 
 import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
 import { LinkSubtasksDialog } from "./LinkSubtasksDialog";
 import { NestTaskDialog } from "./NestTaskDialog";
-import { canNestInto } from "../../lib/nestTask";
 import { TaskDock } from "./TaskDock";
 import { TaskSheet } from "./TaskSheet";
 import { centreOf, ChainDrag, ChainLinks, idUnder, type ChainTargeting } from "./chain";
 import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
-import { confirmBlockedMove } from "../../lib/blockers";
 import { BlockerChains, phaseRefusal, taskAt, taskSnapPoint } from "./BlockerChains";
 import { useBlockerLinks } from "./SheetBlockers";
 import { projectColor } from "../../lib/projectColor";
@@ -110,24 +84,13 @@ export function PhaseCanvas({
   // The layout switch is a cheap crossfade, so it only respects the OS reduced-motion preference.
   const motionReduced = useReducedMotion() ?? false;
   const { data: list, error, isLoading } = usePhaseList(projectId);
-  const moveToTeam = useMoveToTeamBoard();
-  const moveToMine = useMoveToBoard();
-  const moveToBacklogTask = useMoveToBacklog();
   const { data: subscribers = [] } = useProjectSubscribers(projectId, !personal && !teamBoard);
   const { data: users = [] } = useUsers();
   const toast = useUiStore((s) => s.toast);
   const writeToast = useWriteToast(projectId);
 
-  const updateTask = useUpdateTask(projectId);
-  const teamMove = useTeamBoardMove(projectId);
   const linkPhase = useLinkPhase(projectId);
   const unlinkPhase = useUnlinkPhase(projectId);
-  const setTags = useSetTaskTags(projectId);
-  const createTask = useCreateTask(projectId);
-  const deleteTask = useDeleteTask(projectId);
-  const duplicateTask = useDuplicateTask(projectId);
-  const promote = usePromoteTask(projectId);
-  const nest = useNestTask(projectId);
   const qc = useQueryClient();
   const createPhase = useCreatePhase(projectId);
   const updatePhase = useUpdatePhase(projectId);
@@ -226,26 +189,23 @@ export function PhaseCanvas({
   // My board wears the user's profile colour, the Unscheduled board its workspace's colour.
   const accent = teamBoard ? projectColor(project) : me.accentColor;
 
-  /** Saves a task from its sheet (one undoable batch); a failure is shown in the sheet. */
-  function saveTask(task: TaskDTO, changes: TaskUpdateInput) {
-    return updateTask.mutateAsync({ id: task.id, input: changes }).then((result) => {
-      if (completesPhase(tasks, task, changes)) celebrate(undefined, burstColor);
-      writeToast(`Saved “${result.task.title}”`, result);
-    });
-  }
-
-  function patch(task: TaskDTO, input: TaskUpdateInput, message: string | null) {
-    updateTask.mutate(
-      { id: task.id, input },
-      {
-        onSuccess: (result) => {
-          if (completesPhase(tasks, task, input)) celebrate(undefined, burstColor);
-          if (message || result.phaseChanges.length > 0 || result.exceedsProjectEnd || result.projectStartChange) writeToast(message ?? "Saved", result);
-        },
-        onError: fail,
-      },
-    );
-  }
+  const { actions: taskActions, saveTask, patch } = useTaskActions({
+    projectId,
+    phases,
+    tasks,
+    groups,
+    shown,
+    phaseName,
+    owners,
+    names,
+    meId: me.id,
+    sheetTaskId,
+    closeTask,
+    scrollRef,
+    burstColor,
+    writeToast,
+    fail,
+  });
 
   /**
    * Saves the Schedule dialog: the phases whose dates were edited and, when it changed them, the
@@ -401,177 +361,12 @@ export function PhaseCanvas({
       setChainRun({ key: Date.now(), sourceId: phaseId, start: pointer });
     },
     scroller: () => scrollRef.current,
-    removeTag: (task, tagId) =>
-      setTags.mutate(
-        { taskId: task.id, tagIds: task.tagIds.filter((t) => t !== tagId) },
-        { onSuccess: (r) => r.batchId && writeToast("Tags updated", { batchId: r.batchId }), onError: fail },
-      ),
-    assign: (task, what, id) => {
-      if (what === "member") {
-        if (id !== task.ownerId) patch(task, { ownerId: id }, `Assigned “${task.title}” to ${names.get(id) ?? owners.find((o) => o.id === id)?.name ?? "Unknown"}`);
-      } else if (!task.tagIds.includes(id)) {
-        setTags.mutate({ taskId: task.id, tagIds: [...task.tagIds, id] }, { onSuccess: (r) => r.batchId && writeToast("Tags updated", { batchId: r.batchId }), onError: fail });
-      }
-    },
-    // The To-do gate is the server's: a blocked phase's task comes back as a 409, shown as a toast.
-    // Starting or finishing a task that still waits on a blocker asks first.
-    tick: (task) => {
-      const status = toggledStatus(task.status);
-      if (confirmBlockedMove(task, status)) patch(task, { status }, null);
-    },
-    setStatus: (task, status) => {
-      if (status !== task.status && confirmBlockedMove(task, status)) patch(task, { status }, null);
-    },
-    setPriority: (task, priority) => {
-      if (task.parentId !== null || priority === task.priority) return;
-      patch(task, { priority }, priority ? `Set “${task.title}” to ${TASK_PRIORITY_LABEL[priority]} priority` : `Cleared the priority of “${task.title}”`);
-    },
-    cardPosition: (task) => {
-      const cards = shown.visible.get(task.phaseId) ?? [];
-      return { index: cards.findIndex((t) => t.id === task.id), count: cards.length };
-    },
-    moveSubtask: (task, index) => {
-      if (task.parentId === null || subtaskPosition(tasks, task).index === index) return;
-      patch(task, { orderIndex: index }, null);
-    },
-    moveTask: (task, phaseId, index) => {
-      // `index` counts the cards on screen; with filters on, translate it to the full card order
-      // (the API's `orderIndex` among the phase's other tasks).
-      const mine = (t: TaskDTO) => t.id === task.id;
-      const all = groups.get(phaseId) ?? [];
-      const siblings = all.filter((t) => !mine(t));
-      const visibleSiblings = (shown.visible.get(phaseId) ?? []).filter((t) => !mine(t));
-      const at = toFullIndex(siblings, visibleSiblings, index);
-      const target = phases.find((p) => p.id === phaseId);
-      if (phaseId === task.phaseId) {
-        if (all.findIndex(mine) === at) return;
-        patch(task, { orderIndex: at }, null);
-      } else if (target && target.projectId !== task.projectId) {
-        // Unscheduled: the task moves into another project's phase (or the board's own).
-        const where = target.board?.project ? `${target.name} (${target.board.project.name})` : target.name;
-        teamMove.mutate(
-          { id: task.id, phaseId, orderIndex: at },
-          { onSuccess: (result) => writeToast(`Moved “${task.title}” to ${where}`, result), onError: fail },
-        );
-      } else {
-        patch(task, { phaseId, orderIndex: at }, `Moved “${task.title}” to ${phaseName(phaseId)}`);
-      }
-    },
-    setPinned: (task, pinned) => {
-      if (pinned) {
-        // Pin always takes the task over, so it isn't a no-op for a task pinned for someone else.
-        patch(task, { isPinned: true, ownerId: me.id }, `Pinned “${task.title}”`);
-      } else {
-        if (!task.isPinned) return;
-        patch(task, { isPinned: false }, `Unpinned “${task.title}”`);
-      }
-    },
+    ...taskActions,
     delegate: (task) => setDelegating(task),
-    // Moves run straight away: the toast that follows offers Undo, so there is nothing to confirm.
-    moveToBacklog: (task) =>
-      moveToBacklogTask.mutate({ id: task.id }, { onSuccess: () => sheetTaskId === task.id && closeTask(), onError: fail }),
-    archive: (task, opts) =>
-      endpoints
-        .archiveTask(task.id)
-        .then((result) => {
-          writeToast(`Archived “${task.title}”`, result);
-          opts?.onArchived?.();
-        })
-        .catch(fail)
-        .finally(() => void invalidateProject(qc, projectId)),
-    eliminate: (task, opts) => {
-      const children = tasks.filter((t) => t.parentId === task.id).length;
-      const sub = children > 0 ? ` and its ${children} sub-task${children === 1 ? "" : "s"}` : "";
-      if (opts?.confirm !== false && !window.confirm(`Eliminate “${task.title}”${sub}? You can undo this afterwards.`)) return;
-      deleteTask.mutate(task.id, {
-        onSuccess: (result) => {
-          writeToast(`Eliminated “${task.title}”${sub}`, result);
-          opts?.onDeleted?.();
-          if (!document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected ||
-            document.activeElement.getAttribute("role") === "dialog") {
-            scrollRef.current
-              ?.querySelector<HTMLElement>(`[data-phase-col="${task.phaseId}"] [data-add-task]`)
-              ?.focus();
-          }
-        },
-        onError: fail,
-      });
-    },
     openTask,
-    // Confirmed first: the row (and focus with it) goes away, so the Undo toast may be a long
-    // Tab away for keyboard users.
-    duplicateTask: (task) =>
-      duplicateTask.mutate(task.id, {
-        onSuccess: (result) => writeToast(`Duplicated “${task.title}”`, result),
-        onError: fail,
-      }),
-    promoteTask: (task, place) => {
-      // `place.index` counts the cards on screen; translate it to the phase's full card order.
-      const at = place
-        ? toFullIndex(groups.get(place.phaseId) ?? [], shown.visible.get(place.phaseId) ?? [], place.index)
-        : undefined;
-      promote.mutate(
-        { id: task.id, place: place ? { phaseId: place.phaseId, orderIndex: at } : undefined },
-        {
-          onSuccess: (result) =>
-            writeToast(
-              place && place.phaseId !== task.phaseId
-                ? `“${task.title}” is now a task in ${phaseName(place.phaseId)}`
-                : `“${task.title}” promoted to a task`,
-              result,
-            ),
-          onError: fail,
-        },
-      );
-    },
-    nestTask: (task, parent, index) => {
-      if (!canNestInto(task, parent, tasks)) return;
-      nest.mutate(
-        { id: task.id, parentId: parent.id, orderIndex: index },
-        {
-          onSuccess: (result) => writeToast(`“${task.title}” is now a sub-task of “${parent.title}”`, result),
-          onError: fail,
-        },
-      );
-    },
     pickParent: setParenting,
     linkSubtasks: setLinking,
-    unlinkSubtasks: (task) =>
-      endpoints
-        .unlinkSubtasks(task.id)
-        .then((result) => writeToast(`Unlinked sub-tasks of “${task.title}” and “${result.partner.title}”`, result))
-        .catch(fail)
-        .finally(() => void invalidateProject(qc, projectId)),
-    moveToBoard: (task) => moveToMine.mutate({ id: task.id }, { onSuccess: () => sheetTaskId === task.id && closeTask(), onError: fail }),
-    moveToTeamBoard: (task) => moveToTeam.mutate({ id: task.id }, { onSuccess: () => sheetTaskId === task.id && closeTask() }),
     moveToRoadmap: setRoadmapping,
-    deleteTask: (task, opts) => {
-      if (!opts?.confirmed && !window.confirm(`Delete “${task.title}”? You can undo this from the notification.`)) return;
-      deleteTask.mutate(task.id, {
-        onSuccess: (result) => {
-          writeToast(`Deleted “${task.title}”`, result);
-          opts?.onDeleted?.();
-          // The row (and its focused menu button) is gone: keep focus in its phase, not on the panel.
-          if (!document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected ||
-            document.activeElement.getAttribute("role") === "dialog") {
-            scrollRef.current
-              ?.querySelector<HTMLElement>(`[data-phase-col="${task.phaseId}"] [data-add-task]`)
-              ?.focus();
-          }
-        },
-        onError: (error) => {
-          opts?.onFailed?.();
-          fail(error);
-        },
-      });
-    },
-    // Tasks have no dates of their own, so adding one never moves a phase.
-    createTask: async (input, atStart = false) => {
-      const result = await createTask.mutateAsync(input);
-      if (atStart) api.moveTask(result.task, input.phaseId, 0);
-      if (input.parentId === undefined) writeToast(`Added “${result.task.title}”`, result);
-      return "applied" as const;
-    },
     renamePhase: (phase, name) => updatePhase.mutate({ id: phase.id, name }, { onError: fail }),
     openSchedule: (phaseId) => setScheduling({ phaseId }),
     placePhase: (phaseId, index, group) => {
