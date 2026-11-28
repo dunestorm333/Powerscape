@@ -75,7 +75,8 @@ export function PhaseCanvas({
   const isMobile = useIsMobile();
   // Auto / Horizontal / Vertical, kept per user in this browser; Auto follows the window (not the panel).
   // Every role gets the toggle, read-only ones included (viewers, archived projects, phones).
-  const { mode: layoutMode, setMode: changeLayoutMode, layout } = usePhaseLayout(browserStorage(), me.id);
+  // Horizontal and Auto are experimental: without the user's opt-in the canvas is Vertical and has no toggle.
+  const { mode: layoutMode, setMode: changeLayoutMode, layout } = usePhaseLayout(browserStorage(), me.id, me.experimentalFeatures);
   const asRows = layout === "rows";
   // The layout switch is a cheap crossfade, so it only respects the OS reduced-motion preference.
   const motionReduced = useReducedMotion() ?? false;
@@ -305,6 +306,7 @@ export function PhaseCanvas({
                 <CanvasActionsMenu
                   personal={dateless}
                   canEdit={canEdit}
+                  showLayout={me.experimentalFeatures}
                   layoutMode={layoutMode}
                   changeLayoutMode={changeLayoutMode}
                   expandable={expandable}

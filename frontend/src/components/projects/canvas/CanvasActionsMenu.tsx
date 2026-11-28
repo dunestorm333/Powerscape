@@ -13,11 +13,13 @@ const ACTION_CLASS =
  * The canvas actions: a pill of controls beside the Kanban filters, led by the Chains toggle. The filters get priority
  * for the width; when the container is too tight for the whole pill it collapses into one "…"
  * menu carrying the same actions, so the filter bar keeps as much room as possible. The layout
- * toggle is always there, even when `canEdit` is false; the editing actions are not.
+ * toggle is there even when `canEdit` is false (the editing actions are not), but only for users
+ * who opted in to experimental features (`showLayout`): Horizontal and Auto are not released yet.
  */
 export function CanvasActionsMenu({
   personal,
   canEdit,
+  showLayout = true,
   layoutMode,
   changeLayoutMode,
   expandable,
@@ -31,6 +33,8 @@ export function CanvasActionsMenu({
 }: {
   personal: boolean;
   canEdit: boolean;
+  /** Whether to offer the layout toggle (Horizontal and Auto are experimental features). */
+  showLayout?: boolean;
   layoutMode: LayoutMode;
   changeLayoutMode: (mode: LayoutMode) => void;
   /** Whether any card has a description or sub-tasks to expand. */
@@ -51,14 +55,18 @@ export function CanvasActionsMenu({
       icon: chainsHidden ? <Link2 size={14} aria-hidden /> : <Link2Off size={14} aria-hidden />,
       onSelect: () => onChainsHiddenChange(!chainsHidden),
     },
-    "separator",
-    { heading: "Phase layout" },
-    ...LAYOUT_MODES.map((m) => ({
-      label: `${m === layoutMode ? "✓ " : ""}${LAYOUT_OPTIONS[m].label}`,
-      icon: LAYOUT_OPTIONS[m].icon,
-      onSelect: () => changeLayoutMode(m),
-    })),
   ];
+  if (showLayout) {
+    items.push(
+      "separator",
+      { heading: "Phase layout" },
+      ...LAYOUT_MODES.map((m) => ({
+        label: `${m === layoutMode ? "✓ " : ""}${LAYOUT_OPTIONS[m].label}`,
+        icon: LAYOUT_OPTIONS[m].icon,
+        onSelect: () => changeLayoutMode(m),
+      })),
+    );
+  }
   if (expandable) {
     items.push("separator", {
       label: descriptionsOpen ? "Collapse tasks" : "Expand tasks",
@@ -81,8 +89,12 @@ export function CanvasActionsMenu({
     <>
       <div role="group" aria-label="Canvas actions" className={`hidden @min-[900px]:inline-flex ${PILL_GROUP}`}>
         <ChainsToggle hidden={chainsHidden} onChange={onChainsHiddenChange} what="phases and tasks" />
-        <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
-        <LayoutToggle mode={layoutMode} onChange={changeLayoutMode} />
+        {showLayout && (
+          <>
+            <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
+            <LayoutToggle mode={layoutMode} onChange={changeLayoutMode} />
+          </>
+        )}
         {expandable && (
           <>
             <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />

@@ -30,6 +30,7 @@ const me = (systemRole: MeDTO["systemRole"]): MeDTO => ({
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
   pendingEmailChange: null,
   mailConfigured: true,
+  experimentalFeatures: false,
 });
 
 async function show(role: MeDTO["systemRole"], workspaceRole: "member" | "admin" = "member") {

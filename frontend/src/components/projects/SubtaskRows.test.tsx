@@ -39,6 +39,7 @@ const me: MeDTO = {
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
   pendingEmailChange: null,
   mailConfigured: true,
+  experimentalFeatures: false,
 };
 
 function task(id: number, over: Partial<TaskDTO> = {}): TaskDTO {
@@ -194,6 +195,54 @@ describe("sub-task rows on the card", () => {
     expect(memberOver.defaultPrevented).toBe(true);
     fireEvent.drop(row());
     expect(assign).toHaveBeenCalledWith(sub, "member", 1);
+  });
+});
+
+describe("sub-tasks on a card in horizontal phases", () => {
+  function showMany(count: number, over: Partial<CanvasApi> = {}) {
+    const subs = Array.from({ length: count }, (_, i) => task(10 + i, { parentId: 1, title: `Sub ${i + 1}` }));
+    wrap(
+      <ul>
+        <TaskRow task={parent} index={0} count={1} blocked={false} subtasks={new Map([[1, subs]])} />
+      </ul>,
+      canvas([parent, ...subs], { layout: "rows", ...over }),
+    );
+  }
+  const list = () => screen.getByRole("list", { name: `Sub-tasks of ${parent.title}` });
+  const more = () => screen.queryByRole("list", { name: `More sub-tasks of ${parent.title}` });
+  const card = () => document.querySelector<HTMLElement>('[data-task-row="1"]')!;
+  const titles = (ul: HTMLElement) => [...ul.querySelectorAll("[data-subtask-row]")].map((r) => within(r as HTMLElement).getByRole("button", { name: /^Sub \d+$/ }).textContent);
+
+  it("stay one list on a normal-width card with four or fewer", () => {
+    showMany(4);
+    expect(more()).toBeNull();
+    expect(card().className).toContain("w-72");
+  });
+
+  it("put the first four on the card and the rest in a second, full-height column, the only part that scrolls", () => {
+    showMany(10);
+    expect(card().className).toContain("w-[36rem]");
+    expect(titles(list())).toEqual(["Sub 1", "Sub 2", "Sub 3", "Sub 4"]);
+    expect(titles(more()!)).toEqual(["Sub 5", "Sub 6", "Sub 7", "Sub 8", "Sub 9", "Sub 10"]);
+    // The column fills the card's height without adding any, and scrolls on its own.
+    const column = document.querySelector<HTMLElement>("[data-subtask-column]")!;
+    expect(column.className).toContain("relative");
+    expect(more()!.className).toContain("absolute inset-0");
+    expect(more()!.className).toContain("overflow-y-auto");
+    expect(list().className).not.toContain("overflow");
+    // Positions still count across both columns, for Move up / Move down.
+    fireEvent.click(within(more()!).getByRole("button", { name: "Actions for Sub 5" }));
+    expect((screen.getByRole("menuitem", { name: "Move up" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("stay one list in vertical phases, and the card narrow again once folded", () => {
+    showMany(10, { layout: "columns" });
+    expect(more()).toBeNull();
+    expect(titles(list())).toHaveLength(10);
+    cleanup();
+    showMany(10, { collapsedSubtasks: new Set([1]) });
+    expect(more()).toBeNull();
+    expect(card().className).toContain("w-72");
   });
 });
 

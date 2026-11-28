@@ -1,7 +1,7 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { TASK_PRIORITY_LABEL, viewFilterKey, type BacklogTaskCreateInput, type PhaseDTO, type TaskDTO, type TaskStatus, type PhaseDependencyDTO } from "@powerscape/shared";
-import { AnimatePresence } from "motion/react";
-import { useMemo, useRef, useState, type DragEvent, type FormEvent, useEffect } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode, useEffect } from "react";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
 import { moveSubtaskInList, subtaskPosition, subtasksByParent, type OwnerOption } from "../../lib/phaseCanvas";
 import { splitHidden, toFullIndex } from "../../lib/kanbanFilters";
@@ -26,9 +26,10 @@ import { canNestInto, isMirrored } from "../../lib/nestTask";
 import { TaskDock } from "../projects/TaskDock";
 import { TaskSheet } from "../projects/TaskSheet";
 import { TaskRow } from "../projects/TaskRow";
-import { Button, ErrorText, Modal, PILL_GROUP } from "../shared/ui";
+import { Button, ErrorText, PILL_GROUP } from "../shared/ui";
 import { ESC_LOCAL } from "../shared/Menu";
 import { AddTaskButton } from "../projects/TaskForm";
+import { crossFade, pageIn } from "../../lib/animations";
 import { NoWorkspaceState } from "../workspaces/NoWorkspaceState";
 import { confirmBlockedMove } from "../../lib/blockers";
 import { errorMessage } from "../../api/client";
@@ -370,14 +371,12 @@ function Backlog() {
                   open={adding}
                   onToggle={() => (adding ? closeAdding() : setAdding(true))}
                   label="Add task to the backlog"
+                  controls="add-backlog-task"
                   buttonRef={addButton}
                 />
               </div>
             </div>
           </div>
-          <Modal open={adding} onOpenChange={(open) => !open && closeAdding()} title="New task in the backlog" returnFocus={() => addButton.current}>
-            <NewBacklogTaskForm owners={owners} onCancel={closeAdding} onCreate={(input) => createTask.mutateAsync(input).then(() => undefined)} />
-          </Modal>
         </div>
         {/* The grid narrows beside the task panel, as in the project focus view. */}
         <div className="flex min-h-0 flex-1">
@@ -392,7 +391,7 @@ function Backlog() {
                 <ErrorText error={error} />
               ) : isLoading ? (
                 <p className="text-zinc-400">Loading…</p>
-              ) : shown.length === 0 ? (
+              ) : shown.length === 0 && !adding ? (
                 <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-center text-sm text-zinc-500">
                   The backlog is empty. New tasks and tasks moved here show up in this grid.
                 </p>
@@ -409,6 +408,14 @@ function Backlog() {
                   {shown.map((t, i) => (
                     <TaskRow key={t.id} task={t} index={i} count={shown.length} blocked={false} subtasks={subtasks} />
                   ))}
+                  {/* New tasks join the end of the backlog, so the form takes that cell: where the card will appear. */}
+                  <AnimatePresence initial={false}>
+                    {adding && (
+                      <NewBacklogTaskCell key="new-backlog-task">
+                        <NewBacklogTaskForm owners={owners} onCancel={closeAdding} onCreate={(input) => createTask.mutateAsync(input).then(() => undefined)} />
+                      </NewBacklogTaskCell>
+                    )}
+                  </AnimatePresence>
                 </ul>
               )}
             </div>
@@ -455,7 +462,27 @@ function Backlog() {
   );
 }
 
-/** The expanded new-task form, shown beneath the filter row while the view's CTA is open. */
+/**
+ * The grid cell the new-task form sits in: the last one, where the new card will land. It pops in
+ * (a plain fade with reduced motion) and scrolls into view, since the end of a long backlog can be
+ * far below.
+ */
+function NewBacklogTaskCell({ children }: { children: ReactNode }) {
+  const reduced = useReducedMotion() ?? false;
+  const ref = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    ref.current?.scrollIntoView?.({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+  }, [reduced]);
+  const hidden = reduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 8 };
+  const shown = reduced ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 };
+  return (
+    <motion.li ref={ref} data-new-task-cell initial={hidden} animate={shown} exit={hidden} transition={reduced ? crossFade : pageIn}>
+      {children}
+    </motion.li>
+  );
+}
+
+/** The new-task form, in the grid cell the new card will take while the view's CTA is open. */
 function NewBacklogTaskForm({ owners, onCreate, onCancel }: { owners: OwnerOption[]; onCreate: (input: BacklogTaskCreateInput) => Promise<void>; onCancel: () => void }) {
   const [title, setTitle] = useState("");
   const [ownerId, setOwnerId] = useState<number | "">("");
@@ -486,25 +513,27 @@ function NewBacklogTaskForm({ owners, onCreate, onCancel }: { owners: OwnerOptio
         }
       }}
       {...ESC_LOCAL}
-      className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 p-2"
+      className="space-y-2 rounded-lg border-2 border-dashed border-zinc-700 bg-zinc-900 p-2"
     >
       <input
         autoFocus
-        className="input py-1.5"
+        className="input w-full py-1.5"
         placeholder="Task title"
         aria-label="Task title"
         maxLength={300}
         value={title}
         onChange={(e) => setTitle(e.target.value)}
       />
-      <select className="input py-1.5" aria-label="Owner" value={ownerId} onChange={(e) => setOwnerId(e.target.value === "" ? "" : Number(e.target.value))}>
+      <select className="input w-full py-1.5" aria-label="Owner" value={ownerId} onChange={(e) => setOwnerId(e.target.value === "" ? "" : Number(e.target.value))}>
         <option value="">Unassigned</option>
         {owners.map((o) => (
           <option key={o.id} value={o.id}>{o.name}</option>
         ))}
       </select>
-      <Button type="submit" variant="primary" disabled={!title.trim() || busy}>{busy ? "Adding…" : "Add"}</Button>
-      <Button onClick={onCancel}>Cancel</Button>
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+        <Button type="submit" variant="primary" disabled={!title.trim() || busy}>{busy ? "Adding…" : "Add"}</Button>
+      </div>
     </form>
   );
 }

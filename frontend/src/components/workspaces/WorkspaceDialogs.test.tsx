@@ -30,6 +30,7 @@ function makeMe(systemRole: MeDTO["systemRole"]): MeDTO {
     notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
     pendingEmailChange: null,
     mailConfigured: true,
+    experimentalFeatures: false,
   };
 }
 

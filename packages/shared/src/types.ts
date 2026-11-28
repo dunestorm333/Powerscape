@@ -335,6 +335,8 @@ export interface UserDTO {
 export interface MeDTO extends UserDTO {
   /** True when this workspace has mail set up (SMTP), so notification emails can go out at all. */
   mailConfigured: boolean;
+  /** The user has opted in to features not yet ready for release (the Profile page's Experimental features). */
+  experimentalFeatures: boolean;
   /** Effective settings: the user's overrides over the workspace template. */
   notificationSettings: NotificationSettings;
   /** Only the keys the user has changed from the template (marked on the Profile page). */

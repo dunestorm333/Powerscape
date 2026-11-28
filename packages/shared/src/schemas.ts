@@ -287,6 +287,8 @@ export const profileUpdateSchema = z
     themePreference,
     /** The colour of the user's profile avatar (the Profile page); a `#rrggbb` hex. */
     accentColor: colorTag,
+    /** Opts in to (or out of) features not yet ready for release (the Profile page). */
+    experimentalFeatures: z.boolean(),
     /** Sets (or with `null` clears) the user's own overrides of the workspace template. */
     notificationSettings: notificationSettingsEditSchema,
     /** Clears every override: the user follows the template again. */

@@ -58,6 +58,18 @@ describe("bootstrap and invitations", () => {
     expect(bad.statusCode).toBe(400);
   });
 
+  it("saves each user's own opt-in to experimental features, off by default", async () => {
+    const member = await createUser(ctx, "member@example.com");
+    expect((await as(ctx, member.cookie, { method: "GET", url: "/api/auth/me" })).json()).toMatchObject({ experimentalFeatures: false });
+    const res = await as(ctx, member.cookie, { method: "PATCH", url: "/api/auth/me", payload: { experimentalFeatures: true } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ experimentalFeatures: true });
+    expect((await as(ctx, member.cookie, { method: "GET", url: "/api/auth/me" })).json()).toMatchObject({ experimentalFeatures: true });
+    expect((await as(ctx, ctx.admin, { method: "GET", url: "/api/auth/me" })).json()).toMatchObject({ experimentalFeatures: false });
+    const bad = await as(ctx, member.cookie, { method: "PATCH", url: "/api/auth/me", payload: { experimentalFeatures: "yes" } });
+    expect(bad.statusCode).toBe(400);
+  });
+
   it("does not create a bootstrap invitation once users exist", async () => {
     const { bootstrapAdminInvitation } = await import("../src/services/authService.js");
     expect(await bootstrapAdminInvitation(ctx.db, "other@example.com")).toBeNull();

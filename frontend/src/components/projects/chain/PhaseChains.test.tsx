@@ -110,6 +110,7 @@ const me: MeDTO = {
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
   pendingEmailChange: null,
   mailConfigured: false,
+  experimentalFeatures: false,
 };
 
 function detail(myRole: "admin" | "editor" | "viewer" = "editor"): ProjectDetailDTO {

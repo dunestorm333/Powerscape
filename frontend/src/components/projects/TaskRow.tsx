@@ -7,7 +7,8 @@ import { exactTime, relativeTime } from "../../lib/activity";
 import { openBlockers } from "../../lib/blockers";
 import { formatReminder } from "../../lib/reminder";
 import { canNestInto, isMirrored } from "../../lib/nestTask";
-import { insertionIndex, subtaskDropIndex } from "../../lib/phaseCanvas";
+import { subtaskDropIndex } from "../../lib/phaseCanvas";
+import { subtaskSplit, subtaskSlot } from "../../lib/subtaskColumns";
 import { resolveTags } from "../../lib/tags";
 import { useMe } from "../../queries/useAuth";
 import { useBoardScope } from "../../lib/boardScope";
@@ -145,6 +146,9 @@ export function TaskRow({
   useUntilRelease(subPressed, () => setSubPressed(false));
   const dragging = c.drag?.kind === "task" && c.drag.taskId === task.id;
   const selected = c.selectedTaskId === task.id;
+  // In rows, a card with a second sub-task column is twice as wide (see subtaskSplit).
+  const subCount = subtasks.get(task.id)?.length ?? 0;
+  const wide = subtaskSplit(c.layout, subCount) !== null && !c.collapsedSubtasks.has(task.id);
 
   const hover = !reduced && c.canEdit
     ? { whileHover: { y: -2, scale: 1.005, boxShadow: "0 6px 16px rgb(0 0 0 / 0.25)" }, whileTap: { scale: 0.99 } }
@@ -182,7 +186,7 @@ export function TaskRow({
           : undefined
       }
       className={`group overflow-hidden rounded-lg border-2 bg-zinc-900 transition-opacity ${
-        c.layout === "rows" ? "w-72 shrink-0" : ""
+        c.layout === "rows" ? (wide ? "w-[36rem] shrink-0" : "w-72 shrink-0") : ""
       } ${
         selected ? "border-indigo-400" : "border-zinc-600 hover:border-zinc-500"
       } ${dragging ? "opacity-40" : ""} ${c.canEdit ? "cursor-grab active:cursor-grabbing" : ""}`}
@@ -276,6 +280,15 @@ function TaskSection({
   const otherPhases = c.phases.filter((p) => p.id !== task.phaseId);
   const assignTarget = useAssignTarget(task);
   const subDrop = useSubtaskDrop(task, subtasks);
+  // In rows, past a few sub-tasks the rest go in a second column beside the card (see subtaskSplit).
+  const splitAt = folded ? null : subtaskSplit(c.layout, subtasks.length);
+  const firstColumn = splitAt === null ? subtasks : subtasks.slice(0, splitAt);
+  const secondColumn = splitAt === null ? [] : subtasks.slice(splitAt);
+  const subtaskSlotFor = (sub: TaskDTO, i: number) => (
+    <SubtaskSlot key={sub.id} line={subDrop.lineAt === i}>
+      <SubtaskRow task={sub} index={i} count={subtasks.length} blocked={blocked} dimmed={isSubtaskDimmed(task, sub, c.filters)} />
+    </SubtaskSlot>
+  );
   const selected = c.selectedTaskId === task.id;
 
   const items: MenuEntry[] = [
@@ -378,13 +391,15 @@ function TaskSection({
   const bodyShown = task.description.trim() !== "" || (task.latestComment !== null && descriptionOpen) || badgesShown || task.reminderAt !== null;
   return (
     <div
+      ref={subDrop.sectionRef}
       data-task-section={task.id}
       data-task-selected={selected ? "" : undefined}
       aria-current={selected ? "true" : undefined}
       {...assignTarget.handlers}
       onContextMenu={contextMenu.onContextMenu}
-      className={`${selected ? "bg-indigo-500/10" : ""} ${assignTarget.over ? "bg-indigo-500/15 outline-2 -outline-offset-2 outline-indigo-400" : ""}`}
+      className={`${splitAt !== null ? "flex " : ""}${selected ? "bg-indigo-500/10" : ""} ${assignTarget.over ? "bg-indigo-500/15 outline-2 -outline-offset-2 outline-indigo-400" : ""}`}
     >
+      <div data-card-main className={splitAt !== null ? "w-72 shrink-0" : undefined}>
       {/* The header: title and status on a band tinted with the board's colour — the canvas is one
           project, or My board wearing the user's own profile colour, so every card reads alike — set
           off from the details below. The description gets its own full-width row, so it isn't
@@ -558,22 +573,34 @@ function TaskSection({
             </button>
           )}
           {subtasks.length > 0 && !folded && (
-            <ul ref={subDrop.listRef} aria-label={`Sub-tasks of ${task.title}`} className="divide-y divide-zinc-700/70">
-              {subtasks.map((sub, i) => (
-                <SubtaskSlot key={sub.id} line={subDrop.lineAt === i}>
-                  <SubtaskRow
-                    task={sub}
-                    index={i}
-                    count={subtasks.length}
-                    blocked={blocked}
-                    dimmed={isSubtaskDimmed(task, sub, c.filters)}
-                  />
-                </SubtaskSlot>
-              ))}
-              {subDrop.lineAt === subtasks.length && <SubtaskDropLine />}
+            <ul data-subtask-list aria-label={`Sub-tasks of ${task.title}`} className="divide-y divide-zinc-700/70">
+              {firstColumn.map((sub, i) => subtaskSlotFor(sub, i))}
+              {secondColumn.length === 0 && subDrop.lineAt === subtasks.length && <SubtaskDropLine />}
             </ul>
           )}
           {!folded && <AddSubtaskRow parent={task} />}
+        </div>
+      )}
+      </div>
+      {splitAt !== null && (
+        // The second column: the card's full height, set by the card's own column (this one takes no
+        // height of its own), and the only part of the card that scrolls. The left padding sits
+        // inside the scroll box so the rows' drag grips aren't clipped.
+        <div
+          data-subtask-column
+          onPointerDown={onSubtaskPress}
+          data-subtask-drop={subDrop.nesting ? "" : undefined}
+          {...subDrop.areaHandlers}
+          className={`relative min-w-0 flex-1 border-l border-zinc-700 ${subDrop.nesting ? "bg-indigo-500/10" : ""}`}
+        >
+          <ul
+            data-subtask-list
+            aria-label={`More sub-tasks of ${task.title}`}
+            className={`absolute inset-0 divide-y divide-zinc-700/70 overflow-y-auto overscroll-contain py-2 pr-2 ${c.canEdit ? "pl-[22px]" : "pl-2"}`}
+          >
+            {secondColumn.map((sub, i) => subtaskSlotFor(sub, splitAt + i))}
+            {subDrop.lineAt === subtasks.length && <SubtaskDropLine />}
+          </ul>
         </div>
       )}
       {contextMenu.menu}
@@ -591,7 +618,8 @@ function TaskSection({
  */
 function useSubtaskDrop(parent: TaskDTO, subtasks: readonly TaskDTO[]) {
   const c = useCanvas();
-  const listRef = useRef<HTMLUListElement>(null);
+  // The whole card section: its sub-task rows can be in two lists (the second column in rows).
+  const sectionRef = useRef<HTMLDivElement>(null);
   const [slot, setSlot] = useState<number | null>(null);
   const d = c.drag;
   const moving = d && (d.kind === "task" || d.kind === "subtask") ? c.findTask(d.taskId) : undefined;
@@ -603,7 +631,7 @@ function useSubtaskDrop(parent: TaskDTO, subtasks: readonly TaskDTO[]) {
   const target = !live ? null : own ? (from === -1 ? null : subtaskDropIndex(from, slot)) : slot;
   const listShown = subtasks.length > 0 && !c.collapsedSubtasks.has(parent.id);
   return {
-    listRef,
+    sectionRef,
     // The line sits before the row at the slot, or after the last row; none when the drop wouldn't move it.
     lineAt: target === null || !listShown ? null : slot,
     nesting: live && !own,
@@ -615,11 +643,11 @@ function useSubtaskDrop(parent: TaskDTO, subtasks: readonly TaskDTO[]) {
         e.dataTransfer.dropEffect = "move";
         // Over this area the card isn't headed for a phase slot.
         if (c.drop) c.setDrop(null);
-        const mids = [...(listRef.current?.querySelectorAll<HTMLElement>(":scope > li > [data-subtask-row]") ?? [])].map((el) => {
-          const r = el.getBoundingClientRect();
-          return r.top + r.height / 2;
-        });
-        const next = listShown ? insertionIndex(mids, e.clientY) : subtasks.length;
+        // By the pointer's Y in one column; in rows' two-column grid, by the column it is over too.
+        const rects = [...(sectionRef.current?.querySelectorAll<HTMLElement>("[data-subtask-list] > li > [data-subtask-row]") ?? [])].map((el) =>
+          el.getBoundingClientRect(),
+        );
+        const next = listShown ? subtaskSlot(rects, { x: e.clientX, y: e.clientY }) : subtasks.length;
         if (slot !== next) setSlot(next);
       },
       onDragLeave: (e: DragEvent) => {

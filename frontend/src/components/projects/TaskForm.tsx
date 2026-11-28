@@ -6,7 +6,7 @@ import { errorMessage } from "../../api/client";
 import { barSpring, crossFade, pageIn } from "../../lib/animations";
 import { checklistItems, type ChecklistItem } from "../../lib/checklist";
 import { fromInputValue } from "../../lib/reminder";
-import { Button, ErrorText, Modal } from "../shared/ui";
+import { Button, ErrorText } from "../shared/ui";
 import { ESC_LOCAL } from "../shared/Menu";
 import { useCanvas } from "./canvasContext";
 import { SubtaskArrow } from "./SubtaskArrow";
@@ -96,6 +96,35 @@ export function AddTaskCollapse({ open, children }: { open: boolean; children: R
         >
           {children}
         </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/**
+ * The rows layout's version of AddTaskCollapse: a card-wide cell at the left of a phase's card
+ * strip that slides open sideways, so the form sits beside the cards instead of above them.
+ * Reduced motion gets a plain fade.
+ */
+export function AddTaskSideways({ open, children }: { open: boolean; children: ReactNode }) {
+  const reduced = useReducedMotion() ?? false;
+  const hidden = reduced ? { opacity: 0 } : { opacity: 0, width: 0 };
+  // w-72, the width of a card in rows.
+  const shown = reduced ? { opacity: 1 } : { opacity: 1, width: 288 };
+  return (
+    <AnimatePresence initial={false}>
+      {open && (
+        <motion.li
+          key="add-task-form"
+          data-add-task-cell
+          className={`shrink-0 overflow-hidden ${reduced ? "w-72" : ""}`}
+          initial={hidden}
+          animate={shown}
+          exit={hidden}
+          transition={reduced ? crossFade : pageIn}
+        >
+          <div className="w-72">{children}</div>
+        </motion.li>
       )}
     </AnimatePresence>
   );
@@ -192,31 +221,6 @@ export function AddTaskForm({ phase, id, atStart = false, onClose }: { phase: Ph
         </Button>
       </div>
     </form>
-  );
-}
-
-/**
- * A phase's new-task form in a dialog over the board, with the background blurred like the other
- * dialogs. Closing it (or finishing with Cancel) returns focus to the button that opened it.
- */
-export function NewTaskDialog({
-  phase,
-  open,
-  atStart = false,
-  onClose,
-  returnFocus,
-}: {
-  phase: PhaseDTO;
-  open: boolean;
-  /** Puts the new task first in the phase instead of last. */
-  atStart?: boolean;
-  onClose: () => void;
-  returnFocus: () => HTMLElement | null | undefined;
-}) {
-  return (
-    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={`New task in ${phase.name}`} returnFocus={returnFocus}>
-      <AddTaskForm phase={phase} atStart={atStart} onClose={onClose} />
-    </Modal>
   );
 }
 

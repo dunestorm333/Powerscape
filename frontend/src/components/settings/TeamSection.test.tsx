@@ -33,6 +33,7 @@ const me: MeDTO = {
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
   pendingEmailChange: null,
   mailConfigured: false,
+  experimentalFeatures: false,
 };
 
 const teamUser = (id: number, displayName: string, workspaces: TeamUserDTO["workspaces"], systemRole: TeamUserDTO["systemRole"] = "member"): TeamUserDTO => ({

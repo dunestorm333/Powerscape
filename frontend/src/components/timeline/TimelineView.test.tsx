@@ -47,6 +47,7 @@ const me: MeDTO = {
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
   pendingEmailChange: null,
   mailConfigured: false,
+  experimentalFeatures: false,
 };
 const user = (id: number, displayName: string): UserDTO => ({ ...me, id, displayName, email: `${displayName}@example.com` });
 const USERS = [me, user(2, "Bea"), user(3, "Cy")];

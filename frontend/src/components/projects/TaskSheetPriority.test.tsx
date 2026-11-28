@@ -34,6 +34,7 @@ const me: MeDTO = {
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
   pendingEmailChange: null,
   mailConfigured: true,
+  experimentalFeatures: false,
 };
 
 function task(id: number, over: Partial<TaskDTO> = {}): TaskDTO {

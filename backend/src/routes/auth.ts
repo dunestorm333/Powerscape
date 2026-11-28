@@ -175,6 +175,9 @@ export function authRoutes(
     if (data.accentColor !== undefined) {
       await db`UPDATE users SET accent_color = ${data.accentColor} WHERE id = ${user.id}`;
     }
+    if (data.experimentalFeatures !== undefined) {
+      await db`UPDATE users SET experimental_features = ${data.experimentalFeatures} WHERE id = ${user.id}`;
+    }
     if (data.notificationSettings !== undefined) {
       // Only what the user changed is stored: a setting they never touched keeps following the template.
       const overrides = applyNotificationEdit(user.notification_settings, data.notificationSettings);

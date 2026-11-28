@@ -11,7 +11,7 @@ import { useUiStore } from "../../stores/uiStore";
 import { isMirrored } from "../../lib/nestTask";
 import { PhaseDependencies } from "./PhaseDependencies";
 import { PhaseEscalationBadge } from "./PhaseEscalationBadge";
-import { AddTaskButton, NewTaskDialog } from "./TaskForm";
+import { AddTaskButton, AddTaskCollapse, AddTaskForm, AddTaskSideways } from "./TaskForm";
 import { TaskRow } from "./TaskRow";
 import { ChainHandle } from "./chain/ChainHandle";
 import { UNSCHEDULED_LABEL } from "../../lib/phaseCanvas";
@@ -72,6 +72,7 @@ export function PhaseLane({
   const [name, setName] = useState(phase.name);
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
+  const addFormId = `add-task-${phase.id}`;
   function closeAdding() {
     setAdding(false);
     requestAnimationFrame(() => addButton.current?.focus());
@@ -309,6 +310,7 @@ export function PhaseLane({
                 open={adding}
                 onToggle={() => (adding ? closeAdding() : setAdding(true))}
                 label={`Add task to ${phase.name}`}
+                controls={addFormId}
                 buttonRef={addButton}
               />
             </span>
@@ -386,8 +388,16 @@ export function PhaseLane({
         </div>
       </header>
 
-      {/* Under the header, outside the scrolling list, so the form opens where its button is. */}
-      {c.canEdit && <NewTaskDialog phase={phase} open={adding} atStart={addAtStart} onClose={closeAdding} returnFocus={() => addButton.current} />}
+      {/* In columns: under the header, outside the scrolling list, so the form opens where its button
+          is. In rows it opens at the left of the card strip instead (below), so it doesn't push the
+          whole row down. */}
+      {c.canEdit && !asRows && (
+        <AddTaskCollapse open={adding}>
+          <div className="border-b border-zinc-800 p-2">
+            <AddTaskForm phase={phase} id={addFormId} atStart={addAtStart} onClose={closeAdding} />
+          </div>
+        </AddTaskCollapse>
+      )}
 
       {/* Positioned so absolute children (screen-reader text) are clipped here, not left to stretch the canvas.
           In columns the bottom padding keeps the last card clear of the floating task dock. */}
@@ -475,6 +485,11 @@ export function PhaseLane({
               : undefined
           }
         >
+          {c.canEdit && asRows && (
+            <AddTaskSideways open={adding}>
+              <AddTaskForm phase={phase} id={addFormId} atStart={addAtStart} onClose={closeAdding} />
+            </AddTaskSideways>
+          )}
           {tasks.map((task, i) => {
             const slot = others.indexOf(task);
             return (
@@ -485,7 +500,7 @@ export function PhaseLane({
             );
           })}
           {dropIndex !== null && dropIndex >= others.length && <DropLine kind="task" layout={c.layout} />}
-          {tasks.length === 0 && dropIndex === null && (
+          {tasks.length === 0 && dropIndex === null && !(asRows && adding) && (
             <li className={`rounded-lg border border-dashed border-zinc-800 px-3 py-4 text-center text-xs text-zinc-500 ${asRows ? "w-72 shrink-0" : ""}`}>
               {hidden > 0 ? "All tasks hidden by filters" : "No tasks yet"}
             </li>

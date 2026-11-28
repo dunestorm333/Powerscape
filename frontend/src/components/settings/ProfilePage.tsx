@@ -16,7 +16,7 @@ import { ESC_LOCAL } from "../shared/Menu";
 import { SwatchPicker } from "../tags/TagPicker";
 import { ApiKeysSection } from "./ApiKeysSection";
 import { NotificationPreferences } from "./NotificationPreferences";
-import { Button, ErrorText, Field } from "../shared/ui";
+import { Button, ErrorText, Field, Switch } from "../shared/ui";
 
 /**
  * The personal settings page opened by clicking the user's
@@ -101,7 +101,43 @@ export function ProfilePage() {
       <NotificationPreferences mode="user" />
       {me.hasPassword && <ChangePasswordSection />}
       <ApiKeysSection />
+      <ExperimentalFeaturesSection />
     </div>
+  );
+}
+
+/**
+ * The opt-in to features that are not yet ready for release, saved straight to the account like the
+ * accent colour. Today it unlocks the Horizontal and Auto phase layouts (the canvas toolbar's
+ * layout toggle); with it off the phase canvas is always Vertical.
+ */
+export function ExperimentalFeaturesSection() {
+  const me = useMe();
+  const update = useUpdateProfile();
+  const toast = useUiStore((s) => s.toast);
+  return (
+    <section className="card space-y-4">
+      <div>
+        <h2 className="font-semibold">Experimental features</h2>
+        <p className="text-xs text-zinc-500">
+          Try features that aren't quite ready for release yet. They may change, behave unexpectedly or be removed.
+        </p>
+      </div>
+      <Switch
+        label="Enable experimental features"
+        checked={me.experimentalFeatures}
+        disabled={update.isPending}
+        onChange={(experimentalFeatures) =>
+          update.mutate({ experimentalFeatures }, { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) })
+        }
+      />
+      <ul className="list-disc space-y-1 pl-5 text-xs text-zinc-400">
+        <li>
+          <span className="text-zinc-300">Horizontal and Auto phase layouts</span>: show a project's phases as rows, or let the
+          window's width choose. Without this, phases are always shown as columns.
+        </li>
+      </ul>
+    </section>
   );
 }
 

@@ -32,6 +32,7 @@ const base: MeDTO = {
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
   pendingEmailChange: null,
   mailConfigured: true,
+  experimentalFeatures: false,
 };
 const pending = { newEmail: "new@example.com", requestedAt: "2026-01-01T10:00:00.000Z", expiresAt: "2026-01-02T10:00:00.000Z" };
 

@@ -34,6 +34,7 @@ const me: MeDTO = {
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
   pendingEmailChange: null,
   mailConfigured: true,
+  experimentalFeatures: false,
 };
 
 const sam = { id: 2, name: "Sam Lee", avatarUrl: null, accentColor: "#22c55e" };

@@ -12,6 +12,7 @@ import { hasReducedMotionListener, prefersReducedMotion } from "motion-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { endpoints } from "../../api/endpoints";
 import { NO_FILTERS } from "../../lib/kanbanFilters";
+import { LAYOUT_KEY } from "../../lib/phaseLayout";
 import { useUiStore } from "../../stores/uiStore";
 import { PhaseCanvas } from "./PhaseCanvas";
 
@@ -99,6 +100,7 @@ const me: MeDTO = {
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
   pendingEmailChange: null,
   mailConfigured: false,
+  experimentalFeatures: false,
 };
 
 function detail(): ProjectDetailDTO {
@@ -143,9 +145,9 @@ function mockApi(phases: PhaseDTO[]) {
   vi.spyOn(endpoints, "phases").mockResolvedValue(list);
 }
 
-function renderCanvas(teamBoard: boolean, filters = NO_FILTERS) {
+function renderCanvas(teamBoard: boolean, filters = NO_FILTERS, user: MeDTO = me) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } });
-  qc.setQueryData(["me"], me);
+  qc.setQueryData(["me"], user);
   return render(
     <QueryClientProvider client={qc}>
       <PhaseCanvas detail={detail()} teamBoard={teamBoard} filters={filters} onFiltersChange={() => {}} />
@@ -199,29 +201,54 @@ describe("adding a task to a phase", () => {
     expect(addButton().compareDocumentPosition(handle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("opens the new-task form in a dialog and closes it again", async () => {
+  it("unfolds the new-task form under the phase's header and folds it away again", async () => {
     mockApi([phase(1, "Design", "2030-01-07", "2030-01-18")]);
     renderCanvas(false);
     await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
     expect(addButton().getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(addButton());
-    expect(screen.getByRole("dialog", { name: "New task in Design" })).toBeTruthy();
+    // Inline in the phase, not a dialog over the board.
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(form()).not.toBeNull();
+    expect(document.querySelector('[data-phase-col="1"]')!.contains(form())).toBe(true);
+    expect(addButton().getAttribute("aria-expanded")).toBe("true");
+    expect(addButton().getAttribute("aria-controls")).toBe("add-task-1");
     expect(document.activeElement).toBe(screen.getByLabelText("Task title"));
 
-    // Escape closes the dialog and returns focus to the button that opened it.
+    // Escape folds the form away and returns focus to the button that opened it.
     fireEvent.keyDown(screen.getByLabelText("Task title"), { key: "Escape" });
     await waitFor(() => expect(form()).toBeNull());
     expect(document.activeElement).toBe(addButton());
   });
 
-  it("opens the same dialog for the n shortcut's column", async () => {
+  it("unfolds the same form for the n shortcut's column", async () => {
     mockApi([phase(1, "Design", "2030-01-07", "2030-01-18")]);
     renderCanvas(false);
     await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
     act(() => useUiStore.getState().requestNewTask({ target: "1", atStart: false }));
     await waitFor(() => expect(form()).not.toBeNull());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText("Task title"));
     expect(useUiStore.getState().newTaskRequest).toBeNull();
+  });
+
+  it("opens the form at the left of the card strip in horizontal phases, not above it", async () => {
+    // Horizontal is an experimental layout: opted in, with Horizontal chosen.
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify({ [me.id]: "rows" }));
+    try {
+      mockApi([phase(1, "Design", "2030-01-07", "2030-01-18")]);
+      renderCanvas(false, NO_FILTERS, { ...me, experimentalFeatures: true });
+      await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
+      fireEvent.click(addButton());
+      const strip = screen.getByRole("list", { name: "Design tasks" });
+      expect(strip.firstElementChild!.contains(form())).toBe(true);
+      expect(strip.firstElementChild!.hasAttribute("data-add-task-cell")).toBe(true);
+      // The empty-phase placeholder makes way for the form.
+      expect(screen.queryByText("No tasks yet")).toBeNull();
+      expect(document.activeElement).toBe(screen.getByLabelText("Task title"));
+    } finally {
+      localStorage.removeItem(LAYOUT_KEY);
+    }
   });
 
   it("has no add button for a viewer", async () => {

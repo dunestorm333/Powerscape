@@ -20,6 +20,7 @@ export interface UserRow {
   theme_preference: ThemePreference;
   accent_color: string;
   notification_settings: unknown;
+  experimental_features: boolean;
   current_workspace_id: number | null;
   created_at: string;
 }

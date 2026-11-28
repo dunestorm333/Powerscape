@@ -32,6 +32,7 @@ const me: MeDTO = {
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
   pendingEmailChange: null,
   mailConfigured: false,
+  experimentalFeatures: false,
 };
 
 const status: BackupStatusDTO = {

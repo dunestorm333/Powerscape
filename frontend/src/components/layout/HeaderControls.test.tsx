@@ -35,6 +35,7 @@ const base: MeDTO = {
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
   pendingEmailChange: null,
   mailConfigured: true,
+  experimentalFeatures: false,
 };
 
 let updateMe: MockInstance<typeof endpoints.updateMe>;
