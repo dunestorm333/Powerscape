@@ -41,7 +41,7 @@ import { linkSubtasks } from "../src/services/linkedSubtasksService.js";
 import { addDependency } from "../src/services/moveService.js";
 import { listNotifications, markAllNotificationsRead, markNotification } from "../src/services/notificationService.js";
 import { ensurePersonalProject } from "../src/services/personalBoardService.js";
-import { addPhaseDependency } from "../src/services/phaseDependencyService.js";
+import { addPhaseDependency, schedulePhases } from "../src/services/phaseDependencyService.js";
 import { createPhase } from "../src/services/phaseService.js";
 import { addMember, createProject, updateProject } from "../src/services/projectService.js";
 import { runReminderCheck } from "../src/services/reminderJob.js";
@@ -920,15 +920,15 @@ async function build(spec: ProjectSpec): Promise<BuiltProject> {
   for (const phase of spec.phases) {
     const startDate = day(phase.start);
     const endDate = day(phase.end);
-    // Projects start without phases (as in the app), so each one is created explicitly.
+    // Projects start without phases (as in the app), so each one is created explicitly. A new
+    // phase is unscheduled, so it is then given its dates, as the Schedule dialog would.
     const phaseId = (
       await createPhase(sql, admin, created.id, {
         name: phase.name,
         description: phase.description ?? "",
-        startDate,
-        endDate,
       })
     ).id;
+    await schedulePhases(sql, admin, created.id, { phases: [{ id: phaseId, startDate, endDate }] });
     phaseIds.push(phaseId);
 
     for (const [index, task] of phase.tasks.entries()) {
@@ -1160,8 +1160,14 @@ for (const task of backlogTasks) {
   });
   await setProjectTags(sql, carol.row, launch.id, { tagIds: [brand.id] });
   await addMember(sql, carol.row, launch.id, person("grace").id, "editor");
-  const plan = await createPhase(sql, carol.row, launch.id, { name: "Plan", startDate: day(-10), endDate: day(5) });
-  const run = await createPhase(sql, carol.row, launch.id, { name: "Run", startDate: day(6), endDate: day(30) });
+  const plan = await createPhase(sql, carol.row, launch.id, { name: "Plan" });
+  const run = await createPhase(sql, carol.row, launch.id, { name: "Run" });
+  await schedulePhases(sql, carol.row, launch.id, {
+    phases: [
+      { id: plan.id, startDate: day(-10), endDate: day(5) },
+      { id: run.id, startDate: day(6), endDate: day(30) },
+    ],
+  });
   for (const [phase, title, owner, tag] of [
     [plan, "Draft the campaign brief", "carol", campaign],
     [plan, "Pick the hero images", "grace", campaign],
