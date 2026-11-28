@@ -19,34 +19,26 @@
  * It refuses to touch a database that already has users unless forced, which drops everything in
  * its public schema and builds it again from the migrations.
  */
-import {
-  defaultCalendar as cal,
-  todayISO,
-  type SubscriberRole,
-  type TaskStatus,
-} from "@powerscape/shared";
+import { defaultCalendar as cal, todayISO } from "@powerscape/shared";
 import { DEVELOPMENT_DATABASE_URL } from "../src/config.js";
 import { migrate, openDatabase, redact, single, type Sql } from "../src/db/postgres.js";
 import { createInvitation, createSession, setInvitationGrants } from "../src/services/authService.js";
 import { createBacklogTask } from "../src/services/backlogService.js";
-import { linkSubtasks } from "../src/services/linkedSubtasksService.js";
-import { addDependency } from "../src/services/moveService.js";
 import { listNotifications, markAllNotificationsRead, markNotification } from "../src/services/notificationService.js";
 import { ensurePersonalProject } from "../src/services/personalBoardService.js";
-import { addPhaseDependency, schedulePhases } from "../src/services/phaseDependencyService.js";
+import { schedulePhases } from "../src/services/phaseDependencyService.js";
 import { createPhase } from "../src/services/phaseService.js";
-import { addMember, createProject, updateProject } from "../src/services/projectService.js";
+import { addMember, createProject } from "../src/services/projectService.js";
 import { runReminderCheck } from "../src/services/reminderJob.js";
-import { setProjectSubscriber, setTaskSubscriber } from "../src/services/subscriberService.js";
 import { createProjectTag, setProjectTags } from "../src/services/projectTagService.js";
 import { createTag, setTaskTags } from "../src/services/tagService.js";
 import { createTask, updateTask } from "../src/services/taskService.js";
-import { chance, pick, random } from "./seed/random.js";
 import type { SeedContext } from "./seed/context.js";
 import { seedUsers, seedWorkspaces } from "./seed/steps/users.js";
 import { seedTags } from "./seed/steps/tags.js";
-import { PASSWORD, people, peopleKeys, type PersonKey } from "./seed/data/people.js";
-import { projects, type PhaseSpec, type ProjectSpec } from "./seed/data/projects.js";
+import { seedProjects } from "./seed/steps/projects.js";
+import { seedProjectLinks } from "./seed/steps/projectLinks.js";
+import { PASSWORD, people, peopleKeys } from "./seed/data/people.js";
 import { backlogTasks, personalTasks } from "./seed/data/boards.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -85,185 +77,10 @@ const { defaultWorkspace, marketing } = await seedWorkspaces(sql, admin, person)
 const ctx: SeedContext = { sql, admin, person, day, defaultWorkspace, marketing };
 const { projectTagIds, tagTask } = await seedTags(ctx);
 
-// ---- Project content ----
+// ---- Projects ----
 
-
-/** A task's dates inside its phase, generated deterministically unless the spec gives them. */
-function datesFor(phase: PhaseSpec, index: number): { start: number; due: number } {
-  const task = phase.tasks[index]!;
-  const count = Math.max(1, phase.tasks.length);
-  const span = Math.max(1, phase.end - phase.start);
-  const start =
-    task.start ??
-    Math.min(
-      phase.end,
-      Math.max(phase.start, phase.start + Math.round((span * index) / count) + Math.floor(random() * 3) - 1),
-    );
-  const due = task.due ?? Math.min(phase.end, start + 2 + Math.floor(random() * 5));
-  return { start, due: Math.max(start, due) };
-}
-
-/** Past work is mostly done, current work is moving, future work is still To do. */
-function statusFor(projectStatus: ProjectSpec["status"], start: number, due: number): TaskStatus {
-  if (projectStatus === "completed" || projectStatus === "archived") return "done";
-  if (projectStatus === "planning") return "todo";
-  if (due < 0) {
-    return chance(0.8) ? "done" : chance(0.5) ? "review" : "in_progress";
-  }
-  if (start <= 0) {
-    return pick(["todo", "in_progress", "in_progress", "review"] as const);
-  }
-  return "todo";
-}
-
-/** Sub-tasks of a done task are done; open tasks get a deterministic mix. */
-function subtaskDone(parentStatus: TaskStatus, explicit: boolean | undefined): boolean {
-  if (explicit !== undefined) return explicit;
-  if (parentStatus === "done") return true;
-  if (parentStatus === "todo") return false;
-  return parentStatus === "review" ? chance(0.6) : chance(0.3);
-}
-
-interface BuiltProject {
-  id: number;
-  phaseIds: number[];
-  taskIds: Map<string, number>;
-}
-
-async function transition(spec: ProjectSpec, projectId: number): Promise<void> {
-  if (spec.status === "planning") return;
-  await updateProject(sql, admin, projectId, { status: "active" });
-  if (spec.status === "active") return;
-  await updateProject(sql, admin, projectId, {
-    status: "completed",
-    actualEndDate: day(spec.actualEnd ?? spec.end),
-  });
-  if (spec.status === "archived") await updateProject(sql, admin, projectId, { status: "archived" });
-}
-
-async function build(spec: ProjectSpec): Promise<BuiltProject> {
-  const owner = person(spec.owner);
-  const created = await createProject(sql, admin, {
-    name: spec.name,
-    description: spec.description,
-    status: "planning",
-    startDate: day(spec.start),
-    predictedEndDate: day(spec.end),
-    ownerId: owner.id,
-  });
-  await setProjectTags(sql, admin, created.id, { tagIds: spec.tags.map((name) => projectTagIds.get(name)!) });
-  for (const m of spec.members) await addMember(sql, admin, created.id, person(m.person).id, m.role);
-  for (const s of spec.subscribers) {
-    await setProjectSubscriber(sql, admin, created.id, { userId: person(s.person).id, role: s.role });
-  }
-
-  const phaseIds: number[] = [];
-  const taskIds = new Map<string, number>();
-  for (const phase of spec.phases) {
-    const startDate = day(phase.start);
-    const endDate = day(phase.end);
-    // Projects start without phases (as in the app), so each one is created explicitly. A new
-    // phase is unscheduled, so it is then given its dates, as the Schedule dialog would.
-    const phaseId = (
-      await createPhase(sql, admin, created.id, {
-        name: phase.name,
-        description: phase.description ?? "",
-      })
-    ).id;
-    await schedulePhases(sql, admin, created.id, { phases: [{ id: phaseId, startDate, endDate }] });
-    phaseIds.push(phaseId);
-
-    for (const [index, task] of phase.tasks.entries()) {
-      const { start, due } = datesFor(phase, index);
-      const status = task.status ?? statusFor(spec.status, start, due);
-      const ownerId = person(task.owner).id;
-      const result = await createTask(sql, admin, created.id, {
-        phaseId,
-        title: task.title,
-        description: task.description ?? "",
-        ownerId,
-        status,
-        reminderAt: status === "done" ? null : `${day(due)}T09:00`,
-      });
-      const id = result.task.id;
-      taskIds.set(task.title, id);
-      if (task.pinned) await updateTask(sql, admin, id, { isPinned: true });
-
-      for (const sub of task.subtasks ?? []) {
-        await createTask(sql, admin, created.id, {
-          phaseId,
-          parentId: id,
-          title: sub.title,
-          ownerId,
-          status: subtaskDone(status, sub.done) ? "done" : "todo",
-        });
-      }
-      await tagTask(admin, id, phase.tags, task.tags ?? []);
-
-      if (task.linkAs) {
-        // A second, separate task on the same board that shares this task's sub-task list.
-        const second = await createTask(sql, admin, created.id, {
-          phaseId,
-          title: task.linkAs,
-          ownerId: person(task.linkOwner ?? task.owner).id,
-          reminderAt: status === "done" ? null : `${day(due)}T09:00`,
-        });
-        const secondId = second.task.id;
-        await tagTask(admin, secondId, phase.tags, task.linkTags ?? []);
-        await linkSubtasks(sql, admin, id, { targetId: secondId });
-        // The second task has its own status per sub-task: close them if this task is finished
-        // (the service refuses to complete a parent before them).
-        if (status === "done") {
-          const copies = await sql<{ id: number }[]>`
-            SELECT id FROM tasks WHERE parent_id = ${secondId} AND status <> 'done' ORDER BY order_index, id`;
-          for (const sub of copies) await updateTask(sql, admin, sub.id, { status: "done" });
-          await updateTask(sql, admin, secondId, { status: "done" });
-        }
-      }
-    }
-  }
-
-  // Chain phases finish -> start, after the tasks so nothing has to move.
-  for (let i = 1; i < phaseIds.length; i++) {
-    await addPhaseDependency(sql, admin, phaseIds[i]!, { predecessorId: phaseIds[i - 1]! });
-  }
-  await transition(spec, created.id);
-  return { id: created.id, phaseIds, taskIds };
-}
-
-const built = new Map<string, BuiltProject>();
-for (const spec of projects) built.set(spec.key, await build(spec));
-const projectId = (key: string) => built.get(key)!.id;
-const taskId = (project: string, title: string) => {
-  const id = built.get(project)!.taskIds.get(title);
-  if (id === undefined) throw new Error(`No task "${title}" in ${project}`);
-  return id;
-};
-
-// ---- Subscriber overrides on individual tasks ----
-// Project subscribers hear about a project; a task can add one at a different role or exclude one.
-
-const subscribe = (project: string, title: string, key: PersonKey, role: SubscriberRole) =>
-  setTaskSubscriber(sql, admin, taskId(project, title), { userId: person(key).id, isExcluded: false, role });
-
-await subscribe("apollo", "High-fidelity designs", "carol", "approver");
-await subscribe("apollo", "Launch checklist", "erin", "approver");
-await subscribe("apollo", "Launch checklist", "frank", "cc");
-await setTaskSubscriber(sql, admin, taskId("apollo", "SEO metadata and redirects"), {
-  userId: person("frank").id,
-  isExcluded: true,
-});
-await subscribe("beacon", "Beta distribution pipeline", "ada", "approver");
-await subscribe("beacon", "Beta readout", "bob", "reviewer");
-await subscribe("helios", "Architecture decision record", "ada", "approver");
-await subscribe("orbit", "Accessibility baseline", "dave", "reviewer");
-
-// ---- Project-level links ----
-// Chained one per project, and all already satisfied, so the seed's dates stay where they are.
-
-await addDependency(sql, admin, projectId("apollo"), { predecessorId: projectId("orbit"), type: "SS", lagDays: 0 });
-await addDependency(sql, admin, projectId("beacon"), { predecessorId: projectId("apollo"), type: "FF", lagDays: 0 });
-await addDependency(sql, admin, projectId("helios"), { predecessorId: projectId("intranet"), type: "FS", lagDays: 5 });
+const built = await seedProjects(ctx, { projectTagIds, tagTask });
+await seedProjectLinks(ctx, built);
 
 // ---- Personal boards ----
 
