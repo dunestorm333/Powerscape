@@ -25,7 +25,9 @@ function startsNewLine(el: HTMLElement): boolean {
  * margins take it out of the spacing, so the two phases sit one ordinary gap apart.
  *
  * In rows, where phases wrap, an unscheduled phase that starts a new line gets a horizontal rule
- * across the gap between the lines instead, fading out at its ends.
+ * across the gap between the lines instead, fading out at its ends. It is a line of its own with
+ * one ordinary gap above and below, so it sits midway. (Negative margins can't pull the lines
+ * closer here: a wrapped line never gets shorter than zero, so they would only push the rule up.)
  */
 export function ScheduleDivider({ rows }: { rows: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -53,7 +55,7 @@ export function ScheduleDivider({ rows }: { rows: boolean }) {
       data-schedule-divider={across ? "horizontal" : "vertical"}
       className={
         across
-          ? "-my-3 h-px w-full shrink-0 basis-full bg-linear-to-r from-transparent via-zinc-600 to-transparent"
+          ? "h-px w-full shrink-0 basis-full bg-linear-to-r from-transparent via-zinc-600 to-transparent"
           : "-mx-3 min-h-24 w-px shrink-0 self-stretch bg-linear-to-b from-transparent via-zinc-600 to-transparent"
       }
     />

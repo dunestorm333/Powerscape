@@ -448,19 +448,11 @@ export function polylinePath(points: readonly Point[]): string {
 
 /**
  * The flow arrow from the last phase on a line of the rows layout to the first phase on the next
- * line, so the reading order carries on past the wrap: out of the earlier phase's right edge at its
- * title row, down the gap or margin beside it to the gap above the next line, back along that gap,
- * and down into the next phase's top, ending at its edge (where the arrowhead goes).
+ * line, so the reading order carries on past the wrap. It takes the path a dependency chain between
+ * the two would (`routeLinkWrapped` for neighbours): down from the earlier phase's bottom into the
+ * gap above the next line, along it, and down into the next phase's top, ending at its edge (where
+ * the arrowhead goes).
  */
 export function wrapArrowRoute(from: RowBox, to: RowBox): Point[] {
-  const outX = from.right + HALF_GAP;
-  const gapY = to.top - HALF_GAP;
-  const inX = to.left + ROW_ANCHOR_X;
-  return corners([
-    { x: from.right, y: from.anchorY },
-    { x: outX, y: from.anchorY },
-    { x: outX, y: gapY },
-    { x: inX, y: gapY },
-    { x: inX, y: to.top },
-  ]);
+  return routeLinkWrapped(from, to, true, 0, Math.min(from.left, to.left)).points;
 }

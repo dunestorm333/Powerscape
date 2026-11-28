@@ -201,11 +201,13 @@ describe("wrapped dependency links", () => {
 describe("wrap arrows", () => {
   const box = (left: number, right: number, top: number, bottom: number) => ({ left, right, top, bottom, anchorY: top + 22 });
 
-  it("leaves the line's last phase on the right, runs back along the gap and down into the next line's first", () => {
-    expect(wrapArrowRoute(box(800, 1200, 0, 150), box(24, 600, 324, 500))).toEqual([
-      { x: 1200, y: 22 },
-      { x: 1212, y: 22 },
-      { x: 1212, y: 312 },
+  it("takes the same path as a chain between the two phases", () => {
+    const from = box(800, 1200, 0, 150);
+    const to = box(24, 600, 324, 500);
+    expect(wrapArrowRoute(from, to)).toEqual(routeLinkWrapped(from, to, true, 0, 24).points);
+    expect(wrapArrowRoute(from, to)).toEqual([
+      { x: 828, y: 150 },
+      { x: 828, y: 312 },
       { x: 52, y: 312 },
       { x: 52, y: 324 },
     ]);
