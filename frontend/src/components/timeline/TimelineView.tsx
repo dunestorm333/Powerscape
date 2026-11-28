@@ -11,7 +11,7 @@ import {
   type ShiftResult,
 } from "@powerscape/shared";
 import { CalendarDays, Plus } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { useMoveProject } from "../../hooks/useMoveProject";
 import { hasRoadmapFilters, matchesRoadmapFilters, NO_ROADMAP_FILTERS } from "../../lib/roadmapFilters";
@@ -46,10 +46,10 @@ import { ChainLinkGlyph, ProjectChainHandle, ProjectChainTarget } from "./Projec
 import { BlockedHatch, PhaseSubBars } from "./PhaseSubBars";
 import { ProjectBar, ProjectLabel, type BarHandlers } from "./ProjectRow";
 import { canDropOnProject, chipFromEvent, type ChipDrag } from "./chipDrag";
-import { LabelColumnHandle } from "./LabelColumnHandle";
 import { TimelineControls } from "./TimelineControls";
 import { TimelineHeader } from "./TimelineHeader";
-import { GRID } from "./timelineGrid";
+import { TimelineLabels } from "./TimelineLabels";
+import { TimelineGridLayer } from "./TimelineGridLayer";
 import type { DropHandlers, DropState } from "./ProjectRow";
 
 interface DragState {
@@ -759,29 +759,14 @@ function TimelineCanvas({
 
         {/* Body */}
         <div className="flex">
-          <div
-            data-roadmap-labels
-            className={`sticky left-0 z-10 border-r border-zinc-800 bg-zinc-950 ${labelSlide} ${labelColumn.collapsed ? "overflow-hidden" : ""}`}
-            style={{ width: labelW, minWidth: labelW }}
-          >
-            {/* Collapsing swaps the labels for a dot per project; each set fades out before the other fades in. */}
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={labelColumn.collapsed ? "dots" : "labels"}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={crossFade}
-              >
-                {labelColumn.collapsed
-                  ? projects.map((p) => (
-                      <div key={p.id} className="flex justify-center pt-4" style={{ height: layout.byId.get(p.id)!.height }}>
-                        <span aria-hidden title={p.name} className="size-2.5 rounded-full" style={{ backgroundColor: projectColor(p) }} />
-                        <span className="sr-only">{p.name}</span>
-                      </div>
-                    ))
-                  : projects.map((p) => {
-              const row = layout.byId.get(p.id)!;
+          <TimelineLabels
+            projects={projects}
+            layout={layout}
+            collapsed={labelColumn.collapsed}
+            labelW={labelW}
+            labelSlide={labelSlide}
+            labelHandle={labelHandle}
+            renderLabel={(p, row) => {
               const state = phaseLists.get(p.id);
               return (
                 <ProjectLabel
@@ -799,11 +784,8 @@ function TimelineCanvas({
                   onOpen={openProject}
                 />
               );
-                    })}
-              </motion.div>
-            </AnimatePresence>
-            <LabelColumnHandle {...labelHandle} focusable={false} />
-          </div>
+            }}
+          />
 
           <svg
             ref={bodyRef}
@@ -818,57 +800,18 @@ function TimelineCanvas({
               <BlockedHatch />
             </defs>
 
-            {periodBands.map((b) =>
-              b.shaded ? <rect key={`b${b.x}`} x={b.x} y={0} width={b.width} height={bodyHeight} className={GRID.band} /> : null,
-            )}
-            {minor.map((t) => (
-              <line key={`m${t.date}`} x1={t.x} x2={t.x} y1={0} y2={bodyHeight} className={GRID.minor} />
-            ))}
-            {major.map((t) => (
-              <line key={`M${t.date}`} x1={t.x} x2={t.x} y1={0} y2={bodyHeight} className={GRID.major} />
-            ))}
-            {layout.rows.map((row) => (
-              <g key={`r${row.projectId}`}>
-                {row.lines > 0 && (
-                  <motion.rect
-                    initial={false}
-                    animate={{ y: row.phasesTop, height: row.height - (row.phasesTop - row.top) }}
-                    transition={rowTransition}
-                    x={0}
-                    width={scale.width}
-                    className="fill-zinc-50/[0.02]"
-                  />
-                )}
-                <motion.line
-                  initial={false}
-                  animate={{ y1: row.top + row.height, y2: row.top + row.height }}
-                  transition={rowTransition}
-                  x1={0}
-                  x2={scale.width}
-                  className={GRID.row}
-                />
-              </g>
-            ))}
-            {activeRow && (
-              <rect x={0} y={activeRow.top} width={scale.width} height={activeRow.height} className="fill-zinc-50/[0.03]" />
-            )}
-
-            <line x1={todayX} x2={todayX} y1={0} y2={bodyHeight} className="stroke-indigo-400" strokeWidth={1.5} strokeDasharray="4 4" />
-
-            {active &&
-              [active.x, active.x + active.width].map((x) => (
-                <line
-                  key={`guide${x}`}
-                  x1={x}
-                  x2={x}
-                  y1={0}
-                  y2={bodyHeight}
-                  stroke={projectColor(active.project)}
-                  strokeOpacity={0.7}
-                  strokeDasharray="3 3"
-                  pointerEvents="none"
-                />
-              ))}
+            <TimelineGridLayer
+              scale={scale}
+              major={major}
+              minor={minor}
+              periodBands={periodBands}
+              layout={layout}
+              bodyHeight={bodyHeight}
+              rowTransition={rowTransition}
+              activeRow={activeRow}
+              todayX={todayX}
+              active={active}
+            />
 
             {/* Hidden chains fade out and stop taking the pointer; the links still hold the dates. */}
             <motion.g
