@@ -10,14 +10,14 @@ import {
   type ProjectListItemDTO,
   type ShiftResult,
 } from "@powerscape/shared";
-import { CalendarDays, ChevronsDownUp, ChevronsUpDown, Lock, LockOpen, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
+import { CalendarDays, Plus } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { useMoveProject } from "../../hooks/useMoveProject";
-import { hasRoadmapFilters, matchesRoadmapFilters, NO_ROADMAP_FILTERS, type RoadmapFilterState } from "../../lib/roadmapFilters";
+import { hasRoadmapFilters, matchesRoadmapFilters, NO_ROADMAP_FILTERS } from "../../lib/roadmapFilters";
 import { useAddProjectTag, useProjectTags } from "../../queries/useProjectTags";
 import { useViewFilters } from "../../queries/useViewFilters";
-import { barSpring, crossFade, instant, pageIn } from "../../lib/animations";
+import { barSpring, crossFade, instant } from "../../lib/animations";
 import { browserStorage } from "../../lib/expandedProjects";
 import { shownLabelWidth, useLabelColumn } from "../../lib/roadmapLabel";
 import { canMoveBar } from "../../lib/moveLock";
@@ -27,7 +27,7 @@ import { scheduleStatus, type ScheduleStatus } from "../../lib/timelineProgress"
 import { canChainProject, canLinkProject, chainCount, projectChainTargets } from "../../lib/projectChain";
 import { pointAlong, samplePolyline, type Point } from "../../lib/phaseChain";
 import { BAR_H, blockHeight, layoutRows, scheduledPhases } from "../../lib/timelineRows";
-import { bands, computeRange, Scale, shortDate, ticks, type Zoom } from "../../lib/timelineScale";
+import { bands, computeRange, Scale, ticks, type Zoom } from "../../lib/timelineScale";
 import { useMe } from "../../queries/useAuth";
 import { usePhaseLists, type PhaseListState } from "../../queries/usePhases";
 import { useUsers } from "../../queries/useTeam";
@@ -39,29 +39,18 @@ import { errorMessage } from "../../api/client";
 import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
 import { useUiStore } from "../../stores/uiStore";
 import { useIsMobile } from "../../lib/responsive";
-import { ChainsToggle } from "../board/ChainsToggle";
-import { Button, ErrorText, PILL_GROUP, PILL_ITEM } from "../shared/ui";
+import { Button, ErrorText } from "../shared/ui";
 import { centreOf, ChainBreak, ChainDrag, idUnder, type ChainTargeting } from "../projects/chain";
 import { DependencyChain, routeFor } from "./DependencyChain";
 import { ChainLinkGlyph, ProjectChainHandle, ProjectChainTarget } from "./ProjectChains";
 import { BlockedHatch, PhaseSubBars } from "./PhaseSubBars";
 import { ProjectBar, ProjectLabel, type BarHandlers } from "./ProjectRow";
 import { canDropOnProject, chipFromEvent, type ChipDrag } from "./chipDrag";
-import { RoadmapFilters } from "./RoadmapFilters";
-import { ZoomPill } from "./ZoomPill";
 import { LabelColumnHandle } from "./LabelColumnHandle";
+import { TimelineControls } from "./TimelineControls";
+import { TimelineHeader } from "./TimelineHeader";
+import { GRID } from "./timelineGrid";
 import type { DropHandlers, DropState } from "./ProjectRow";
-
-export const HEADER_H = 56;
-const HEADER_ROW = 28;
-
-// Grid colours as Tailwind classes, so they follow the light/dark palette (see styles/index.css).
-const GRID = {
-  band: "fill-zinc-50/[0.035]",
-  major: "stroke-zinc-600",
-  minor: "stroke-zinc-800",
-  row: "stroke-zinc-800/70",
-};
 
 interface DragState {
   projectId: number;
@@ -177,124 +166,6 @@ export function TimelineView() {
       )}
       {move.dialog}
     </div>
-  );
-}
-
-function TimelineControls({
-  onToday,
-  onCreate,
-  projectIds,
-  filters,
-  onFiltersChange,
-  canDragTags,
-  canDragMembers,
-  chipDragging,
-  onChipDrag,
-}: {
-  onToday: () => void;
-  onCreate: () => void;
-  /** The projects shown (those the filters let through). */
-  projectIds: readonly number[];
-  filters: RoadmapFilterState;
-  onFiltersChange: (next: RoadmapFilterState) => void;
-  canDragTags: boolean;
-  canDragMembers: boolean;
-  chipDragging: boolean;
-  onChipDrag: (drag: ChipDrag | null) => void;
-}) {
-  const locked = useUiStore((s) => s.moveLocked);
-  const toggleMoveLock = useUiStore((s) => s.toggleMoveLock);
-  const expanded = useUiStore((s) => s.expandedProjects);
-  const setExpandedProjects = useUiStore((s) => s.setExpandedProjects);
-  // Collapse all while any shown project shows its phases, otherwise expand all; hidden projects keep their state.
-  const anyExpanded = projectIds.some((id) => expanded.has(id));
-  const toggleAll = () => {
-    const rest = [...expanded].filter((id) => !projectIds.includes(id));
-    setExpandedProjects(anyExpanded ? rest : [...rest, ...projectIds]);
-  };
-  return (
-    <div className="flex flex-wrap items-center gap-3 border-b border-zinc-800 px-6 py-3">
-      {/* The zoom pill sits on the left, the filter bar beside it and the actions pill on the right; they wrap onto their own rows when the view is narrow. */}
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
-        <ZoomPill />
-        <RoadmapFilters
-          value={filters}
-          onChange={onFiltersChange}
-          canDragTags={canDragTags}
-          canDragMembers={canDragMembers}
-          dragging={chipDragging}
-          onDragChange={onChipDrag}
-        />
-        <div className={`ml-auto flex shrink-0 ${PILL_GROUP}`}>
-        <ChainsToggle hidden={filters.hideChains === true} onChange={(hidden) => onFiltersChange({ ...filters, hideChains: hidden })} what="projects" />
-        <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
-        <MoveLockToggle locked={locked} onToggle={toggleMoveLock} />
-        <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
-        <button
-          type="button"
-          onClick={toggleAll}
-          disabled={projectIds.length === 0}
-          className={`${PILL_ITEM} text-zinc-500 hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-50`}
-        >
-          {anyExpanded ? <ChevronsDownUp size={14} aria-hidden /> : <ChevronsUpDown size={14} aria-hidden />}
-          {anyExpanded ? "Collapse all" : "Expand all"}
-        </button>
-        <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
-        <button type="button" onClick={onToday} className={`${PILL_ITEM} text-zinc-500 hover:text-zinc-200`}>
-          Today
-        </button>
-        <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
-        <button
-          type="button"
-          onClick={onCreate}
-          className={`${PILL_ITEM} bg-indigo-500 text-[color:var(--on-accent,#fff)] hover:bg-indigo-400`}
-        >
-          <Plus size={14} aria-hidden />
-          New project
-        </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/**
- * The roadmap's move lock. Locked (the default on every visit), dragging a project scrolls the
- * roadmap; unlocked, it moves the project. The icon and word swap with a short turn and fade (a
- * plain fade under reduced motion), and the pill's tint eases between the two states.
- */
-function MoveLockToggle({ locked, onToggle }: { locked: boolean; onToggle: () => void }) {
-  const reduced = useReducedMotion() ?? false;
-  const enter = reduced ? { opacity: 0 } : { opacity: 0, scale: 0.6, rotate: locked ? -20 : 20 };
-  return (
-    <button
-      type="button"
-      aria-pressed={locked}
-      data-move-lock={locked ? "locked" : "unlocked"}
-      title={
-        locked
-          ? "Locked: dragging scrolls the roadmap. Unlock to move projects by dragging"
-          : "Unlocked: drag a project to move it. Lock to scroll by dragging instead"
-      }
-      onClick={onToggle}
-      className={`${PILL_ITEM} ${
-        locked ? "bg-indigo-500/15 text-indigo-200 hover:text-indigo-100" : "bg-amber-400/15 text-amber-200 hover:text-amber-100"
-      }`}
-    >
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.span
-          key={locked ? "locked" : "unlocked"}
-          className="inline-flex items-center gap-1.5"
-          initial={enter}
-          animate={{ opacity: 1, scale: 1, rotate: 0 }}
-          exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.6 }}
-          transition={reduced ? crossFade : pageIn}
-        >
-          {locked ? <Lock size={14} aria-hidden /> : <LockOpen size={14} aria-hidden />}
-          {locked ? "Locked" : "Unlocked"}
-        </motion.span>
-      </AnimatePresence>
-    </button>
   );
 }
 
@@ -872,72 +743,19 @@ function TimelineCanvas({
     >
       <div className="relative" style={{ width: labelW + scale.width, minHeight: "100%" }}>
         {/* Header */}
-        <div className="sticky top-0 z-20 flex" style={{ height: HEADER_H }}>
-          <div
-            className={`sticky left-0 z-30 flex items-end border-r border-b border-zinc-700 bg-zinc-950 pb-2 text-xs font-medium tracking-wide text-zinc-400 uppercase ${labelSlide} ${
-              labelColumn.collapsed ? "justify-center px-1" : "justify-between pr-2 pl-4"
-            }`}
-            style={{ width: labelW, minWidth: labelW }}
-          >
-            {!labelColumn.collapsed && <span className="truncate">Project</span>}
-            <button
-              type="button"
-              onClick={toggleLabels}
-              aria-expanded={!labelColumn.collapsed}
-              aria-label={labelColumn.collapsed ? "Show project column" : "Collapse project column"}
-              title={labelColumn.collapsed ? "Show project column" : "Collapse project column"}
-              className="-mb-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md text-zinc-500 normal-case transition-colors hover:bg-zinc-800 hover:text-zinc-200"
-            >
-              {labelColumn.collapsed ? <PanelLeftOpen size={14} aria-hidden /> : <PanelLeftClose size={14} aria-hidden />}
-            </button>
-            <LabelColumnHandle {...labelHandle} />
-          </div>
-          <svg data-timeline-pan width={scale.width} height={HEADER_H} className="shrink-0 cursor-grab border-b border-zinc-700 bg-zinc-950" aria-hidden>
-            {periodBands.map((b) =>
-              b.shaded ? <rect key={b.x} x={b.x} y={0} width={b.width} height={HEADER_H} className={GRID.band} /> : null,
-            )}
-            <line x1={0} x2={scale.width} y1={HEADER_ROW} y2={HEADER_ROW} className={GRID.minor} />
-            {major.map((t) => (
-              <g key={t.date}>
-                <line x1={t.x} x2={t.x} y1={0} y2={HEADER_H} className={GRID.major} />
-                <text x={t.x + 8} y={19} className="fill-zinc-100 text-[13px] font-semibold">
-                  {t.label}
-                </text>
-              </g>
-            ))}
-            {minor.map((t) => (
-              <g key={t.date}>
-                <line x1={t.x} x2={t.x} y1={HEADER_ROW} y2={HEADER_H} className={GRID.minor} />
-                <text x={t.x + 5} y={46} className="fill-zinc-400 text-[11px] tabular-nums">
-                  {t.label}
-                </text>
-              </g>
-            ))}
-            <line x1={todayX} x2={todayX} y1={HEADER_ROW} y2={HEADER_H} className="stroke-indigo-400" strokeWidth={1.5} />
-            {active && (
-              <g>
-                <rect
-                  x={active.x}
-                  y={HEADER_ROW + 4}
-                  width={active.width}
-                  height={HEADER_H - HEADER_ROW - 8}
-                  rx={4}
-                  fill={projectColor(active.project)}
-                />
-                <text
-                  x={active.x + active.width / 2}
-                  y={46}
-                  textAnchor="middle"
-                  className="fill-white text-[11px] font-semibold tabular-nums"
-                >
-                  {active.dates.start === active.dates.end
-                    ? shortDate(active.dates.start)
-                    : `${shortDate(active.dates.start)} – ${shortDate(active.dates.end)}`}
-                </text>
-              </g>
-            )}
-          </svg>
-        </div>
+        <TimelineHeader
+          scale={scale}
+          major={major}
+          minor={minor}
+          periodBands={periodBands}
+          todayX={todayX}
+          active={active}
+          labelW={labelW}
+          labelSlide={labelSlide}
+          labelColumn={labelColumn}
+          toggleLabels={toggleLabels}
+          labelHandle={labelHandle}
+        />
 
         {/* Body */}
         <div className="flex">

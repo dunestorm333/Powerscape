@@ -19,7 +19,7 @@ import { MenuPortal } from "../shared/Menu";
 import { useUiStore } from "../../stores/uiStore";
 import { ErrorText, formatDate, STATUS_LABEL } from "../shared/ui";
 import { PhaseCanvas } from "./PhaseCanvas";
-import { HEADER_H } from "../timeline/TimelineView";
+import { HEADER_H } from "../timeline/timelineGrid";
 import { ArchiveButton, ProjectSections } from "./ProjectDetail";
 import { NEUTRAL_PROJECT_COLOR, projectColor } from "../../lib/projectColor";
 
