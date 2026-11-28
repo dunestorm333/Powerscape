@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { LAYOUT_KEY, usePhaseLayout } from "../../lib/phaseLayout";
 import { LayoutToggle } from "./LayoutToggle";
-import { CanvasActionsMenu } from "./PhaseCanvas";
+import { CanvasActionsMenu } from "./canvas/CanvasActionsMenu";
 
 /**
  * The phase canvas's layout choice in a DOM: Auto following the

@@ -1,6 +1,5 @@
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { TASK_PRIORITY_LABEL, type PhaseDTO, type ProjectDetailDTO, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
-import { CalendarRange, ChevronsDownUp, ChevronsUpDown, Ellipsis, Link2, Link2Off, Plus } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { errorMessage } from "../../api/client";
@@ -12,10 +11,10 @@ import { splitHidden, toFullIndex, type KanbanFilterState } from "../../lib/kanb
 import { celebrate } from "../../lib/confetti";
 import { completesPhase, datedPhases, defaultOwnerId, moveIdTo, ownerOptions, subtaskPosition, subtasksByParent, tasksByPhase, toggledStatus } from "../../lib/phaseCanvas";
 import { chainTargets, previewDependencyAdd } from "../../lib/phaseDependencies";
-import { usePhaseLayout, type LayoutMode, type PhaseLayout } from "../../lib/phaseLayout";
+import { usePhaseLayout } from "../../lib/phaseLayout";
 import type { ScheduleSaveInput } from "../../lib/phaseSchedule";
 import { useIsMobile } from "../../lib/responsive";
-import { ADD_PHASE_NOTE, canAddPhase } from "../../lib/reschedule";
+import { canAddPhase } from "../../lib/reschedule";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../../queries/useAuth";
 import { useMoveToBoard, useMoveToTeamBoard } from "../../queries/usePersonalBoard";
@@ -50,16 +49,14 @@ import {
 import { useUsers } from "../../queries/useTeam";
 import { useProjects } from "../../queries/useProjects";
 import { useUiStore } from "../../stores/uiStore";
-import { ErrorText, PILL_GROUP, PILL_ITEM } from "../shared/ui";
-import { ChainsToggle } from "../board/ChainsToggle";
-import { CanvasContext, sheetSearch, useCanvas, type CanvasApi, type ChainDragState, type DragItem, type DropTarget, type SheetTarget } from "./canvasContext";
-import { Menu, type MenuEntry } from "../shared/Menu";
+import { ErrorText } from "../shared/ui";
+import { CanvasContext, sheetSearch, type CanvasApi, type ChainDragState, type DragItem, type DropTarget, type SheetTarget } from "./canvasContext";
 import { AddPhaseColumn, DeletePhaseDialog, DelegateDialog, LinkPhaseDialog } from "./PhaseDialogs";
 import { PhaseScheduleDialog } from "./PhaseScheduleDialog";
-import { LAYOUT_MODES, LAYOUT_OPTIONS, LayoutToggle } from "./LayoutToggle";
+import { CanvasActionsMenu } from "./canvas/CanvasActionsMenu";
+import { CanvasColumnScope, CanvasLayoutScope } from "./canvas/CanvasScopes";
+import { LeaveProjectZone, ProjectGroup } from "./canvas/ProjectGroup";
 
-const ACTION_CLASS =
-  PILL_ITEM + " text-zinc-500 hover:text-zinc-200 aria-pressed:bg-zinc-800 aria-pressed:text-zinc-100";
 import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
 import { LinkSubtasksDialog } from "./LinkSubtasksDialog";
@@ -68,34 +65,11 @@ import { canNestInto } from "../../lib/nestTask";
 import { TaskDock } from "./TaskDock";
 import { TaskSheet } from "./TaskSheet";
 import { centreOf, ChainDrag, ChainLinks, idUnder, type ChainTargeting } from "./chain";
-import type { ReactNode } from "react";
 import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
 import { confirmBlockedMove } from "../../lib/blockers";
 import { BlockerChains, phaseRefusal, taskAt, taskSnapPoint } from "./BlockerChains";
 import { useBlockerLinks } from "./SheetBlockers";
 import { projectColor } from "../../lib/projectColor";
-
-/**
- * The layout switch's leaving subtree keeps reading the canvas context while it fades out, so it
- * would otherwise pick up the new layout mid-fade and morph into it instead of simply fading away.
- * This scope pins the layout to what the subtree was created with; everything else stays live, so
- * drags, ticks and selection changes still land in the leaving view until it's gone.
- */
-function CanvasLayoutScope({ layout, children }: { layout: PhaseLayout; children: ReactNode }) {
-  const api = useCanvas();
-  const value = useMemo(() => ({ ...api, layout }), [api, layout]);
-  return <CanvasContext.Provider value={value}>{children}</CanvasContext.Provider>;
-}
-
-/**
- * One Unscheduled column's scope: a project's phase follows that project's rules, so the viewer
- * may edit some columns and only read others.
- */
-function CanvasColumnScope({ canEdit, children }: { canEdit: boolean; children: ReactNode }) {
-  const api = useCanvas();
-  const value = useMemo(() => (api.canEdit === canEdit ? api : { ...api, canEdit }), [api, canEdit]);
-  return <CanvasContext.Provider value={value}>{children}</CanvasContext.Provider>;
-}
 
 /**
  * The focus view's main area: a date ruler, then the project's phases in order as columns,
@@ -915,25 +889,7 @@ export function PhaseCanvas({
                       return (
                         <Fragment key={`project-${project.id}`}>
                         {firstGroup && (
-                          <AnimatePresence>
-                            {leaving && (
-                              <motion.div
-                                key="leave-project"
-                                data-leave-project
-                                initial={motionReduced ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
-                                animate={{ opacity: 1, scale: 1 }}
-                                exit={{ opacity: 0, transition: crossFade }}
-                                transition={motionReduced ? crossFade : pageIn}
-                                className={`flex shrink-0 items-center justify-center rounded-xl border-2 border-dashed p-4 text-center text-xs transition-colors ${
-                                  asRows ? "h-20 w-full" : "w-44 self-stretch"
-                                } ${overOut ? "border-indigo-400 bg-indigo-500/10 text-indigo-200" : "border-zinc-700 text-zinc-500"}`}
-                              >
-                                <span className="max-w-full">
-                                  Drop here to take it out of <strong className="break-words">{leaving.name}</strong>
-                                </span>
-                              </motion.div>
-                            )}
-                          </AnimatePresence>
+                          <LeaveProjectZone project={leaving} rows={asRows} over={overOut} motionReduced={motionReduced} />
                         )}
                         <ProjectGroup project={project} rows={asRows} onOpen={() => void navigate({ to: "/projects/$projectId", params: { projectId: String(project.id) } })}>
                           {lanes}
@@ -1057,178 +1013,3 @@ export function PhaseCanvas({
     </CanvasContext.Provider>
   );
 }
-
-/**
- * One project's unscheduled phases on Unscheduled, in a box named after the project. The name
- * opens the project; its phases are scheduled there.
- */
-/** How a project's box fades: solid along its top, gone a little way down. */
-const GROUP_FADE = "linear-gradient(to bottom, black 0, black 12px, transparent 140px)";
-
-function ProjectGroup({
-  project,
-  rows,
-  onOpen,
-  children,
-}: {
-  project: { id: number; name: string; color: string | null };
-  rows: boolean;
-  onOpen: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <section
-      data-phase-group={project.id}
-      aria-label={`Project ${project.name}`}
-      className={`relative flex shrink-0 gap-6 px-4 pt-11 pb-4 ${rows ? "w-full flex-col" : "min-h-0"}`}
-    >
-      {/* The box is drawn at the top only: its outline and tint fade to nothing further down, so the
-          groups frame their columns without boxing the board in. */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 rounded-2xl border border-zinc-600 bg-zinc-800/25"
-        style={{ maskImage: GROUP_FADE, WebkitMaskImage: GROUP_FADE }}
-      />
-      <header className="absolute inset-x-4 top-2.5 flex min-w-0">
-        <button
-          type="button"
-          onClick={onOpen}
-          title={`${project.name}: open the project, where its phases are scheduled`}
-          className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-950/60 px-2.5 py-0.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:text-white"
-        >
-          <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: projectColor({ color: project.color }) }} />
-          <span className="truncate">{project.name}</span>
-        </button>
-      </header>
-      {children}
-    </section>
-  );
-}
-
-/**
- * The canvas actions: a pill of controls beside the Kanban filters, led by the Chains toggle. The filters get priority
- * for the width; when the container is too tight for the whole pill it collapses into one "…"
- * menu carrying the same actions, so the filter bar keeps as much room as possible. The layout
- * toggle is always there, even when `canEdit` is false; the editing actions are not.
- */
-export function CanvasActionsMenu({
-  personal,
-  canEdit,
-  layoutMode,
-  changeLayoutMode,
-  expandable,
-  descriptionsOpen,
-  onToggleDescriptions,
-  onSchedule,
-  canAddPhase,
-  onAddPhase,
-  chainsHidden,
-  onChainsHiddenChange,
-}: {
-  personal: boolean;
-  canEdit: boolean;
-  layoutMode: LayoutMode;
-  changeLayoutMode: (mode: LayoutMode) => void;
-  /** Whether any card has a description or sub-tasks to expand. */
-  expandable: boolean;
-  descriptionsOpen: boolean;
-  onToggleDescriptions: () => void;
-  onSchedule: () => void;
-  /** The viewer may add a phase; an editor who can't sees the control disabled with the reason. */
-  canAddPhase: boolean;
-  onAddPhase: () => void;
-  /** Whether the chains are hidden (the Chains toggle, the pill's first item). */
-  chainsHidden: boolean;
-  onChainsHiddenChange: (hidden: boolean) => void;
-}) {
-  const items: MenuEntry[] = [
-    {
-      label: chainsHidden ? "Show chains" : "Hide chains",
-      icon: chainsHidden ? <Link2 size={14} aria-hidden /> : <Link2Off size={14} aria-hidden />,
-      onSelect: () => onChainsHiddenChange(!chainsHidden),
-    },
-    "separator",
-    { heading: "Phase layout" },
-    ...LAYOUT_MODES.map((m) => ({
-      label: `${m === layoutMode ? "✓ " : ""}${LAYOUT_OPTIONS[m].label}`,
-      icon: LAYOUT_OPTIONS[m].icon,
-      onSelect: () => changeLayoutMode(m),
-    })),
-  ];
-  if (expandable) {
-    items.push("separator", {
-      label: descriptionsOpen ? "Collapse tasks" : "Expand tasks",
-      icon: descriptionsOpen ? <ChevronsDownUp size={14} aria-hidden /> : <ChevronsUpDown size={14} aria-hidden />,
-      onSelect: onToggleDescriptions,
-    });
-  }
-  if (canEdit && !personal) {
-    items.push({ label: "Schedule…", icon: <CalendarRange size={14} aria-hidden />, onSelect: onSchedule });
-  }
-  if (canEdit) {
-    items.push(
-      canAddPhase
-        ? { label: "Add phase…", icon: <Plus size={14} aria-hidden />, onSelect: onAddPhase }
-        : { label: "Add phase (owner or admin only)", icon: <Plus size={14} aria-hidden />, onSelect: () => {}, disabled: true },
-    );
-  }
-
-  return (
-    <>
-      <div role="group" aria-label="Canvas actions" className={`hidden @min-[900px]:inline-flex ${PILL_GROUP}`}>
-        <ChainsToggle hidden={chainsHidden} onChange={onChainsHiddenChange} what="phases and tasks" />
-        <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
-        <LayoutToggle mode={layoutMode} onChange={changeLayoutMode} />
-        {expandable && (
-          <>
-            <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
-            <button
-              type="button"
-              aria-pressed={descriptionsOpen}
-              aria-label={descriptionsOpen ? "Collapse tasks" : "Expand tasks"}
-              title={descriptionsOpen ? "Collapse tasks" : "Expand tasks"}
-              onClick={onToggleDescriptions}
-              className={ACTION_CLASS}
-            >
-              {descriptionsOpen ? <ChevronsDownUp size={14} aria-hidden /> : <ChevronsUpDown size={14} aria-hidden />}
-              <span className="hidden @min-[1100px]:inline">{descriptionsOpen ? "Collapse tasks" : "Expand tasks"}</span>
-            </button>
-          </>
-        )}
-        {canEdit && !personal && (
-          <>
-            <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
-            <button type="button" aria-label="Schedule" title="Schedule" onClick={onSchedule} className={ACTION_CLASS}>
-              <CalendarRange size={14} aria-hidden />
-              <span className="hidden @min-[900px]:inline">Schedule</span>
-            </button>
-          </>
-        )}
-        {canEdit && (
-          <>
-            <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
-            <button
-              type="button"
-              aria-label={canAddPhase ? "Add phase" : `Add phase. ${ADD_PHASE_NOTE}`}
-              title={canAddPhase ? "Add phase" : ADD_PHASE_NOTE}
-              onClick={onAddPhase}
-              disabled={!canAddPhase}
-              className={`${ACTION_CLASS} disabled:cursor-not-allowed disabled:opacity-40`}
-            >
-              <Plus size={14} aria-hidden />
-              <span className="hidden @min-[900px]:inline">Add phase</span>
-            </button>
-          </>
-        )}
-      </div>
-      {/* The collapsed view: everything above in one menu, shown only when the pill is hidden. */}
-      <Menu
-        label="Canvas actions"
-        trigger={<Ellipsis size={14} aria-hidden />}
-        items={items}
-        className="hidden @max-[899px]:inline-flex size-7 items-center justify-center rounded-full border border-zinc-700 bg-zinc-950/60 text-zinc-400 transition-colors hover:text-zinc-200"
-      />
-    </>
-  );
-}
-
