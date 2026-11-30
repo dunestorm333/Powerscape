@@ -5,6 +5,8 @@
  */
 
 export const SHEET_WIDTH_KEY = "powerscape-task-sheet-width";
+/** The Pinned fly-in's width, kept apart from the panel beside the boards. */
+export const FLYOUT_WIDTH_KEY = "powerscape-pinned-flyout-width";
 export const DEFAULT_SHEET_WIDTH = 576;
 export const MIN_SHEET_WIDTH = 384;
 /** Room always left for the canvas beside the panel. */
@@ -20,18 +22,18 @@ export function clampSheetWidth(width: number, available: number): number {
   return Math.round(Math.min(max, Math.max(MIN_SHEET_WIDTH, width)));
 }
 
-export function readSheetWidth(storage: Store | undefined): number {
+export function readSheetWidth(storage: Store | undefined, key = SHEET_WIDTH_KEY): number {
   try {
-    const n = Number(storage?.getItem(SHEET_WIDTH_KEY));
+    const n = Number(storage?.getItem(key));
     return Number.isFinite(n) && n >= MIN_SHEET_WIDTH ? n : DEFAULT_SHEET_WIDTH;
   } catch {
     return DEFAULT_SHEET_WIDTH;
   }
 }
 
-export function writeSheetWidth(storage: Store | undefined, width: number): void {
+export function writeSheetWidth(storage: Store | undefined, width: number, key = SHEET_WIDTH_KEY): void {
   try {
-    storage?.setItem(SHEET_WIDTH_KEY, String(Math.round(width)));
+    storage?.setItem(key, String(Math.round(width)));
   } catch {
     /* kept for this visit only */
   }

@@ -95,11 +95,18 @@ describe("pins from other workspaces", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/projects/9/tasks/5"));
   });
 
-  it("opens a pin from the current workspace without a switch or a label", async () => {
+  it("opens a pin from the current workspace in the Pinned fly-in, staying on the page, without a switch or a label", async () => {
+    useUiStore.setState({ pinnedFlyout: null });
     const { router, switchWorkspace } = show(<PinnedEntry task={pin({ workspaceId: 1, workspaceName: "Home" })} workspaceNames={names} />);
-    fireEvent.click(await screen.findByText("Alpha"));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/projects/9/tasks/5"));
+    const pathname = router.state.location.pathname;
+    const link = (await screen.findByText("Alpha")).closest("a")!;
+    // The link still names the task's own page, for a new tab.
+    expect(link.getAttribute("href")).toBe("/projects/9/tasks/5");
+    fireEvent.click(link);
+    expect(useUiStore.getState().pinnedFlyout).toEqual({ id: 5, projectId: 9, isBacklog: false, isPersonal: false });
+    expect(router.state.location.pathname).toBe(pathname);
     expect(switchWorkspace).not.toHaveBeenCalled();
+    useUiStore.setState({ pinnedFlyout: null });
   });
 });
 

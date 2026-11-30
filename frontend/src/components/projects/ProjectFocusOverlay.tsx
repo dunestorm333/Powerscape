@@ -16,6 +16,7 @@ import { useFollowWorkspace } from "../../queries/useWorkspaces";
 import { useUsers } from "../../queries/useTeam";
 import { useViewFilters } from "../../queries/useViewFilters";
 import { MenuPortal } from "../shared/Menu";
+import { contentRect } from "../../lib/contentArea";
 import { useUiStore } from "../../stores/uiStore";
 import { ErrorText, formatDate, STATUS_LABEL } from "../shared/ui";
 import { PhaseCanvas } from "./PhaseCanvas";
@@ -41,11 +42,7 @@ interface Rect {
 
 /** The whole window under the app's header (the search box), which stays visible and usable above it. */
 function fullRect(): Rect {
-  const headerBottom = document.querySelector("[data-app-header]")?.getBoundingClientRect().bottom ?? 0;
-  const top = Math.max(0, headerBottom);
-  // The sidebar stays visible beside the view, so it starts at the sidebar's right edge.
-  const left = Math.max(0, document.querySelector("[data-app-sidebar]")?.getBoundingClientRect().right ?? 0);
-  return { left, top, width: window.innerWidth - left, height: window.innerHeight - top };
+  return contentRect();
 }
 
 /** The visible part of a project's bar on the timeline, or null if it isn't on screen. */
@@ -191,7 +188,8 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
           aria-describedby={undefined}
           // Menus, inline editors and forms inside the panel handle Esc themselves (closing just them).
           onEscapeKeyDown={(e) => {
-            if ((document.activeElement as HTMLElement | null)?.closest("[data-esc-local]")) {
+            // The Pinned fly-in over the panel takes its own Esc.
+            if ((document.activeElement as HTMLElement | null)?.closest("[data-esc-local], [data-pinned-flyout]")) {
               e.preventDefault();
             } else {
               // Esc closes the innermost level first: an open task sheet before the panel.
@@ -205,7 +203,10 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
           }}
           // Toasts render inside the panel while it's open; this guards any shown before it opened.
           onInteractOutside={(e) => {
-            if ((e.target as HTMLElement | null)?.closest?.("[data-toaster], [data-app-header], [data-app-sidebar]")) e.preventDefault();
+            // Radix judges a click once it has finished, so what was clicked may be gone by then: an item
+            // of the collapsed sidebar's Pinned pop-up, which closes on the click. That was never outside.
+            const target = e.target as HTMLElement | null;
+            if (!target?.isConnected || target.closest?.("[data-toaster], [data-app-header], [data-app-sidebar], [data-pinned-flyout]")) e.preventDefault();
           }}
           // Focus leaving the panel never closes it. Clicking a link in the collapsed sidebar's pinned
           // panel unmounts the link, which drops focus to <body>; that counted as an outside interaction

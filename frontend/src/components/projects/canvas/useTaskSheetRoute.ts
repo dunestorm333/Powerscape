@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { browserStorage } from "../../../lib/expandedProjects";
 import { readSheetWidth, writeSheetWidth } from "../../../lib/sheetWidth";
 import { useUiStore } from "../../../stores/uiStore";
-import { sheetSearch, type SheetTarget } from "../canvasContext";
+import { sheetSearch, type FlyoutControl, type SheetTarget } from "../canvasContext";
 
 /**
  * The task sheet beside the canvas: which task it shows (from the URL), opening and closing it with
@@ -15,11 +15,14 @@ export function useTaskSheetRoute({
   teamBoard,
   projectId,
   scrollRef,
+  flyout,
 }: {
   personal: boolean;
   teamBoard: boolean;
   projectId: number;
   scrollRef: RefObject<HTMLDivElement | null>;
+  /** The Pinned fly-in: the panel follows it rather than the URL, and its width is kept on its own. */
+  flyout?: FlyoutControl;
 }) {
   const navigate = useNavigate();
   const boardPath = teamBoard ? "/unscheduled" : "/board";
@@ -32,7 +35,7 @@ export function useTaskSheetRoute({
   // The task sheet follows the URL (/projects/:id/tasks/:taskId); focus returns to what opened it.
   const { taskId: taskParam } = useParams({ strict: false }) as { taskId?: string };
   const { task: taskSearch } = useSearch({ strict: false }) as { task?: number };
-  const sheetTaskId = personal || teamBoard ? (taskSearch ?? null) : taskParam ? Number(taskParam) : null;
+  const sheetTaskId = flyout ? flyout.taskId : personal || teamBoard ? (taskSearch ?? null) : taskParam ? Number(taskParam) : null;
   const opener = useRef<HTMLElement | null>(null);
 
   // The sheet narrows the canvas beside it, which can leave the task it opened at its right edge
@@ -48,6 +51,10 @@ export function useTaskSheetRoute({
   }, [sheetTaskId, scrollRef]);
 
   function openTask(task: TaskDTO, at?: SheetTarget) {
+    if (flyout) {
+      flyout.show(task.id);
+      return;
+    }
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     // Jump again even when the sheet is already open at this part (the URL won't change).
     if (at !== undefined) useUiStore.getState().bumpSheetJump();
@@ -61,6 +68,10 @@ export function useTaskSheetRoute({
   }
 
   function closeTask() {
+    if (flyout) {
+      flyout.close();
+      return;
+    }
     const taskId = sheetTaskId;
     const closed = personal || teamBoard
       ? navigate({ to: boardPath, search: (prev) => ({ ...prev, task: undefined, comment: undefined, section: undefined }) })

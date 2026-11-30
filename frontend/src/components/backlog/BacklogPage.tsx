@@ -18,7 +18,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFollowWorkspace, useHasNoWorkspace } from "../../queries/useWorkspaces";
 import { KanbanFilters } from "../board/KanbanFilters";
 import { MoveToRoadmapDialog } from "../board/MoveToRoadmapDialog";
-import { CanvasContext, sheetSearch, type CanvasApi, type DragItem } from "../projects/canvasContext";
+import { CanvasContext, sheetSearch, type CanvasApi, type DragItem, type FlyoutControl } from "../projects/canvasContext";
 import { DelegateDialog } from "../projects/PhaseDialogs";
 import { LinkSubtasksDialog } from "../projects/LinkSubtasksDialog";
 import { NestTaskDialog } from "../projects/NestTaskDialog";
@@ -59,8 +59,17 @@ export function BacklogPage() {
   return <Backlog />;
 }
 
-function Backlog() {
-  const { task } = useSearch({ strict: false }) as { task?: number };
+/**
+ * A backlog task in the sidebar's Pinned fly-in: the backlog's task panel and its dialogs, without
+ * the grid, following `flyout` instead of the URL.
+ */
+export function BacklogTaskFlyout({ flyout }: { flyout: FlyoutControl }) {
+  return <Backlog flyout={flyout} />;
+}
+
+function Backlog({ flyout }: { flyout?: FlyoutControl }) {
+  const { task: searchTask } = useSearch({ strict: false }) as { task?: number };
+  const task = flyout ? flyout.taskId : searchTask;
   const navigate = useNavigate();
   const { data, isLoading, error } = useBacklog();
   const { data: users = [] } = useUsers();
@@ -85,10 +94,11 @@ function Backlog() {
   const newTaskRequest = useUiStore((s) => s.newTaskRequest);
   const requestNewTask = useUiStore((s) => s.requestNewTask);
   useEffect(() => {
-    if (newTaskRequest?.target !== "backlog") return;
+    // The fly-in has no grid to add to: the backlog page (if open behind it) takes the request.
+    if (flyout || newTaskRequest?.target !== "backlog") return;
     requestNewTask(null);
     setAdding(true);
-  }, [newTaskRequest, requestNewTask]);
+  }, [flyout, newTaskRequest, requestNewTask]);
   const [delegating, setDelegating] = useState<TaskDTO | null>(null);
   const [linking, setLinking] = useState<TaskDTO | null>(null);
   const moveToMine = useMoveToBoard();
@@ -119,7 +129,8 @@ function Backlog() {
   const selected = task === undefined ? undefined : tasks.find((t) => t.id === task);
   // A link to a backlog task that isn't in this workspace's backlog: look the task up, and when it
   // lives in another of the user's workspaces, switch there (the backlog then shows it).
-  const missing = task !== undefined && data !== undefined && selected === undefined ? task : null;
+  // Not from the fly-in, which only opens tasks of the current workspace and never switches.
+  const missing = !flyout && task !== undefined && data !== undefined && selected === undefined ? task : null;
   const { data: missingTask } = useQuery({
     queryKey: ["tasks", "lookup", missing],
     queryFn: () => endpoints.task(missing!),
@@ -283,6 +294,10 @@ function Backlog() {
       endpoints.setTaskTags(target.id, target.tagIds.filter((t) => t !== tagId)).then((r) => r.batchId && backlogToast("Tags updated", r.batchId)).catch((err) => toast({ message: errorMessage(err), tone: "error" })).finally(() => void invalidateBacklog(qc));
     },
     openTask: (target, at) => {
+      if (flyout) {
+        flyout.show(target.id);
+        return;
+      }
       // Jump again even when the sheet is already open at this part (the URL won't change).
       if (at !== undefined) useUiStore.getState().bumpSheetJump();
       // Keep the grid visible: the sheet follows ?task= on this page, and ?comment= or ?section=
@@ -314,6 +329,55 @@ function Backlog() {
     chainTargets: null,
     scroller: () => listRef.current,
   };
+
+  const backlogDialogs = (
+    <>
+      <DelegateDialog
+        task={delegating}
+        onClose={() => setDelegating(null)}
+        onConfirm={(target, ownerId) => {
+          setDelegating(null);
+          void patch(target, { ownerId }, `Delegated “${target.title}” to ${ownerName(ownerId)}`);
+        }}
+      />
+      <NestTaskDialog task={parenting} tasks={tasks} onClose={() => setParenting(null)} onPick={(target, parent) => api.nestTask(target, parent)} />
+      <LinkSubtasksDialog
+        task={linking}
+        onClose={() => setLinking(null)}
+        onLinked={(target, partner, r) => {
+          backlogToast(`Linked sub-tasks of “${target.title}” and “${partner.title}”`, r.batchId);
+          void invalidateBacklog(qc);
+        }}
+      />
+      <MoveToRoadmapDialog task={roadmapping} onClose={() => setRoadmapping(null)} onMoved={() => setRoadmapping(null)} />
+    </>
+  );
+
+  if (flyout) {
+    return (
+      <CanvasContext.Provider value={api}>
+        {data ? (
+          <TaskSheet
+            taskId={flyout.taskId}
+            width={sheetWidth}
+            onWidthChange={setSheetWidth}
+            task={selected}
+            projectOwnerId={me.id}
+            onClose={flyout.close}
+            onSave={(target, changes) => patch(target, changes as Record<string, unknown>, `Saved “${target.title}”`)}
+            flyout={flyout}
+          />
+        ) : isLoading ? (
+          <p className="p-6 text-zinc-400">Loading…</p>
+        ) : (
+          <div className="p-6">
+            <ErrorText error={error} />
+          </div>
+        )}
+        {backlogDialogs}
+      </CanvasContext.Provider>
+    );
+  }
 
   /** Where a dragged card lands in the wrapping grid, from the pointer against each card's centre. */
   function dropIndex(e: DragEvent): number {
@@ -439,24 +503,7 @@ function Backlog() {
             )}
           </AnimatePresence>
         </div>
-        <DelegateDialog
-          task={delegating}
-          onClose={() => setDelegating(null)}
-          onConfirm={(target, ownerId) => {
-            setDelegating(null);
-            void patch(target, { ownerId }, `Delegated “${target.title}” to ${ownerName(ownerId)}`);
-          }}
-        />
-        <NestTaskDialog task={parenting} tasks={tasks} onClose={() => setParenting(null)} onPick={(target, parent) => api.nestTask(target, parent)} />
-        <LinkSubtasksDialog
-          task={linking}
-          onClose={() => setLinking(null)}
-          onLinked={(target, partner, r) => {
-            backlogToast(`Linked sub-tasks of “${target.title}” and “${partner.title}”`, r.batchId);
-            void invalidateBacklog(qc);
-          }}
-        />
-        <MoveToRoadmapDialog task={roadmapping} onClose={() => setRoadmapping(null)} onMoved={() => setRoadmapping(null)} />
+        {backlogDialogs}
       </div>
     </CanvasContext.Provider>
   );

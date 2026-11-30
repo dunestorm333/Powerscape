@@ -108,6 +108,22 @@ interface UiState {
   /** The sidebar is collapsed to an icon rail; remembered in this browser. */
   sidebarCollapsed: boolean;
   toggleSidebar: () => void;
+  /**
+   * The Pinned task shown in the panel that flies in from the left over the current page (the page
+   * and URL stay as they are), with where it lives so the panel can load its board. Held in memory
+   * only: a reload or another page closes it.
+   */
+  pinnedFlyout: PinnedFlyoutTask | null;
+  openPinnedFlyout: (task: PinnedFlyoutTask) => void;
+  closePinnedFlyout: () => void;
+}
+
+/** What the Pinned fly-in needs to find a task's board: the backlog, My board, or a project (the Unscheduled board's included). */
+export interface PinnedFlyoutTask {
+  id: number;
+  projectId: number;
+  isBacklog: boolean;
+  isPersonal: boolean;
 }
 
 const SIDEBAR_KEY = "powerscape-sidebar-collapsed";
@@ -159,6 +175,9 @@ export const useUiStore = create<UiState>((set, get) => ({
   toastHost: null,
   setToastHost: (toastHost) => set({ toastHost }),
   composeTaskId: null,
+  pinnedFlyout: null,
+  openPinnedFlyout: (pinnedFlyout) => set({ pinnedFlyout }),
+  closePinnedFlyout: () => set({ pinnedFlyout: null }),
   setComposeTaskId: (composeTaskId) => set({ composeTaskId }),
   sheetJump: 0,
   bumpSheetJump: () => set((s) => ({ sheetJump: s.sheetJump + 1 })),

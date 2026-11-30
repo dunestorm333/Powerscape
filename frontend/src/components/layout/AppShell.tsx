@@ -31,6 +31,7 @@ import { Toaster } from "../shared/ui";
 import { UnreadDot } from "../projects/UnreadDot";
 import { useUiStore } from "../../stores/uiStore";
 import { KeyboardShortcuts } from "./KeyboardShortcuts";
+import { PinnedTaskFlyout, pinnedTaskRoute } from "./PinnedTaskFlyout";
 import { ThemeButton } from "./ThemeButton";
 import { WorkspaceSwitcher } from "../workspaces/WorkspaceSwitcher";
 import { projectColor } from "../../lib/projectColor";
@@ -269,6 +270,7 @@ export function AppShell() {
         <Sidebar />
         <MainContent />
       </div>
+      <PinnedTaskFlyout />
       <CreateProjectDialog />
       <Toaster />
       <KeyboardShortcuts />
@@ -316,44 +318,26 @@ function MainContent() {
 }
 
 /**
- * A Pinned item: personal-board tasks open on /board, backlog tasks on /backlog, roadmap tasks in
- * their project. A task in another of the user's workspaces switches to that workspace first.
+ * A Pinned item: a click opens the task in the Pinned fly-in over the current page, which stays as it
+ * is. The link still points at the task's own board (backlog tasks on /backlog, personal-board tasks
+ * on /board, roadmap tasks in their project), so a modified or middle click opens it there in a new
+ * tab. A task in another of the user's workspaces switches to that workspace and opens it there.
  */
 function PinnedLink({ task, children }: { task: PinnedTaskDTO; children: ReactNode }) {
-  const className = "block rounded-md px-2.5 py-1.5 hover:bg-zinc-900";
   const navigate = useNavigate();
   const me = useMe();
   const openIn = useOpenInWorkspace();
+  const openFlyout = useUiStore((s) => s.openPinnedFlyout);
   const elsewhere = task.workspaceId !== null && task.workspaceId !== me.currentWorkspaceId;
-  const go = () => {
-    if (task.isBacklog) void navigate({ to: "/backlog", search: { task: task.id } });
-    else if (task.isPersonal) void navigate({ to: "/board", search: { task: task.id } });
-    else void navigate({ to: "/projects/$projectId/tasks/$taskId", params: { projectId: String(task.projectId), taskId: String(task.id) } });
-  };
-  // A link in the same workspace stays a plain link (middle-click, open in a new tab); one in
-  // another workspace switches first, so the click is taken over.
   const onClick = (e: React.MouseEvent) => {
-    if (!elsewhere || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    openIn(task.workspaceId, go);
+    const target = { id: task.id, projectId: task.projectId, isBacklog: task.isBacklog, isPersonal: task.isPersonal };
+    if (elsewhere) openIn(task.workspaceId, () => void navigate(pinnedTaskRoute(target)));
+    else openFlyout(target);
   };
-  if (task.isBacklog)
-    return (
-      <Link to="/backlog" search={{ task: task.id }} className={className} onClick={onClick}>
-        {children}
-      </Link>
-    );
-  return task.isPersonal ? (
-    <Link to="/board" search={{ task: task.id }} className={className}>
-      {children}
-    </Link>
-  ) : (
-    <Link
-      to="/projects/$projectId/tasks/$taskId"
-      params={{ projectId: String(task.projectId), taskId: String(task.id) }}
-      className={className}
-      onClick={onClick}
-    >
+  return (
+    <Link {...pinnedTaskRoute(task)} className="block rounded-md px-2.5 py-1.5 hover:bg-zinc-900" onClick={onClick}>
       {children}
     </Link>
   );
@@ -450,6 +434,7 @@ function PinnedPin({ pinned, workspaceNames }: { pinned: PinnedTaskDTO[]; worksp
     <div ref={ref} className="relative mb-2 flex justify-center">
       <button
         type="button"
+        data-pinned-pin
         aria-label={`Pinned tasks (${pinned.length})`}
         aria-expanded={open}
         title={`Pinned (${pinned.length})`}

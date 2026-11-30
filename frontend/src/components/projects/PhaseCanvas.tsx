@@ -20,7 +20,7 @@ import { useUsers } from "../../queries/useTeam";
 import { useProjects } from "../../queries/useProjects";
 import { useUiStore } from "../../stores/uiStore";
 import { ErrorText } from "../shared/ui";
-import { CanvasContext, type CanvasApi, type ChainDragState, type DragItem, type DropTarget } from "./canvasContext";
+import { CanvasContext, type CanvasApi, type ChainDragState, type DragItem, type DropTarget, type FlyoutControl } from "./canvasContext";
 import { AddPhaseColumn } from "./PhaseDialogs";
 import { CanvasActionsMenu } from "./canvas/CanvasActionsMenu";
 import { CanvasColumnScope, CanvasLayoutScope } from "./canvas/CanvasScopes";
@@ -57,8 +57,14 @@ export function PhaseCanvas({
   teamBoard = false,
   filters,
   onFiltersChange,
+  flyout,
 }: {
   detail: ProjectDetailDTO;
+  /**
+   * The sidebar's Pinned fly-in: draw only this board's task panel (as the fly-in) and its dialogs,
+   * not the board, with the panel following `flyout` instead of the URL.
+   */
+  flyout?: FlyoutControl;
   /**
    * The user's personal board (/board): the same canvas without phase dependencies, the date
    * ruler or the subscribers/project inspector; the task sheet follows `?task=` instead of the project URL.
@@ -157,12 +163,12 @@ export function PhaseCanvas({
 
   // A phase asked for from outside the panel (a notification): bring it into view once loaded.
   useEffect(() => {
-    if (phaseToFocus === null || !phases.some((p) => p.id === phaseToFocus)) return;
+    if (flyout || phaseToFocus === null || !phases.some((p) => p.id === phaseToFocus)) return;
     setPhaseToFocus(null);
     requestAnimationFrame(() => focusPhase(phaseToFocus));
-  }, [phaseToFocus, phases, setPhaseToFocus]);
+  }, [flyout, phaseToFocus, phases, setPhaseToFocus]);
 
-  const { sheetTaskId, openTask, closeTask, sheetWidth, changeSheetWidth } = useTaskSheetRoute({ personal, teamBoard, projectId, scrollRef });
+  const { sheetTaskId, openTask, closeTask, sheetWidth, changeSheetWidth } = useTaskSheetRoute({ personal, teamBoard, projectId, scrollRef, flyout });
 
   // The done burst wears the project's colour; My board has no project, so it keeps the shared palette.
   const burstColor = personal ? undefined : projectColor(project);
@@ -264,6 +270,57 @@ export function PhaseCanvas({
     ...phaseActions,
   };
 
+  // Wears the board's accent like the canvas does (My board and Unscheduled remap the indigo scale).
+  const accentScope = personal || teamBoard
+    ? { className: "project-accent", style: { "--project-color": accent, "--on-accent": contrastText(accent) } as CSSProperties }
+    : { className: "", style: undefined };
+
+  const canvasDialogs = (
+    <>
+      {shift.dialog}
+      <CanvasDialogs
+        dialogs={dialogs}
+        projectId={projectId}
+        project={project}
+        teamBoard={teamBoard}
+        dateless={dateless}
+        phases={phases}
+        tasks={tasks}
+        names={names}
+        phaseName={phaseName}
+        sheetTaskId={sheetTaskId}
+        closeTask={closeTask}
+        patch={patch}
+        nestTask={api.nestTask}
+        linkPhaseTo={linkPhaseTo}
+        removePhase={removePhase}
+        saveSchedule={saveSchedule}
+        writeToast={writeToast}
+      />
+    </>
+  );
+
+  if (flyout) {
+    if (!list) return isLoading ? <p className="p-6 text-zinc-400">Loading…</p> : <div className="p-6"><ErrorText error={error} /></div>;
+    return (
+      <CanvasContext.Provider value={api}>
+        <div className={`h-full ${accentScope.className}`} style={accentScope.style}>
+          <TaskSheet
+            taskId={flyout.taskId}
+            width={sheetWidth}
+            onWidthChange={changeSheetWidth}
+            task={tasks.find((t) => t.id === flyout.taskId)}
+            projectOwnerId={project.ownerId}
+            onClose={closeTask}
+            onSave={saveTask}
+            flyout={flyout}
+          />
+        </div>
+        {canvasDialogs}
+      </CanvasContext.Provider>
+    );
+  }
+
   if (!list) {
     return isLoading ? <p className="p-6 text-zinc-400">Loading phases…</p> : <div className="p-6"><ErrorText error={error} /></div>;
   }
@@ -282,14 +339,7 @@ export function PhaseCanvas({
           My board wears the user's profile colour the way a focus view wears its project's: this scope remaps the indigo scale, so everything accent-styled inside it — the
           selected card's glow, the sheet's divider, primary buttons like Save, focus rings and form
           ticks — reads in the accent. Portals (dialogs, popovers) sit outside, as in the focus view. */}
-      <div
-        className={`flex h-full min-h-0 ${personal || teamBoard ? "project-accent" : ""}`}
-        style={
-          personal || teamBoard
-            ? ({ "--project-color": accent, "--on-accent": contrastText(accent) } as CSSProperties)
-            : undefined
-        }
-      >
+      <div className={`flex h-full min-h-0 ${accentScope.className}`} style={accentScope.style}>
       <div className="relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col">
         <div data-filter-bounds className="shrink-0 space-y-3 border-b border-zinc-800 px-6 pt-4 pb-3">
           {/* One row: the filters get priority for the width (chips overflow into lists); the canvas actions
@@ -482,26 +532,7 @@ export function PhaseCanvas({
           onEnd={() => setChainRun(null)}
         />
       )}
-      {shift.dialog}
-      <CanvasDialogs
-        dialogs={dialogs}
-        projectId={projectId}
-        project={project}
-        teamBoard={teamBoard}
-        dateless={dateless}
-        phases={phases}
-        tasks={tasks}
-        names={names}
-        phaseName={phaseName}
-        sheetTaskId={sheetTaskId}
-        closeTask={closeTask}
-        patch={patch}
-        nestTask={api.nestTask}
-        linkPhaseTo={linkPhaseTo}
-        removePhase={removePhase}
-        saveSchedule={saveSchedule}
-        writeToast={writeToast}
-      />
+      {canvasDialogs}
     </CanvasContext.Provider>
   );
 }

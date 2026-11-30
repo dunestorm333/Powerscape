@@ -75,8 +75,28 @@ export function useUnsavedChangesGuard(dirty: boolean) {
     release: () => {
       live.current.released = true;
     },
+    /**
+     * For a change that isn't a navigation (the Pinned fly-in, which leaves the URL alone): runs `go`
+     * straight away when there is nothing unsaved, else asks first and runs `go` once the edits are
+     * saved or dropped, or `stay` if the user cancels.
+     */
+    confirm: (go: () => void, stay?: () => void) => {
+      if (!live.current.dirty || live.current.released) return go();
+      if (holding.current) return;
+      const done = (ok: boolean) => {
+        holding.current = null;
+        setSettle(null);
+        if (ok) go();
+        else stay?.();
+      };
+      holding.current = done;
+      setSettle(() => done);
+    },
   };
 }
+
+/** Runs `go` once the fly-in's unsaved edits are dealt with (see `confirm` above), else `stay`. */
+export type SheetGuard = (go: () => void, stay?: () => void) => void;
 
 /** Asks what to do with unsaved edits before the sheet closes or shows another task. Esc is Cancel. */
 export function UnsavedChangesDialog({

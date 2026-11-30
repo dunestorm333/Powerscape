@@ -1,5 +1,6 @@
 import type { PhaseDependencyDTO, PhaseDTO, TaskCreateInput, TaskDTO, TaskPriority, TaskStatus } from "@powerscape/shared";
-import { createContext, useContext } from "react";
+import { createContext, useContext, type RefObject } from "react";
+import type { SheetGuard } from "./UnsavedChanges";
 import type { ShiftOutcome } from "../../hooks/usePhaseShift";
 import type { KanbanFilterState } from "../../lib/kanbanFilters";
 import type { OwnerOption } from "../../lib/phaseCanvas";
@@ -11,6 +12,25 @@ export type SheetTarget = number | "description";
 /** The sheet search params for a target: `?comment=` or `?section=description`, nothing when absent. */
 export function sheetSearch(at: SheetTarget | undefined): { comment?: number; section?: "description" } {
   return { comment: typeof at === "number" ? at : undefined, section: at === "description" ? "description" : undefined };
+}
+
+/**
+ * Puts a canvas's task panel under outside control instead of the URL: the sidebar's Pinned fly-in,
+ * which shows one task over whatever page is open and leaves that page and its URL alone. The
+ * canvas then draws only the panel (and its dialogs), not the board.
+ */
+export interface FlyoutControl {
+  taskId: number;
+  /** Shows another task of the same board in the panel (a sub-task, a parent, a linked task). */
+  show: (taskId: number) => void;
+  close: () => void;
+  /** Leaves for the task's own page, where it opens in the usual panel beside its board. */
+  goTo: () => void;
+  /**
+   * Set by the open panel: holds back a change of task or closing while it has unsaved edits. The
+   * docked panel's guard catches navigations instead, which the fly-in doesn't make.
+   */
+  guard: RefObject<SheetGuard>;
 }
 
 /** What is being dragged on the phase canvas (HTML5 drag and drop). */

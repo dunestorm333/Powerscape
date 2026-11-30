@@ -1,5 +1,5 @@
 import { BACKLOG_REMINDER_NOTE, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
-import { Archive, ArrowLeft, Lock, Pin, X } from "lucide-react";
+import { Archive, ArrowLeft, ArrowUpRight, Lock, Pin, X } from "lucide-react";
 import { useSearch } from "@tanstack/react-router";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
@@ -18,7 +18,7 @@ import { TagPicker } from "../tags/TagPicker";
 import { TagChip } from "../tags/TagChip";
 import { formatReminder, fromInputValue, toInputValue } from "../../lib/reminder";
 import { RichTextEditor } from "../shared/RichTextEditor";
-import { useCanvas } from "./canvasContext";
+import { useCanvas, type FlyoutControl } from "./canvasContext";
 import { SheetBlockers } from "./SheetBlockers";
 import { SheetSubtasks } from "./SheetSubtasks";
 import { TaskSubscribers } from "./Subscribers";
@@ -60,6 +60,9 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
  * the task's subscribers. Esc or the close button closes just the sheet. After a task reference in a
  * comment is followed, a Back button returns along the links followed, until another way of opening a
  * task, closing the sheet or leaving the page forgets them.
+ *
+ * With `flyout` (the sidebar's Pinned list) it fills the Pinned fly-in's frame instead, which slides
+ * in from the left over the page (PinnedTaskFlyout).
  */
 export function TaskSheet({
   taskId,
@@ -69,8 +72,14 @@ export function TaskSheet({
   onWidthChange,
   onClose,
   onSave,
+  flyout,
 }: {
   taskId: number;
+  /**
+   * The Pinned fly-in: the panel fills the fly-in's frame (which slides it in, dims the page and
+   * resizes it) rather than sitting beside the canvas.
+   */
+  flyout?: FlyoutControl;
   /** The panel's width in px, and how a drag or the arrow keys on its edge change it. */
   width: number;
   onWidthChange: (width: number) => void;
@@ -140,16 +149,17 @@ export function TaskSheet({
             onClose();
           }
         }}
-        style={fullscreen ? undefined : { width }}
-        className={`${RAISED_FIELDS} relative flex flex-col overflow-hidden border-l border-zinc-800 bg-zinc-900 outline-none ${
-          fullscreen ? "absolute inset-0 z-20 rounded-none" : "shrink-0 rounded-l-2xl"
+        style={fullscreen || flyout ? undefined : { width }}
+        className={`${RAISED_FIELDS} relative flex flex-col overflow-hidden bg-zinc-900 outline-none ${
+          flyout ? "h-full" : fullscreen ? "absolute inset-0 z-20 rounded-none border-l border-zinc-800" : "shrink-0 rounded-l-2xl border-l border-zinc-800 shadow-[-32px_0_48px_-16px_rgb(0_0_0/0.5)]"
         }`}
-        initial={reduced ? { opacity: 0 } : { opacity: 0, x: 32, scale: 0.98 }}
+        // The fly-in's frame does the sliding.
+        initial={flyout ? false : reduced ? { opacity: 0 } : { opacity: 0, x: 32, scale: 0.98 }}
         animate={{ opacity: 1, x: 0, scale: 1 }}
-        exit={reduced ? { opacity: 0 } : { opacity: 0, x: 32, scale: 0.98 }}
+        exit={flyout ? undefined : reduced ? { opacity: 0 } : { opacity: 0, x: 32, scale: 0.98 }}
         transition={reduced ? { duration: 0.15 } : { type: "spring", stiffness: 380, damping: 34 }}
       >
-        {!fullscreen && <ResizeHandle width={width} onChange={onWidthChange} />}
+        {!fullscreen && !flyout && <ResizeHandle width={width} onChange={onWidthChange} />}
         {/* The panel stays put when another task is picked (so the canvas never resizes); only its content changes. */}
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
@@ -169,6 +179,7 @@ export function TaskSheet({
             backTo={backTo}
             onBack={goBack}
             onFollowLink={followLink}
+            flyout={flyout}
           />
         ) : (
           <div className="space-y-4 p-6">
@@ -188,17 +199,23 @@ export function TaskSheet({
   );
 }
 
-/** The panel's left edge: drag it (or use the arrow keys when focused) to resize the panel. */
-function ResizeHandle({ width, onChange }: { width: number; onChange: (width: number) => void }) {
+/**
+ * The panel's inner edge (left for the docked panel, right for the Pinned fly-in): drag it (or use the
+ * arrow keys when focused) to resize the panel.
+ */
+export function ResizeHandle({ width, onChange, edge = "left" }: { width: number; onChange: (width: number) => void; edge?: "left" | "right" }) {
   const drag = (e: PointerEvent<HTMLDivElement>) => {
     const panel = e.currentTarget.parentElement;
     const container = panel?.parentElement;
     if (!panel || !container || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
-    const right = panel.getBoundingClientRect().right;
-    onChange(clampSheetWidth(right - e.clientX, container.getBoundingClientRect().width));
+    const r = panel.getBoundingClientRect();
+    onChange(clampSheetWidth(edge === "left" ? r.right - e.clientX : e.clientX - r.left, container.getBoundingClientRect().width));
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const step = e.key === "ArrowLeft" ? 24 : e.key === "ArrowRight" ? -24 : 0;
+    // The arrow pointing away from the panel widens it.
+    const outward = edge === "left" ? "ArrowLeft" : "ArrowRight";
+    const inward = edge === "left" ? "ArrowRight" : "ArrowLeft";
+    const step = e.key === outward ? 24 : e.key === inward ? -24 : 0;
     if (step === 0) return;
     e.preventDefault();
     e.stopPropagation();
@@ -215,7 +232,7 @@ function ResizeHandle({ width, onChange }: { width: number; onChange: (width: nu
       onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
       onPointerMove={drag}
       onKeyDown={onKeyDown}
-      className="absolute inset-y-0 left-0 z-30 w-2 cursor-col-resize touch-none bg-indigo-400/40 transition-colors hover:bg-indigo-400 focus-visible:bg-indigo-400 focus-visible:outline-none"
+      className={`absolute inset-y-0 ${edge === "left" ? "left-0" : "right-0"} z-30 w-2 cursor-col-resize touch-none bg-indigo-400/40 transition-colors hover:bg-indigo-400 focus-visible:bg-indigo-400 focus-visible:outline-none`}
     />
   );
 }
@@ -270,8 +287,11 @@ function TaskSheetBody({
   backTo,
   onBack,
   onFollowLink,
+  flyout,
 }: {
   task: TaskDTO;
+  /** The Pinned fly-in: its guard holds back closing or another task, and it offers Go to task. */
+  flyout?: FlyoutControl;
   projectOwnerId: number;
   onClose: () => void;
   onSave: (task: TaskDTO, changes: TaskUpdateInput) => Promise<unknown>;
@@ -313,6 +333,16 @@ function TaskSheetBody({
   // Closing the sheet or opening another task with unsaved edits asks first. Tags, sub-tasks and
   // subscribers save as they change, so only the form's own fields count.
   const guard = useUnsavedChangesGuard(c.canEdit && dirty);
+  // The fly-in changes task or closes without navigating, so it asks this guard first.
+  const flyoutGuard = flyout?.guard;
+  const confirm = guard.confirm;
+  useEffect(() => {
+    if (!flyoutGuard) return;
+    flyoutGuard.current = confirm;
+    return () => {
+      if (flyoutGuard.current === confirm) flyoutGuard.current = (go) => go();
+    };
+  }, [flyoutGuard, confirm]);
   const formRef = useRef<HTMLFormElement>(null);
   const phase = c.phases.find((p) => p.id === task.phaseId);
   const parent = task.parentId === null ? undefined : c.findTask(task.parentId);
@@ -439,6 +469,18 @@ function TaskSheetBody({
               className={`rounded p-1.5 hover:bg-zinc-800 ${pinnedForMe ? "text-red-400 hover:text-red-300" : "text-zinc-400 hover:text-zinc-100"}`}
             >
               <Pin size={18} aria-hidden fill={pinnedForMe ? "currentColor" : "none"} />
+            </button>
+          )}
+          {flyout && (
+            <button
+              type="button"
+              data-pinned-go-to
+              aria-label={`Go to ${task.title}`}
+              title="Go to the task on its board"
+              onClick={flyout.goTo}
+              className="rounded p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+            >
+              <ArrowUpRight size={18} aria-hidden />
             </button>
           )}
           <CloseButton onClose={onClose} />
