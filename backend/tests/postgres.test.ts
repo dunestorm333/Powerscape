@@ -46,6 +46,18 @@ async function rejection(query: PromiseLike<unknown>): Promise<{ code: string; c
 }
 
 describe("startup", () => {
+  /** Runs the real server entrypoint in production mode and waits for it to exit (undefined unsets a variable). */
+  const runServer = (env: Record<string, string | undefined>) =>
+    new Promise<{ code: number | null; stderr: string }>((resolve) => {
+      const server = fileURLToPath(new URL("../src/server.ts", import.meta.url));
+      const child = spawn(process.execPath, ["--import", "tsx", "--conditions=source", server], {
+        env: { PATH: process.env.PATH ?? "", NODE_ENV: "production", SESSION_SECRET: "x".repeat(32), PORT: "0", ...env },
+      });
+      let stderr = "";
+      child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
+      child.on("exit", (code) => resolve({ code, stderr }));
+    });
+
   it("requires DATABASE_URL in production, with a clear message", () => {
     const production = { NODE_ENV: "production", SESSION_SECRET: "x".repeat(32) };
     expect(() => loadConfig(production)).toThrow(/DATABASE_URL must be set/);
@@ -53,6 +65,31 @@ describe("startup", () => {
     expect(() => loadConfig({ ...production, DATABASE_URL: "postgres://db/x", DATABASE_POOL_SIZE: "0" })).toThrow(/DATABASE_POOL_SIZE/);
     expect(loadConfig({ ...production, DATABASE_URL: "postgres://db/x" }).databasePoolSize).toBe(10);
   });
+
+  it("requires a SESSION_SECRET of at least 32 characters in production, with a clear message", () => {
+    const production = { NODE_ENV: "production", DATABASE_URL: "postgres://db/x" };
+    const message = /SESSION_SECRET must be set to at least 32 characters in production/;
+    expect(() => loadConfig(production)).toThrow(message);
+    expect(() => loadConfig({ ...production, SESSION_SECRET: "" })).toThrow(message);
+    expect(() => loadConfig({ ...production, SESSION_SECRET: "x".repeat(31) })).toThrow(message);
+    expect(loadConfig({ ...production, SESSION_SECRET: "x".repeat(32) }).sessionSecret).toBe("x".repeat(32));
+    // Outside production a missing secret falls back to a development one.
+    expect(loadConfig({ NODE_ENV: "test" }).sessionSecret).not.toBe("");
+  });
+
+  it("the server exits with a message when SESSION_SECRET is missing or too short, before touching the database", async () => {
+    // An unreachable database, so getting as far as connecting would print a different message.
+    const env = { DATABASE_URL: "postgres://app:secret@127.0.0.1:1/powerscape" };
+    const [missing, short] = await Promise.all([
+      runServer({ ...env, SESSION_SECRET: undefined }),
+      runServer({ ...env, SESSION_SECRET: "too-short" }),
+    ]);
+    for (const result of [missing, short]) {
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("Powerscape can't start: SESSION_SECRET must be set to at least 32 characters in production");
+      expect(result.stderr).not.toContain("Can't reach the database");
+    }
+  }, 30_000);
 
   it("reads APP_ENV, defaults it from NODE_ENV and refuses unknown values", () => {
     const production = { NODE_ENV: "production", SESSION_SECRET: "x".repeat(32), DATABASE_URL: "postgres://db/x" };
@@ -75,20 +112,10 @@ describe("startup", () => {
   });
 
   it("the server exits with a message when DATABASE_URL is missing or unreachable", async () => {
-    const server = fileURLToPath(new URL("../src/server.ts", import.meta.url));
-    const run = (env: Record<string, string>) =>
-      new Promise<{ code: number | null; stderr: string }>((resolve) => {
-        const child = spawn(process.execPath, ["--import", "tsx", "--conditions=source", server], {
-          env: { PATH: process.env.PATH ?? "", NODE_ENV: "production", SESSION_SECRET: "x".repeat(32), PORT: "0", ...env },
-        });
-        let stderr = "";
-        child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
-        child.on("exit", (code) => resolve({ code, stderr }));
-      });
-    const missing = await run({});
+    const missing = await runServer({});
     expect(missing.code).toBe(1);
     expect(missing.stderr).toContain("Powerscape can't start: DATABASE_URL must be set");
-    const unreachable = await run({ DATABASE_URL: "postgres://app:secret@127.0.0.1:1/powerscape" });
+    const unreachable = await runServer({ DATABASE_URL: "postgres://app:secret@127.0.0.1:1/powerscape" });
     expect(unreachable.code).toBe(1);
     expect(unreachable.stderr).toContain("Powerscape can't start: Can't reach the database");
     expect(unreachable.stderr).not.toContain("secret");
