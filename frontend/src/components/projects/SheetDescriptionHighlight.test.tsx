@@ -4,7 +4,7 @@
  * (?section=description), which the sheet scrolls to and lights briefly, as a comment opened from
  * the card's comment line is (?comment=).
  */
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useUiStore } from "../../stores/uiStore";
@@ -47,22 +47,25 @@ describe("the sheet's description highlight", () => {
     expect(box.hasAttribute("data-highlighted")).toBe(true);
     await act(() => new Promise((r) => requestAnimationFrame(() => r(null))));
     expect(scroll).toHaveBeenCalledWith({ block: "center", behavior: "smooth" });
-    await act(() => new Promise((r) => setTimeout(r, HIGHLIGHT_MS + 50)));
-    expect(box.hasAttribute("data-highlighted")).toBe(false);
-  });
+    // Waits for the fade rather than a fixed HIGHLIGHT_MS + 50 (see the repeat-click test below).
+    await waitFor(() => expect(box.hasAttribute("data-highlighted")).toBe(false), { timeout: HIGHLIGHT_MS + 3000 });
+  }, HIGHLIGHT_MS + 8000);
 
   it("jumps and lights again on a repeat click while the sheet is already there", async () => {
     const { scroll } = await show("/?section=description");
     const box = screen.getByTestId("description");
-    await act(() => new Promise((r) => setTimeout(r, HIGHLIGHT_MS + 50)));
-    expect(box.hasAttribute("data-highlighted")).toBe(false);
-    const before = scroll.mock.calls.length;
+    // Let the first jump settle: its scroll and its fade. The router renders outside act, so the fade's
+    // timer starts at a moment the test can't see; a fixed HIGHLIGHT_MS + 50 wait lost that race on a
+    // busy machine. Waiting for the outcomes instead holds however late the timer started.
+    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(box.hasAttribute("data-highlighted")).toBe(false), { timeout: HIGHLIGHT_MS + 3000 });
 
     act(() => useUiStore.getState().bumpSheetJump());
     expect(box.hasAttribute("data-highlighted")).toBe(true);
+    // The jump's scroll was asked for before this frame, so it has run by the time this one does.
     await act(() => new Promise((r) => requestAnimationFrame(() => r(null))));
-    expect(scroll.mock.calls.length).toBe(before + 1);
-  });
+    expect(scroll).toHaveBeenCalledTimes(2);
+  }, HIGHLIGHT_MS + 8000);
 
   it("does nothing when the sheet is opened without it", async () => {
     const { scroll } = await show("/");
