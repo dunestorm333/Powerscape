@@ -4,6 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PhaseListDTO, ProjectDetailDTO, ProjectListDTO, TaskDTO } from "@powerscape/shared";
+import { rewindMigrations } from "./db.js";
 import { addUnscheduledPhase, as, column, createPhase, createProject, createUser, setup, type TestContext } from "./helpers.js";
 import { migrate } from "../src/db/postgres.js";
 
@@ -100,7 +101,7 @@ describe("Unscheduled", () => {
   it("upgrades an Unscheduled board whose phases had a placeholder start", async () => {
     const { project } = await board(ann.cookie);
     await ctx.db`UPDATE project_phases SET start_date = '2000-01-01' WHERE project_id = ${project.id}`;
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '024'`;
+    await rewindMigrations(ctx.db, "024");
 
     await migrate(ctx.db);
 
@@ -113,13 +114,13 @@ describe("Unscheduled", () => {
     await ctx.db`ALTER TABLE projects DROP CONSTRAINT projects_team_board_kind`;
     await ctx.db`DROP INDEX idx_projects_team_board`;
     await ctx.db`ALTER TABLE projects DROP COLUMN is_team_board`;
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '023'`;
+    await rewindMigrations(ctx.db, "023");
 
     await migrate(ctx.db);
 
     expect((await board(ann.cookie)).project.name).toBe("Unscheduled");
     // Running it again on the upgraded database changes nothing.
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '023'`;
+    await rewindMigrations(ctx.db, "023");
     await migrate(ctx.db);
     expect((await req(bob.cookie, "GET", "/api/team-board")).statusCode).toBe(200);
   });

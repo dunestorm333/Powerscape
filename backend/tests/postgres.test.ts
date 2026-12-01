@@ -7,7 +7,7 @@ import { migrate, openDatabase, REMINDER_JOB_LOCK, type Sql } from "../src/db/po
 import { getTaskRow } from "../src/services/phaseService.js";
 import { runReminderCheck } from "../src/services/reminderJob.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
-import { openPool, realPostgres } from "./db.js";
+import { openPool, realPostgres, rewindMigrations } from "./db.js";
 import { as, column, createProject, setup, value, type TestContext } from "./helpers.js";
 
 /** Postgres as the only database. */
@@ -46,6 +46,18 @@ async function rejection(query: PromiseLike<unknown>): Promise<{ code: string; c
 }
 
 describe("startup", () => {
+  /** Runs the real server entrypoint in production mode and waits for it to exit (undefined unsets a variable). */
+  const runServer = (env: Record<string, string | undefined>) =>
+    new Promise<{ code: number | null; stderr: string }>((resolve) => {
+      const server = fileURLToPath(new URL("../src/server.ts", import.meta.url));
+      const child = spawn(process.execPath, ["--import", "tsx", "--conditions=source", server], {
+        env: { PATH: process.env.PATH ?? "", NODE_ENV: "production", SESSION_SECRET: "x".repeat(32), PORT: "0", ...env },
+      });
+      let stderr = "";
+      child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
+      child.on("exit", (code) => resolve({ code, stderr }));
+    });
+
   it("requires DATABASE_URL in production, with a clear message", () => {
     const production = { NODE_ENV: "production", SESSION_SECRET: "x".repeat(32) };
     expect(() => loadConfig(production)).toThrow(/DATABASE_URL must be set/);
@@ -53,6 +65,31 @@ describe("startup", () => {
     expect(() => loadConfig({ ...production, DATABASE_URL: "postgres://db/x", DATABASE_POOL_SIZE: "0" })).toThrow(/DATABASE_POOL_SIZE/);
     expect(loadConfig({ ...production, DATABASE_URL: "postgres://db/x" }).databasePoolSize).toBe(10);
   });
+
+  it("requires a SESSION_SECRET of at least 32 characters in production, with a clear message", () => {
+    const production = { NODE_ENV: "production", DATABASE_URL: "postgres://db/x" };
+    const message = /SESSION_SECRET must be set to at least 32 characters in production/;
+    expect(() => loadConfig(production)).toThrow(message);
+    expect(() => loadConfig({ ...production, SESSION_SECRET: "" })).toThrow(message);
+    expect(() => loadConfig({ ...production, SESSION_SECRET: "x".repeat(31) })).toThrow(message);
+    expect(loadConfig({ ...production, SESSION_SECRET: "x".repeat(32) }).sessionSecret).toBe("x".repeat(32));
+    // Outside production a missing secret falls back to a development one.
+    expect(loadConfig({ NODE_ENV: "test" }).sessionSecret).not.toBe("");
+  });
+
+  it("the server exits with a message when SESSION_SECRET is missing or too short, before touching the database", async () => {
+    // An unreachable database, so getting as far as connecting would print a different message.
+    const env = { DATABASE_URL: "postgres://app:secret@127.0.0.1:1/powerscape" };
+    const [missing, short] = await Promise.all([
+      runServer({ ...env, SESSION_SECRET: undefined }),
+      runServer({ ...env, SESSION_SECRET: "too-short" }),
+    ]);
+    for (const result of [missing, short]) {
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("Powerscape can't start: SESSION_SECRET must be set to at least 32 characters in production");
+      expect(result.stderr).not.toContain("Can't reach the database");
+    }
+  }, 30_000);
 
   it("reads APP_ENV, defaults it from NODE_ENV and refuses unknown values", () => {
     const production = { NODE_ENV: "production", SESSION_SECRET: "x".repeat(32), DATABASE_URL: "postgres://db/x" };
@@ -75,20 +112,10 @@ describe("startup", () => {
   });
 
   it("the server exits with a message when DATABASE_URL is missing or unreachable", async () => {
-    const server = fileURLToPath(new URL("../src/server.ts", import.meta.url));
-    const run = (env: Record<string, string>) =>
-      new Promise<{ code: number | null; stderr: string }>((resolve) => {
-        const child = spawn(process.execPath, ["--import", "tsx", "--conditions=source", server], {
-          env: { PATH: process.env.PATH ?? "", NODE_ENV: "production", SESSION_SECRET: "x".repeat(32), PORT: "0", ...env },
-        });
-        let stderr = "";
-        child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
-        child.on("exit", (code) => resolve({ code, stderr }));
-      });
-    const missing = await run({});
+    const missing = await runServer({});
     expect(missing.code).toBe(1);
     expect(missing.stderr).toContain("Powerscape can't start: DATABASE_URL must be set");
-    const unreachable = await run({ DATABASE_URL: "postgres://app:secret@127.0.0.1:1/powerscape" });
+    const unreachable = await runServer({ DATABASE_URL: "postgres://app:secret@127.0.0.1:1/powerscape" });
     expect(unreachable.code).toBe(1);
     expect(unreachable.stderr).toContain("Powerscape can't start: Can't reach the database");
     expect(unreachable.stderr).not.toContain("secret");
@@ -128,13 +155,14 @@ describe("the 1.0 schema", () => {
       "028_task_blockers.sql",
       "029_task_phase_blockers.sql",
       "030_unscheduled_board_name.sql",
+      "031_user_experimental_features.sql",
     ]);
   });
 
   it("upgrades a 0.9.1.0 database, whose email switch was on users, so phases still load", async () => {
     await ctx.db`ALTER TABLE workspace_settings DROP COLUMN email_notifications`;
     await ctx.db`ALTER TABLE users ADD COLUMN email_notifications boolean NOT NULL DEFAULT true`;
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '013'`;
+    await rewindMigrations(ctx.db, "013");
     await ctx.db`DROP TABLE email_changes`;
     await ctx.db`ALTER TABLE workspace_settings DROP COLUMN notification_template`;
 
@@ -158,7 +186,7 @@ describe("the 1.0 schema", () => {
     await ctx.db`INSERT INTO invitations (email, token_hash, system_role, expires_at)
       VALUES ('pending@example.com', 'hash-admin', 'admin', now() + interval '1 day'),
              ('plain@example.com', 'hash-member', 'member', now() + interval '1 day')`;
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '015'`;
+    await rewindMigrations(ctx.db, "015");
 
     await migrate(ctx.db);
 
@@ -179,7 +207,7 @@ describe("the 1.0 schema", () => {
     await ctx.db`DROP TABLE project_tag_links`;
     await ctx.db`DROP TABLE project_tags`;
     await ctx.db`ALTER TABLE projects ADD COLUMN color_tag text NOT NULL DEFAULT '#ef4444'`;
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '016'`;
+    await rewindMigrations(ctx.db, "016");
 
     await migrate(ctx.db);
 
@@ -197,13 +225,13 @@ describe("the 1.0 schema", () => {
     const [{ id: tagId }] = await ctx.db<{ id: number }[]>`
       INSERT INTO tags (name, color, workspace_id) SELECT 'urgent', '#112233', workspace_id FROM projects WHERE id = ${pid} RETURNING id`;
     await ctx.db`INSERT INTO task_tags (task_id, tag_id) VALUES (${parent.id}, ${tagId}), (${sub.id}, ${tagId})`;
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '021'`;
+    await rewindMigrations(ctx.db, "021");
 
     await migrate(ctx.db);
 
     expect(await column(ctx.db`SELECT task_id FROM task_tags WHERE tag_id = ${tagId}`)).toEqual([parent.id]);
     // Running it again on the upgraded database changes nothing.
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '021'`;
+    await rewindMigrations(ctx.db, "021");
     await migrate(ctx.db);
     expect(await column(ctx.db`SELECT task_id FROM task_tags WHERE tag_id = ${tagId}`)).toEqual([parent.id]);
     expect((await req("GET", `/api/projects/${pid}/phases`)).statusCode).toBe(200);
@@ -212,7 +240,7 @@ describe("the 1.0 schema", () => {
   it("upgrades a database whose phases always had a start date, keeping their dates", async () => {
     await ctx.db`ALTER TABLE project_phases DROP CONSTRAINT project_phases_end_needs_start`;
     await ctx.db`ALTER TABLE project_phases ALTER COLUMN start_date SET NOT NULL`;
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '022'`;
+    await rewindMigrations(ctx.db, "022");
 
     await migrate(ctx.db);
 
@@ -221,7 +249,7 @@ describe("the 1.0 schema", () => {
     expect((await req("POST", `/api/projects/${pid}/phases`, { name: "Later" })).statusCode).toBe(201);
     expect((await rejection(ctx.db`UPDATE project_phases SET start_date = NULL WHERE id = ${general}`)).code).toBe("23514");
     // Running it again on the upgraded database changes nothing.
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '022'`;
+    await rewindMigrations(ctx.db, "022");
     await migrate(ctx.db);
     expect((await req("GET", `/api/projects/${pid}/phases`)).statusCode).toBe(200);
   });
@@ -239,7 +267,7 @@ describe("the 1.0 schema", () => {
       VALUES (${pid}, ${memberId}, 'viewer'), (${pid}, ${workspaceId}, 'viewer')
       ON CONFLICT (project_id, user_id) DO UPDATE SET role = excluded.role`;
     await ctx.db`UPDATE project_members SET role = 'editor' WHERE user_id = ${adminId}`;
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '017'`;
+    await rewindMigrations(ctx.db, "017");
 
     await migrate(ctx.db);
 
@@ -285,7 +313,7 @@ describe("the 1.0 schema", () => {
       ('inv-m@example.com', 'h3', ${adminId}, 'member', now() + interval '1 day')`;
     await ctx.db`INSERT INTO tags (name, color) VALUES ('urgent', '#112233')`;
     await ctx.db`INSERT INTO project_tags (name, color) VALUES ('Web', '#112233')`;
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '018'`;
+    await rewindMigrations(ctx.db, "018");
 
     await migrate(ctx.db, { timezone: "Europe/Berlin" });
 
@@ -331,7 +359,7 @@ describe("the 1.0 schema", () => {
     const personalDocs = await tag({ name: "DOCS", color: "#000000", scope: "personal" });
     // As upgraded from before workspaces: the task still carries the shared tags.
     await ctx.db`INSERT INTO task_tags (task_id, tag_id) VALUES (${task.id}, ${urgent}), (${task.id}, ${docs})`;
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '019'`;
+    await rewindMigrations(ctx.db, "019");
 
     await migrate(ctx.db);
 
