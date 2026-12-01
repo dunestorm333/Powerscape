@@ -27,7 +27,8 @@ DST_PORT="${DST_PORT:-38081}"
 IMAGE=ps-drill-app:latest
 WORK="${WORK:-$(mktemp -d "${TMPDIR:-/tmp}/ps-backup-drill.XXXXXX")}"
 ADMIN_EMAIL=drill-admin@example.com
-PASSWORD='Drill-password-123'
+# A fresh password per run for the drill's throwaway accounts; nothing outside the drill uses it.
+PASSWORD=$(openssl rand -hex 12)
 PNG_B64='iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFklEQVR42mP8z8DwnwEJMDGgAcQIAAGhAgPvHdT5AAAAAElFTkSuQmCC'
 
 log() { printf '\n== %s\n' "$*"; }
