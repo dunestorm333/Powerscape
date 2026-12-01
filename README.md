@@ -274,50 +274,73 @@ Stops the Compose stack and starts it again with a fresh image build (`docker co
 
 ## Production (Docker)
 
+Put the secrets in a `.env` file next to the Compose files, once. Compose reads it for every
+command, and `docker-compose.prod.yml` refuses to run any command (`logs`, `stop`, a restore)
+without `POSTGRES_PASSWORD` and `SESSION_SECRET`. Keep the file: the database volume keeps the
+password it was created with, so a new random one later locks the app out of its own data.
+
 ```bash
-SESSION_SECRET=$(openssl rand -hex 32) POSTGRES_PASSWORD=$(openssl rand -hex 16) INITIAL_ADMIN_EMAIL=you@example.com \
-  docker compose -f docker-compose.prod.yml up -d --build
+cat > .env <<EOF
+SESSION_SECRET=$(openssl rand -hex 32)
+POSTGRES_PASSWORD=$(openssl rand -hex 16)
+INITIAL_ADMIN_EMAIL=you@example.com
+PUBLIC_URL=https://powerscape.example.com
+EOF
+chmod 600 .env
+docker compose -f docker-compose.prod.yml up -d --build
 ```
 
 This starts Postgres (in the `postgres-data` volume) and the app, which waits for the database to
 be healthy. The app listens on port 8080. Look for the first-admin sign-up link in
-`docker compose logs app`.
+`docker compose -f docker-compose.prod.yml logs app`.
+
+> **Deploy production with `docker-compose.prod.yml` on its own.** It is a complete stack, not an
+> override. Don't layer it over the development file (`-f docker-compose.yml -f
+> docker-compose.prod.yml`): Compose merges the two files' `ports` lists, so the result publishes
+> Postgres on `127.0.0.1:5432` as the development stack does, which production never should. Every
+> later command takes the same single `-f docker-compose.prod.yml`.
 
 - The app needs `DATABASE_URL` (a Postgres connection string) and refuses to start, with a
-  message saying why, when it is missing or the database can't be reached. `DATABASE_POOL_SIZE`
-  sets the connections per instance (default 10). Migrations run on startup.
+  message saying why, when it is missing or the database can't be reached. The Compose files build
+  it from `POSTGRES_PASSWORD`. `DATABASE_POOL_SIZE` sets the connections per instance (default
+  10). Migrations run on startup.
+- `SESSION_SECRET` must be at least 32 characters; the app refuses to start without it.
 - `APP_ENV` says which environment an instance is (`development`, `staging` or `production`,
-  defaulting from `NODE_ENV`). Anything but production shows the environment in red under the
-  app name in the header, so a staging deployment is never mistaken for the real thing. The same
-  image serves both: only the variable differs.
+  defaulting from `NODE_ENV`; `docker-compose.prod.yml` sets `production`). Anything but
+  production shows the environment in red under the app name in the header, so a staging
+  deployment is never mistaken for the real thing. The same image serves both: only the variable
+  differs. `docker-compose.stg.yml` is a staging stack that runs beside production on the same
+  host (app on 8081, Postgres on `127.0.0.1:5433`), with its own `.env.stg`:
+  `docker compose -f docker-compose.stg.yml --env-file .env.stg up -d`.
 - Apart from the database, the app's only state is the images uploaded into descriptions, kept in
   the `app-images` volume (`STORAGE_DIR`, `/app/data/images` in the image). It can run as several
   replicas behind a load balancer and be updated with rolling updates when they share that volume
-  (one host, or shared storage). The reminder job and the expired-session purge (which also
-  clears used and expired password-reset links) run on one
-  instance at a time (a Postgres advisory lock). Login rate limits are counted per instance.
+  (one host, or shared storage). The reminder job, the backup job and the expired-session purge
+  (which also clears used and expired password-reset links) run on one instance at a time (a
+  Postgres advisory lock). Login rate limits are counted per instance.
 - The app can back itself up (see [Backups](#backups)). To do it by hand instead, or to use your
   provider's managed backups, dump the database with `pg_dump` and back up the `app-images` volume
-  alongside it (the database rows reference the files by name):
+  alongside it (the database rows reference the files by name). A hand-made dump restores the same
+  way as the app's own (see [Restoring](#restoring)):
 
   ```bash
-  docker compose exec -T postgres pg_dump -U powerscape -Fc powerscape > powerscape.dump
-  docker compose exec -T postgres pg_restore -U powerscape -d powerscape --clean --if-exists < powerscape.dump
+  docker compose -f docker-compose.prod.yml exec -T postgres pg_dump -U powerscape -Fc powerscape > powerscape.dump
   ```
 
 - Set `PUBLIC_URL` to the address users visit (e.g. `https://powerscape.example.com`); it is
-  used for invitation links and cross-origin request checks. Sessions use `Secure` cookies
-  when it starts with `https://`.
+  used for invitation, reset and notification links and for cross-origin request checks. Sessions
+  use `Secure` cookies when it starts with `https://`.
 - Behind a reverse proxy, set `TRUST_PROXY=1` so rate limiting sees client IPs.
+- `WORKSPACE_TIMEZONE` (an IANA zone, default `UTC`) is the time zone the first workspace starts
+  with on a new database; change it later under **Settings > General**. `TZ` (default `UTC`) is
+  the container's own zone, which the backup schedule is read in. The Compose files pass both,
+  and `TRUST_PROXY`, through to the app.
 
 ### Backups
 
-The app can take its own backups on a schedule. They are off until you set `BACKUPS_ENABLED=true`,
-so existing deployments change nothing until they opt in:
-
-```bash
-BACKUPS_ENABLED=true docker compose up -d
-```
+The app can take its own backups on a schedule. They are off until you set `BACKUPS_ENABLED=true`
+(in `.env`, then `docker compose -f docker-compose.prod.yml up -d`), so existing deployments change
+nothing until they opt in.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -339,54 +362,81 @@ file that looks like a backup and never touches earlier ones. After a successful
 newest `BACKUP_KEEP_N_VERSIONS` pairs are kept; other files in the folder are left alone. The job
 runs inside the app server; with several replicas one of them runs each backup, so they must share
 the `app-backups` volume (as they share `app-images`). The image contains `pg_dump` at Postgres
-version 18, the same as the Compose database. Admins see the schedule, the kept backups and the
-last result, and can start a run, under **Settings > Backups**. A failed run is shown there and in
-the server log; nobody is emailed. The volume is not itself an off-site backup: copy it elsewhere
-as well.
+version 18, the same as the Compose database. Each zip uses the classic zip format, so a run fails
+(and says so) when either archive would pass 4 GiB or 65,535 files. Admins see the schedule, the
+kept backups and the last result, and can start a run, under **Settings > Backups**
+(`GET /api/backups`, `POST /api/backups/run`). A failed run is shown there and in the server log;
+nobody is emailed.
 
-**Restoring** is manual and replaces the current data. Pick a pair (the same `<timestamp>`), stop
-the app, restore the database and the attachments, and start it again. The commands run in the app
-image, which has `pg_restore` and `unzip`, and see the backup volume at `/app/backups`:
+The app neither downloads nor deletes backups, and the volume is not itself an off-site backup:
+copy the files elsewhere as well, for example with
 
 ```bash
-docker compose stop app
+docker compose -f docker-compose.prod.yml cp app:/app/backups/powerscape-db-<timestamp>.zip .
+docker compose -f docker-compose.prod.yml cp app:/app/backups/powerscape-attachments-<timestamp>.zip .
+```
 
-# 1. Unzip the dump and load it into the database (drops and recreates what it contains).
-docker compose run --rm --no-deps app sh -c \
+#### Restoring
+
+Restoring is manual and replaces all the current data: every table, and every file in the
+`app-images` volume. Restore a pair (the same `<timestamp>`) into the same app version that made
+it, or a newer one: the app runs any newer migrations when it starts. The commands below run in the
+app image, which has `unzip`, `psql` and `pg_restore` (Postgres 18), and see the backup volume at
+`/app/backups`. They work on the stack that made the backup and on a freshly deployed one; on a
+fresh stack, deploy it as above first. Use the Compose file and env file of the stack you restore
+into (`-f docker-compose.prod.yml` here; `-f docker-compose.stg.yml --env-file .env.stg` for
+staging, or plain `docker compose` for the development stack).
+
+```bash
+# 0. If the pair isn't in this stack's backup volume yet (a copy from elsewhere), put it there.
+docker compose -f docker-compose.prod.yml cp powerscape-db-<timestamp>.zip app:/app/backups/
+docker compose -f docker-compose.prod.yml cp powerscape-attachments-<timestamp>.zip app:/app/backups/
+
+docker compose -f docker-compose.prod.yml stop app
+
+# 1. Empty the database and load the dump into it, in one transaction that stops at the first error.
+docker compose -f docker-compose.prod.yml run --rm --no-deps app sh -c \
   'unzip -p /app/backups/powerscape-db-<timestamp>.zip powerscape.dump > /tmp/powerscape.dump &&
-   pg_restore --clean --if-exists -d "$DATABASE_URL" /tmp/powerscape.dump'
+   psql -q -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -c "SET client_min_messages = warning; DROP SCHEMA public CASCADE; CREATE SCHEMA public;" &&
+   pg_restore --no-owner --no-acl --exit-on-error --single-transaction -d "$DATABASE_URL" /tmp/powerscape.dump'
 
-# 2. Unzip the attachments into the images volume.
-docker compose run --rm --no-deps app unzip -o /app/backups/powerscape-attachments-<timestamp>.zip -d /app/data/images
+# 2. Replace the attachments with the archive's.
+docker compose -f docker-compose.prod.yml run --rm --no-deps app sh -c \
+  'find /app/data/images -mindepth 1 -delete &&
+   unzip -o /app/backups/powerscape-attachments-<timestamp>.zip -d /app/data/images'
 
-docker compose up -d app
+docker compose -f docker-compose.prod.yml up -d app
 ```
 
-Add `-f docker-compose.prod.yml` to each command on a production deployment.
-Anywhere else, unzip the two files and run `pg_restore --clean --if-exists -d <database url>
-powerscape.dump`, then unzip the attachments into `STORAGE_DIR`. Files already in `STORAGE_DIR`
-that are not in the archive stay; empty it first for an exact copy.
+Step 1 empties the database first rather than using `pg_restore --clean`: `--clean` drops only
+what the dump contains, so anything else (such as a table a newer version added) would survive,
+block the drops, and leave a mix of old and new rows behind while `pg_restore` carries on. With
+`--exit-on-error --single-transaction` a failed restore stops with an error and loads nothing;
+fix the cause and run step 1 again before starting the app. `--no-owner --no-acl` lets the dump
+load into a database whose user has another name.
 
-To restore only the database, for example to refresh a staging instance from a production backup,
-unzip `powerscape.dump` from a `powerscape-db-<timestamp>.zip` file. The dump is in custom format,
-so restore it with `pg_restore`, not `psql`. Stop the app first and start it again once the restore
-finishes. Replace `<postgres-container>` with the Postgres container's name from `docker compose ps`:
+Everyone signs in again with the passwords, API keys and workspaces in the backup; accounts and
+data created since are gone. Settings > Backups also lists any pair you copied in, and counts it
+towards `BACKUP_KEEP_N_VERSIONS`.
+
+Without Docker, do the same by hand: unzip both files; run the `psql` and `pg_restore` commands of
+step 1 against your database's URL with `powerscape.dump`; empty `STORAGE_DIR` and unzip the
+attachments into it; then start the app. The dump is in custom format, so it loads with
+`pg_restore`, not `psql`. To restore only the database (for example, to refresh a staging
+instance from a production backup), run steps 0 and 1 alone; images missing from that instance's
+volume then show as broken until their files are copied too.
+
+To check the result, count the rows of a table or two, and sign in:
 
 ```bash
-docker compose stop app
-docker exec -i <postgres-container> dropdb -U powerscape --maintenance-db=postgres --if-exists --force powerscape
-docker exec -i <postgres-container> createdb -U powerscape --maintenance-db=postgres powerscape
-docker exec -i <postgres-container> pg_restore -U powerscape -d powerscape --no-owner --no-acl < powerscape.dump
-docker compose up -d app
+docker compose -f docker-compose.prod.yml exec postgres psql -U powerscape -d powerscape -c 'SELECT count(*) FROM tasks'
 ```
 
-`pg_restore` keeps going after errors and prints a count at the end. Errors about roles, extensions
-or `COMMENT ON EXTENSION` are usually harmless. Add `--exit-on-error` to stop at the first error
-instead. To check the result, list the tables:
-
-```bash
-docker exec -it <postgres-container> psql -U powerscape -d powerscape -c '\dt'
-```
+`scripts/backup-drill.sh` rehearses all of this end to end: it fills a throwaway stack through the
+API, presses **Back up now**, restores the pair into a second, fresh stack with the commands above,
+and compares row counts, migrations, entities read through the API, image bytes, sign-in and an
+API key. It runs on its own Compose projects and ports (38080 and 38081) and removes them
+afterwards (`KEEP=1` leaves them running; `scripts/backup-drill.sh down` removes them).
 
 ### Email (invitations and password resets)
 
