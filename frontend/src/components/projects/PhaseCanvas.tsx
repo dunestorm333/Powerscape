@@ -342,7 +342,8 @@ export function PhaseCanvas({
       <div className={`flex h-full min-h-0 ${accentScope.className}`} style={accentScope.style}>
       <div className="relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col">
         <div data-filter-bounds className="shrink-0 space-y-3 border-b border-zinc-800 px-6 pt-4 pb-3">
-          {/* One row: the filters get priority for the width (chips overflow into lists); the canvas actions
+          {/* One row: the filters get priority for the width (chips overflow into lists, then the filter row
+              scrolls sideways; it never wraps under the actions); the canvas actions
               sit at the right, and when the row is too tight for them they collapse into one "…" menu. */}
           <div className="@container">
             <div className="flex items-start gap-3">

@@ -46,10 +46,14 @@ export function TimelineControls({
     setExpandedProjects(anyExpanded ? rest : [...rest, ...projectIds]);
   };
   return (
-    <div className="flex flex-wrap items-center gap-3 border-b border-zinc-800 px-6 py-3">
-      {/* The zoom pill sits on the left, the filter bar beside it and the actions pill on the right; they wrap onto their own rows when the view is narrow. */}
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
-        <ZoomPill />
+    <div className="flex items-center gap-3 border-b border-zinc-800 px-6 py-3">
+      {/* One row at every width: the zoom pill on the left, the filter bar beside it and the actions
+          pill on the right. The zoom and actions pills keep their size; the filter bar takes what is
+          left and scrolls sideways when its chips don't fit, so nothing wraps onto a row of its own. */}
+      <div data-roadmap-toolbar className="flex min-w-0 flex-1 flex-nowrap items-center gap-3">
+        <div className="shrink-0">
+          <ZoomPill />
+        </div>
         <RoadmapFilters
           value={filters}
           onChange={onFiltersChange}

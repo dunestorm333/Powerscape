@@ -321,6 +321,20 @@
   .h-scroll::-webkit-scrollbar-thumb:horizontal:active {
     background-color: var(--h-scroll-thumb-active);
   }
+
+  /*
+   * The filter bars' sideways scroller (FilterScroller): the chips stay on one row in the header
+   * and scroll when the row is too narrow for them, so they never wrap under the toggles or push
+   * the view's buttons onto a row of their own. Unlike the canvases' `.h-scroll` it keeps the
+   * system's thin bar, which on macOS is the overlay that shows only while scrolling: a persistent
+   * 10 px channel would sit under the chips and grow the header whenever the row overflows. A
+   * plain wheel scrolls it sideways too (FilterScroller turns vertical wheel turns into sideways
+   * scrolling), as do a trackpad, Shift+wheel and tabbing to a chip. No edge fade: a mask would
+   * also cut off the bar's fixed-position popovers, which are its descendants.
+   */
+  .filter-scroll {
+    scrollbar-width: thin;
+  }
 }
 
 @keyframes pinned-pulse {

@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useAnchoredPopover } from "../../hooks/useAnchoredPopover";
 import { barSpring } from "../../lib/animations";
 import { tagChipStyle } from "../../lib/tagStyle";
 import { useTags } from "../../queries/useTags";
@@ -107,6 +108,10 @@ export function ChipSection({
   const canvas = useContext(CanvasContext);
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  // Fixed under its button, so the bar's sideways scroller doesn't clip it.
+  useAnchoredPopover(open, moreRef, listRef);
   const shown = chips.filter((c) => !hidden.has(c.key));
   const rest = chips.filter((c) => hidden.has(c.key));
   // While a chip from the list is dragged, the list is hidden (not unmounted, which would end the drag) so tasks beneath it can be dropped on.
@@ -138,6 +143,7 @@ export function ChipSection({
       {rest.length > 0 && (
         <div ref={wrapRef} className="relative">
           <button
+            ref={moreRef}
             type="button"
             aria-haspopup="true"
             aria-expanded={open}
@@ -151,9 +157,10 @@ export function ChipSection({
           </button>
           {open && (
             <div
+              ref={listRef}
               role="group"
               aria-label={`More ${label.toLowerCase()}`}
-              className={`absolute top-full left-0 z-50 mt-1.5 flex max-h-72 w-max max-w-64 flex-col items-start gap-1 overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-900 p-1.5 shadow-xl ${
+              className={`fixed top-0 left-0 z-50 flex max-h-72 w-max max-w-64 flex-col items-start gap-1 overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-900 p-1.5 shadow-xl ${
                 dragging ? "invisible" : ""
               }`}
             >
@@ -171,11 +178,13 @@ export function ChipSection({
 
 /**
  * Chips that don't fit the bar's width move into each section's overflow list (selected ones never
- * do). The bar is one row: the pill gets what the `leading` element (a toggle beside it) and the
- * clear button leave. Returns the hidden chip keys and the ref of an invisible copy of the pill
- * with every chip, which is measured.
+ * do). The bar is always one row: the pill gets what the `leading` element (a toggle beside it)
+ * and the clear button leave, and never drops to a row of its own. When even the emptiest pill
+ * doesn't fit (a narrow window, or many selected chips, which never fold away), the row scrolls
+ * sideways in its FilterScroller. Returns the hidden chip keys and the ref of an invisible copy of
+ * the pill with every chip, which is measured.
  */
-export function useChipOverflow(sectionChips: Chip[][], active: boolean, { wrap = true }: { wrap?: boolean } = {}) {
+export function useChipOverflow(sectionChips: Chip[][], active: boolean) {
   const rootRef = useRef<HTMLDivElement>(null);
   const leadingRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
@@ -189,7 +198,9 @@ export function useChipOverflow(sectionChips: Chip[][], active: boolean, { wrap 
     const fit = () => {
       const pill = measure.firstElementChild as HTMLElement | null;
       if (!pill) return;
-      const gap = parseFloat(getComputedStyle(root).columnGap) || 0;
+      // The items sit in the FilterScroller, whose gap separates them.
+      const row = root.querySelector<HTMLElement>("[data-filter-scroller]") ?? root;
+      const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
       const clear = root.querySelector<HTMLElement>("[data-clear-filters]");
       const avail = root.clientWidth - (leading ? leading.offsetWidth + gap : 0) - (clear ? clear.offsetWidth + gap : 0);
       const widths = new Map<string, number>();
@@ -201,7 +212,7 @@ export function useChipOverflow(sectionChips: Chip[][], active: boolean, { wrap 
         [...widths.values()].reduce((a, b) => a + b, 0) +
         shown.flat().reduce((a, k) => a + (widths.get(k) ?? 0), 0) +
         shown.filter((k, i) => k.length < sections[i]!.length).length * OVERFLOW_BUTTON;
-      // Drops chips from the end of the section with the most that can go, until the pill fits `room`.
+      // Drops chips from the end of the section with the most that can go, until the pill fits.
       const reduce = (room: number) => {
         const shown = sections.map((keys) => [...keys]);
         while (cost(shown) > room) {
@@ -211,12 +222,9 @@ export function useChipOverflow(sectionChips: Chip[][], active: boolean, { wrap 
           if (last === undefined) break;
           shown[i] = shown[i]!.filter((k) => k !== last);
         }
-        return { shown, fits: cost(shown) <= room };
+        return shown;
       };
-      // Beside the leading toggle if it can; on a row of its own (the whole bar's width) only when even
-      // the emptiest pill won't fit there, and only for a bar that wraps.
-      const beside = reduce(avail);
-      const { shown } = beside.fits || !wrap ? beside : reduce(root.clientWidth - (clear ? clear.offsetWidth + gap : 0));
+      const shown = reduce(avail);
       const keep = new Set(shown.flat());
       const next = new Set(sections.flat().filter((k) => !keep.has(k)));
       setHidden((prev) => (prev.size === next.size && [...next].every((k) => prev.has(k)) ? prev : next));
@@ -229,6 +237,42 @@ export function useChipOverflow(sectionChips: Chip[][], active: boolean, { wrap 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layoutKey]);
   return { rootRef, leadingRef, measureRef, hidden };
+}
+
+/**
+ * The filter bar's one row: the toggle, the chip pill and Clear filters side by side, never
+ * wrapping. It takes whatever width the view's buttons beside it leave (they keep their size) and,
+ * when that is less than its items need, scrolls sideways (`.filter-scroll`, a thin or overlay bar)
+ * instead of breaking onto a second row. A vertical wheel turn scrolls it sideways while it
+ * overflows, as the header has no vertical scroll of its own to give it. The items don't shrink
+ * (`shrink-0` on each), so they overflow into the scroll rather than squashing the pill. The
+ * vertical padding (cancelled by a matching negative margin) keeps focus rings from being clipped
+ * by the scroller. Popovers inside are fixed-positioned (useAnchoredPopover) so it doesn't clip
+ * them either.
+ */
+export function FilterScroller({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.deltaY === 0 || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      const max = el.scrollWidth - el.clientWidth;
+      if (max <= 0) return;
+      const next = Math.max(0, Math.min(max, el.scrollLeft + e.deltaY));
+      if (next === el.scrollLeft) return;
+      e.preventDefault();
+      el.scrollLeft = next;
+    };
+    // Not passive: preventDefault stops the turn from also scrolling whatever is behind the header.
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+  return (
+    <div ref={ref} data-filter-scroller className="filter-scroll -my-1 flex min-w-0 flex-1 flex-nowrap items-center gap-x-4 overflow-x-auto overflow-y-hidden py-1">
+      {children}
+    </div>
+  );
 }
 
 const togglePriority = (list: readonly TaskPriority[], p: TaskPriority) => (list.includes(p) ? list.filter((x) => x !== p) : [...list, p]);
@@ -347,7 +391,8 @@ export function KanbanFilters({
   );
 
   return (
-    <div ref={rootRef} role="search" aria-label="Filter tasks" className="relative flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
+    <div ref={rootRef} role="search" aria-label="Filter tasks" className="relative flex min-w-0 flex-1 items-center">
+      <FilterScroller>
       <div ref={completionRef} role="group" aria-label="Completion" className="inline-flex shrink-0 rounded-full border border-zinc-700 bg-zinc-950/60 p-1">
         {COMPLETION.map((c) => (
           <button
@@ -367,19 +412,20 @@ export function KanbanFilters({
         ))}
       </div>
 
-      <div role="group" aria-label={projectChips.length > 0 ? "Projects, priority, tags and members" : "Priority, tags and members"} className="inline-flex min-w-0 items-center rounded-2xl border border-zinc-700 bg-zinc-950/60 p-1">
+      <div role="group" aria-label={projectChips.length > 0 ? "Projects, priority, tags and members" : "Priority, tags and members"} className="inline-flex shrink-0 items-center rounded-2xl border border-zinc-700 bg-zinc-950/60 p-1">
         {pillContent(hidden)}
       </div>
-      {/* An invisible copy with every chip, measured to see how many fit. */}
-      <div ref={measureRef} aria-hidden inert className="pointer-events-none invisible absolute h-0 w-max overflow-hidden">
-        <div className="inline-flex items-center rounded-2xl border border-zinc-700 p-1">{pillContent(NONE)}</div>
-      </div>
-
       {hasActiveFilters(value) && (
         <Button variant="ghost" data-clear-filters className="shrink-0 !px-2 !py-1 text-xs" onClick={() => onChange({ ...NO_FILTERS, hideChains: value.hideChains })}>
           Clear filters
         </Button>
       )}
+      </FilterScroller>
+      {/* An invisible copy with every chip, measured to see how many fit. Outside the scroller, so its
+          width never adds to what the row can scroll. */}
+      <div ref={measureRef} aria-hidden inert className="pointer-events-none invisible absolute h-0 w-max overflow-hidden">
+        <div className="inline-flex items-center rounded-2xl border border-zinc-700 p-1">{pillContent(NONE)}</div>
+      </div>
     </div>
   );
 }
