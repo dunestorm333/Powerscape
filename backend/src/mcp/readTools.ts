@@ -521,10 +521,10 @@ const listSchedule = defineTool({
 
 const searchTool = defineTool({
   name: "search",
-  description: "The Search HUD: tasks, projects, phases, tags and members matching a query, with its scopes and filters (including open or complete only, and task priority).",
+  description: "The Search HUD: tasks, projects, phases, tags and members matching a query, with its scopes and filters (including open or complete only, and task priority). A query of \"#\" and a task id (\"#116\") also returns that task as taskById, from any of your workspaces whatever the scope or filters.",
   input: z
     .object({
-      query: z.string().max(300).default("").describe("Text to match (case-insensitive); may be empty when kinds or filters are given"),
+      query: z.string().max(300).default("").describe('Text to match (case-insensitive); may be empty when kinds or filters are given. "#<id>" also looks that task up by id'),
       scope: z.enum(["all", "roadmap", "board", "backlog", "team-board"]).optional().describe("Where to search: everywhere (default), the roadmap, your My board, the backlog, or the workspace's Unscheduled board"),
       kinds: z.array(z.enum(["tasks", "members", "tags", "projects", "phases"])).optional().describe("Only these kinds of result"),
       ownerIds: z.array(userRef).optional().describe('Only tasks owned by any of these users (ids, or "me")'),

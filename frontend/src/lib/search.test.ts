@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SearchResultsDTO } from "@powerscape/shared";
-import { chipCompletion, chipIds, completionChip, debounce, setCompletion, takeCompletionKey, flattenGroups, groupResults, isChipGroup, lastChip, limitToScope, moveIndex, defaultScopeFor, scopeChips, scopeForShortcut, SEARCH_SCOPES, isEditableTarget, isSearchAllShortcut, isSearchShortcut, parseSearch, targetFor, toggleChip, type SearchChip } from "./search";
+import { chipCompletion, chipIds, completionChip, debounce, setCompletion, takeCompletionKey, flattenGroups, groupResults, isChipGroup, lastChip, limitToScope, moveIndex, defaultScopeFor, scopeChips, scopeForShortcut, SEARCH_SCOPES, isEditableTarget, isSearchAllShortcut, isSearchShortcut, parseSearch, targetFor, taskIdQueryOf, toggleChip, type SearchChip } from "./search";
 
 const results: SearchResultsDTO = {
   tasks: [
@@ -86,11 +86,14 @@ describe("search scope", () => {
     expect(defaultScopeFor("/settings")).toBe("all");
   });
 
-  it("jumps with Alt+0-4 and ignores other chords", () => {
-    const e = (code: string, mods: object = { altKey: true }) => ({ code, key: code.slice(-1), ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
+  it("jumps with Ctrl+0-4 and ignores other chords", () => {
+    const e = (code: string, mods: object = { ctrlKey: true }) => ({ code, key: code.slice(-1), ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
     expect([0, 1, 2, 3, 4].map((n) => scopeForShortcut(e(`Digit${n}`)))).toEqual(["all", "roadmap", "board", "backlog", "team-board"]);
     expect(scopeForShortcut(e("Digit1", {}))).toBeNull();
+    // Alt alone no longer jumps (Option+3 types "#" on a Mac UK keyboard), nor does Ctrl+Alt (AltGr on Windows).
+    expect(scopeForShortcut(e("Digit3", { altKey: true, key: "#" }))).toBeNull();
     expect(scopeForShortcut(e("Digit1", { altKey: true, ctrlKey: true }))).toBeNull();
+    expect(scopeForShortcut(e("Digit1", { metaKey: true, ctrlKey: true }))).toBeNull();
     expect(scopeForShortcut(e("Digit5"))).toBeNull();
   });
 
@@ -225,5 +228,37 @@ describe("search scope", () => {
     expect(isSearchAllShortcut({ ...key, metaKey: true })).toBe(false);
     expect(isSearchAllShortcut({ ...key, altKey: true })).toBe(false);
     expect(isSearchAllShortcut({ ...key, key: "?" })).toBe(false);
+  });
+});
+
+describe("search by #id", () => {
+  const idHit = { id: 5, title: "Five", status: "todo", priority: null, reminderAt: null, projectId: 1, projectName: "P", phaseId: 2, phaseName: "Ph", isPersonal: false, isBacklog: true, isTeamBoard: false, workspaceId: 3 } as const;
+  const res = (): SearchResultsDTO => ({
+    tasks: [{ ...idHit, title: "Five" }, { ...idHit, id: 6, title: "Six" }],
+    tags: [],
+    projects: [],
+    phases: [],
+    members: [],
+    taskById: idHit,
+  });
+
+  it("reads #id, with spaces or after the tasks prefix, and nothing else", () => {
+    expect(taskIdQueryOf("#116")).toBe(116);
+    expect(taskIdQueryOf(" # 116 ")).toBe(116);
+    expect(taskIdQueryOf("!#116")).toBe(116);
+    for (const q of ["116", "#", "#0", "#12a", "@#116", "#99999999999"]) expect(taskIdQueryOf(q), q).toBeNull();
+  });
+
+  it("puts the id match first, once, with its workspace", () => {
+    const items = flattenGroups(groupResults(res()));
+    expect(items.map((i) => [i.id, i.idMatch ?? false])).toEqual([
+      [5, true],
+      [6, false],
+    ]);
+    expect(items[0]).toMatchObject({ label: "#5 Five", detail: "Backlog", workspaceId: 3 });
+  });
+
+  it("keeps the id match in every scope", () => {
+    for (const { scope } of SEARCH_SCOPES) expect(limitToScope(res(), scope).taskById?.id, scope).toBe(5);
   });
 });

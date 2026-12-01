@@ -3,6 +3,6 @@ import { APP_VERSION } from "./index.js";
 
 describe("APP_VERSION", () => {
   it("is the current release, exported from the package root", () => {
-    expect(APP_VERSION).toBe("0.14.1.0");
+    expect(APP_VERSION).toBe("0.14.2.0");
   });
 });

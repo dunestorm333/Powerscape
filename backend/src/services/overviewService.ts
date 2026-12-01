@@ -1,7 +1,7 @@
-import { TASK_PRIORITIES, type TaskPriority } from "@powerscape/shared";
-import type { SearchCompletion, SearchKind, SearchResultsDTO, SearchTaskHit, SearchScope, TeamOverviewDTO, TeamOverviewUserDTO } from "@powerscape/shared";
+import { TASK_PRIORITIES, taskIdQuery, type TaskPriority } from "@powerscape/shared";
+import type { SearchCompletion, SearchIdHit, SearchKind, SearchResultsDTO, SearchTaskHit, SearchScope, TeamOverviewDTO, TeamOverviewUserDTO } from "@powerscape/shared";
 import { readTransaction, type DB } from "../db/postgres.js";
-import { entersWorkspace } from "./accessService.js";
+import { entersWorkspace, projectRoleFor } from "./accessService.js";
 import type { UserRow } from "./authService.js";
 import { workspaceNow, workspaceZone } from "./workspaceTime.js";
 
@@ -88,6 +88,37 @@ export async function teamOverview(db: DB, user: UserRow, workspaceId: number | 
   return { users: result };
 }
 
+/**
+ * The non-archived task (or sub-task) with this id, when the user can see it: on their own board,
+ * or in a project of any workspace they belong to that isn't archived. Null otherwise, so an id
+ * the user can't see looks the same as one that doesn't exist.
+ */
+async function visibleTaskById(db: DB, user: UserRow, id: number): Promise<SearchIdHit | null> {
+  const [r] = await db<Record<string, any>[]>`
+    SELECT t.id, t.title, t.status, CASE WHEN t.parent_id IS NULL THEN t.priority END AS priority, t.reminder_at, t.project_id, p.name AS project_name,
+           t.phase_id, ph.name AS phase_name, (p.personal_owner_id IS NOT NULL) AS is_personal, p.is_backlog, p.is_team_board, p.workspace_id
+    FROM tasks t
+    JOIN projects p ON p.id = t.project_id
+    JOIN project_phases ph ON ph.id = t.phase_id
+    WHERE t.id = ${id} AND t.archived_at IS NULL AND p.status <> 'archived'`;
+  if (!r || (await projectRoleFor(db, user, r.project_id)) === null) return null;
+  return {
+    id: r.id,
+    title: r.title,
+    status: r.status,
+    priority: r.priority,
+    reminderAt: r.reminder_at,
+    projectId: r.project_id,
+    projectName: r.project_name,
+    phaseId: r.phase_id,
+    phaseName: r.phase_name,
+    isPersonal: r.is_personal,
+    isBacklog: r.is_backlog,
+    isTeamBoard: r.is_team_board,
+    workspaceId: r.is_personal ? null : r.workspace_id,
+  };
+}
+
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 /** Ids the tasks are narrowed by, each list matching with "any" and the lists combining with "and". */
@@ -112,6 +143,10 @@ export interface SearchNarrow {
  * when its status is completed, and a phase when it has tasks and every one is done (an empty phase
  * has completed nothing, so it counts as open). Tags and members have no completion state, so none
  * are returned while it is set. `narrow.priorities` keeps only tasks of those priorities.
+ *
+ * A query of "#" and a number ("#116") also looks that task up by id in `taskById`, in any of the
+ * user's workspaces and regardless of the scope and filters, so it can be jumped to directly;
+ * unless kinds leave out tasks. The text matches still follow, minus that task.
  */
 export async function search(db: DB, user: UserRow, workspaceId: number | null, rawQuery: string, searchScope?: SearchScope, owners: readonly number[] = [], kinds?: readonly SearchKind[], narrow: SearchNarrow = {}): Promise<SearchResultsDTO> {
   const q = rawQuery.trim();
@@ -145,7 +180,9 @@ export async function search(db: DB, user: UserRow, workspaceId: number | null, 
   // Prefix matches first, then alphabetical (case-insensitive), then id for stability.
 
   const canEnter = await entersWorkspace(db, user, workspaceId);
+  const wantedId = wanted === null || wanted.has("tasks") ? taskIdQuery(q) : null;
   return readTransaction(db, async (db) => {
+    const taskById = wantedId === null ? null : await visibleTaskById(db, user, wantedId);
     const tasks = !include("tasks")
       ? []
       : await db<Record<string, any>[]>`
@@ -213,7 +250,8 @@ export async function search(db: DB, user: UserRow, workspaceId: number | null, 
 
     return {
       members: members.map((m) => ({ id: m.id, displayName: m.display_name })),
-      tasks: tasks.map((r) => ({
+      taskById,
+      tasks: tasks.filter((r) => r.id !== taskById?.id).map((r) => ({
         id: r.id,
         title: r.title,
         status: r.status,

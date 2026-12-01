@@ -24,6 +24,7 @@ import {
   takeCompletionKey,
   takePriorityKey,
   targetFor,
+  taskIdQueryOf,
   toggleChip,
   type SearchChip,
   type SearchChipKind,
@@ -33,6 +34,7 @@ import { crossFade, instant, pageIn } from "../../lib/animations";
 import { useNarrowTitlebar } from "../../lib/responsive";
 import { ANCHORED_OPEN_WIDTH, centredSearchBox, measureHeader } from "../../lib/searchPlacement";
 import { useSearch } from "../../queries/useSearch";
+import { useOpenInWorkspace } from "../../hooks/useWorkspaceNavigation";
 import { useUiStore } from "../../stores/uiStore";
 
 /** Chip-row labels, per filter kind. */
@@ -69,10 +71,11 @@ export function SearchHud() {
   const listId = `${uid}-list`;
   const reduce = useReducedMotion();
   const navigate = useNavigate();
+  const openIn = useOpenInWorkspace();
   const setPhaseToFocus = useUiStore((s) => s.setPhaseToFocus);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // A search starts in the current view when opened with Ctrl+F, on All when opened with "/"; the
-  // crumbs or Alt+0-4 change it for this search.
+  // crumbs or Ctrl+0-4 change it for this search.
   const [scope, setScope] = useState<SearchScope>(() => defaultScopeFor(pathname));
   const narrow = useNarrowTitlebar();
   // Whether the narrow titlebar's box is unfolded; it starts folded whenever the width crosses.
@@ -159,7 +162,8 @@ export function SearchHud() {
     }
   }, [placement, reduce]);
 
-  useEffect(() => setActive(-1), [flat, scope]);
+  // A "#<id>" match is highlighted at once, so Enter opens it; otherwise nothing is until the arrows move.
+  useEffect(() => setActive(flat[0]?.idMatch ? 0 : -1), [flat, scope]);
 
   // Ctrl+F focuses the search box from anywhere, starting in the current view's scope; "/" starts
   // it on All instead. Neither fires while typing in a field, where the usual cut and typing a
@@ -209,13 +213,28 @@ export function SearchHud() {
       addChip(item);
       return;
     }
+    jumpTo.current = null;
     close();
     setInput("");
     inputRef.current?.blur();
     if (t.to === "/projects/$projectId" && t.phaseId !== undefined) setPhaseToFocus(t.phaseId);
-    if (t.to === "/board" || t.to === "/backlog" || t.to === "/unscheduled") void navigate({ to: t.to, search: t.search ?? {} });
-    else void navigate({ to: t.to, params: t.params });
+    const go = () => {
+      if (t.to === "/board" || t.to === "/backlog" || t.to === "/unscheduled") void navigate({ to: t.to, search: t.search ?? {} });
+      else void navigate({ to: t.to, params: t.params });
+    };
+    // A task found by id may be in another workspace: switch to it first.
+    if (item.idMatch) openIn(item.workspaceId, go);
+    else go();
   }
+
+  // Enter on "#<id>" before its results have arrived waits for them, then opens the task if found.
+  const jumpTo = useRef<number | null>(null);
+  useEffect(() => {
+    if (jumpTo.current === null || pending || isFetching) return;
+    const first = flat[0];
+    if (first?.idMatch && first.id === jumpTo.current) choose(first);
+    else jumpTo.current = null;
+  });
 
   function onKeyDown(e: React.KeyboardEvent) {
     const jump = scopeForShortcut(e.nativeEvent);
@@ -259,6 +278,10 @@ export function SearchHud() {
       e.preventDefault();
       show();
       setActive((a) => moveIndex(a, e.key === "ArrowDown" ? 1 : -1, flat.length));
+    } else if (e.key === "Enter" && expanded && taskIdQueryOf(input) !== null && !(flat[active]?.idMatch && flat[active]!.id === taskIdQueryOf(input))) {
+      // "#<id>" whose results are still on their way: open the task once they arrive.
+      e.preventDefault();
+      jumpTo.current = taskIdQueryOf(input);
     } else if (e.key === "Enter" && expanded && flat[active]) {
       e.preventDefault();
       choose(flat[active]!);
@@ -328,7 +351,7 @@ export function SearchHud() {
               aria-activedescendant={expanded && flat[active] ? `${uid}-opt-${flat[active]!.key}` : undefined}
               autoComplete="off"
               placeholder="Search"
-              title="Ctrl+F to search this view, / to search All. Alt+0-4 to change where. Tab adds the highlighted member, tag, project or phase as a filter, ` takes the last one off. Start with @ for members, & for tags, % for projects, ! for tasks; , for open only, . for complete only; $h, $m or $l for High, Medium or Low priority"
+              title="Ctrl+F to search this view, / to search All. Ctrl+0-4 to change where. Tab adds the highlighted member, tag, project or phase as a filter, ` takes the last one off. Start with @ for members, & for tags, % for projects, ! for tasks; , for open only, . for complete only; $h, $m or $l for High, Medium or Low priority"
               value={input}
               onChange={(e) => {
                 // A leading "," or "." (or one right after a kind prefix) becomes the Open or Complete chip,
@@ -355,7 +378,7 @@ export function SearchHud() {
                 // Centred, the panel matches the box; anchored right it may be wider, growing leftwards.
                 className={`search-panel absolute top-full right-0 z-30 w-full ${centred ? "" : "min-w-[min(34rem,calc(100vw-2rem))]"} max-w-[calc(100vw-2rem)] mt-1 max-h-96 overflow-y-auto p-1`}
               >
-                <nav aria-label="Search scope (Alt+0 to 4 to change)" className="flex flex-wrap items-center gap-x-0.5 gap-y-1 border-b border-zinc-800 px-2 py-1.5 text-xs text-zinc-400">
+                <nav aria-label="Search scope (Ctrl+0 to 4 to change)" className="flex flex-wrap items-center gap-x-0.5 gap-y-1 border-b border-zinc-800 px-2 py-1.5 text-xs text-zinc-400">
                   <span className="mr-1">Search in</span>
                   {SEARCH_SCOPES.map((s, i) => (
                     <span key={s.scope} className="flex items-center gap-0.5 whitespace-nowrap">

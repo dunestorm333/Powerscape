@@ -36,6 +36,22 @@ export interface SearchTaskHit {
   isTeamBoard: boolean;
 }
 
+/** The task a "#<id>" search names: a task hit plus the workspace it lives in (null on the user's own board). */
+export interface SearchIdHit extends SearchTaskHit {
+  workspaceId: number | null;
+}
+
+/**
+ * The task id a search names when the query is "#" and a number ("#116", "# 116"), or null for
+ * any other query. Only a leading "#" counts, so a plain number is searched for as text.
+ */
+export function taskIdQuery(query: string): number | null {
+  const m = /^#\s*(\d{1,10})$/.exec(query.trim());
+  if (!m) return null;
+  const id = Number(m[1]);
+  return id > 0 && id <= 2 ** 31 - 1 ? id : null;
+}
+
 /** The backlog view: the one hidden project's phase and every task in it. */
 export interface BacklogDTO {
   projectId: number;
@@ -89,4 +105,9 @@ export interface SearchResultsDTO {
   phases: SearchPhaseHit[];
   /** Active members whose name matches; only searched on the roadmap, where tasks have owners others can see. */
   members: SearchMemberHit[];
+  /**
+   * For a "#<id>" query, the task with that id when the user can see it, in any of their
+   * workspaces and whatever the scope or filters; null otherwise. Older servers leave it out.
+   */
+  taskById?: SearchIdHit | null;
 }

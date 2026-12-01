@@ -17,6 +17,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 const useSearchMock = vi.hoisted(() => vi.fn((..._args: unknown[]) => ({ data: undefined, isFetching: false, error: null, pending: false })));
 vi.mock("../../queries/useSearch", () => ({ useSearch: useSearchMock }));
+vi.mock("../../hooks/useWorkspaceNavigation", () => ({ useOpenInWorkspace: () => (_ws: number | null | undefined, go: () => void) => go() }));
 
 function atWidth(width: number) {
   Object.defineProperty(window, "innerWidth", { configurable: true, value: width });

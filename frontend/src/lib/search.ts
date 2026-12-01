@@ -1,4 +1,4 @@
-import { TASK_PRIORITIES, TASK_PRIORITY_LABEL, type SearchCompletion, type SearchKind, type SearchResultsDTO, type SearchScope, type TaskPriority } from "@powerscape/shared";
+import { TASK_PRIORITIES, TASK_PRIORITY_LABEL, taskIdQuery, type SearchCompletion, type SearchKind, type SearchResultsDTO, type SearchScope, type SearchTaskHit, type TaskPriority } from "@powerscape/shared";
 import { PRIORITY_COLOR } from "./priority";
 import { projectColor } from "./projectColor";
 
@@ -19,6 +19,10 @@ export interface SearchItem {
   /** A task on the workspace's Unscheduled board (opens on /unscheduled). */
   isTeamBoard?: boolean;
   color?: string;
+  /** The task a "#<id>" query names; it leads the list and Enter opens it. */
+  idMatch?: boolean;
+  /** For an id match: the workspace it lives in (null on the user's own board), switched to before opening. */
+  workspaceId?: number | null;
 }
 
 export interface SearchGroup {
@@ -175,7 +179,7 @@ export function scopeChips(chips: readonly SearchChip[], scope: SearchScope): Se
   return [...chips];
 }
 
-/** The scopes in Alt-key order. `key` is the digit that jumps straight to one with Alt (Alt+0 is All). */
+/** The scopes in Ctrl-key order. `key` is the digit that jumps straight to one with Ctrl (Ctrl+0 is All). */
 export const SEARCH_SCOPES: { scope: SearchScope; label: string; key: string }[] = [
   { scope: "all", label: "All", key: "0" },
   { scope: "roadmap", label: "Roadmap", key: "1" },
@@ -199,7 +203,8 @@ export function defaultScopeFor(pathname: string): SearchScope {
 
 /** The scope Alt+digit selects, or null for any other key. Uses `code` so Option+digit on macOS still matches. */
 export function scopeForShortcut(e: Pick<KeyboardEvent, "code" | "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): SearchScope | null {
-  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return null;
+  // Ctrl, not Alt: Option/Alt and a digit types characters on some layouts ("#" is Option+3 on a Mac UK keyboard).
+  if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return null;
   const digit = /^Digit(\d)$/.exec(e.code)?.[1] ?? (/^\d$/.test(e.key) ? e.key : undefined);
   return SEARCH_SCOPES.find((s) => s.key === digit)?.scope ?? null;
 }
@@ -211,7 +216,8 @@ export function scopeForShortcut(e: Pick<KeyboardEvent, "code" | "key" | "ctrlKe
 export function limitToScope(r: SearchResultsDTO, scope: SearchScope): SearchResultsDTO {
   if (scope === "all") return r;
   if (scope === "backlog") return { ...r, tasks: r.tasks.filter((t) => t.isBacklog), projects: [], phases: [] };
-  if (scope === "board") return { tasks: r.tasks.filter((t) => t.isPersonal), tags: r.tags, projects: [], phases: [], members: [] };
+  // The task a "#<id>" query names is kept whatever the scope: it was asked for by id.
+  if (scope === "board") return { tasks: r.tasks.filter((t) => t.isPersonal), tags: r.tags, projects: [], phases: [], members: [], taskById: r.taskById };
   if (scope === "team-board") return { ...r, tasks: r.tasks.filter((t) => t.isTeamBoard), projects: [], phases: [] };
   return { ...r, tasks: r.tasks.filter((t) => !t.isPersonal && !t.isBacklog && !t.isTeamBoard) };
 }
@@ -233,24 +239,47 @@ export function debounce<A extends unknown[]>(fn: (...args: A) => void, ms: numb
   return wrapped;
 }
 
-/** Groups in display order; empty groups are dropped. */
+/** Where a task result lives, shown beside its title. */
+function taskDetail(t: SearchTaskHit): string {
+  return t.isBacklog ? "Backlog" : t.isPersonal ? "My board" : t.isTeamBoard ? "Unscheduled" : `${t.projectName} / ${t.phaseName}`;
+}
+
+/** Groups in display order; empty groups are dropped. A "#<id>" match leads the tasks. */
 export function groupResults(r: SearchResultsDTO | undefined): SearchGroup[] {
   if (!r) return [];
+  const byId = r.taskById;
+  const idItem: SearchItem[] = byId
+    ? [
+        {
+          key: `tasks-id-${byId.id}`,
+          group: "tasks",
+          id: byId.id,
+          label: `#${byId.id} ${byId.title}`,
+          detail: taskDetail(byId),
+          projectId: byId.projectId,
+          isPersonal: byId.isPersonal,
+          isBacklog: byId.isBacklog,
+          isTeamBoard: byId.isTeamBoard,
+          idMatch: true,
+          workspaceId: byId.workspaceId,
+        },
+      ]
+    : [];
   const groups: SearchGroup[] = [
     {
       key: "tasks",
       label: SEARCH_GROUP_LABEL.tasks,
-      items: r.tasks.map((t) => ({
+      items: [...idItem, ...r.tasks.filter((t) => t.id !== byId?.id).map((t): SearchItem => ({
         key: `tasks-${t.id}`,
         group: "tasks",
         id: t.id,
         label: t.title,
-        detail: t.isBacklog ? "Backlog" : t.isPersonal ? "My board" : t.isTeamBoard ? "Unscheduled" : `${t.projectName} / ${t.phaseName}`,
+        detail: taskDetail(t),
         projectId: t.projectId,
         isPersonal: t.isPersonal,
         isBacklog: t.isBacklog,
         isTeamBoard: t.isTeamBoard,
-      })),
+      }))],
     },
     {
       key: "members",
@@ -315,6 +344,12 @@ export interface ParsedSearch {
   kind: SearchKind | null;
   /** The prefix itself ("" when there is none), so a pick can put it back. */
   prefix: string;
+}
+
+/** The task id the box names ("#116", or "!#116"), or null; other prefixes never search tasks by id. */
+export function taskIdQueryOf(input: string): number | null {
+  const { term, kind } = parseSearch(input);
+  return kind === null || kind === "tasks" ? taskIdQuery(term) : null;
 }
 
 /** Splits a leading "@", "&", "%" or "!" off the input; it limits the results to that kind. */
