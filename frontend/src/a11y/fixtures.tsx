@@ -167,7 +167,24 @@ export const ARCHIVE: ArchiveDTO = {
       parentTitle: null,
       archivedAt: "2030-01-06T00:00:00Z",
       canDelete: true,
+      phaseArchived: false,
     } as ArchiveDTO["tasks"][number],
+  ],
+  // An archived phase, so the Archived page's Phases section is checked too.
+  phases: [
+    {
+      id: 30,
+      name: "Discovery",
+      projectId: PROJECT_ID,
+      projectName: "Website",
+      place: "roadmap",
+      startDate: "2030-01-07",
+      endDate: "2030-01-18",
+      taskCount: 2,
+      archivedAt: "2030-01-07T00:00:00Z",
+      canRestore: true,
+      canDelete: true,
+    },
   ],
 };
 
