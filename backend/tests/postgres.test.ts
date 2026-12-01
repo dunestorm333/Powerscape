@@ -7,7 +7,7 @@ import { migrate, openDatabase, REMINDER_JOB_LOCK, type Sql } from "../src/db/po
 import { getTaskRow } from "../src/services/phaseService.js";
 import { runReminderCheck } from "../src/services/reminderJob.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
-import { openPool, realPostgres } from "./db.js";
+import { openPool, realPostgres, rewindMigrations } from "./db.js";
 import { as, column, createProject, setup, value, type TestContext } from "./helpers.js";
 
 /** Postgres as the only database. */
@@ -128,13 +128,14 @@ describe("the 1.0 schema", () => {
       "028_task_blockers.sql",
       "029_task_phase_blockers.sql",
       "030_unscheduled_board_name.sql",
+      "031_user_experimental_features.sql",
     ]);
   });
 
   it("upgrades a 0.9.1.0 database, whose email switch was on users, so phases still load", async () => {
     await ctx.db`ALTER TABLE workspace_settings DROP COLUMN email_notifications`;
     await ctx.db`ALTER TABLE users ADD COLUMN email_notifications boolean NOT NULL DEFAULT true`;
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '013'`;
+    await rewindMigrations(ctx.db, "013");
     await ctx.db`DROP TABLE email_changes`;
     await ctx.db`ALTER TABLE workspace_settings DROP COLUMN notification_template`;
 
@@ -158,7 +159,7 @@ describe("the 1.0 schema", () => {
     await ctx.db`INSERT INTO invitations (email, token_hash, system_role, expires_at)
       VALUES ('pending@example.com', 'hash-admin', 'admin', now() + interval '1 day'),
              ('plain@example.com', 'hash-member', 'member', now() + interval '1 day')`;
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '015'`;
+    await rewindMigrations(ctx.db, "015");
 
     await migrate(ctx.db);
 
@@ -179,7 +180,7 @@ describe("the 1.0 schema", () => {
     await ctx.db`DROP TABLE project_tag_links`;
     await ctx.db`DROP TABLE project_tags`;
     await ctx.db`ALTER TABLE projects ADD COLUMN color_tag text NOT NULL DEFAULT '#ef4444'`;
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '016'`;
+    await rewindMigrations(ctx.db, "016");
 
     await migrate(ctx.db);
 
@@ -197,13 +198,13 @@ describe("the 1.0 schema", () => {
     const [{ id: tagId }] = await ctx.db<{ id: number }[]>`
       INSERT INTO tags (name, color, workspace_id) SELECT 'urgent', '#112233', workspace_id FROM projects WHERE id = ${pid} RETURNING id`;
     await ctx.db`INSERT INTO task_tags (task_id, tag_id) VALUES (${parent.id}, ${tagId}), (${sub.id}, ${tagId})`;
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '021'`;
+    await rewindMigrations(ctx.db, "021");
 
     await migrate(ctx.db);
 
     expect(await column(ctx.db`SELECT task_id FROM task_tags WHERE tag_id = ${tagId}`)).toEqual([parent.id]);
     // Running it again on the upgraded database changes nothing.
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '021'`;
+    await rewindMigrations(ctx.db, "021");
     await migrate(ctx.db);
     expect(await column(ctx.db`SELECT task_id FROM task_tags WHERE tag_id = ${tagId}`)).toEqual([parent.id]);
     expect((await req("GET", `/api/projects/${pid}/phases`)).statusCode).toBe(200);
@@ -212,7 +213,7 @@ describe("the 1.0 schema", () => {
   it("upgrades a database whose phases always had a start date, keeping their dates", async () => {
     await ctx.db`ALTER TABLE project_phases DROP CONSTRAINT project_phases_end_needs_start`;
     await ctx.db`ALTER TABLE project_phases ALTER COLUMN start_date SET NOT NULL`;
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '022'`;
+    await rewindMigrations(ctx.db, "022");
 
     await migrate(ctx.db);
 
@@ -221,7 +222,7 @@ describe("the 1.0 schema", () => {
     expect((await req("POST", `/api/projects/${pid}/phases`, { name: "Later" })).statusCode).toBe(201);
     expect((await rejection(ctx.db`UPDATE project_phases SET start_date = NULL WHERE id = ${general}`)).code).toBe("23514");
     // Running it again on the upgraded database changes nothing.
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '022'`;
+    await rewindMigrations(ctx.db, "022");
     await migrate(ctx.db);
     expect((await req("GET", `/api/projects/${pid}/phases`)).statusCode).toBe(200);
   });
@@ -239,7 +240,7 @@ describe("the 1.0 schema", () => {
       VALUES (${pid}, ${memberId}, 'viewer'), (${pid}, ${workspaceId}, 'viewer')
       ON CONFLICT (project_id, user_id) DO UPDATE SET role = excluded.role`;
     await ctx.db`UPDATE project_members SET role = 'editor' WHERE user_id = ${adminId}`;
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '017'`;
+    await rewindMigrations(ctx.db, "017");
 
     await migrate(ctx.db);
 
@@ -285,7 +286,7 @@ describe("the 1.0 schema", () => {
       ('inv-m@example.com', 'h3', ${adminId}, 'member', now() + interval '1 day')`;
     await ctx.db`INSERT INTO tags (name, color) VALUES ('urgent', '#112233')`;
     await ctx.db`INSERT INTO project_tags (name, color) VALUES ('Web', '#112233')`;
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '018'`;
+    await rewindMigrations(ctx.db, "018");
 
     await migrate(ctx.db, { timezone: "Europe/Berlin" });
 
@@ -331,7 +332,7 @@ describe("the 1.0 schema", () => {
     const personalDocs = await tag({ name: "DOCS", color: "#000000", scope: "personal" });
     // As upgraded from before workspaces: the task still carries the shared tags.
     await ctx.db`INSERT INTO task_tags (task_id, tag_id) VALUES (${task.id}, ${urgent}), (${task.id}, ${docs})`;
-    await ctx.db`DELETE FROM schema_migrations WHERE name >= '019'`;
+    await rewindMigrations(ctx.db, "019");
 
     await migrate(ctx.db);
 
