@@ -23,7 +23,7 @@ import {
 import { useSetTaskTags } from "../../../queries/useTags";
 import type { CanvasApi } from "../canvasContext";
 
-export type TaskActions = Pick<CanvasApi, "removeTag" | "assign" | "tick" | "setStatus" | "setPriority" | "cardPosition" | "moveSubtask" | "moveTask" | "setPinned" | "moveToBacklog" | "archive" | "eliminate" | "duplicateTask" | "promoteTask" | "nestTask" | "unlinkSubtasks" | "moveToBoard" | "moveToTeamBoard" | "deleteTask" | "createTask">;
+export type TaskActions = Pick<CanvasApi, "removeTag" | "assign" | "tick" | "setStatus" | "setPriority" | "renameTask" | "cardPosition" | "moveSubtask" | "moveTask" | "setPinned" | "moveToBacklog" | "archive" | "eliminate" | "duplicateTask" | "promoteTask" | "nestTask" | "unlinkSubtasks" | "moveToBoard" | "moveToTeamBoard" | "deleteTask" | "createTask">;
 
 /**
  * What the canvas can do to its tasks: tick, set status or priority, move, pin, archive, delete,
@@ -119,6 +119,12 @@ export function useTaskActions({
     },
     setStatus: (task, status) => {
       if (status !== task.status && confirmBlockedMove(task, status)) patch(task, { status }, null);
+    },
+    // Through the same optimistic update as the sheet's title field: the card shows the new title
+    // straight away, and the write records the change in the activity and reaches other viewers live.
+    renameTask: (task, title) => {
+      if (title === task.title) return;
+      patch(task, { title }, `Renamed “${task.title}” to “${title}”`);
     },
     setPriority: (task, priority) => {
       if (task.parentId !== null || priority === task.priority) return;

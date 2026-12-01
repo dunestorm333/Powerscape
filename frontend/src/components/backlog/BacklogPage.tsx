@@ -202,6 +202,14 @@ function Backlog({ flyout }: { flyout?: FlyoutControl }) {
     setStatus: (target, status: TaskStatus) => {
       if (status !== target.status && confirmBlockedMove(target, status)) void patch(target, { status });
     },
+    renameTask: (target, title) => {
+      if (title === target.title) return;
+      // Shown straight away, as on a project's board; the refetch after the write settles it (or
+      // puts the old title back on an error).
+      const previous = qc.getQueryData<{ tasks: TaskDTO[] }>(backlogKey);
+      if (previous) qc.setQueryData(backlogKey, { ...previous, tasks: previous.tasks.map((t) => (t.id === target.id ? { ...t, title } : t)) });
+      void patch(target, { title }, `Renamed “${target.title}” to “${title}”`).catch(() => {});
+    },
     setPriority: (target, priority) => {
       if (target.parentId !== null || priority === target.priority) return;
       void patch(target, { priority }, priority ? `Set “${target.title}” to ${TASK_PRIORITY_LABEL[priority]} priority` : `Cleared the priority of “${target.title}”`);

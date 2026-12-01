@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
-import type { TaskDTO } from "@powerscape/shared";
-import { Archive, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerDownRight, CornerUpRight, Copy, Ellipsis, Forward, GripVertical, Inbox, KanbanSquare, LayoutDashboard, Link2, Link2Off, MessageSquare, Milestone, Pencil, Pin, Trash2 } from "lucide-react";
+import { TASK_TITLE_MAX, type TaskDTO } from "@powerscape/shared";
+import { Archive, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerDownRight, CornerUpRight, Copy, Ellipsis, Forward, GripVertical, Inbox, KanbanSquare, LayoutDashboard, Link2, Link2Off, MessageSquare, Milestone, Pencil, Pin, TextCursorInput, Trash2 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { isSubtaskDimmed } from "../../lib/kanbanFilters";
 import { exactTime, relativeTime } from "../../lib/activity";
@@ -16,6 +16,7 @@ import { useTags } from "../../queries/useTags";
 import { useProfileColors } from "../../queries/useTeam";
 import { contrastText } from "../../lib/color";
 import { useUiStore } from "../../stores/uiStore";
+import { InlineRename } from "../shared/InlineRename";
 import { Menu, useContextMenu, type MenuEntry } from "../shared/Menu";
 import { RichText } from "../shared/RichText";
 import { TagChip } from "../tags/TagChip";
@@ -71,6 +72,14 @@ function commentEntry(task: TaskDTO, c: CanvasApi): MenuEntry {
       c.openTask(task);
     },
   };
+}
+
+/**
+ * The menu's Rename entry: turns the card's (or sub-task row's) title into a text field in place,
+ * as a phase's name is renamed (see InlineRename). Offered only to those who can edit the task.
+ */
+function renameEntry(start: () => void): MenuEntry {
+  return { label: "Rename", icon: <TextCursorInput size={14} />, onSelect: start };
 }
 
 /** The link badge of a task whose sub-task list is shared with another task; it names that task and opens it. */
@@ -144,6 +153,8 @@ export function TaskRow({
   // A press in the sub-task area holds the card still: only a sub-task's own handle moves something there.
   const [subPressed, setSubPressed] = useState(false);
   useUntilRelease(subPressed, () => setSubPressed(false));
+  // While its title is being renamed the card holds still, so selecting text in the field can't drag it.
+  const [renaming, setRenaming] = useState(false);
   const dragging = c.drag?.kind === "task" && c.drag.taskId === task.id;
   const selected = c.selectedTaskId === task.id;
   // In rows, a card with a second sub-task column is twice as wide (see subtaskSplit).
@@ -159,7 +170,7 @@ export function TaskRow({
       data-task-row={task.id}
       data-card-id={task.id}
       data-task-selected={selected ? "" : undefined}
-      draggable={c.canEdit && !subPressed}
+      draggable={c.canEdit && !subPressed && !renaming}
       onDragStart={(e) => {
         // motion.li types `onDragStart` as its drag-gesture handler, but it forwards the native
         // `dragstart` event to the DOM when `draggable` is set; recover the real event here.
@@ -191,7 +202,16 @@ export function TaskRow({
         selected ? "border-indigo-400" : "border-zinc-600 hover:border-zinc-500"
       } ${dragging ? "opacity-40" : ""} ${c.canEdit ? "cursor-grab active:cursor-grabbing" : ""}`}
     >
-      <TaskSection task={task} index={index} count={count} blocked={blocked} subtasks={subtasks.get(task.id)} onSubtaskPress={() => setSubPressed(true)} />
+      <TaskSection
+        task={task}
+        index={index}
+        count={count}
+        blocked={blocked}
+        subtasks={subtasks.get(task.id)}
+        onSubtaskPress={() => setSubPressed(true)}
+        renaming={renaming}
+        setRenaming={setRenaming}
+      />
     </motion.li>
   );
 }
@@ -260,6 +280,8 @@ function TaskSection({
   blocked,
   subtasks = [],
   onSubtaskPress,
+  renaming,
+  setRenaming,
 }: {
   task: TaskDTO;
   index: number;
@@ -267,6 +289,9 @@ function TaskSection({
   blocked: boolean;
   subtasks?: TaskDTO[];
   onSubtaskPress: () => void;
+  /** The title is a text field being renamed (held by the card, which mustn't drag meanwhile). */
+  renaming: boolean;
+  setRenaming: (renaming: boolean) => void;
 }) {
   const c = useCanvas();
   const folded = subtasks.length > 0 && c.collapsedSubtasks.has(task.id);
@@ -293,6 +318,7 @@ function TaskSection({
 
   const items: MenuEntry[] = [
     { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
+    ...(c.canEdit ? [renameEntry(() => setRenaming(true))] : []),
     commentEntry(task, c),
     ...(c.canEdit
       ? [
@@ -421,15 +447,26 @@ function TaskSection({
             {/* Unread comments: a dot just before the title, on the title's first line. */}
             {task.hasUnreadComments && <UnreadDot surround={c.projectColor} className="mt-[9px]" />}
             <div className="min-w-0 flex-1">
-              <button
-                type="button"
-                data-task-open
-                aria-haspopup="dialog"
-                onClick={() => c.openTask(task)}
-                className={`block w-full text-left font-bold leading-snug break-words hover:text-indigo-300 ${done ? "text-zinc-500 line-through" : "text-zinc-100"}`}
-              >
-                {task.title}
-              </button>
+              {renaming ? (
+                <InlineRename
+                  value={task.title}
+                  label="Task title"
+                  maxLength={TASK_TITLE_MAX}
+                  className="input -my-1 px-2 py-1 font-bold leading-snug"
+                  onSave={(next) => c.renameTask(task, next)}
+                  onDone={() => setRenaming(false)}
+                />
+              ) : (
+                <button
+                  type="button"
+                  data-task-open
+                  aria-haspopup="dialog"
+                  onClick={() => c.openTask(task)}
+                  className={`block w-full text-left font-bold leading-snug break-words hover:text-indigo-300 ${done ? "text-zinc-500 line-through" : "text-zinc-100"}`}
+                >
+                  {task.title}
+                </button>
+              )}
             </div>
           </div>
 
@@ -711,8 +748,10 @@ function SubtaskRow({
   const selected = c.selectedTaskId === task.id;
   const me = useMe();
   const pinnedForMe = task.isPinned && task.ownerId === me.id;
+  const [renaming, setRenaming] = useState(false);
   const items: MenuEntry[] = [
     { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
+    ...(c.canEdit ? [renameEntry(() => setRenaming(true))] : []),
     commentEntry(task, c),
     // A completed sub-task can't be pinned, but one still pinned can be unpinned.
     ...(c.canEdit && (!done || pinnedForMe)
@@ -756,7 +795,7 @@ function SubtaskRow({
       onContextMenu={contextMenu.onContextMenu}
       data-task-selected={selected ? "" : undefined}
       aria-current={selected ? "true" : undefined}
-      draggable={c.canEdit && gripHeld}
+      draggable={c.canEdit && gripHeld && !renaming}
       onDragStart={(e) => {
         // Its own drag, not the card's: the card (the outer draggable) must not start one too.
         e.stopPropagation();
@@ -816,16 +855,30 @@ function SubtaskRow({
           />
         )}
       </span>
-      <button
-        type="button"
-        data-task-open
-        aria-haspopup="dialog"
-        onClick={() => c.openTask(task)}
-        className={`order-last min-w-0 basis-full truncate pl-6 text-left text-[13px] hover:text-indigo-300 ${done ? "text-zinc-500 line-through" : "text-zinc-200"}`}
-        title={task.title}
-      >
-        {task.title}
-      </button>
+      {renaming ? (
+        // On the title's own line below the stepper, indented as the title is.
+        <div className="order-last min-w-0 basis-full pt-1 pl-6">
+          <InlineRename
+            value={task.title}
+            label="Sub-task title"
+            maxLength={TASK_TITLE_MAX}
+            className="input px-2 py-0.5 text-[13px]"
+            onSave={(next) => c.renameTask(task, next)}
+            onDone={() => setRenaming(false)}
+          />
+        </div>
+      ) : (
+        <button
+          type="button"
+          data-task-open
+          aria-haspopup="dialog"
+          onClick={() => c.openTask(task)}
+          className={`order-last min-w-0 basis-full truncate pl-6 text-left text-[13px] hover:text-indigo-300 ${done ? "text-zinc-500 line-through" : "text-zinc-200"}`}
+          title={task.title}
+        >
+          {task.title}
+        </button>
+      )}
       {contextMenu.menu}
     </div>
   );
