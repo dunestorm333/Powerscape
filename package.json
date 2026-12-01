@@ -17,9 +17,13 @@
     "build": "npm run build -w @powerscape/shared && npm run build -w @powerscape/backend && npm run build -w @powerscape/frontend",
     "start": "node backend/dist/server.js",
     "docker:rebuild": "sh scripts/force-docker-rebuild.sh",
-    "typecheck": "npm run typecheck --workspaces",
+    "typecheck": "npm run typecheck --workspaces && tsc -p e2e",
     "lint": "eslint .",
-    "test": "npm run test --workspaces --if-present"
+    "test": "npm run test --workspaces --if-present",
+    "e2e": "node e2e/stack.mjs test",
+    "e2e:run": "playwright test -c e2e",
+    "e2e:up": "node e2e/stack.mjs up",
+    "e2e:down": "node e2e/stack.mjs down"
   },
   "allowScripts": {
     "fsevents": false,
@@ -27,6 +31,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.65.1",
     "concurrently": "^10.0.6",
     "eslint": "^10.14.0",
     "eslint-plugin-react-hooks": "^7.1.1",

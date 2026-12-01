@@ -10,3 +10,4 @@ data
 !.env.example
 docs
 **/*.test.ts
+e2e
