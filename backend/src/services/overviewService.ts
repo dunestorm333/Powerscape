@@ -233,7 +233,7 @@ export async function search(db: DB, user: UserRow, workspaceId: number | null, 
       : await db<{ id: number; name: string; project_id: number; project_name: string }[]>`
           SELECT ph.id, ph.name, ph.project_id, p.name AS project_name
           FROM project_phases ph JOIN projects p ON p.id = ph.project_id
-          WHERE ph.name ILIKE ${contains} AND ph.project_id IN (${accessibleProjects(db, workspaceId, canEnter)})
+          WHERE ph.name ILIKE ${contains} AND ph.archived_at IS NULL AND ph.project_id IN (${accessibleProjects(db, workspaceId, canEnter)})
             ${completion === null ? db`` : db`AND ${completion === "complete"}::boolean = (
                   EXISTS (SELECT 1 FROM tasks t WHERE t.phase_id = ph.id AND t.archived_at IS NULL)
                   AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.phase_id = ph.id AND t.archived_at IS NULL AND t.status <> 'done'))`}

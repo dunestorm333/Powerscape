@@ -502,7 +502,8 @@ export function TaskDock() {
     <div
       ref={bay}
       aria-hidden={goMode || undefined}
-      className={`pointer-events-none absolute inset-x-0 bottom-4 z-[15] flex justify-center px-3 transition-transform duration-300 ease-out motion-reduce:transition-none ${
+      // Centred in the part of the board the docked task panel leaves uncovered (--sheet-inset).
+      className={`pointer-events-none absolute right-[var(--sheet-inset,0px)] bottom-4 left-0 z-[15] flex justify-center px-3 transition-transform duration-300 ease-out motion-reduce:transition-none ${
         goMode ? "translate-y-[calc(100%+1.5rem)] delay-0" : "delay-150"
       }`}
     >
@@ -526,7 +527,6 @@ export function TaskDock() {
               targets, so it is narrow and no taller than they are. */}
           <span
             id={moveLabelId}
-            aria-label="Move to"
             className="flex items-center gap-0.5 pr-0.5 pl-1 text-[8px] leading-[8px] font-semibold text-zinc-500"
           >
             <span aria-hidden className="flex flex-col items-center">
@@ -535,6 +535,8 @@ export function TaskDock() {
               ))}
             </span>
             <ArrowRight size={10} aria-hidden />
+            {/* The group's name: aria-label isn't allowed on a plain span, so it is hidden text. */}
+            <span className="sr-only">Move to</span>
           </span>
           {MOVE_TARGETS.filter(shows).map((t) => renderTarget(t, true))}
           </div>

@@ -1,11 +1,12 @@
 import type { PhaseDTO, TaskDTO } from "@powerscape/shared";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Ban, CalendarRange, CircleCheck, Ellipsis, FolderInput, FolderOutput, GripVertical, Link2, Pencil, SquareArrowOutUpRight, Trash2 } from "lucide-react";
+import { Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Ban, CalendarRange, CircleCheck, Ellipsis, FolderInput, FolderOutput, GripVertical, Link2, Pencil, SquareArrowOutUpRight, Trash2 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { progressLabel, subtasksByParent } from "../../lib/phaseCanvas";
 import { PHASE_MOVE_LABELS, phaseSlot, taskSlot } from "../../lib/phaseLayout";
 import { shortDate } from "../../lib/timelineScale";
-import { ESC_LOCAL, Menu } from "../shared/Menu";
+import { InlineRename } from "../shared/InlineRename";
+import { Menu } from "../shared/Menu";
 import { PHASE_DRAG_TYPE, useCanvas } from "./canvasContext";
 import { useUiStore } from "../../stores/uiStore";
 import { isMirrored } from "../../lib/nestTask";
@@ -71,7 +72,6 @@ export function PhaseLane({
   const listRef = useRef<HTMLUListElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const [renaming, setRenaming] = useState(false);
-  const [name, setName] = useState(phase.name);
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
   const addFormId = `add-task-${phase.id}`;
@@ -180,13 +180,6 @@ export function PhaseLane({
     c.endDrag();
   }
 
-  function saveName() {
-    setRenaming(false);
-    const next = name.trim();
-    if (next && next !== phase.name) c.renamePhase(phase, next);
-    else setName(phase.name);
-  }
-
   // A roadmap phase is unscheduled until an owner or admin gives it dates.
   // My board's columns have no dates either, but they aren't "unscheduled": only a roadmap phase is.
   const unscheduled = phase.startDate === null && !c.personal;
@@ -275,23 +268,13 @@ export function PhaseLane({
               add button follows it, within reach, rather than sitting at the far right. */}
           <div className={`min-w-0 ${asRows && !renaming ? "" : "flex-1"}`}>
             {renaming ? (
-              <input
-                autoFocus
-                {...ESC_LOCAL}
-                aria-label="Phase name"
+              <InlineRename
+                value={phase.name}
+                label="Phase name"
                 className="input -my-1 px-2 py-1 font-semibold"
                 maxLength={200}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                onBlur={saveName}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") saveName();
-                  if (e.key === "Escape") {
-                    e.preventDefault();
-                    setName(phase.name);
-                    setRenaming(false);
-                  }
-                }}
+                onSave={(next) => c.renamePhase(phase, next)}
+                onDone={() => setRenaming(false)}
               />
             ) : (
               <h3
@@ -338,10 +321,7 @@ export function PhaseLane({
                             {
                               label: "Rename",
                               icon: <Pencil size={14} />,
-                              onSelect: () => {
-                                setName(phase.name);
-                                setRenaming(true);
-                              },
+                              onSelect: () => setRenaming(true),
                             },
                             {
                               label: moveLabels.back,
@@ -357,6 +337,7 @@ export function PhaseLane({
                             },
                             "separator" as const,
                             { label: `Remove from ${source.name}`, icon: <FolderOutput size={14} />, onSelect: () => c.unlinkPhase(phase) },
+                            { label: "Archive phase…", icon: <Archive size={14} />, onSelect: () => c.archivePhase(phase) },
                             { label: "Delete phase…", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.deletePhase(phase) },
                           ]
                         : []),
@@ -365,10 +346,7 @@ export function PhaseLane({
                       {
                         label: "Rename",
                         icon: <Pencil size={14} />,
-                        onSelect: () => {
-                          setName(phase.name);
-                          setRenaming(true);
-                        },
+                        onSelect: () => setRenaming(true),
                       },
                       ...(c.personal || c.teamBoard ? [] : [{ label: "Schedule…", icon: <CalendarRange size={14} />, onSelect: () => c.openSchedule(phase.id) }]),
                       ...(c.teamBoard ? [{ label: "Link to project…", icon: <FolderInput size={14} />, onSelect: () => c.linkPhase(phase) }] : []),
@@ -385,6 +363,7 @@ export function PhaseLane({
                         onSelect: () => c.placePhase(phase.id, offset + position.index + 1),
                       },
                       "separator",
+                      { label: "Archive phase…", icon: <Archive size={14} />, onSelect: () => c.archivePhase(phase) },
                       { label: "Delete phase…", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.deletePhase(phase) },
                     ]
               }

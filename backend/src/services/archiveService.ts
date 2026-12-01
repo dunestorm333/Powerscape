@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
-import type { ArchiveDTO, ArchivedProjectDTO, ArchivedTaskDTO, ProjectRole } from "@powerscape/shared";
+import type { ArchiveDTO, ArchivedPhaseDTO, ArchivedProjectDTO, ArchivedTaskDTO, ProjectRole } from "@powerscape/shared";
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
-import { conflict } from "../errors.js";
-import { administersWorkspace, requireProjectRole } from "./accessService.js";
+import { badRequest, conflict } from "../errors.js";
+import { administersWorkspace, hasRole, projectRoleFor, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
-import { beginPhaseWrite, completePhaseWrite, type PhaseScheduleResult } from "./phaseSchedule.js";
+import { beginPhaseWrite, completePhaseWrite, loadPhaseDependencies, type PhaseScheduleResult } from "./phaseSchedule.js";
 import { getProjectRow, updateProject } from "./projectService.js";
-import { getTaskRow, type TaskRow } from "./phaseService.js";
+import { compactPhaseOrder, getPhaseRow, getTaskRow, writePhaseRow, type PhaseRow, type TaskRow } from "./phaseService.js";
 import { applySiblingOrder, leaveLinked, planOrder, requireUnmirrored, saveTask } from "./taskCore.js";
 
 export interface TaskArchiveResult extends PhaseScheduleResult {
@@ -56,6 +56,7 @@ export async function restoreTask(db: DB, user: UserRow, taskId: number): Promis
     if (before.archived_at === null) throw conflict("This task is not archived");
     const parent = before.parent_id === null ? null : await getTaskRow(tx, before.parent_id);
     if (parent && parent.archived_at === before.archived_at) throw conflict("Restore its parent task instead");
+    await requireLivePhase(tx, before);
     const batchId = randomUUID();
     const home = parent && parent.archived_at === null ? parent : null;
     const projectId = home?.project_id ?? before.project_id;
@@ -77,6 +78,17 @@ export async function restoreTask(db: DB, user: UserRow, taskId: number): Promis
   });
 }
 
+/**
+ * A task in an archived phase stays archived until the phase is back: one archived along with the
+ * phase (same timestamp) goes back with it, and one archived on its own before has nowhere to go.
+ */
+async function requireLivePhase(tx: DB, task: TaskRow): Promise<void> {
+  const phase = await getPhaseRow(tx, task.phase_id, { archived: true });
+  if (phase.archived_at === null) return;
+  if (phase.archived_at === task.archived_at) throw conflict(`It was archived with its phase: restore the phase “${phase.name}” instead`);
+  throw conflict(`Its phase “${phase.name}” is archived. Restore the phase first.`);
+}
+
 /** Whether `user` (holding `role`) may delete an archived task of that project for good. */
 function canPurge(role: ProjectRole, project: { personal: boolean; backlog: boolean }): boolean {
   return role === "admin" || project.personal || project.backlog;
@@ -93,6 +105,8 @@ export async function deleteArchivedTask(db: DB, user: UserRow, taskId: number):
     if (row.archived_at === null) throw conflict("Only archived tasks can be deleted permanently");
     const parent = row.parent_id === null ? null : await getTaskRow(tx, row.parent_id);
     if (parent && parent.archived_at === row.archived_at) throw conflict("Delete its parent task instead");
+    const phase = await getPhaseRow(tx, row.phase_id, { archived: true });
+    if (phase.archived_at !== null && phase.archived_at === row.archived_at) throw conflict("It was archived with its phase: delete the phase instead");
     for (const child of await subtasks(tx, taskId)) {
       await writeAudit(tx, user.id, randomUUID(), "task_deleted", "task", child.id, child, null);
     }
@@ -100,6 +114,147 @@ export async function deleteArchivedTask(db: DB, user: UserRow, taskId: number):
     await writeAudit(tx, user.id, randomUUID(), "task_deleted", "task", taskId, row, null);
   });
 }
+
+// ---- Phases ----
+
+export interface PhaseArchiveResult extends PhaseScheduleResult {
+  batchId: string;
+}
+
+/**
+ * Takes a whole phase off every view: the phase and every task and sub-task still on it are
+ * archived with one timestamp, each task keeping its status, owner, tags, sub-tasks, reminders,
+ * blockers and comments exactly as they are. Tasks archived on their own before keep their own
+ * timestamp, so restoring the phase leaves them archived. Same rights as deleting a phase
+ * (editors). One undoable batch.
+ *
+ * What it does to the rest of the project, all reversed by a restore:
+ * - Order: the other phases close the gap; the archived phase keeps its order_index as the place
+ *   it goes back to.
+ * - Links: its phase dependencies are kept but take no part while it is archived, so phases that
+ *   waited on it (or on a chain through it) are no longer blocked by it, and auto-shift neither
+ *   pushes it nor pushes anything from it. Tasks waiting on the phase stop waiting: with every
+ *   task archived it reads as done, as an archived blocker task does.
+ * - Dates: the phase keeps its dates. The project's dates stay as they are (phases never shrink
+ *   a project), and a project move carries an archived phase along like any other, so it comes
+ *   back in the same place relative to its project.
+ * - Linked tasks: a link between two tasks of the phase is kept; a link to a task in another phase
+ *   ends first, as when one task is archived (the partner keeps its own copy of the sub-tasks).
+ * - The Unscheduled board: an unscheduled phase leaves the board with its tasks, and comes back
+ *   to it when restored.
+ */
+export async function archivePhase(db: DB, user: UserRow, phaseId: number): Promise<PhaseArchiveResult> {
+  return transaction(db, async (tx) => {
+    const before = await getPhaseRow(tx, phaseId, { archived: true });
+    await requireProjectRole(tx, user, before.project_id, "editor");
+    if (before.archived_at !== null) throw conflict("This phase is already archived");
+    const project = await getProjectRow(tx, before.project_id);
+    if (project.is_backlog) throw badRequest("The backlog's phase can't be archived");
+    if (project.personal_owner_id !== null) {
+      const [other] = await tx`
+        SELECT 1 FROM project_phases WHERE project_id = ${project.id} AND id <> ${phaseId} AND archived_at IS NULL LIMIT 1`;
+      if (!other) throw conflict("My board needs at least one column");
+    }
+    const batchId = randomUUID();
+    const w = await beginPhaseWrite(tx, user.id, batchId, before.project_id);
+    const archivedAt = nowISO();
+    // The phase is audited first: it is the subject of the batch in the activity log.
+    const after: PhaseRow = { ...before, archived_at: archivedAt, updated_at: archivedAt };
+    await writePhaseRow(tx, after);
+    await writeAudit(tx, user.id, batchId, "phase_updated", "phase", phaseId, before, after);
+    const touched = new Set<number>();
+    const cards = await tx<TaskRow[]>`
+      SELECT * FROM tasks WHERE phase_id = ${phaseId} AND parent_id IS NULL AND archived_at IS NULL ORDER BY order_index, id`;
+    const inPhase = new Set(cards.map((c) => c.id));
+    for (const card of cards) {
+      if (card.linked_with_id !== null && !inPhase.has(card.linked_with_id)) {
+        for (const id of await leaveLinked(tx, user.id, batchId, card)) touched.add(id);
+      }
+    }
+    // Every task and sub-task still on it: sub-tasks first, then their parents (as for one task).
+    const open = await tx<TaskRow[]>`
+      SELECT * FROM tasks WHERE phase_id = ${phaseId} AND archived_at IS NULL ORDER BY parent_id NULLS LAST, order_index, id`;
+    for (const task of open) await saveTask(tx, user.id, batchId, task, { archived_at: archivedAt });
+    await compactPhaseOrder(tx, user.id, batchId, before.project_id);
+    touched.delete(phaseId);
+    // Phases that waited on it may be unblocked now.
+    return { ...(await completePhaseWrite(w, { touched })), batchId };
+  });
+}
+
+/**
+ * Brings an archived phase back to its place in its project's order (or the end, when the
+ * project has fewer phases now), with exactly the tasks and sub-tasks archived along with it, as
+ * they were. Tasks archived on their own before the phase stay archived. Its links count again:
+ * when it is scheduled, phases are pushed later where a link is now broken (its predecessors may
+ * have moved meanwhile), as when a link is added; and phases that wait on it may be blocked again.
+ * Editors; not while its project is archived. One undoable batch.
+ */
+export async function restorePhase(db: DB, user: UserRow, phaseId: number): Promise<PhaseArchiveResult> {
+  return transaction(db, async (tx) => {
+    const before = await getPhaseRow(tx, phaseId, { archived: true });
+    await requireProjectRole(tx, user, before.project_id, "editor");
+    if (before.archived_at === null) throw conflict("This phase is not archived");
+    const project = await getProjectRow(tx, before.project_id);
+    if (project.status === "archived") throw conflict("Its project is archived. Restore the project first.");
+    const batchId = randomUUID();
+    const w = await beginPhaseWrite(tx, user.id, batchId, before.project_id);
+    const live = await tx<PhaseRow[]>`
+      SELECT * FROM project_phases WHERE project_id = ${before.project_id} AND archived_at IS NULL ORDER BY order_index DESC, id DESC`;
+    const at = Math.min(before.order_index, live.length);
+    // Make room: the phases from its place on move one along.
+    for (const row of live) {
+      if (row.order_index < at) continue;
+      const moved = { ...row, order_index: row.order_index + 1, updated_at: nowISO() };
+      await writePhaseRow(tx, moved);
+      await writeAudit(tx, user.id, batchId, "phase_updated", "phase", row.id, row, moved);
+    }
+    const after: PhaseRow = { ...before, archived_at: null, order_index: at, updated_at: nowISO() };
+    await writePhaseRow(tx, after);
+    await writeAudit(tx, user.id, batchId, "phase_updated", "phase", phaseId, before, after);
+    // Matched in SQL, so the timestamps compare as timestamps. Parents first, as for one task.
+    const tasks = await tx<TaskRow[]>`
+      SELECT t.* FROM tasks t
+      WHERE t.phase_id = ${phaseId} AND t.archived_at = ${before.archived_at}::timestamptz
+      ORDER BY t.parent_id NULLS FIRST, t.order_index, t.id`;
+    for (const task of tasks) await saveTask(tx, user.id, batchId, task, { archived_at: null });
+    // Re-check the finish -> start links it is part of: from its predecessors (which may push it),
+    // then from itself (which may push the phases that wait on it).
+    let shiftFrom: number[] = [];
+    if (before.start_date !== null) {
+      const links = await loadPhaseDependencies(tx, before.project_id);
+      shiftFrom = [...links.filter((d) => d.targetPhaseId === phaseId).map((d) => d.sourcePhaseId), phaseId];
+    }
+    return { ...(await completePhaseWrite(w, { touched: [phaseId], shiftFrom })), batchId };
+  });
+}
+
+/**
+ * Deletes an archived phase for good, with the tasks archived along with it and any archived on
+ * their own before that are still in it (they have no phase to go back to). Cannot be undone.
+ * Project admins; on My board and the Unscheduled board, anyone who can edit it.
+ */
+export async function deleteArchivedPhase(db: DB, user: UserRow, phaseId: number): Promise<void> {
+  await transaction(db, async (tx) => {
+    const phase = await getPhaseRow(tx, phaseId, { archived: true });
+    const role = await requireProjectRole(tx, user, phase.project_id, "editor");
+    const project = await getProjectRow(tx, phase.project_id);
+    if (!canPurge(role, { personal: project.personal_owner_id !== null, backlog: project.is_backlog || project.is_team_board })) {
+      await requireProjectRole(tx, user, phase.project_id, "admin");
+    }
+    if (phase.archived_at === null) throw conflict("Only archived phases can be deleted permanently");
+    for (const task of await tx<TaskRow[]>`SELECT * FROM tasks WHERE phase_id = ${phaseId} ORDER BY parent_id NULLS LAST, id`) {
+      await writeAudit(tx, user.id, randomUUID(), "task_deleted", "task", task.id, task, null);
+    }
+    // Tasks first: a task's phase is protected (RESTRICT) while it still has tasks. Its links and
+    // the tasks waiting on it lose those links (ON DELETE CASCADE).
+    await tx`DELETE FROM tasks WHERE phase_id = ${phaseId}`;
+    await tx`DELETE FROM project_phases WHERE id = ${phaseId}`;
+    await writeAudit(tx, user.id, randomUUID(), "phase_deleted", "phase", phaseId, phase, null);
+  });
+}
+
+// ---- Projects ----
 
 export async function restoreProject(db: DB, user: UserRow, projectId: number): Promise<void> {
   await requireProjectRole(db, user, projectId, "admin");
@@ -123,8 +278,9 @@ export async function deleteArchivedProject(db: DB, user: UserRow, projectId: nu
 }
 
 /**
- * Everything archived in a workspace that the user can see (its roadmap projects, and tasks in
- * its projects and backlog), plus the user's own archived My board tasks. `workspaceId` is null
+ * Everything archived in a workspace that the user can see (its roadmap projects, and phases and
+ * tasks in its projects, backlog and Unscheduled board), plus the user's own archived My board
+ * columns and tasks. `workspaceId` is null
  * for a user in no workspace: only their board's tasks are listed.
  */
 export async function listArchive(db: DB, user: UserRow, workspaceId: number | null): Promise<ArchiveDTO> {
@@ -169,9 +325,11 @@ export async function listArchive(db: DB, user: UserRow, workspaceId: number | n
         parent_title: string | null;
         archived_at: string;
         my_role: ProjectRole | null;
+        phase_archived: boolean;
       }[]
     >`
       SELECT t.id, t.title, t.status, t.project_id, p.name AS project_name, ph.name AS phase_name,
+             (ph.archived_at IS NOT NULL) AS phase_archived,
              (p.personal_owner_id IS NOT NULL) AS is_personal, p.is_backlog, u.display_name AS owner_name,
              (SELECT COUNT(*) FROM tasks c WHERE c.parent_id = t.id)::int AS subtask_count, t.archived_at,
              par.title AS parent_title,
@@ -183,7 +341,9 @@ export async function listArchive(db: DB, user: UserRow, workspaceId: number | n
       LEFT JOIN tasks par ON par.id = t.parent_id
       LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = ${user.id}
       -- Sub-tasks archived with their parent come back with it; one archived on its own is listed itself.
+      -- Likewise tasks archived with their phase are listed as the phase.
       WHERE t.archived_at IS NOT NULL AND (t.parent_id IS NULL OR par.archived_at IS DISTINCT FROM t.archived_at)
+        AND ph.archived_at IS DISTINCT FROM t.archived_at
         AND p.status <> 'archived'
         AND (p.personal_owner_id = ${user.id}
              OR (p.personal_owner_id IS NULL AND p.workspace_id = ${workspaceId}::int
@@ -203,7 +363,53 @@ export async function listArchive(db: DB, user: UserRow, workspaceId: number | n
       parentTitle: r.parent_title,
       archivedAt: r.archived_at,
       canDelete: r.is_personal || r.is_backlog || r.my_role === "admin",
+      phaseArchived: r.phase_archived,
     }));
-    return { projects, tasks };
+
+    // Archived phases of the projects and boards listed above (not of archived projects, which
+    // come back with their project), with the top-level tasks archived along with them.
+    const phaseRows = await db<
+      {
+        id: number;
+        name: string;
+        project_id: number;
+        project_name: string;
+        is_personal: boolean;
+        is_team_board: boolean;
+        is_backlog: boolean;
+        start_date: string | null;
+        end_date: string | null;
+        archived_at: string;
+        task_count: number;
+      }[]
+    >`
+      SELECT ph.id, ph.name, ph.project_id, p.name AS project_name, (p.personal_owner_id IS NOT NULL) AS is_personal,
+             p.is_team_board, p.is_backlog, ph.start_date, ph.end_date, ph.archived_at,
+             (SELECT COUNT(*) FROM tasks t WHERE t.phase_id = ph.id AND t.parent_id IS NULL AND t.archived_at = ph.archived_at)::int AS task_count
+      FROM project_phases ph
+      JOIN projects p ON p.id = ph.project_id
+      WHERE ph.archived_at IS NOT NULL AND p.status <> 'archived'
+        AND (p.personal_owner_id = ${user.id} OR (p.personal_owner_id IS NULL AND p.workspace_id = ${workspaceId}::int))
+      ORDER BY ph.archived_at DESC, ph.id DESC`;
+    const phases: ArchivedPhaseDTO[] = [];
+    for (const r of phaseRows) {
+      const role = await projectRoleFor(db, user, r.project_id);
+      if (role === null) continue;
+      phases.push({
+        id: r.id,
+        name: r.name,
+        projectId: r.project_id,
+        projectName: r.project_name,
+        place: r.is_personal ? "board" : r.is_team_board ? "team-board" : "roadmap",
+        // My board's columns keep a placeholder start; they have no dates.
+        startDate: r.is_personal ? null : r.start_date,
+        endDate: r.is_personal ? null : r.end_date,
+        taskCount: r.task_count,
+        archivedAt: r.archived_at,
+        canRestore: hasRole(role, "editor"),
+        canDelete: hasRole(role, "editor") && canPurge(role, { personal: r.is_personal, backlog: r.is_backlog || r.is_team_board }),
+      });
+    }
+    return { projects, phases, tasks };
   });
 }

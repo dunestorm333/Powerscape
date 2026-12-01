@@ -5,10 +5,22 @@ Projects sit on a timeline and are linked to each other, so moving one shows you
 downstream that has to move with it, and moves it once you confirm. Inside each project, work is
 organised into dated phases of tasks on a Kanban-style canvas.
 
-Powerscape is self-hosted: one stateless app container and one Postgres database.
+Powerscape is self-hosted: one app container, whose only state on disk is the uploaded images,
+and one Postgres database.
 
-The design and the decisions behind it are in [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); the phases already built are recorded in
-[docs/PROJECT_PLAN_ARCHIVE.md](docs/PROJECT_PLAN_ARCHIVE.md).
+## Documentation
+
+- [User guide](docs/user-guide.md): using Powerscape, from the roadmap to search, shortcuts and
+  archiving
+- [REST API](docs/api.md): every endpoint, with authentication, permissions and errors
+- [MCP server](#mcp-server) (below): the tools an AI assistant gets
+- Deployment: [Production (Docker)](#production-docker), [Backups](#backups) and
+  [Restoring](#restoring), [Email](#email-invitations-and-password-resets)
+- [Accessibility audit](docs/accessibility-audit.md) and
+  [performance audit](docs/performance-audit.md)
+- [End-to-end tests](e2e/README.md)
+- The design and the decisions behind it: [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md); the phases
+  already built: [docs/PROJECT_PLAN_ARCHIVE.md](docs/PROJECT_PLAN_ARCHIVE.md)
 
 ## What it's great for
 
@@ -22,7 +34,7 @@ The design and the decisions behind it are in [docs/PROJECT_PLAN.md](docs/PROJEC
 - **Small and medium teams that want their data in-house.** It runs from one
   `docker compose up`, with invite-only accounts and no external services required.
 - **Mixing team and personal work.** Each person has a private board, and tasks move between it,
-  the backlog and the roadmap.
+  the backlog, the Unscheduled board and the roadmap.
 
 ## Features
 
@@ -36,71 +48,89 @@ The design and the decisions behind it are in [docs/PROJECT_PLAN.md](docs/PROJEC
 - Auto-shift that respects every predecessor, only pushes a project later when a link requires
   it, never moves pinned or completed projects, and asks for confirmation before moving others
 - All durations and shifts counted in working days
-- A move lock to prevent accidental drags
+- A move lock (on by default) to prevent accidental drags
+- Project tags and Members filters, whose chips can be dragged onto a project
 
 ### Projects and phases
 
-- Projects with an owner, members (viewer, editor or admin), a colour, a status (planning,
-  active, completed or archived) and date pinning
-- A project focus view that opens over the roadmap and shows the project's phases as columns
-  (Horizontal), rows (Vertical) or whichever fits the window (Auto)
-- Phases with their own dates and progress bars that roll up to the project
+- Projects with an owner, members (viewer, editor or admin), project tags (the primary one sets
+  its colour), a status (planning, active, completed or archived) and date pinning
+- A project focus view that opens over the roadmap and shows the project's phases side by side as
+  columns (Vertical); with Experimental features on, also as rows (Horizontal) or whichever fits
+  the window (Auto)
+- Phases with their own dates and progress bars that roll up to the project; new phases start
+  unscheduled until an owner or admin dates them
 - Phase dependencies: a phase stays locked, and its tasks can't leave To do, until the whole
   chain before it is done; a later end date shifts dependent phases after confirmation
 - A Schedule calendar for setting a project's dates and all its phase dates in one place
 - Phase escalation: Behind and Overdue badges, and a notification to the project owner when a
   phase becomes overdue
+- Archive a whole phase with its tasks, and restore it in place from the Archived page
 
 ### Tasks
 
-- Tasks with an owner, a status (To do, In progress, Review, Done), coloured tags, and an
-  optional reminder that drives Due today and Overdue markers
+- Tasks with an owner, a status (To do, In progress, Review, Done), a priority (Low, Medium or
+  High), coloured tags, and an optional reminder that drives Due today and Overdue markers
 - Rich-text descriptions with image attachments (PNG, JPEG, GIF or WebP, up to 10 MB each)
 - Sub-tasks that can be reordered, promoted to tasks, dragged into and out of other tasks, and
   created by pasting a checklist; a task can't be completed while a sub-task is open
 - Links between two tasks that share one sub-task list
-- Drag tasks within and between phases, and drag tag or member chips onto a task to tag or
-  assign it
+- Blockers: a task can wait on other tasks or on a whole phase, across projects and boards
+- Comments with Markdown, @mentions and `!` references to other tasks; a parent's thread includes
+  its sub-tasks' comments
+- Drag tasks within and between phases, and drag tag, member or priority chips onto a task to tag,
+  assign or prioritise it
 - A floating action dock: Pin (take the task and pin it in your sidebar), Backlog, Delegate,
-  My board, Roadmap and Eliminate
-- A task sheet beside the canvas with every action from the card's menu
-- Undo for moves, dependency changes, and phase and task edits
-- Activity logs: who changed what and when, at the bottom of each task sheet and of a project's
-  Details tab, with undone actions marked
+  My board, Unscheduled, Roadmap, Archive and (with Shift) Eliminate
+- A task panel that opens over the canvas, with every action from the card's menu; rename a task
+  in place from its right-click menu; duplicate it
+- Undo for moves, dependency changes, archiving, and phase and task edits
+- Activity logs: who changed what and when, at the bottom of each task panel and of a project's
+  details, with undone actions and changes made through MCP marked
 
 ### Boards beyond the roadmap
 
 - **My board**: a private board per person, laid out like a project, with undoable moves to and
   from the roadmap
+- **Unscheduled**: every unscheduled phase of the workspace on one canvas, the board's own shared
+  columns first, then each project's undated phases; a column can be linked to a project
 - **Backlog**: a workspace-wide grid of unscheduled tasks with its own order
 - **Team**: an overview of each person's workload
-- **Archived**: archived projects and tasks, which can be restored or deleted for good
-- The same Completion, Tags and Members filters on every board
+- **Archived**: archived projects, phases and tasks, which can be restored or deleted for good
+- The same Completion, Priority, Tags and Members filters on every board, remembered per person
 
 ### Search and navigation
 
-- A header search bar with scopes (the current view, All, Backlog), result filters by member,
-  tag, project and phase, opened with `Ctrl+F` or `/`
-- Keyboard shortcuts: `g` then a key to go to any sidebar page, `n` for a new project, `?` for
-  the list
-- A breadcrumb and a collapsible sidebar with your pinned tasks
+- A header search bar over tasks, projects, phases, tags and members, opened with `Ctrl+F` (the
+  current view) or `/` (All), with scopes (All, Roadmap, My board, Backlog, Unscheduled; `Ctrl+0`
+  to `Ctrl+4`) and filter chips by member, tag, project, phase, completion and priority
+- Prefixes: `@` members, `&` tags, `%` projects, `!` tasks, `,` open, `.` complete, `$h`/`$m`/`$l`
+  priority, and `#<id>` to jump to a task in any of your workspaces
+- Keyboard shortcuts: `g` then a key to go to any sidebar page, `n` for a new task on a board or a
+  new project elsewhere, `?` for the list
+- A breadcrumb, a workspace switcher, and a collapsible sidebar with your pinned tasks, which open
+  in a panel over the current page
 
 ### Notifications
 
 - Project subscribers (reviewer, approver, notify or cc) with per-task additions and exclusions
-- Notifications for project milestones, unblocked phases, overdue phases, assignments,
-  subscriptions, and tasks that are almost due, due and overdue
-- In-app delivery through the header bell and, when mail is configured, by email, with a
-  separate In-app and Email switch for each notification type
+- Notifications for project milestones, unblocked phases, overdue phases, schedule conflicts,
+  assignments, subscriptions, mentions, and tasks that are almost due, due and overdue
+- In-app delivery through the header bell (and the browser's notifications) and, when mail is
+  configured, by email, with a separate In-app and Email switch for each notification type
+- Live updates: other people's changes appear without reloading
 
-### Accounts and administration
+### Accounts, workspaces and administration
 
 - Invite-only local accounts (email and password) with server-side sessions
 - Invitations and password resets by email, or as links to copy when no mail server is set up
-- Three system roles: Global Admin (Settings, invitations, roles, deactivating users, and every
-  project), Workspace Admin (reads and modifies every project, but no Settings) and Member
-- A Profile page for the accent colour, the light, dark or device theme, changing your password
-  and the master email switch
+- Workspaces: separate sets of projects, tags, backlog and Unscheduled board, each with its own
+  members; one person can belong to several
+- Roles: one Global Admin (the Global settings, every workspace and project, users and
+  invitations), workspace admins (their workspace's settings, members, invitations and every
+  project in it), and members, whose access to a project follows their project role
+- A Profile page for your name, accent colour, email address, password, notification preferences,
+  Experimental features and personal API keys; the light, dark or device theme is in the header
 - Full editing on desktop and tablet; read-only views on mobile
 
 ## MCP server
@@ -118,7 +148,7 @@ through its MCP server, as the user whose personal API key it holds:
   "via *key name*").
 - **Access**: every tool sees and changes only what the key's user can in the app. A read-only key
   gets only the read tools. There are no tools for users, invitations, password resets, settings,
-  SSO, project members or API keys, and nothing deletes or undoes.
+  workspaces' membership, project members or API keys, and nothing deletes or undoes.
 
 Read tools (lists are paged with `limit`/`offset`, or a cursor where the app pages by one). Owner,
 user filter and subscriber fields accept `"me"` for the key's user. The move previews are read
@@ -127,16 +157,18 @@ tools too, so a read-only key can call them:
 | Tool | Returns |
 | --- | --- |
 | `whoami` | The key's user, the key, and your workspaces with the current one |
+| `list_workspaces` | Your workspaces, your role in each, and which one is current |
 | `list_projects`, `get_project` | Roadmap projects (filter by name, status, tags, owner, pinned, archived) and one project with its links and members, plus its phases and tasks with `include` |
 | `list_phases` | A project's phases with dates, progress, blocked state and phase dependencies |
 | `list_tasks`, `get_task` | Tasks by project, phase, owner, tags, status or due status, with sub-tasks, tags and owner (`compact` for leaner results); one task in full, with its latest comments when `includeComments` is set |
 | `get_my_board`, `get_backlog`, `list_pinned_tasks` | Your My board, the backlog and your Pinned list |
+| `get_team_board` | The workspace's Unscheduled board: its own columns, then every project's unscheduled phases, with their tasks |
 | `list_schedule` | Projects, phases and task reminders in a date range |
 | `search` | The Search HUD, with its scopes and filters |
-| `list_tags` | The workspace's tags |
+| `list_tags`, `list_project_tags` | The workspace's task tags, and its project tags |
 | `list_project_members`, `list_project_subscribers`, `list_task_subscribers` | Who is on a project, and who is subscribed to a project or task |
 | `list_notifications` | Your notifications |
-| `list_archived` | The Archived page's projects and tasks |
+| `list_archived` | The Archived page's projects, phases and tasks |
 | `get_task_activity`, `get_project_activity` | Activity logs with undone state and source, Include tasks and a since/until range |
 | `get_task_images` | The images in a task's description (and its sub-tasks'), as image content the model can look at, paged; images over 3.75 MB are listed by URL instead |
 | `list_task_comments` | A task's comments — on a parent, the merged timeline with its non-archived sub-tasks', each entry saying where it was written — latest page first (oldest first within it), with mentions, `!` task references and the "via" key |
@@ -149,6 +181,7 @@ from the app with the usual Undo (comments aside, which, as in the app, aren't u
 | --- | --- |
 | `create_project`, `update_project` | Create a project; change its name, description, colour, status, owner, pin or actual end date |
 | `archive_project` | Archive a project, or bring it back with `restore` (project admins) |
+| `set_project_tags` | Replace a project's project tags and pick its primary tag (project admins); `update_project` adds or removes a few |
 | `preview_project_move`, `apply_project_move` | Move or resize a project, auto-shifting the projects that depend on it |
 | `add_project_dependency`, `remove_project_dependency` | Link projects (FS, SS or FF, with lag) and unlink them |
 | `set_project_subscriber` | Add, change or (with `remove`) remove a project's subscribers (project admins) |
@@ -156,10 +189,15 @@ from the app with the usual Undo (comments aside, which, as in the app, aren't u
 | `preview_phase_move`, `apply_phase_move` | Move or resize a phase, pushing dependent phases later |
 | `add_phase_dependency`, `remove_phase_dependency` | Make a phase wait on another, or stop |
 | `create_task`, `create_tasks` | Create a task (or sub-task) with its sub-tasks and tags in one call, or several tasks at once |
-| `update_task`, `update_tasks` | Change title, description, status, owner, pin, reminder, phase or position, and add or remove tags, of one task or several (the same change for all, or each its own) |
+| `update_task`, `update_tasks` | Change title, description, status, priority, owner, pin, reminder, phase or position, and add or remove tags, of one task or several (the same change for all, or each its own) |
+| `set_task_blocker` | Make a task wait on another task or on a phase, or (with `remove`) stop |
+| `move_to_my_board`, `move_to_backlog`, `move_to_team_board`, `move_to_roadmap` | Move a task (a sub-task alone becomes a task) to your My board, the backlog, the Unscheduled board or a roadmap phase |
+| `move_on_team_board` | Move a task between columns of the Unscheduled board, across projects |
+| `link_team_board_phase`, `unlink_team_board_phase` | Make an Unscheduled column a project's last phase, or take a project's unscheduled phase back to the board (project owners and admins) |
 | `nest_task`, `promote_task` | Make a task a sub-task, or a sub-task a task |
 | `set_task_tags`, `link_tasks`, `unlink_tasks` | Tags, and linked sub-task lists |
 | `set_task_subscriber` | Task subscriber overrides, set or (with `remove`) removed |
+| `archive_phase` | Archive a phase with all its tasks and sub-tasks, or restore it in place with `restore` (editors) |
 | `archive_task` | Archive a top-level task with its sub-tasks, or restore it with `restore` |
 | `mark_notifications_read` | Mark your notifications read or unread |
 | `add_task_comment` | Comment on a task or sub-task, mentioning people by user id (they must be able to see the task) and optionally carrying `![task:<id>]` references to tasks of the same project (the older `!![task:<id>]` form is still accepted); needs no approval, since a comment changes no task, and can't be edited or deleted here |
@@ -171,8 +209,8 @@ undo. On top of the app's own permissions, MCP adds these rules:
   conflicts, and the tasks whose reminders shift (other users' grouped by owner) without changing
   anything; the `apply_*` tool is refused while the preview's conflicts remain, as in the app.
 - **Project and phase dates only for owners and admins.** Through MCP only a project's owner, a
-  project admin, a Global Admin or a Workspace Admin can change a project's or phase's start or end date, directly or
-  through auto-shift: moves, creating a phase, a dependency that shifts dates, the actual end date.
+  project admin, the Global Admin or an admin of the project's workspace can change a project's
+  or phase's start or end date, directly or through auto-shift: moves, creating a phase, a dependency that shifts dates, the actual end date.
   Editors can still call the previews (which say who can apply), and keep date edits in the app.
   Task reminders are not covered: anyone can set or clear the reminder on their own tasks.
 - **Other users' tasks need a separate approval.** A call that would change a task or sub-task
@@ -194,7 +232,10 @@ packages/shared   Types, Zod schemas, working calendar, the auto-shift scheduler
                   due-status and subscriber rules
 backend           Fastify + postgres.js API (also serves the built frontend in production)
 frontend          React 19 + Vite SPA
-scripts           Shell helpers for local work, run through the npm scripts that wrap them
+scripts           Shell helpers: the Docker rebuild behind `npm run docker:rebuild`, and the
+                  backup and restore drill (scripts/backup-drill.sh)
+docs              The user guide, the REST API, the project plan and the audits
+e2e               The end-to-end test suite (see e2e/README.md)
 ```
 
 ## Development
@@ -273,50 +314,73 @@ Stops the Compose stack and starts it again with a fresh image build (`docker co
 
 ## Production (Docker)
 
+Put the secrets in a `.env` file next to the Compose files, once. Compose reads it for every
+command, and `docker-compose.prod.yml` refuses to run any command (`logs`, `stop`, a restore)
+without `POSTGRES_PASSWORD` and `SESSION_SECRET`. Keep the file: the database volume keeps the
+password it was created with, so a new random one later locks the app out of its own data.
+
 ```bash
-SESSION_SECRET=$(openssl rand -hex 32) POSTGRES_PASSWORD=$(openssl rand -hex 16) INITIAL_ADMIN_EMAIL=you@example.com \
-  docker compose -f docker-compose.prod.yml up -d --build
+cat > .env <<EOF
+SESSION_SECRET=$(openssl rand -hex 32)
+POSTGRES_PASSWORD=$(openssl rand -hex 16)
+INITIAL_ADMIN_EMAIL=you@example.com
+PUBLIC_URL=https://powerscape.example.com
+EOF
+chmod 600 .env
+docker compose -f docker-compose.prod.yml up -d --build
 ```
 
 This starts Postgres (in the `postgres-data` volume) and the app, which waits for the database to
 be healthy. The app listens on port 8080. Look for the first-admin sign-up link in
-`docker compose logs app`.
+`docker compose -f docker-compose.prod.yml logs app`.
+
+> **Deploy production with `docker-compose.prod.yml` on its own.** It is a complete stack, not an
+> override. Don't layer it over the development file (`-f docker-compose.yml -f
+> docker-compose.prod.yml`): Compose merges the two files' `ports` lists, so the result publishes
+> Postgres on `127.0.0.1:5432` as the development stack does, which production never should. Every
+> later command takes the same single `-f docker-compose.prod.yml`.
 
 - The app needs `DATABASE_URL` (a Postgres connection string) and refuses to start, with a
-  message saying why, when it is missing or the database can't be reached. `DATABASE_POOL_SIZE`
-  sets the connections per instance (default 10). Migrations run on startup.
+  message saying why, when it is missing or the database can't be reached. The Compose files build
+  it from `POSTGRES_PASSWORD`. `DATABASE_POOL_SIZE` sets the connections per instance (default
+  10). Migrations run on startup.
+- `SESSION_SECRET` must be at least 32 characters; the app refuses to start without it.
 - `APP_ENV` says which environment an instance is (`development`, `staging` or `production`,
-  defaulting from `NODE_ENV`). Anything but production shows the environment in red under the
-  app name in the header, so a staging deployment is never mistaken for the real thing. The same
-  image serves both: only the variable differs.
+  defaulting from `NODE_ENV`; `docker-compose.prod.yml` sets `production`). Anything but
+  production shows the environment in red under the app name in the header, so a staging
+  deployment is never mistaken for the real thing. The same image serves both: only the variable
+  differs. `docker-compose.stg.yml` is a staging stack that runs beside production on the same
+  host (app on 8081, Postgres on `127.0.0.1:5433`), with its own `.env.stg`:
+  `docker compose -f docker-compose.stg.yml --env-file .env.stg up -d`.
 - Apart from the database, the app's only state is the images uploaded into descriptions, kept in
   the `app-images` volume (`STORAGE_DIR`, `/app/data/images` in the image). It can run as several
   replicas behind a load balancer and be updated with rolling updates when they share that volume
-  (one host, or shared storage). The reminder job and the expired-session purge (which also
-  clears used and expired password-reset links) run on one
-  instance at a time (a Postgres advisory lock). Login rate limits are counted per instance.
+  (one host, or shared storage). The reminder job, the backup job and the expired-session purge
+  (which also clears used and expired password-reset links) run on one instance at a time (a
+  Postgres advisory lock). Login rate limits are counted per instance.
 - The app can back itself up (see [Backups](#backups)). To do it by hand instead, or to use your
   provider's managed backups, dump the database with `pg_dump` and back up the `app-images` volume
-  alongside it (the database rows reference the files by name):
+  alongside it (the database rows reference the files by name). A hand-made dump restores the same
+  way as the app's own (see [Restoring](#restoring)):
 
   ```bash
-  docker compose exec -T postgres pg_dump -U powerscape -Fc powerscape > powerscape.dump
-  docker compose exec -T postgres pg_restore -U powerscape -d powerscape --clean --if-exists < powerscape.dump
+  docker compose -f docker-compose.prod.yml exec -T postgres pg_dump -U powerscape -Fc powerscape > powerscape.dump
   ```
 
 - Set `PUBLIC_URL` to the address users visit (e.g. `https://powerscape.example.com`); it is
-  used for invitation links and cross-origin request checks. Sessions use `Secure` cookies
-  when it starts with `https://`.
+  used for invitation, reset and notification links and for cross-origin request checks. Sessions
+  use `Secure` cookies when it starts with `https://`.
 - Behind a reverse proxy, set `TRUST_PROXY=1` so rate limiting sees client IPs.
+- `WORKSPACE_TIMEZONE` (an IANA zone, default `UTC`) is the time zone the first workspace starts
+  with on a new database; change it later under **Settings > Workspace**. `TZ` (default `UTC`) is
+  the container's own zone, which the backup schedule is read in. The Compose files pass both,
+  and `TRUST_PROXY`, through to the app.
 
 ### Backups
 
-The app can take its own backups on a schedule. They are off until you set `BACKUPS_ENABLED=true`,
-so existing deployments change nothing until they opt in:
-
-```bash
-BACKUPS_ENABLED=true docker compose up -d
-```
+The app can take its own backups on a schedule. They are off until you set `BACKUPS_ENABLED=true`
+(in `.env`, then `docker compose -f docker-compose.prod.yml up -d`), so existing deployments change
+nothing until they opt in.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -338,54 +402,81 @@ file that looks like a backup and never touches earlier ones. After a successful
 newest `BACKUP_KEEP_N_VERSIONS` pairs are kept; other files in the folder are left alone. The job
 runs inside the app server; with several replicas one of them runs each backup, so they must share
 the `app-backups` volume (as they share `app-images`). The image contains `pg_dump` at Postgres
-version 18, the same as the Compose database. Admins see the schedule, the kept backups and the
-last result, and can start a run, under **Settings > Backups**. A failed run is shown there and in
-the server log; nobody is emailed. The volume is not itself an off-site backup: copy it elsewhere
-as well.
+version 18, the same as the Compose database. Each zip uses the classic zip format, so a run fails
+(and says so) when either archive would pass 4 GiB or 65,535 files. The Global Admin sees the
+schedule, the kept backups and the last result, and can start a run, under **Settings > Global >
+Backups** (`GET /api/backups`, `POST /api/backups/run`). A failed run is shown there and in the
+server log; nobody is emailed.
 
-**Restoring** is manual and replaces the current data. Pick a pair (the same `<timestamp>`), stop
-the app, restore the database and the attachments, and start it again. The commands run in the app
-image, which has `pg_restore` and `unzip`, and see the backup volume at `/app/backups`:
+The app neither downloads nor deletes backups, and the volume is not itself an off-site backup:
+copy the files elsewhere as well, for example with
 
 ```bash
-docker compose stop app
+docker compose -f docker-compose.prod.yml cp app:/app/backups/powerscape-db-<timestamp>.zip .
+docker compose -f docker-compose.prod.yml cp app:/app/backups/powerscape-attachments-<timestamp>.zip .
+```
 
-# 1. Unzip the dump and load it into the database (drops and recreates what it contains).
-docker compose run --rm --no-deps app sh -c \
+#### Restoring
+
+Restoring is manual and replaces all the current data: every table, and every file in the
+`app-images` volume. Restore a pair (the same `<timestamp>`) into the same app version that made
+it, or a newer one: the app runs any newer migrations when it starts. The commands below run in the
+app image, which has `unzip`, `psql` and `pg_restore` (Postgres 18), and see the backup volume at
+`/app/backups`. They work on the stack that made the backup and on a freshly deployed one; on a
+fresh stack, deploy it as above first. Use the Compose file and env file of the stack you restore
+into (`-f docker-compose.prod.yml` here; `-f docker-compose.stg.yml --env-file .env.stg` for
+staging, or plain `docker compose` for the development stack).
+
+```bash
+# 0. If the pair isn't in this stack's backup volume yet (a copy from elsewhere), put it there.
+docker compose -f docker-compose.prod.yml cp powerscape-db-<timestamp>.zip app:/app/backups/
+docker compose -f docker-compose.prod.yml cp powerscape-attachments-<timestamp>.zip app:/app/backups/
+
+docker compose -f docker-compose.prod.yml stop app
+
+# 1. Empty the database and load the dump into it, in one transaction that stops at the first error.
+docker compose -f docker-compose.prod.yml run --rm --no-deps app sh -c \
   'unzip -p /app/backups/powerscape-db-<timestamp>.zip powerscape.dump > /tmp/powerscape.dump &&
-   pg_restore --clean --if-exists -d "$DATABASE_URL" /tmp/powerscape.dump'
+   psql -q -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -c "SET client_min_messages = warning; DROP SCHEMA public CASCADE; CREATE SCHEMA public;" &&
+   pg_restore --no-owner --no-acl --exit-on-error --single-transaction -d "$DATABASE_URL" /tmp/powerscape.dump'
 
-# 2. Unzip the attachments into the images volume.
-docker compose run --rm --no-deps app unzip -o /app/backups/powerscape-attachments-<timestamp>.zip -d /app/data/images
+# 2. Replace the attachments with the archive's.
+docker compose -f docker-compose.prod.yml run --rm --no-deps app sh -c \
+  'find /app/data/images -mindepth 1 -delete &&
+   unzip -o /app/backups/powerscape-attachments-<timestamp>.zip -d /app/data/images'
 
-docker compose up -d app
+docker compose -f docker-compose.prod.yml up -d app
 ```
 
-Add `-f docker-compose.prod.yml` to each command on a production deployment.
-Anywhere else, unzip the two files and run `pg_restore --clean --if-exists -d <database url>
-powerscape.dump`, then unzip the attachments into `STORAGE_DIR`. Files already in `STORAGE_DIR`
-that are not in the archive stay; empty it first for an exact copy.
+Step 1 empties the database first rather than using `pg_restore --clean`: `--clean` drops only
+what the dump contains, so anything else (such as a table a newer version added) would survive,
+block the drops, and leave a mix of old and new rows behind while `pg_restore` carries on. With
+`--exit-on-error --single-transaction` a failed restore stops with an error and loads nothing;
+fix the cause and run step 1 again before starting the app. `--no-owner --no-acl` lets the dump
+load into a database whose user has another name.
 
-To restore only the database, for example to refresh a staging instance from a production backup,
-unzip `powerscape.dump` from a `powerscape-db-<timestamp>.zip` file. The dump is in custom format,
-so restore it with `pg_restore`, not `psql`. Stop the app first and start it again once the restore
-finishes. Replace `<postgres-container>` with the Postgres container's name from `docker compose ps`:
+Everyone signs in again with the passwords, API keys and workspaces in the backup; accounts and
+data created since are gone. Settings > Global > Backups also lists any pair you copied in, and
+counts it towards `BACKUP_KEEP_N_VERSIONS`.
+
+Without Docker, do the same by hand: unzip both files; run the `psql` and `pg_restore` commands of
+step 1 against your database's URL with `powerscape.dump`; empty `STORAGE_DIR` and unzip the
+attachments into it; then start the app. The dump is in custom format, so it loads with
+`pg_restore`, not `psql`. To restore only the database (for example, to refresh a staging
+instance from a production backup), run steps 0 and 1 alone; images missing from that instance's
+volume then show as broken until their files are copied too.
+
+To check the result, count the rows of a table or two, and sign in:
 
 ```bash
-docker compose stop app
-docker exec -i <postgres-container> dropdb -U powerscape --maintenance-db=postgres --if-exists --force powerscape
-docker exec -i <postgres-container> createdb -U powerscape --maintenance-db=postgres powerscape
-docker exec -i <postgres-container> pg_restore -U powerscape -d powerscape --no-owner --no-acl < powerscape.dump
-docker compose up -d app
+docker compose -f docker-compose.prod.yml exec postgres psql -U powerscape -d powerscape -c 'SELECT count(*) FROM tasks'
 ```
 
-`pg_restore` keeps going after errors and prints a count at the end. Errors about roles, extensions
-or `COMMENT ON EXTENSION` are usually harmless. Add `--exit-on-error` to stop at the first error
-instead. To check the result, list the tables:
-
-```bash
-docker exec -it <postgres-container> psql -U powerscape -d powerscape -c '\dt'
-```
+`scripts/backup-drill.sh` rehearses all of this end to end: it fills a throwaway stack through the
+API, presses **Back up now**, restores the pair into a second, fresh stack with the commands above,
+and compares row counts, migrations, entities read through the API, image bytes, sign-in and an
+API key. It runs on its own Compose projects and ports (38080 and 38081) and removes them
+afterwards (`KEEP=1` leaves them running; `scripts/backup-drill.sh down` removes them).
 
 ### Email (invitations and password resets)
 
@@ -416,8 +507,8 @@ MAIL_FROM="Powerscape <powerscape@example.com>" docker compose up -d
   expecting mail. Providers commonly block port 25; prefer 587/465.
 - **Troubleshooting**: a failed send never rolls back the invitation or the reset — the admin's
   screen shows *why* and still gives the link to pass on. The links themselves are never written
-  to the logs. To check the setup without inviting anyone, an admin can use **Settings > Email >
-  Send test email**, which sends a short message to their own address and reports the outcome.
+  to the logs. To check the setup without inviting anyone, the Global Admin can use **Settings >
+  Global > Email > Send test email**, which sends a short message to their own address and reports the outcome.
 
 #### OAuth sign-in (Microsoft 365 and Google Workspace)
 
@@ -477,7 +568,7 @@ like any other mail failure: the invitation or reset is kept and the admin gets 
    SMTP_OAUTH_SCOPE=https://outlook.office365.com/.default docker compose up -d
    ```
 
-8. Check it with **Settings > Email > Send test email**. Common errors:
+8. Check it with **Settings > Global > Email > Send test email**. Common errors:
    - **Token error, e.g. `AADSTS7000215`**: the secret is wrong (often the Secret ID was pasted
      instead of the Value) or has expired.
    - **`535 5.7.3 Authentication unsuccessful`**: SMTP AUTH is off for the mailbox or the
@@ -510,5 +601,5 @@ like any other mail failure: the invitation or reset is kept and the admin gets 
    runs. If sends start failing with an `invalid_grant` token error after a restart, mint a
    fresh refresh token and update the variable.
 
-With either provider, check the setup with **Settings > Email > Send test email** before
+With either provider, check the setup with **Settings > Global > Email > Send test email** before
 inviting anyone.

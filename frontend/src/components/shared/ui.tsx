@@ -2,7 +2,7 @@ import { PROJECT_STATUS_LABEL } from "@powerscape/shared";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { crossFade } from "../../lib/animations";
 import { useUiStore } from "../../stores/uiStore";
@@ -123,6 +123,13 @@ export const PILL_GROUP = "items-center rounded-2xl border border-zinc-700 bg-zi
 export const PILL_ITEM =
   "inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-400";
 
+/** The element that has focus, or null when it is the page body. */
+function focusedElement(): HTMLElement | null {
+  if (typeof document === "undefined") return null;
+  const active = document.activeElement;
+  return active instanceof HTMLElement && active !== document.body ? active : null;
+}
+
 export function Modal({
   open,
   onOpenChange,
@@ -151,6 +158,15 @@ export function Modal({
   returnFocus?: () => HTMLElement | null | undefined;
 }) {
   const reduced = useReducedMotion() ?? false;
+  // What had focus when the modal opened. Radix returns focus only to a Dialog.Trigger, and these
+  // modals are opened by plain buttons, so without this focus fell to the page body on close. It is
+  // taken as `open` turns true, before anything inside (an autoFocus button) takes focus.
+  const [wasOpen, setWasOpen] = useState(open);
+  const [opener, setOpener] = useState<HTMLElement | null>(() => (open ? focusedElement() : null));
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setOpener(focusedElement());
+  }
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <AnimatePresence>
@@ -172,7 +188,7 @@ export function Modal({
                 if ((document.activeElement as HTMLElement | null)?.closest("[data-esc-local]")) e.preventDefault();
               }}
               onCloseAutoFocus={(e) => {
-                const target = returnFocus?.();
+                const target = returnFocus?.() ?? (opener?.isConnected ? opener : null);
                 if (target) {
                   e.preventDefault();
                   target.focus();

@@ -53,9 +53,20 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * The task detail sheet: a panel beside the phase canvas, which
- * narrows to the space left of it (nothing sits behind the panel) and keeps scrolling. Its left edge
- * can be dragged to resize it. When the window is too narrow to fit the panel and a usable canvas
+ * The board and its docked task panel share one grid cell (SHEET_STACK on the container,
+ * SHEET_STACK_CELL on the board): the panel lies over the board's right side instead of taking a
+ * column of its own, so the board keeps its full width whether the panel is open or not. Nothing is
+ * positioned here, so the full-screen panel of a narrow window still covers the same view as before.
+ */
+export const SHEET_STACK = "grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]";
+export const SHEET_STACK_CELL = "col-start-1 row-start-1";
+
+/**
+ * The task detail sheet: a panel docked at the right of the phase canvas (and the backlog), lying over
+ * it like the Pinned fly-in lies over the page. The canvas keeps its width and layout underneath: a
+ * panel that took room from it would re-pack the phases (Horizontal wraps them into lines by the width
+ * there is) every time a task was opened, switched or the panel resized. The board keeps what's under
+ * the panel reachable instead (useSheetInset). Its left edge can be dragged to resize it. When the window is too narrow to fit the panel and a usable canvas
  * side by side, it covers the whole view instead. Shows and edits every field, its due status, and
  * the task's subscribers. Esc or the close button closes just the sheet. After a task reference in a
  * comment is followed, a Back button returns along the links followed, until another way of opening a
@@ -151,7 +162,11 @@ export function TaskSheet({
         }}
         style={fullscreen || flyout ? undefined : { width }}
         className={`${RAISED_FIELDS} relative flex flex-col overflow-hidden bg-zinc-900 outline-none ${
-          flyout ? "h-full" : fullscreen ? "absolute inset-0 z-20 rounded-none border-l border-zinc-800" : "shrink-0 rounded-l-2xl border-l border-zinc-800 shadow-[-32px_0_48px_-16px_rgb(0_0_0/0.5)]"
+          flyout
+            ? "h-full"
+            : fullscreen
+              ? "absolute inset-0 z-20 rounded-none border-l border-zinc-800"
+              : `${SHEET_STACK_CELL} z-20 justify-self-end rounded-l-2xl border-l border-zinc-800 shadow-[-32px_0_48px_-16px_rgb(0_0_0/0.5)]`
         }`}
         // The fly-in's frame does the sliding.
         initial={flyout ? false : reduced ? { opacity: 0 } : { opacity: 0, x: 32, scale: 0.98 }}
@@ -160,7 +175,7 @@ export function TaskSheet({
         transition={reduced ? { duration: 0.15 } : { type: "spring", stiffness: 380, damping: 34 }}
       >
         {!fullscreen && !flyout && <ResizeHandle width={width} onChange={onWidthChange} />}
-        {/* The panel stays put when another task is picked (so the canvas never resizes); only its content changes. */}
+        {/* The panel stays put when another task is picked; only its content changes. */}
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={task ? `task-${task.id}` : `missing-${taskId}`}

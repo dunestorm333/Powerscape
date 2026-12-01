@@ -173,6 +173,29 @@ describe("roadmap filter bar", () => {
     expect(chip("member-2").textContent).toContain("Bea");
   });
 
+  // jsdom has no layout: this checks the structure that keeps the toolbar on one row at every width.
+  it("keeps the zoom pill, the filters and the actions on one row, the filters scrolling sideways", async () => {
+    await ready();
+    const search = screen.getByRole("search", { name: "Filter projects" });
+    const toolbar = search.closest<HTMLElement>("[data-roadmap-toolbar]")!;
+    const band = toolbar.parentElement!;
+    for (const el of [band, toolbar, search]) expect(el.className).not.toMatch(/\bflex-wrap\b/);
+    expect(toolbar.className).toMatch(/\bflex-nowrap\b/);
+    // The filter bar takes what is left; the zoom pill and the actions pill keep their size.
+    expect(search.className).toMatch(/\bmin-w-0\b/);
+    expect(search.className).toMatch(/\bflex-1\b/);
+    expect(search.className).not.toMatch(/\bbasis-/);
+    const [zoom, , actions] = [...toolbar.children] as HTMLElement[];
+    expect(zoom!.className).toMatch(/\bshrink-0\b/);
+    expect(within(zoom!).getByRole("radiogroup")).toBeTruthy();
+    expect(actions!.className).toMatch(/\bshrink-0\b/);
+    expect(within(actions!).getByRole("button", { name: /New project/ })).toBeTruthy();
+    const row = search.querySelector<HTMLElement>("[data-filter-scroller]")!;
+    expect(row.className).toMatch(/\bflex-nowrap\b/);
+    expect(row.className).toMatch(/\boverflow-x-auto\b/);
+    expect(screen.getByRole("group", { name: "Project tags and members" }).parentElement).toBe(row);
+  });
+
   it("hides projects that don't match a tag, and their dependency arrows", async () => {
     await ready();
     expect(document.querySelector('[data-dependency="1"]')).toBeTruthy();

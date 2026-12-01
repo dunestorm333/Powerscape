@@ -160,6 +160,7 @@ export function TagPickerBase({ value, onChange, label = "Tags", tags, create, p
           type="button"
           aria-haspopup="listbox"
           aria-expanded={open}
+          aria-controls={open ? `${listId}-popover` : undefined}
           onClick={() => (open ? closePopover() : openPopover())}
           className="inline-flex items-center gap-1 rounded-full border border-dashed border-zinc-600 px-2 py-0.5 text-xs text-zinc-300 hover:border-zinc-400 hover:text-zinc-100"
         >
@@ -170,15 +171,22 @@ export function TagPickerBase({ value, onChange, label = "Tags", tags, create, p
 
       {open && !readOnly && (
         <div
+          id={`${listId}-popover`}
           onKeyDown={onKeyDown}
+          // Tabbing out of the list closes it, as a click outside does. A blur with nowhere to go (a
+          // click on the list's own padding) keeps it open.
+          onBlur={(e) => {
+            if (e.relatedTarget instanceof Node && !rootRef.current?.contains(e.relatedTarget)) setOpen(false);
+          }}
           className="absolute left-0 z-30 mt-1 w-64 max-w-[calc(100vw-2rem)] space-y-2 rounded-lg border border-zinc-700 bg-zinc-900 p-2 shadow-xl"
         >
           <input
             ref={inputRef}
             role="combobox"
             aria-label={`Find or create a tag`}
-            aria-expanded
-            aria-controls={listId}
+            // The list is left out while there is nothing to list, and the box then controls nothing.
+            aria-expanded={optionCount > 0}
+            aria-controls={optionCount > 0 ? listId : undefined}
             aria-autocomplete="list"
             aria-activedescendant={optionCount > 0 ? optionId(activeIndex) : undefined}
             className="input"
@@ -190,7 +198,7 @@ export function TagPickerBase({ value, onChange, label = "Tags", tags, create, p
               setActive(0);
             }}
           />
-          <ul id={listId} role="listbox" aria-label={label} aria-multiselectable className="max-h-48 overflow-y-auto">
+          {optionCount > 0 && <ul id={listId} role="listbox" aria-label={label} aria-multiselectable className="max-h-48 overflow-y-auto">
             {shown.map((tag, i) => {
               const checked = value.includes(tag.id);
               return (
@@ -227,8 +235,8 @@ export function TagPickerBase({ value, onChange, label = "Tags", tags, create, p
                 <Plus size={14} aria-hidden /> <span className="truncate">Create tag '{newName}'</span>
               </li>
             )}
-            {optionCount === 0 && <li className="px-2 py-1 text-xs text-zinc-500">No tags yet. Type a name to create one.</li>}
-          </ul>
+          </ul>}
+          {optionCount === 0 && <p className="px-2 py-1 text-xs text-zinc-500">No tags yet. Type a name to create one.</p>}
           {newName && (
             <div className="space-y-1 px-1">
               <span className="text-xs text-zinc-500">Colour for the new tag</span>

@@ -4,10 +4,13 @@ import { badRequest } from "../errors.js";
 import { requireUser } from "../middleware/auth.js";
 import { resolveWorkspace } from "../services/workspaceService.js";
 import {
+  archivePhase,
   archiveTask,
+  deleteArchivedPhase,
   deleteArchivedProject,
   deleteArchivedTask,
   listArchive,
+  restorePhase,
   restoreProject,
   restoreTask,
 } from "../services/archiveService.js";
@@ -20,7 +23,7 @@ function parseId(value: string): number {
 
 type IdParams = { Params: { id: string } };
 
-/** The Archived page: archived projects and tasks, to restore or delete for good. */
+/** The Archived page: archived projects, phases and tasks, to restore or delete for good. */
 export function archiveRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   app.get<{ Querystring: { workspaceId?: string } }>("/api/archive", async (req) => {
     const user = requireUser(req);
@@ -31,6 +34,14 @@ export function archiveRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   app.post<IdParams>("/api/tasks/:id/restore", async (req) => restoreTask(db, requireUser(req), parseId(req.params.id)));
   app.delete<IdParams>("/api/tasks/:id/permanent", async (req, reply) => {
     await deleteArchivedTask(db, requireUser(req), parseId(req.params.id));
+    reply.code(204);
+  });
+
+  // A whole phase with its tasks (the phase menu's Archive), back from the Archived page.
+  app.post<IdParams>("/api/phases/:id/archive", async (req) => archivePhase(db, requireUser(req), parseId(req.params.id)));
+  app.post<IdParams>("/api/phases/:id/restore", async (req) => restorePhase(db, requireUser(req), parseId(req.params.id)));
+  app.delete<IdParams>("/api/phases/:id/permanent", async (req, reply) => {
+    await deleteArchivedPhase(db, requireUser(req), parseId(req.params.id));
     reply.code(204);
   });
 

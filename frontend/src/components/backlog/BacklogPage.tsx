@@ -6,7 +6,7 @@ import type { ShiftOutcome } from "../../hooks/usePhaseShift";
 import { moveSubtaskInList, subtaskPosition, subtasksByParent, type OwnerOption } from "../../lib/phaseCanvas";
 import { splitHidden, toFullIndex } from "../../lib/kanbanFilters";
 import { useViewFilters } from "../../queries/useViewFilters";
-import { readSheetWidth, writeSheetWidth } from "../../lib/sheetWidth";
+import { readSheetWidth, sheetInsetStyle, useSheetInset, writeSheetWidth } from "../../lib/sheetWidth";
 import { browserStorage } from "../../lib/expandedProjects";
 import { useMe } from "../../queries/useAuth";
 import { useMoveToBoard, useMoveToTeamBoard } from "../../queries/usePersonalBoard";
@@ -24,7 +24,7 @@ import { LinkSubtasksDialog } from "../projects/LinkSubtasksDialog";
 import { NestTaskDialog } from "../projects/NestTaskDialog";
 import { canNestInto, isMirrored } from "../../lib/nestTask";
 import { TaskDock } from "../projects/TaskDock";
-import { TaskSheet } from "../projects/TaskSheet";
+import { SHEET_STACK, SHEET_STACK_CELL, TaskSheet } from "../projects/TaskSheet";
 import { TaskRow } from "../projects/TaskRow";
 import { Button, ErrorText, PILL_GROUP } from "../shared/ui";
 import { ESC_LOCAL } from "../shared/Menu";
@@ -139,9 +139,13 @@ function Backlog({ flyout }: { flyout?: FlyoutControl }) {
   });
   useFollowWorkspace(missing !== null && missingTask?.isBacklog ? missingTask.workspaceId : null);
   const selectedTaskId = selected?.id ?? null;
+  // How much of the grid the docked panel lies over (0 when closed or full screen). The grid keeps its
+  // width, so its columns never re-flow as the panel opens; this only adds the scroll room and scroll
+  // padding that keep cards reachable from under the panel.
+  const sheetInset = useSheetInset(!flyout && selected !== undefined, sheetWidth);
 
-  // The sheet narrows the grid beside it. Bring the selected row back into view if the reflow
-  // moved it out of sight.
+  // The sheet lies over the grid's right side. Bring the selected row into view left of it (the
+  // grid's scroll padding there is the panel's width) when it is under the panel or out of sight.
   useEffect(() => {
     if (selectedTaskId === null) return;
     const frame = requestAnimationFrame(() => {
@@ -201,6 +205,14 @@ function Backlog({ flyout }: { flyout?: FlyoutControl }) {
     },
     setStatus: (target, status: TaskStatus) => {
       if (status !== target.status && confirmBlockedMove(target, status)) void patch(target, { status });
+    },
+    renameTask: (target, title) => {
+      if (title === target.title) return;
+      // Shown straight away, as on a project's board; the refetch after the write settles it (or
+      // puts the old title back on an error).
+      const previous = qc.getQueryData<{ tasks: TaskDTO[] }>(backlogKey);
+      if (previous) qc.setQueryData(backlogKey, { ...previous, tasks: previous.tasks.map((t) => (t.id === target.id ? { ...t, title } : t)) });
+      void patch(target, { title }, `Renamed “${target.title}” to “${title}”`).catch(() => {});
     },
     setPriority: (target, priority) => {
       if (target.parentId !== null || priority === target.priority) return;
@@ -318,6 +330,7 @@ function Backlog({ flyout }: { flyout?: FlyoutControl }) {
     filters,
     placePhase: () => {},
     deletePhase: () => {},
+    archivePhase: () => {},
     openInProject: () => {},
     linkPhase: () => {},
     unlinkPhase: () => {},
@@ -442,15 +455,26 @@ function Backlog({ flyout }: { flyout?: FlyoutControl }) {
             </div>
           </div>
         </div>
-        {/* The grid narrows beside the task panel, as in the project focus view. */}
-        <div className="flex min-h-0 flex-1">
-          <div className="relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col">
+        {/* The task panel lies over the grid's right side, as on the phase canvas: the grid keeps its
+            width, so its columns don't re-flow when a task is opened. */}
+        <div className={`${SHEET_STACK} min-h-0 flex-1`}>
+          <div
+            data-canvas-frame
+            className={`${SHEET_STACK_CELL} relative isolate flex h-full min-h-0 min-w-0 flex-col`}
+            style={sheetInsetStyle(sheetInset)}
+          >
             {/* h-scroll: the wrapping grid can still run sideways on very narrow windows (a 280 px
-                minimum column), where it gets the same grabbable bar as the other scrollers. */}
+                minimum column), where it gets the same grabbable bar as the other scrollers. With the
+                task panel open it also scrolls sideways by the panel's width (the out-of-flow strip
+                past its right edge), so the cards under the panel can be brought clear of it. */}
             <div
               ref={gridRef}
-              className="h-scroll min-h-0 flex-1 overflow-y-auto px-6 pt-6 pb-28"
+              className="h-scroll relative min-h-0 flex-1 overflow-y-auto px-6 pt-6 pb-28"
+              style={sheetInset ? { scrollPaddingRight: sheetInset } : undefined}
             >
+              {sheetInset > 0 && (
+                <div aria-hidden data-sheet-clearance className="pointer-events-none absolute top-0 left-full h-px" style={{ width: sheetInset }} />
+              )}
               {error ? (
                 <ErrorText error={error} />
               ) : isLoading ? (

@@ -450,7 +450,8 @@ export const ProjectBar = memo(function ProjectBar({
         initial={false}
         animate={{ x, y }}
         transition={transition}
-        className={`outline-none ${movable ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-pointer"}`}
+        // An SVG group draws no outline, so its focus ring is the rect below (`bar-focus-ring`).
+        className={`outline-none [&:focus-visible_.bar-focus-ring]:opacity-100 ${movable ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-pointer"}`}
         // Only a movable bar keeps touches for itself; otherwise a touch drag scrolls the roadmap.
         style={{ touchAction: movable ? "none" : undefined }}
         data-drop={dropState === "none" ? undefined : dropState}
@@ -509,6 +510,20 @@ export const ProjectBar = memo(function ProjectBar({
             pointerEvents="none"
           />
         </motion.g>
+        {/* The keyboard focus ring, just outside the bar; hidden until the bar has visible focus. */}
+        <motion.rect
+          aria-hidden
+          className="bar-focus-ring stroke-indigo-400 opacity-0"
+          x={-3}
+          y={-3}
+          initial={false}
+          animate={{ width: width + 6, height: blockHeight + 6 }}
+          transition={transition}
+          rx={9}
+          fill="none"
+          strokeWidth={2}
+          pointerEvents="none"
+        />
         {labelInside ? (
           // The label is drawn twice: white over the solid (done) part and in the theme's text
           // colour over the pale (open) part, each clipped to its side, so it reads in both themes.

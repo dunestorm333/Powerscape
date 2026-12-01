@@ -288,7 +288,8 @@ function BlockerPicker({ task, onPick }: { task: TaskDTO; onPick: (hit: Pick) =>
           className="input py-1 text-[13px]"
           placeholder="Wait on a task or phase… search by name"
           aria-label={`Find a task or phase for ${task.title} to wait on`}
-          aria-controls={listId}
+          // Only while the list is there: an id that points at nothing is invalid ARIA.
+          aria-controls={hits.length > 0 ? listId : undefined}
           value={input}
           disabled={busy}
           onChange={(e) => setInput(e.target.value)}

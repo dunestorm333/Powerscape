@@ -25,7 +25,7 @@ export type PhaseActions = Pick<CanvasApi, "renamePhase" | "placePhase" | "unlin
 
 /**
  * What the canvas can do to its phases: add, rename, reorder (on Unscheduled, also moving them in
- * and out of projects), link and unlink, delete, schedule and chain them. Changes that would shift
+ * and out of projects), link and unlink, archive, delete, schedule and chain them. Changes that would shift
  * other phases or projects are confirmed first (usePhaseShift).
  */
 export function usePhaseActions({
@@ -226,5 +226,17 @@ export function usePhaseActions({
       .mutateAsync({ id: phase.id, ...choice })
       .then((result) => writeToast(choice.archiveTasks ? `Deleted phase ${phase.name} and archived its tasks` : `Deleted phase ${phase.name}`, result));
 
-  return { actions, saveSchedule, projectOf, addPhase, linkPhaseTo, removePhase };
+  /**
+   * The Archive phase confirmation: archives the phase with all its tasks. The toast offers undo;
+   * otherwise it comes back from the Archived page. A refusal (My board's last column) is shown.
+   */
+  const archivePhase = (phase: PhaseDTO) =>
+    endpoints
+      .archivePhase(phase.id)
+      .then((result) => writeToast(`Archived phase ${phase.name}`, result))
+      .catch(fail)
+      // Its tasks leave the board, and the Archived page gains it.
+      .finally(() => void qc.invalidateQueries());
+
+  return { actions, saveSchedule, projectOf, addPhase, linkPhaseTo, removePhase, archivePhase };
 }
