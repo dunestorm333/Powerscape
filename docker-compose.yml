@@ -53,6 +53,11 @@ services:
       - BACKUP_KEEP_N_VERSIONS=${BACKUP_KEEP_N_VERSIONS:-}
       - BACKUP_SCHEDULE=${BACKUP_SCHEDULE:-}
       - BACKUP_DIR=${BACKUP_DIR:-}
+      # Behind a reverse proxy, TRUST_PROXY=1 so rate limits see client IPs. TZ is the zone the
+      # backup schedule is read in (UTC when unset); WORKSPACE_TIMEZONE the default workspace zone.
+      - TRUST_PROXY=${TRUST_PROXY:-}
+      - TZ=${TZ:-UTC}
+      - WORKSPACE_TIMEZONE=${WORKSPACE_TIMEZONE:-}
     depends_on:
       postgres:
         condition: service_healthy
