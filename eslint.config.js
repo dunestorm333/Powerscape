@@ -14,6 +14,10 @@ export default defineConfig(
     '**/data/',
     '**/*.tsbuildinfo',
     'frontend/public/',
+    // Playwright's output (reports, traces, saved sessions).
+    'e2e/playwright-report/',
+    'e2e/test-results/',
+    'e2e/.auth/',
   ]),
 
   js.configs.recommended,
@@ -37,9 +41,9 @@ export default defineConfig(
     },
   },
 
-  // Backend, shared package and tooling run on Node.
+  // Backend, shared package, tooling and the E2E suite (Playwright runs in Node) run on Node.
   {
-    files: ['backend/**', 'packages/**', 'scripts/**', '*.{js,ts}', 'frontend/vite.config.ts'],
+    files: ['backend/**', 'packages/**', 'scripts/**', 'e2e/**', '*.{js,ts}', 'frontend/vite.config.ts'],
     languageOptions: { globals: globals.node },
   },
 

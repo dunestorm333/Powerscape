@@ -1,0 +1,18 @@
+# E2E override for docker-compose.prod.yml: the production image and Postgres under their own
+# Compose project, on a loopback port of their own, with the first-admin invitation turned on.
+#   docker compose -p ps-e2e -f docker-compose.prod.yml -f e2e/docker-compose.e2e.yml up -d --build --wait
+# `npm run e2e` does this (and `down -v`, so every run starts from an empty database).
+services:
+  postgres:
+    restart: "no"
+
+  app:
+    # Replaces the base file's 8080:8080, so a stack already on 8080 is left alone.
+    ports: !override
+      - "127.0.0.1:${E2E_PORT:-28080}:8080"
+    environment:
+      # The browser must use exactly this origin: the server checks Origin against it.
+      - PUBLIC_URL=http://localhost:${E2E_PORT:-28080}
+      - INITIAL_ADMIN_EMAIL=admin@e2e.test
+      - APP_ENV=production
+    restart: "no"

@@ -54,3 +54,27 @@ jobs:
           docker compose -f docker-compose.prod.yml run -d --no-deps --name ps2 -p 8081:8080 app
           for i in $(seq 1 30); do curl -fs http://localhost:8081/api/health && exit 0; sleep 1; done
           docker compose logs; docker logs ps2; exit 1
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      # Builds the production image, starts it with Postgres under the ps-e2e Compose project
+      # (fresh volume), runs Playwright and tears the stack down (see e2e/README.md).
+      - name: E2E tests against the production image
+        run: npm run e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 14
