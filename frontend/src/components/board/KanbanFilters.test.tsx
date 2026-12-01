@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NO_FILTERS } from "../../lib/kanbanFilters";
 import { BoardScopeContext } from "../../lib/boardScope";
@@ -81,6 +81,77 @@ describe("Kanban filter bar", () => {
     const backdrop = screen.getByRole("button", { name: "Bea" }).querySelector<HTMLElement>("[data-tag-backdrop]")!;
     expect(backdrop.style.backgroundImage).toContain("linear-gradient(90deg");
     expect(backdrop.style.backgroundImage).toContain("rgb(16, 185, 129) 50%");
+  });
+
+  // jsdom has no layout, so these check the structure that keeps the bar on one row: every item in
+  // one non-wrapping sideways scroller, and the popovers fixed so the scroller doesn't clip them.
+  it("keeps the toggle, the chips and Clear filters on one row that scrolls sideways", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(tagKeys.all, [{ id: 1, name: "Bug", color: "#ef4444" }]);
+    render(
+      <QueryClientProvider client={qc}>
+        <KanbanFilters value={{ ...NO_FILTERS, tagIds: [1] }} onChange={() => {}} members={[{ id: 2, name: "Bea" }]} />
+      </QueryClientProvider>,
+    );
+    const bar = screen.getByRole("search", { name: "Filter tasks" });
+    expect(bar.className).not.toMatch(/\bflex-wrap\b/);
+    const row = bar.querySelector<HTMLElement>("[data-filter-scroller]")!;
+    expect(row.className).toMatch(/\bflex-nowrap\b/);
+    expect(row.className).toMatch(/\boverflow-x-auto\b/);
+    expect(row.className).toMatch(/\bfilter-scroll\b/);
+    expect(row.className).toMatch(/\bmin-w-0\b/);
+    // The toggle, the pill and Clear filters are the row's own items, and none of them shrinks.
+    const pill = screen.getByRole("group", { name: "Priority, tags and members" });
+    const clear = screen.getByRole("button", { name: "Clear filters" });
+    const items = [screen.getByRole("group", { name: "Completion" }), pill, clear];
+    for (const item of items) {
+      expect(item.parentElement).toBe(row);
+      expect(item.className).toMatch(/\bshrink-0\b/);
+    }
+    expect([...row.children]).toEqual(items);
+  });
+
+  it("turns a vertical wheel into sideways scrolling while the row overflows", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <KanbanFilters value={NO_FILTERS} onChange={() => {}} />
+      </QueryClientProvider>,
+    );
+    const row = document.querySelector<HTMLElement>("[data-filter-scroller]")!;
+    Object.defineProperty(row, "scrollWidth", { configurable: true, value: 600 });
+    Object.defineProperty(row, "clientWidth", { configurable: true, value: 300 });
+    const turn = new WheelEvent("wheel", { deltaY: 120, cancelable: true });
+    row.dispatchEvent(turn);
+    expect(row.scrollLeft).toBe(120);
+    expect(turn.defaultPrevented).toBe(true);
+    // Nothing left to scroll that way: the turn passes through.
+    row.scrollLeft = 300;
+    const past = new WheelEvent("wheel", { deltaY: 120, cancelable: true });
+    row.dispatchEvent(past);
+    expect(past.defaultPrevented).toBe(false);
+  });
+
+  it("opens a section's +n list fixed beneath its button, so the scroller doesn't clip it", () => {
+    // Every chip folds away: the pill measures wider than the bar's room.
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-chip") ? 40 : this.getAttribute("role") === "search" ? 0 : 500;
+    });
+    const qc = new QueryClient();
+    qc.setQueryData(tagKeys.all, [
+      { id: 1, name: "Bug", color: "#ef4444" },
+      { id: 2, name: "Docs", color: "#6366f1" },
+    ]);
+    render(
+      <QueryClientProvider client={qc}>
+        <KanbanFilters value={NO_FILTERS} onChange={() => {}} />
+      </QueryClientProvider>,
+    );
+    const tags = screen.getByRole("group", { name: "Tags" });
+    fireEvent.click(within(tags).getByRole("button", { name: /more tags/ }));
+    const list = screen.getByRole("group", { name: "More tags" });
+    expect(list.className).toMatch(/\bfixed\b/);
+    expect(list.className).not.toMatch(/\babsolute\b/);
+    vi.restoreAllMocks();
   });
 
   it("uses the personal tags on My board and keeps the Members section", () => {

@@ -3,12 +3,12 @@ import { useUsers } from "../../queries/useTeam";
 import { toggleId } from "../../lib/kanbanFilters";
 import { hasRoadmapFilters, NO_ROADMAP_FILTERS, type RoadmapFilterState } from "../../lib/roadmapFilters";
 import { AddProjectTagButton } from "../board/FilterAdders";
-import { ChipSection, NONE, useChipOverflow, type Chip } from "../board/KanbanFilters";
+import { ChipSection, FilterScroller, NONE, useChipOverflow, type Chip } from "../board/KanbanFilters";
 import { Button } from "../shared/ui";
 import { CHIP_DRAG_TYPE, type ChipDrag } from "./chipDrag";
 
 /**
- * The roadmap's filter bar, on one row: the Kanban filters' chip sections, Project tags and Members
+ * The roadmap's filter bar, on one row that scrolls sideways rather than wrapping: the Kanban filters' chip sections, Project tags and Members
  * (no Completion toggle). Chips filter the roadmap and, where `canDragTags` / `canDragMembers`, can
  * be dragged onto a project to tag it or add a member. The Chains toggle is in the actions pill.
  */
@@ -68,8 +68,8 @@ export function RoadmapFilters({
       drag: dragProps(canDragMembers, "member", u.id, u.displayName),
     }));
 
-  // One row: the chips fold into their "+n" lists rather than wrapping.
-  const { rootRef, measureRef, hidden } = useChipOverflow([tagChips, memberChips], hasRoadmapFilters(value), { wrap: false });
+  // One row: the chips fold into their "+n" lists, and the row scrolls sideways when even that won't fit.
+  const { rootRef, measureRef, hidden } = useChipOverflow([tagChips, memberChips], hasRoadmapFilters(value));
 
   const pillContent = (hide: ReadonlySet<string>) => (
     <>
@@ -80,19 +80,22 @@ export function RoadmapFilters({
   );
 
   return (
-    <div ref={rootRef} role="search" aria-label="Filter projects" className="relative flex min-w-0 flex-1 basis-72 flex-nowrap items-center gap-x-4">
-      <div role="group" aria-label="Project tags and members" className="inline-flex min-w-0 shrink-0 items-center rounded-2xl border border-zinc-700 bg-zinc-950/60 p-1">
-        {pillContent(hidden)}
-      </div>
-      {/* An invisible copy with every chip, measured to see how many fit. */}
+    <div ref={rootRef} role="search" aria-label="Filter projects" className="relative flex min-w-0 flex-1 items-center">
+      <FilterScroller>
+        <div role="group" aria-label="Project tags and members" className="inline-flex shrink-0 items-center rounded-2xl border border-zinc-700 bg-zinc-950/60 p-1">
+          {pillContent(hidden)}
+        </div>
+        {hasRoadmapFilters(value) && (
+          <Button variant="ghost" data-clear-filters className="shrink-0 !px-2 !py-1 text-xs" onClick={() => onChange({ ...NO_ROADMAP_FILTERS, hideChains: value.hideChains })}>
+            Clear filters
+          </Button>
+        )}
+      </FilterScroller>
+      {/* An invisible copy with every chip, measured to see how many fit. Outside the scroller, so its
+          width never adds to what the row can scroll. */}
       <div ref={measureRef} aria-hidden inert className="pointer-events-none invisible absolute h-0 w-max overflow-hidden">
         <div className="inline-flex items-center rounded-2xl border border-zinc-700 p-1">{pillContent(NONE)}</div>
       </div>
-      {hasRoadmapFilters(value) && (
-        <Button variant="ghost" data-clear-filters className="shrink-0 !px-2 !py-1 text-xs" onClick={() => onChange({ ...NO_ROADMAP_FILTERS, hideChains: value.hideChains })}>
-          Clear filters
-        </Button>
-      )}
     </div>
   );
 }

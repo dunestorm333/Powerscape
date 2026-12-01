@@ -7,14 +7,21 @@ import { useAddMember } from "../../queries/useProjects";
 import { useCreateProjectTag, useProjectTags } from "../../queries/useProjectTags";
 import { useCreateTag, useTags } from "../../queries/useTags";
 import { useUsers } from "../../queries/useTeam";
+import { useAnchoredPopover } from "../../hooks/useAnchoredPopover";
 import { Button, ErrorText } from "../shared/ui";
 import { SwatchPicker } from "../tags/TagPicker";
 
-/** A small round "+" in the filter pill that opens a form beneath it; closes on Esc, a click outside or `close()`. */
+/**
+ * A small round "+" in the filter pill that opens a form beneath it; closes on Esc, a click outside
+ * or `close()`. The form is fixed-positioned under the button so the bar's sideways scroller
+ * doesn't clip it (see useAnchoredPopover).
+ */
 function AddPopover({ label, align = "left", children }: { label: string; align?: "left" | "right"; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  useAnchoredPopover(open, buttonRef, popoverRef, align);
 
   useEffect(() => {
     if (!open) return;
@@ -52,7 +59,7 @@ function AddPopover({ label, align = "left", children }: { label: string; align?
         </span>
       </button>
       {open && (
-        <div role="dialog" aria-label={label} className={`absolute top-full z-50 mt-1.5 w-64 whitespace-normal max-w-[calc(100vw-2rem)] space-y-2 rounded-xl border border-zinc-700 bg-zinc-900 p-2.5 shadow-xl ${align === "right" ? "right-0" : "left-0"}`}>
+        <div ref={popoverRef} role="dialog" aria-label={label} className="fixed top-0 left-0 z-50 w-64 max-w-[calc(100vw-2rem)] space-y-2 rounded-xl border border-zinc-700 bg-zinc-900 p-2.5 whitespace-normal shadow-xl">
           {children(() => setOpen(false))}
         </div>
       )}
