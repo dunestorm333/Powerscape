@@ -35,7 +35,8 @@ import { CanvasDialogs, useCanvasDialogs } from "./canvas/CanvasDialogs";
 import { PhaseLane } from "./PhaseLane";
 import { PhaseRuler } from "./PhaseRuler";
 import { TaskDock } from "./TaskDock";
-import { TaskSheet } from "./TaskSheet";
+import { SHEET_STACK, SHEET_STACK_CELL, TaskSheet } from "./TaskSheet";
+import { sheetInsetStyle, useSheetInset } from "../../lib/sheetWidth";
 import { ChainLinks, WrapArrows } from "./chain";
 import { ScheduleDivider } from "./canvas/ScheduleDivider";
 import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
@@ -169,6 +170,9 @@ export function PhaseCanvas({
   }, [flyout, phaseToFocus, phases, setPhaseToFocus]);
 
   const { sheetTaskId, openTask, closeTask, sheetWidth, changeSheetWidth } = useTaskSheetRoute({ personal, teamBoard, projectId, scrollRef, flyout });
+  // How much of the canvas the docked panel lies over (0 when closed or full screen): never a change
+  // to the canvas's own width, only to the scroll room and padding that keep things clear of it.
+  const sheetInset = useSheetInset(!flyout && sheetTaskId !== null, sheetWidth);
 
   // The done burst wears the project's colour; My board has no project, so it keeps the shared palette.
   const burstColor = personal ? undefined : projectColor(project);
@@ -335,13 +339,23 @@ export function PhaseCanvas({
 
   return (
     <CanvasContext.Provider value={api}>
-      {/* The canvas and, beside it, the task panel: the canvas narrows to the space left of the panel.
+      {/* The canvas and the task panel lying over its right side, in one grid cell: the canvas keeps
+          its width (and the phases their packing) whether the panel is open or not.
           My board wears the user's profile colour the way a focus view wears its project's: this scope remaps the indigo scale, so everything accent-styled inside it — the
           selected card's glow, the sheet's divider, primary buttons like Save, focus rings and form
           ticks — reads in the accent. Portals (dialogs, popovers) sit outside, as in the focus view. */}
-      <div className={`flex h-full min-h-0 ${accentScope.className}`} style={accentScope.style}>
-      <div className="relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col">
-        <div data-filter-bounds className="shrink-0 space-y-3 border-b border-zinc-800 px-6 pt-4 pb-3">
+      <div className={`${SHEET_STACK} h-full min-h-0 ${accentScope.className}`} style={accentScope.style}>
+      <div
+        data-canvas-frame
+        className={`${SHEET_STACK_CELL} relative isolate flex h-full min-h-0 min-w-0 flex-col`}
+        style={sheetInsetStyle(sheetInset)}
+      >
+        <div
+          data-filter-bounds
+          className="shrink-0 space-y-3 border-b border-zinc-800 px-6 pt-4 pb-3"
+          // The panel runs the full height, over the header too: its filters and actions stay clear of it.
+          style={sheetInset ? { paddingRight: 24 + sheetInset } : undefined}
+        >
           {/* One row: the filters get priority for the width (chips overflow into lists); the canvas actions
               sit at the right, and when the row is too tight for them they collapse into one "…" menu. */}
           <div className="@container">
@@ -427,11 +441,15 @@ export function PhaseCanvas({
                       e.preventDefault();
                       dropOutside();
                     }}
+                    // A selected row is scrolled into view left of the task panel lying over the canvas.
+                    style={sheetInset ? { scrollPaddingRight: sheetInset + (asRows ? 0 : 24) } : undefined}
                     className={`relative flex h-full gap-6 ${
                       asRows
                         ? /* Phases pack left to right and wrap onto further lines, each as tall as its own content.
-                             pb keeps the last element one row gap (24px) above the floating dock (it sits 16px up and is ~44px tall) */
-                          `flex-wrap content-start items-start overflow-x-hidden overflow-y-auto scroll-py-6 pr-6 pt-6 pb-21 ${skipsColumns ? "pl-12" : "pl-6"}`
+                             pb keeps the last element one row gap (24px) above the floating dock (it sits 16px up and is ~44px tall).
+                             The lines never run sideways, but with the task panel open the canvas scrolls sideways
+                             by the panel's width (SheetClearance), so the phases under it can be brought clear. */
+                          `flex-wrap content-start items-start ${sheetInset ? "overflow-x-auto" : "overflow-x-hidden"} overflow-y-auto scroll-py-6 pr-6 pt-6 pb-21 ${skipsColumns ? "pl-12" : "pl-6"}`
                         : /* h-scroll keeps a grabbable sideways bar in the pb-3 */
                           `h-scroll items-stretch overflow-x-auto overflow-y-hidden scroll-px-6 px-6 pt-6 pb-3 ${skipsColumns ? "pt-8" : ""}`
                     }`}
@@ -493,6 +511,7 @@ export function PhaseCanvas({
                     )}
                     {asRows && <WrapArrows container={scroller} />}
                     <ChainLinks container={scroller} />
+                    <SheetClearance inset={sheetInset} rows={asRows} />
                   </div>
                   <BlockerChains scroller={scroller} />
                 </div>
@@ -534,5 +553,24 @@ export function PhaseCanvas({
       )}
       {canvasDialogs}
     </CanvasContext.Provider>
+  );
+}
+
+/**
+ * Scroll room past the canvas's right edge as wide as the task panel lying over it, so the last phase
+ * can be scrolled out from under the panel. It never changes the width the phases are laid out in.
+ *
+ * In columns the phases already run sideways: a spacer after the last one (less the gap before it)
+ * lets it scroll a gap clear of the panel. In rows the phases wrap within the canvas's width, which an
+ * in-flow spacer would disturb (it would wrap onto a line of its own, and the canvas's right padding
+ * feeds the schedule divider's line test), so an out-of-flow strip just past the right edge widens
+ * only what can be scrolled.
+ */
+function SheetClearance({ inset, rows }: { inset: number; rows: boolean }) {
+  if (inset === 0) return null;
+  return rows ? (
+    <div aria-hidden data-sheet-clearance className="pointer-events-none absolute top-0 left-full h-px" style={{ width: inset }} />
+  ) : (
+    <div aria-hidden data-sheet-clearance className="pointer-events-none shrink-0" style={{ width: inset - 24 }} />
   );
 }
