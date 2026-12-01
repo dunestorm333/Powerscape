@@ -527,7 +527,6 @@ export function TaskDock() {
               targets, so it is narrow and no taller than they are. */}
           <span
             id={moveLabelId}
-            aria-label="Move to"
             className="flex items-center gap-0.5 pr-0.5 pl-1 text-[8px] leading-[8px] font-semibold text-zinc-500"
           >
             <span aria-hidden className="flex flex-col items-center">
@@ -536,6 +535,8 @@ export function TaskDock() {
               ))}
             </span>
             <ArrowRight size={10} aria-hidden />
+            {/* The group's name: aria-label isn't allowed on a plain span, so it is hidden text. */}
+            <span className="sr-only">Move to</span>
           </span>
           {MOVE_TARGETS.filter(shows).map((t) => renderTarget(t, true))}
           </div>
