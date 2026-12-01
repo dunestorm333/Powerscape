@@ -98,7 +98,10 @@ export type ActivityChange =
   | { type: "phase_dated"; phase: ActivityRef; from: ActivityDates; to: ActivityDates }
   | { type: "phase_dependency"; action: "added" | "removed"; phase: ActivityRef; other: ActivityRef }
   | { type: "phase_unblocked"; phase: ActivityRef }
-  | { type: "phase_removed"; phase: ActivityRef };
+  | { type: "phase_removed"; phase: ActivityRef }
+  /** The phase was archived with its tasks, or restored with them. */
+  | { type: "phase_archived"; phase: ActivityRef }
+  | { type: "phase_restored"; phase: ActivityRef };
 
 export type SubtaskAction = "added" | "completed" | "reopened" | "reordered" | "nested" | "promoted" | "removed";
 

@@ -48,6 +48,11 @@ export interface PhaseRow {
   start_date: string | null;
   end_date: string | null;
   unblocked_at: string | null;
+  /**
+   * Set while the phase is archived: it and the tasks archived with it (same timestamp) are off
+   * every view, and its order_index is only the place it goes back to when restored.
+   */
+  archived_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -112,15 +117,25 @@ export const PHASE_COLUMNS = [
   "start_date",
   "end_date",
   "unblocked_at",
+  "archived_at",
   "created_at",
   "updated_at",
 ] as const satisfies readonly (keyof PhaseRow)[];
 
 // ---- Rows ----
 
-export async function getPhaseRow(db: DB, id: number): Promise<PhaseRow> {
+export const PHASE_ARCHIVED = "This phase is archived. Restore it from the Archived page first.";
+
+/**
+ * A phase by id. An archived phase is refused unless `archived` is set (archiving, restoring and
+ * deleting it for good): nothing else may add tasks to it, move, rename, link or schedule it
+ * while it is off every view, and this one check covers every way in (the app, MCP, stale tabs).
+ */
+export async function getPhaseRow(db: DB, id: number, { archived = false }: { archived?: boolean } = {}): Promise<PhaseRow> {
   const [row] = await db<PhaseRow[]>`SELECT * FROM project_phases WHERE id = ${id}`;
   if (!row) throw notFound("Phase not found");
+  // No name: the caller's access to the project hasn't been checked yet.
+  if (row.archived_at !== null && !archived) throw conflict(PHASE_ARCHIVED);
   return row;
 }
 
@@ -130,12 +145,13 @@ export async function getTaskRow(db: DB, id: number): Promise<TaskRow> {
   return row;
 }
 
+// A snapshot from before phases could be archived has no archived_at: it was not archived.
 export async function insertPhaseRow(db: DB, row: PhaseRow): Promise<void> {
-  await db`INSERT INTO project_phases ${db(row, PHASE_COLUMNS)}`;
+  await db`INSERT INTO project_phases ${db({ ...row, archived_at: row.archived_at ?? null }, PHASE_COLUMNS)}`;
 }
 
 export async function writePhaseRow(db: DB, row: PhaseRow): Promise<void> {
-  await db`UPDATE project_phases SET ${db(row, PHASE_COLUMNS)} WHERE id = ${row.id}`;
+  await db`UPDATE project_phases SET ${db({ ...row, archived_at: row.archived_at ?? null }, PHASE_COLUMNS)} WHERE id = ${row.id}`;
 }
 
 /** Inserts a task row; a null id is assigned by the database. Returns the id. */
@@ -153,10 +169,12 @@ export async function writeTaskRow(db: DB, row: TaskRow): Promise<void> {
 
 // ---- Dependencies, progress and DTOs ----
 
+/** The project's phase links, leaving out those of archived phases (they come back with the phase). */
 async function loadDependencies(db: DB, projectId: number): Promise<PhaseDependencyDTO[]> {
   const rows = await db<{ id: number; source_phase_id: number; target_phase_id: number }[]>`
     SELECT d.id, d.source_phase_id, d.target_phase_id FROM phase_dependencies d
-    JOIN project_phases p ON p.id = d.target_phase_id WHERE p.project_id = ${projectId} ORDER BY d.id`;
+    JOIN project_phases p ON p.id = d.target_phase_id JOIN project_phases s ON s.id = d.source_phase_id
+    WHERE p.project_id = ${projectId} AND p.archived_at IS NULL AND s.archived_at IS NULL ORDER BY d.id`;
   return rows.map((d) => ({ id: d.id, sourcePhaseId: d.source_phase_id, targetPhaseId: d.target_phase_id }));
 }
 
@@ -278,7 +296,9 @@ export function toTaskDTO(
 /** Phases of one project in order, with progress, blocked state and tasks. */
 export async function loadPhaseList(db: DB, projectId: number, viewerId: number | null = currentViewerId()): Promise<PhaseListDTO> {
   return readTransaction(db, async (db) => {
-    const phaseRows = await db<PhaseRow[]>`SELECT * FROM project_phases WHERE project_id = ${projectId} ORDER BY order_index, id`;
+    // Archived phases are off every view; their tasks are archived with them.
+    const phaseRows = await db<PhaseRow[]>`
+      SELECT * FROM project_phases WHERE project_id = ${projectId} AND archived_at IS NULL ORDER BY order_index, id`;
     const taskRows = await db<TaskRow[]>`SELECT * FROM tasks WHERE project_id = ${projectId} AND archived_at IS NULL ORDER BY phase_id, order_index, id`;
     const dependencies = await loadDependencies(db, projectId);
 
@@ -354,7 +374,8 @@ async function archivePhaseTasks(tx: DB, userId: number, batchId: string, phaseI
  */
 async function archiveHome(tx: DB, phase: PhaseRow): Promise<PhaseRow> {
   const [other] = await tx<PhaseRow[]>`
-    SELECT * FROM project_phases WHERE project_id = ${phase.project_id} AND id <> ${phase.id} ORDER BY order_index, id LIMIT 1`;
+    SELECT * FROM project_phases WHERE project_id = ${phase.project_id} AND id <> ${phase.id} AND archived_at IS NULL
+    ORDER BY order_index, id LIMIT 1`;
   if (other) return other;
   const workspaceId = await projectWorkspaceId(tx, phase.project_id);
   if (workspaceId === null) throw conflict("This phase's tasks have nowhere to be kept");
@@ -399,7 +420,7 @@ export async function createPhase(db: DB, user: UserRow, projectId: number, inpu
     if (!board && role !== "admin") throw new AddPhaseForbidden(projectId);
     if (board && !hasRole(role, "editor")) throw forbidden();
     const { next } = await single(tx<{ next: number }[]>`
-      SELECT COALESCE(MAX(order_index) + 1, 0) AS next FROM project_phases WHERE project_id = ${projectId}`);
+      SELECT COALESCE(MAX(order_index) + 1, 0) AS next FROM project_phases WHERE project_id = ${projectId} AND archived_at IS NULL`);
     // My board's columns keep the placeholder start every personal phase has; the Unscheduled board's
     // phases are always unscheduled, like a new roadmap phase.
     const startDate = personal ? PERSONAL_PHASE_START : null;
@@ -433,12 +454,13 @@ export async function updatePhase(db: DB, user: UserRow, phaseId: number, input:
   });
 }
 
-/** Sets a new phase order. Must list every phase of the project exactly once. */
+/** Sets a new phase order. Must list every phase of the project exactly once (archived ones aside). */
 export async function reorderPhases(db: DB, user: UserRow, projectId: number, input: unknown): Promise<PhaseListDTO & { batchId: string }> {
   const data = phaseReorderSchema.parse(input);
   return transaction(db, async (tx) => {
     await requireProjectRole(tx, user, projectId, "editor");
-    const rows = await tx<PhaseRow[]>`SELECT * FROM project_phases WHERE project_id = ${projectId} ORDER BY id FOR UPDATE`;
+    const rows = await tx<PhaseRow[]>`
+      SELECT * FROM project_phases WHERE project_id = ${projectId} AND archived_at IS NULL ORDER BY id FOR UPDATE`;
     const ids = new Set(data.phaseIds);
     if (ids.size !== data.phaseIds.length || ids.size !== rows.length || rows.some((r) => !ids.has(r.id))) {
       throw badRequest("phaseIds must list each phase of the project exactly once");
@@ -456,9 +478,12 @@ export async function reorderPhases(db: DB, user: UserRow, projectId: number, in
   });
 }
 
-/** Closes gaps in the project's phase order after a delete. */
-async function compactPhaseOrder(db: DB, userId: number, batchId: string, projectId: number): Promise<void> {
-  const rows = await db<PhaseRow[]>`SELECT * FROM project_phases WHERE project_id = ${projectId} ORDER BY order_index, id`;
+/**
+ * Closes gaps in the project's phase order after a delete or an archive. Archived phases keep
+ * their order_index as the place they go back to, so they are left out.
+ */
+export async function compactPhaseOrder(db: DB, userId: number, batchId: string, projectId: number): Promise<void> {
+  const rows = await db<PhaseRow[]>`SELECT * FROM project_phases WHERE project_id = ${projectId} AND archived_at IS NULL ORDER BY order_index, id`;
   for (const [index, before] of rows.entries()) {
     if (before.order_index === index) continue;
     const after = { ...before, order_index: index, updated_at: nowISO() };
@@ -488,7 +513,7 @@ export async function deletePhase(
     const phase = await getPhaseRow(tx, phaseId);
     await requireProjectRole(tx, user, phase.project_id, "editor");
     const { phaseCount } = await single(tx<{ phaseCount: number }[]>`
-      SELECT COUNT(*) AS "phaseCount" FROM project_phases WHERE project_id = ${phase.project_id}`);
+      SELECT COUNT(*) AS "phaseCount" FROM project_phases WHERE project_id = ${phase.project_id} AND archived_at IS NULL`);
     // A roadmap project may have no phases; My board keeps a column for the tasks moved onto it.
     if (phaseCount <= 1 && (await isPersonalProject(tx, phase.project_id))) throw conflict("My board needs at least one column");
     const batchId = randomUUID();

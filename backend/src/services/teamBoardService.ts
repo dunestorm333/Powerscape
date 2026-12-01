@@ -162,7 +162,7 @@ async function sourceProjects(db: DB, workspaceId: number): Promise<ProjectRow[]
     SELECT p.* FROM projects p
     WHERE p.workspace_id = ${workspaceId} AND p.personal_owner_id IS NULL AND NOT p.is_backlog AND NOT p.is_team_board
       AND p.status <> 'archived'
-      AND EXISTS (SELECT 1 FROM project_phases ph WHERE ph.project_id = p.id AND ph.start_date IS NULL)
+      AND EXISTS (SELECT 1 FROM project_phases ph WHERE ph.project_id = p.id AND ph.start_date IS NULL AND ph.archived_at IS NULL)
     ORDER BY p.start_date, p.id`;
 }
 
@@ -208,7 +208,8 @@ async function onBoard(db: DB, phase: PhaseRow, workspaceId: number): Promise<bo
 
 /** The board's first own phase, adding a General one when every phase has been linked away. */
 export async function firstBoardPhase(db: DB, userId: number, batchId: string, boardId: number): Promise<number> {
-  const [first] = await db<{ id: number }[]>`SELECT id FROM project_phases WHERE project_id = ${boardId} ORDER BY order_index, id LIMIT 1`;
+  const [first] = await db<{ id: number }[]>`
+    SELECT id FROM project_phases WHERE project_id = ${boardId} AND archived_at IS NULL ORDER BY order_index, id LIMIT 1`;
   if (first) return first.id;
   const [row] = await db<PhaseRow[]>`
     INSERT INTO project_phases (project_id, name, order_index, start_date) VALUES (${boardId}, 'General', 0, NULL) RETURNING *`;
@@ -278,13 +279,14 @@ export async function linkBoardPhase(db: DB, user: UserRow, phaseId: number, inp
     const batchId = randomUUID();
     const w = await beginPhaseWrite(tx, user.id, batchId, project.id);
     let { next } = await single(tx<{ next: number }[]>`
-      SELECT COALESCE(MAX(order_index) + 1, 0) AS next FROM project_phases WHERE project_id = ${project.id}`);
+      SELECT COALESCE(MAX(order_index) + 1, 0) AS next FROM project_phases WHERE project_id = ${project.id} AND archived_at IS NULL`);
     if (data.beforePhaseId !== undefined) {
       const before = await getPhaseRow(tx, data.beforePhaseId);
       if (before.project_id !== project.id) throw badRequest("That phase belongs to a different project");
       // Make room: the phases from there on move one place along.
       const later = await tx<PhaseRow[]>`
-        SELECT * FROM project_phases WHERE project_id = ${project.id} AND order_index >= ${before.order_index} ORDER BY order_index DESC, id DESC`;
+        SELECT * FROM project_phases WHERE project_id = ${project.id} AND order_index >= ${before.order_index} AND archived_at IS NULL
+        ORDER BY order_index DESC, id DESC`;
       for (const row of later) {
         const moved = { ...row, order_index: row.order_index + 1, updated_at: nowISO() };
         await writePhaseRow(tx, moved);
@@ -299,7 +301,7 @@ export async function linkBoardPhase(db: DB, user: UserRow, phaseId: number, inp
     await writePhaseRow(tx, after);
     await writeAudit(tx, user.id, batchId, "phase_updated", "phase", phase.id, phase, after);
     // Close the gap in the board's own phase order.
-    const rest = await tx<PhaseRow[]>`SELECT * FROM project_phases WHERE project_id = ${board.id} ORDER BY order_index, id`;
+    const rest = await tx<PhaseRow[]>`SELECT * FROM project_phases WHERE project_id = ${board.id} AND archived_at IS NULL ORDER BY order_index, id`;
     for (const [index, row] of rest.entries()) {
       if (row.order_index === index) continue;
       const moved = { ...row, order_index: index, updated_at: nowISO() };
@@ -337,12 +339,13 @@ export async function unlinkBoardPhase(db: DB, user: UserRow, phaseId: number, i
       WHERE source_phase_id = ${phase.id} OR target_phase_id = ${phase.id} ORDER BY id`;
     for (const link of links) await deletePhaseDependency(tx, user.id, batchId, link, project.id);
     let { next } = await single(tx<{ next: number }[]>`
-      SELECT COALESCE(MAX(order_index) + 1, 0) AS next FROM project_phases WHERE project_id = ${boardId}`);
+      SELECT COALESCE(MAX(order_index) + 1, 0) AS next FROM project_phases WHERE project_id = ${boardId} AND archived_at IS NULL`);
     if (data.beforePhaseId !== undefined) {
       const before = await getPhaseRow(tx, data.beforePhaseId);
       if (before.project_id !== boardId) throw badRequest("That phase isn't one of the board's own");
       const later = await tx<PhaseRow[]>`
-        SELECT * FROM project_phases WHERE project_id = ${boardId} AND order_index >= ${before.order_index} ORDER BY order_index DESC, id DESC`;
+        SELECT * FROM project_phases WHERE project_id = ${boardId} AND order_index >= ${before.order_index} AND archived_at IS NULL
+        ORDER BY order_index DESC, id DESC`;
       for (const row of later) {
         const moved = { ...row, order_index: row.order_index + 1, updated_at: nowISO() };
         await writePhaseRow(tx, moved);
@@ -357,7 +360,7 @@ export async function unlinkBoardPhase(db: DB, user: UserRow, phaseId: number, i
     await writePhaseRow(tx, after);
     await writeAudit(tx, user.id, batchId, "phase_updated", "phase", phase.id, phase, after);
     // Close the gap it left in the project's phase order.
-    const rest = await tx<PhaseRow[]>`SELECT * FROM project_phases WHERE project_id = ${project.id} ORDER BY order_index, id`;
+    const rest = await tx<PhaseRow[]>`SELECT * FROM project_phases WHERE project_id = ${project.id} AND archived_at IS NULL ORDER BY order_index, id`;
     for (const [index, row] of rest.entries()) {
       if (row.order_index === index) continue;
       const moved = { ...row, order_index: index, updated_at: nowISO() };

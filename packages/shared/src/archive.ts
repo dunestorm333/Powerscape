@@ -32,9 +32,38 @@ export interface ArchivedTaskDTO {
   archivedAt: string;
   /** Delete permanently: project admins; anyone who can edit it on a personal board or the backlog. */
   canDelete: boolean;
+  /**
+   * Its phase is archived too (the task was archived on its own before the phase was): it can't be
+   * restored until the phase is.
+   */
+  phaseArchived: boolean;
+}
+
+/**
+ * An archived phase, with the tasks and sub-tasks archived along with it (which are not listed on
+ * their own). Restoring it puts it back in its place with those tasks as they were.
+ */
+export interface ArchivedPhaseDTO {
+  id: number;
+  name: string;
+  projectId: number;
+  projectName: string;
+  /** A roadmap project's phase, a My board column or an Unscheduled board column. */
+  place: "roadmap" | "board" | "team-board";
+  /** Its dates, kept while archived; null when unscheduled (and on My board). */
+  startDate: string | null;
+  endDate: string | null;
+  /** Top-level tasks archived with it. */
+  taskCount: number;
+  archivedAt: string;
+  /** Restore: anyone who can edit the project, as for deleting a phase. */
+  canRestore: boolean;
+  /** Delete permanently: project admins; anyone who can edit it on My board or the Unscheduled board. */
+  canDelete: boolean;
 }
 
 export interface ArchiveDTO {
   projects: ArchivedProjectDTO[];
+  phases: ArchivedPhaseDTO[];
   tasks: ArchivedTaskDTO[];
 }

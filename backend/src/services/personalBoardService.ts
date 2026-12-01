@@ -70,7 +70,7 @@ export async function moveToBoard(db: DB, user: UserRow, taskId: number, input: 
     let phaseId = data.phaseId;
     if (phaseId === undefined) {
       const [first] = await tx<{ id: number }[]>`
-        SELECT id FROM project_phases WHERE project_id = ${boardId} ORDER BY order_index, id LIMIT 1`;
+        SELECT id FROM project_phases WHERE project_id = ${boardId} AND archived_at IS NULL ORDER BY order_index, id LIMIT 1`;
       phaseId = first!.id;
     } else if ((await getPhaseRow(tx, phaseId)).project_id !== boardId) {
       throw badRequest("That phase isn't on your board");

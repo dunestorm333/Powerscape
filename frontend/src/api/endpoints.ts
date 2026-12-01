@@ -406,6 +406,10 @@ export const endpoints = {
   archiveTask: (id: number) => api<PhaseWriteResultDTO>(`/api/tasks/${id}/archive`, { method: "POST" }),
   restoreTask: (id: number) => api<PhaseWriteResultDTO>(`/api/tasks/${id}/restore`, { method: "POST" }),
   deleteArchivedTask: (id: number) => api<void>(`/api/tasks/${id}/permanent`, { method: "DELETE" }),
+  /** Archives a whole phase with its tasks (the phase menu); restored from the Archived page. */
+  archivePhase: (id: number) => api<PhaseWriteResultDTO>(`/api/phases/${id}/archive`, { method: "POST" }),
+  restorePhase: (id: number) => api<PhaseWriteResultDTO>(`/api/phases/${id}/restore`, { method: "POST" }),
+  deleteArchivedPhase: (id: number) => api<void>(`/api/phases/${id}/permanent`, { method: "DELETE" }),
   restoreProject: (id: number) => api<void>(`/api/projects/${id}/restore`, { method: "POST" }),
   deleteArchivedProject: (id: number) => api<void>(`/api/projects/${id}/permanent`, { method: "DELETE" }),
 

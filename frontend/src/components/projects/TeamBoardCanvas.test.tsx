@@ -381,4 +381,29 @@ describe("the Unscheduled board's columns from projects", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Archive tasks and delete" }));
     await waitFor(() => expect(remove).toHaveBeenCalledWith(3, { archiveTasks: true }));
   });
+
+  it("archives a phase with its tasks after a confirmation that says it can be restored", async () => {
+    mockApi([fromProject(2, "Later", true), fromProject(3, "Ideas", true)]);
+    const list = (tasks: PhaseListDTO["tasks"]) => ({ phases: [fromProject(2, "Later", true), fromProject(3, "Ideas", true)], dependencies: [], tasks, progress: { done: 0, total: 0, percent: null } });
+    vi.mocked(endpoints.phases).mockResolvedValue(list([{ id: 50, phaseId: 3, parentId: null, projectId: 9, title: "Moon base", description: "", status: "todo", ownerId: 1, priority: null, isPinned: false, reminderAt: null, linkedWithId: null, orderIndex: 0, tagIds: [], blockedBy: [], blockedByPhases: [], blocks: [], latestComment: null, commentCount: 0 } as never]));
+    renderCanvas(true);
+    await waitFor(() => expect(document.querySelector('[data-phase-col="3"]')).not.toBeNull());
+    const archive = vi.spyOn(endpoints, "archivePhase").mockResolvedValue({ batchId: "b", phaseChanges: [] } as never);
+    fireEvent.click(screen.getByRole("button", { name: "Actions for phase Ideas" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Archive phase/ }));
+    const dialog = await screen.findByRole("dialog", { name: /Archive “Ideas”/ });
+    expect(dialog.textContent).toContain("its 1 task will leave every view");
+    expect(dialog.textContent).toContain("Restore it from Archived");
+    // Cancelling changes nothing.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(archive).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Actions for phase Ideas" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Archive phase/ }));
+    const again = await screen.findByRole("dialog", { name: /Archive “Ideas”/ });
+    fireEvent.click(within(again).getByRole("button", { name: "Archive phase" }));
+    await waitFor(() => expect(archive).toHaveBeenCalledWith(3));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
 });

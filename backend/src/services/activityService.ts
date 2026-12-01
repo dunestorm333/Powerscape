@@ -210,6 +210,9 @@ function rank(r: LogRow): number {
 function pickPrimary(rows: LogRow[]): LogRow {
   const deletedPhase = rows.find((r) => r.action === "phase_deleted");
   if (deletedPhase) return deletedPhase;
+  // Restoring a phase makes room for it (renumbering others) before its own row.
+  const archivedPhase = rows.find((r) => r.action === "phase_updated" && (r.old_values.archived_at ?? null) !== (r.new_values.archived_at ?? null));
+  if (archivedPhase) return archivedPhase;
   const linked = rows.find(
     (r) => r.action === "task_updated" && r.old_values.linked_with_id === null && r.new_values.linked_with_id !== null,
   );
@@ -499,6 +502,10 @@ class Reader {
     const phase = this.phase(r.entity_id, now.name);
     const keys = new Set(changedKeys(r, PHASE_BOOKKEEPING));
     const changes: ActivityChange[] = [];
+    // A snapshot from before phases could be archived has no archived_at (not archived).
+    if ((old.archived_at ?? null) !== (now.archived_at ?? null)) {
+      changes.push(now.archived_at == null ? { type: "phase_restored", phase } : { type: "phase_archived", phase });
+    }
     if (keys.has("name")) changes.push({ type: "phase_renamed", phase, from: old.name, to: now.name });
     if (keys.has("description")) changes.push({ type: "phase_described", phase });
     if (keys.has("start_date") || keys.has("end_date")) {
