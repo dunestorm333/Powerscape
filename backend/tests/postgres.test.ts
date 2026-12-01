@@ -156,6 +156,7 @@ describe("the 1.0 schema", () => {
       "029_task_phase_blockers.sql",
       "030_unscheduled_board_name.sql",
       "031_user_experimental_features.sql",
+      "032_archived_phases.sql",
     ]);
   });
 

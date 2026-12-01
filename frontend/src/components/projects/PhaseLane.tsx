@@ -1,5 +1,5 @@
 import type { PhaseDTO, TaskDTO } from "@powerscape/shared";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Ban, CalendarRange, CircleCheck, Ellipsis, FolderInput, FolderOutput, GripVertical, Link2, Pencil, SquareArrowOutUpRight, Trash2 } from "lucide-react";
+import { Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Ban, CalendarRange, CircleCheck, Ellipsis, FolderInput, FolderOutput, GripVertical, Link2, Pencil, SquareArrowOutUpRight, Trash2 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { progressLabel, subtasksByParent } from "../../lib/phaseCanvas";
@@ -357,6 +357,7 @@ export function PhaseLane({
                             },
                             "separator" as const,
                             { label: `Remove from ${source.name}`, icon: <FolderOutput size={14} />, onSelect: () => c.unlinkPhase(phase) },
+                            { label: "Archive phase…", icon: <Archive size={14} />, onSelect: () => c.archivePhase(phase) },
                             { label: "Delete phase…", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.deletePhase(phase) },
                           ]
                         : []),
@@ -385,6 +386,7 @@ export function PhaseLane({
                         onSelect: () => c.placePhase(phase.id, offset + position.index + 1),
                       },
                       "separator",
+                      { label: "Archive phase…", icon: <Archive size={14} />, onSelect: () => c.archivePhase(phase) },
                       { label: "Delete phase…", icon: <Trash2 size={14} />, danger: true, onSelect: () => c.deletePhase(phase) },
                     ]
               }

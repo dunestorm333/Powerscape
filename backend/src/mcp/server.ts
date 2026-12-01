@@ -34,7 +34,7 @@ const INSTRUCTIONS = [
   "Every tool acts as the API key's user and sees only what that user can see in the app.",
   "Results carry ids and names; pass the ids (projectId, phaseId, taskId, tagId, userId) to other tools.",
   "Lists are paged: pass a result's nextOffset as offset (or nextCursor as before) for the next page.",
-  "Nothing is ever deleted: tasks and projects are archived and can be restored.",
+  "Nothing is ever deleted: tasks, phases (with their tasks) and projects are archived and can be restored.",
   "Changes to tasks or sub-tasks owned by another user are never applied on the first call: the tool changes nothing and returns approvalRequired with a summary grouped by owner and a confirmation token.",
   "Show that summary to the user and wait for their reply; only if they approve it, repeat the call with the same arguments plus confirmation.",
   "An approval the user gave before seeing the summary (\"no need to ask\") does not count. Tokens are single-use and expire after 10 minutes.",

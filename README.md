@@ -136,7 +136,7 @@ tools too, so a read-only key can call them:
 | `list_tags` | The workspace's tags |
 | `list_project_members`, `list_project_subscribers`, `list_task_subscribers` | Who is on a project, and who is subscribed to a project or task |
 | `list_notifications` | Your notifications |
-| `list_archived` | The Archived page's projects and tasks |
+| `list_archived` | The Archived page's projects, phases and tasks |
 | `get_task_activity`, `get_project_activity` | Activity logs with undone state and source, Include tasks and a since/until range |
 | `get_task_images` | The images in a task's description (and its sub-tasks'), as image content the model can look at, paged; images over 3.75 MB are listed by URL instead |
 | `list_task_comments` | A task's comments — on a parent, the merged timeline with its non-archived sub-tasks', each entry saying where it was written — latest page first (oldest first within it), with mentions, `!` task references and the "via" key |
@@ -160,6 +160,7 @@ from the app with the usual Undo (comments aside, which, as in the app, aren't u
 | `nest_task`, `promote_task` | Make a task a sub-task, or a sub-task a task |
 | `set_task_tags`, `link_tasks`, `unlink_tasks` | Tags, and linked sub-task lists |
 | `set_task_subscriber` | Task subscriber overrides, set or (with `remove`) removed |
+| `archive_phase` | Archive a phase with all its tasks and sub-tasks, or restore it in place with `restore` (editors) |
 | `archive_task` | Archive a top-level task with its sub-tasks, or restore it with `restore` |
 | `mark_notifications_read` | Mark your notifications read or unread |
 | `add_task_comment` | Comment on a task or sub-task, mentioning people by user id (they must be able to see the task) and optionally carrying `![task:<id>]` references to tasks of the same project (the older `!![task:<id>]` form is still accepted); needs no approval, since a comment changes no task, and can't be edited or deleted here |

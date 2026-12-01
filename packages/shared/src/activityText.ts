@@ -352,6 +352,10 @@ function clause(change: ActivityChange, s: Subject): Seg[] {
       return [t("unblocked phase "), ref("phase", change.phase)];
     case "phase_removed":
       return [t("removed phase "), ref("phase", change.phase)];
+    case "phase_archived":
+      return [t("archived phase "), ref("phase", change.phase)];
+    case "phase_restored":
+      return [t("restored phase "), ref("phase", change.phase)];
     default: {
       // A variant this build doesn't know (a newer backend): still a readable line.
       const unknown: never = change;

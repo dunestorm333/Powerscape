@@ -200,6 +200,7 @@ export function PhaseCanvas({
     addPhase,
     linkPhaseTo,
     removePhase,
+    archivePhase,
   } = usePhaseActions({ projectId, teamBoard, phases, tasks, dependencies, phaseName, projectName, shift, cal, writeToast, fail });
 
   // A project's phase being dragged on Unscheduled: dropping it outside every box takes it out of its project.
@@ -294,6 +295,7 @@ export function PhaseCanvas({
         nestTask={api.nestTask}
         linkPhaseTo={linkPhaseTo}
         removePhase={removePhase}
+        archivePhase={archivePhase}
         saveSchedule={saveSchedule}
         writeToast={writeToast}
       />

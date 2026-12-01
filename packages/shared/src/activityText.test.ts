@@ -277,6 +277,8 @@ describe("project changes", () => {
     );
     expect(project([{ type: "phase_unblocked", phase }])).toBe("Sam unblocked phase Build");
     expect(project([{ type: "phase_removed", phase }])).toBe("Sam removed phase Build");
+    expect(project([{ type: "phase_archived", phase }])).toBe("Sam archived phase Build");
+    expect(project([{ type: "phase_restored", phase }])).toBe("Sam restored phase Build");
     const segs = describeActivity(projectEntry([{ type: "phase_added", phase }]), { perspective: "project" });
     expect(segs).toEqual([{ text: "Sam added phase " }, { text: "Build", ref: { type: "phase", id: 2 } }]);
   });

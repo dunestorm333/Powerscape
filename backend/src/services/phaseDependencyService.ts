@@ -32,7 +32,7 @@ import {
   unscheduledPhaseIds,
   type PhaseScheduleResult,
 } from "./phaseSchedule.js";
-import { getPhaseRow, writePhaseRow, type PhaseRow } from "./phaseService.js";
+import { getPhaseRow, PHASE_ARCHIVED, writePhaseRow, type PhaseRow } from "./phaseService.js";
 import { getProjectRow } from "./projectService.js";
 import { changedDates, projectCalendar, requireWorkingDates } from "./workspaceSettingsService.js";
 
@@ -288,6 +288,7 @@ export async function addPhaseDependency(db: DB, user: UserRow, phaseId: number,
     const [predecessor] = await tx<PhaseRow[]>`SELECT * FROM project_phases WHERE id = ${data.predecessorId}`;
     // Another project's phase is reported exactly like a missing one.
     if (!predecessor || predecessor.project_id !== successor.project_id) throw notFound("Phase not found");
+    if (predecessor.archived_at !== null) throw conflict(PHASE_ARCHIVED);
     // A scheduled phase may block an unscheduled one, never the other way round.
     if (predecessor.start_date === null) throw badRequest(LINK_NEEDS_SCHEDULE);
     const existing = await loadPhaseDependencies(tx, successor.project_id);

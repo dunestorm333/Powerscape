@@ -651,19 +651,26 @@ const listNotificationsTool = defineTool({
 
 const listArchived = defineTool({
   name: "list_archived",
-  description: "The Archived page: archived projects and archived tasks you can see, newest first; paged.",
+  description:
+    "The Archived page: archived projects, phases (each with the tasks archived along with it, which aren't listed on their own) and tasks you can see, newest first; paged. archive_project, archive_phase and archive_task restore them.",
   input: z
-    .object({ kind: z.enum(["all", "projects", "tasks"]).default("all").describe("Which list to return"), ...workspaceIdInput, ...pageInput })
+    .object({ kind: z.enum(["all", "projects", "phases", "tasks"]).default("all").describe("Which list to return"), ...workspaceIdInput, ...pageInput })
     .strict(),
   readOnly: true,
   handler: async ({ db, user }, input) => {
-    // Every workspace's archive (each also lists your My board's archived tasks, so they are merged once).
-    const archive: Awaited<ReturnType<typeof listArchive>> = { projects: [], tasks: [] };
+    // Every workspace's archive (each also lists your My board's archived columns and tasks, so they are merged once).
+    const archive: Awaited<ReturnType<typeof listArchive>> = { projects: [], phases: [], tasks: [] };
     const seenTasks = new Set<number>();
+    const seenPhases = new Set<number>();
     const workspaces = await workspacesFor(db, user, input.workspaceId);
     for (const ws of workspaces.length > 0 ? workspaces : [null]) {
       const one = await listArchive(db, user, ws);
       archive.projects.push(...one.projects);
+      for (const p of one.phases) {
+        if (seenPhases.has(p.id)) continue;
+        seenPhases.add(p.id);
+        archive.phases.push(p);
+      }
       for (const t of one.tasks) {
         if (seenTasks.has(t.id)) continue;
         seenTasks.add(t.id);
@@ -672,10 +679,13 @@ const listArchived = defineTool({
     }
     // Permanent delete isn't available through MCP, so `canDelete` is left out.
     const projects = archive.projects.map(({ canManage, ...p }) => ({ ...p, canRestore: canManage }));
+    const phases = archive.phases.map(({ canDelete: _canDelete, ...p }) => p);
     const tasks = archive.tasks.map(({ canDelete: _canDelete, ...t }) => t);
+    const wants = (kind: "projects" | "phases" | "tasks") => input.kind === "all" || input.kind === kind;
     return {
-      ...(input.kind !== "tasks" ? { projects: paginate(projects, input) } : {}),
-      ...(input.kind !== "projects" ? { tasks: paginate(tasks, input) } : {}),
+      ...(wants("projects") ? { projects: paginate(projects, input) } : {}),
+      ...(wants("phases") ? { phases: paginate(phases, input) } : {}),
+      ...(wants("tasks") ? { tasks: paginate(tasks, input) } : {}),
     };
   },
 });

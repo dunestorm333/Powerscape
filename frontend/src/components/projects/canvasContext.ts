@@ -171,6 +171,8 @@ export interface CanvasApi {
    */
   placePhase: (phaseId: number, index: number, group?: number | null) => void;
   deletePhase: (phase: PhaseDTO) => void;
+  /** Asks to archive a phase with all its tasks (restored from the Archived page). */
+  archivePhase: (phase: PhaseDTO) => void;
   /** Unscheduled: opens a project's phase in that project's focus view, where it is scheduled. */
   openInProject: (phase: PhaseDTO) => void;
   /** Unscheduled: asks which project to link one of the board's own phases to. */

@@ -3,7 +3,7 @@ import { endpoints } from "../api/endpoints";
 
 export const archiveKey = ["archive"] as const;
 
-/** Archived projects and tasks, for the Archived page. */
+/** Archived projects, phases and tasks, for the Archived page. */
 export function useArchive() {
   return useQuery({ queryKey: archiveKey, queryFn: endpoints.archive, staleTime: 5_000 });
 }
@@ -19,5 +19,7 @@ function useArchiveWrite<T>(run: (id: number) => Promise<T>) {
 
 export const useRestoreTask = () => useArchiveWrite(endpoints.restoreTask);
 export const useDeleteArchivedTask = () => useArchiveWrite(endpoints.deleteArchivedTask);
+export const useRestorePhase = () => useArchiveWrite(endpoints.restorePhase);
+export const useDeleteArchivedPhase = () => useArchiveWrite(endpoints.deleteArchivedPhase);
 export const useRestoreProject = () => useArchiveWrite(endpoints.restoreProject);
 export const useDeleteArchivedProject = () => useArchiveWrite(endpoints.deleteArchivedProject);

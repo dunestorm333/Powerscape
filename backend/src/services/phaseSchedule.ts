@@ -35,7 +35,8 @@ export interface ProjectSchedule {
 
 /** The ids of a project's unscheduled phases (no dates yet). */
 export async function unscheduledPhaseIds(db: DB, projectId: number): Promise<Set<number>> {
-  const rows = await db<{ id: number }[]>`SELECT id FROM project_phases WHERE project_id = ${projectId} AND start_date IS NULL`;
+  const rows = await db<{ id: number }[]>`
+    SELECT id FROM project_phases WHERE project_id = ${projectId} AND start_date IS NULL AND archived_at IS NULL`;
   return new Set(rows.map((r) => r.id));
 }
 
@@ -60,10 +61,13 @@ export async function placeUnscheduledPhases(
 }
 
 export async function loadProjectSchedule(db: DB, projectId: number): Promise<ProjectSchedule> {
-  // Unscheduled phases take no part: they have no dates to shift and no dependencies.
+  // Unscheduled phases take no part: they have no dates to shift and no dependencies. Nor do
+  // archived ones: they keep their dates while archived, and their links (left out below with them)
+  // neither push nor are pushed until the phase is restored.
   const phases = (
     await db<{ id: number; start_date: string; end_date: string | null }[]>`
-      SELECT id, start_date, end_date FROM project_phases WHERE project_id = ${projectId} AND start_date IS NOT NULL ORDER BY id`
+      SELECT id, start_date, end_date FROM project_phases
+      WHERE project_id = ${projectId} AND start_date IS NOT NULL AND archived_at IS NULL ORDER BY id`
   ).map((p) => ({ id: p.id, startDate: p.start_date, endDate: p.end_date ?? p.start_date }));
   // Open tasks with a reminder: the ones that move with their phase.
   const tasks = (
@@ -77,6 +81,10 @@ export async function loadProjectSchedule(db: DB, projectId: number): Promise<Pr
   return { phases, tasks, dependencies };
 }
 
+/**
+ * Every phase link of the project, archived phases' included: cycle checks need them, since an
+ * archived phase comes back with its links. Scheduling and blocking leave those out themselves.
+ */
 export async function loadPhaseDependencies(db: DB, projectId: number): Promise<(PhaseDependency & { id: number })[]> {
   const rows = await db<{ id: number; source_phase_id: number; target_phase_id: number }[]>`
     SELECT d.id, d.source_phase_id, d.target_phase_id FROM phase_dependencies d
@@ -84,17 +92,24 @@ export async function loadPhaseDependencies(db: DB, projectId: number): Promise<
   return rows.map((d) => ({ id: d.id, sourcePhaseId: d.source_phase_id, targetPhaseId: d.target_phase_id }));
 }
 
-/** Phase id -> blocked (some phase upstream, through any number of links, still has an open task). */
+/**
+ * Phase id -> blocked (some phase upstream, through any number of links, still has an open task).
+ * Archived phases and their links take no part: a phase that waited on an archived one (or on a
+ * chain through it) is no longer held up by it until it is restored.
+ */
 export async function blockedPhases(db: DB, projectId: number): Promise<Map<number, boolean>> {
   const incomplete = new Set(
     (await db<{ phase_id: number }[]>`SELECT DISTINCT phase_id FROM tasks WHERE project_id = ${projectId} AND archived_at IS NULL AND status <> 'done'`).map(
       (r) => r.phase_id,
     ),
   );
-  const ids = (await db<{ id: number }[]>`SELECT id FROM project_phases WHERE project_id = ${projectId} ORDER BY id`).map((r) => r.id);
+  const ids = (
+    await db<{ id: number }[]>`SELECT id FROM project_phases WHERE project_id = ${projectId} AND archived_at IS NULL ORDER BY id`
+  ).map((r) => r.id);
   const blocked = new Map(ids.map((id) => [id, false]));
   const complete = new Map(ids.map((id) => [id, !incomplete.has(id)]));
-  const deps = await loadPhaseDependencies(db, projectId);
+  const live = new Set(ids);
+  const deps = (await loadPhaseDependencies(db, projectId)).filter((d) => live.has(d.sourcePhaseId) && live.has(d.targetPhaseId));
   for (const id of new Set(deps.map((d) => d.targetPhaseId))) {
     if (incompleteUpstream(id, deps, complete).length > 0) blocked.set(id, true);
   }
@@ -245,7 +260,7 @@ export async function extendProjectStart(
   const project = await getProjectRow(db, projectId);
   if (project.personal_owner_id !== null) return null;
   const { earliest } = await single(db<{ earliest: string | null }[]>`
-    SELECT MIN(start_date) AS earliest FROM project_phases WHERE project_id = ${projectId}`);
+    SELECT MIN(start_date) AS earliest FROM project_phases WHERE project_id = ${projectId} AND archived_at IS NULL`);
   if (earliest === null || earliest >= project.start_date) return null;
   await db`UPDATE projects SET start_date = ${earliest}, updated_at = ${nowISO()} WHERE id = ${projectId}`;
   await writeAudit(

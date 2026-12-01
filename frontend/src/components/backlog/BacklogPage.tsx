@@ -318,6 +318,7 @@ function Backlog({ flyout }: { flyout?: FlyoutControl }) {
     filters,
     placePhase: () => {},
     deletePhase: () => {},
+    archivePhase: () => {},
     openInProject: () => {},
     linkPhase: () => {},
     unlinkPhase: () => {},

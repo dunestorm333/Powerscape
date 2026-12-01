@@ -14,7 +14,7 @@ import {
 } from "@powerscape/shared";
 import { dryRun, single, type DB, type Tx } from "../db/postgres.js";
 import { badRequest } from "../errors.js";
-import { restoreProject } from "../services/archiveService.js";
+import { archivePhase, restorePhase, restoreProject } from "../services/archiveService.js";
 import type { AuditRow } from "../services/auditService.js";
 import { rejectPersonalProject, requireProjectRole } from "../services/accessService.js";
 import type { UserRow } from "../services/authService.js";
@@ -32,7 +32,7 @@ import { guarded } from "./guard.js";
 import { shapeProject } from "./readTools.js";
 import { defineTool, type Tool, type ToolContext } from "./registry.js";
 import { loadNames } from "./shape.js";
-import { datePermission, describe, id, projectRefs, resolveUser, shaped, shapePhaseBrief, shiftedTasks, userRef } from "./writeShared.js";
+import { confirmationInput, datePermission, describe, id, projectRefs, resolveUser, shaped, shapePhaseBrief, shiftedTasks, userRef } from "./writeShared.js";
 
 /**
  * The write tools for projects, phases and notifications; task tools are in
@@ -544,6 +544,44 @@ const reorderPhasesTool = defineTool({
     ),
 });
 
+/**
+ * Archives a whole phase with its tasks, or restores it. Every task it archives or restores is in
+ * the call's audit rows, so other users' tasks need approval as for archive_task; a restore that
+ * pushes phases later through their links is a date change, kept to owners and admins.
+ */
+const archivePhaseTool = defineTool({
+  name: "archive_phase",
+  description: describe(
+    "Archives a phase with all its tasks and sub-tasks (editors, as for deleting a phase): they leave every view, each keeping its status, owner, tags and sub-tasks, and nothing is deleted. Its links to other phases stop counting until it is restored. restore: true brings an archived phase (list_archived) back to its place in the project with exactly the tasks archived along with it; tasks archived on their own before stay archived. A restored scheduled phase may push phases that wait on it later.",
+    { dates: true, approval: true },
+  ),
+  input: z.object({ phaseId, restore: z.boolean().default(false).describe("true restores the archived phase instead"), ...confirmationInput }).strict(),
+  readOnly: false,
+  handler: async (ctx, input) =>
+    shaped(
+      await guarded({
+        ctx,
+        tool: "archive_phase",
+        input,
+        change: input.restore ? `Restore phase ${input.phaseId} with its tasks from the archive.` : `Archive phase ${input.phaseId} with all its tasks.`,
+        // The tasks it archives or restores are found in its audit rows.
+        tasks: async () => [],
+        run: (tx) => (input.restore ? restorePhase(tx, ctx.user, input.phaseId) : archivePhase(tx, ctx.user, input.phaseId)),
+      }),
+      async (r) => {
+        const phase = await getPhaseRow(ctx.db, input.phaseId, { archived: true });
+        return {
+          phase: { id: phase.id, name: phase.name, projectId: phase.project_id },
+          ...(input.restore ? { restored: true } : { archived: true }),
+          phaseChanges: r.phaseChanges,
+          reminderChanges: r.reminderChanges,
+          phases: r.phases.map(shapePhaseBrief),
+          batchId: r.batchId,
+        };
+      },
+    ),
+});
+
 const phaseMoveInput = z
   .object({
     phaseId,
@@ -678,6 +716,7 @@ export const writeTools: readonly Tool[] = [
   unlinkTeamBoardPhaseTool,
   updatePhaseTool,
   reorderPhasesTool,
+  archivePhaseTool,
   previewPhaseMoveTool,
   applyPhaseMoveTool,
   addPhaseDependencyTool,

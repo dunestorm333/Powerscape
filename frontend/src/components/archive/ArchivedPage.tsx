@@ -1,12 +1,14 @@
-import type { ArchivedProjectDTO, ArchivedTaskDTO } from "@powerscape/shared";
+import type { ArchivedPhaseDTO, ArchivedProjectDTO, ArchivedTaskDTO } from "@powerscape/shared";
 import { projectColor } from "../../lib/projectColor";
 import { ArchiveRestore, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { errorMessage } from "../../api/client";
 import {
   useArchive,
+  useDeleteArchivedPhase,
   useDeleteArchivedProject,
   useDeleteArchivedTask,
+  useRestorePhase,
   useRestoreProject,
   useRestoreTask,
 } from "../../queries/useArchive";
@@ -21,6 +23,14 @@ function taskPlace(t: ArchivedTaskDTO): string {
   if (t.isBacklog) return "Backlog";
   if (t.isPersonal) return "My board";
   return `${t.projectName} / ${t.phaseName}`;
+}
+
+/** Where a phase lived: its project, My board or the Unscheduled board, with its dates when it had them. */
+function phasePlace(p: ArchivedPhaseDTO): string {
+  const place = p.place === "board" ? "My board" : p.place === "team-board" ? "Unscheduled" : p.projectName;
+  const fmt = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  if (p.place === "roadmap" && p.startDate === null) return `${place} · Unscheduled`;
+  return p.startDate && p.endDate ? `${place} · ${fmt(p.startDate)} – ${fmt(p.endDate)}` : place;
 }
 
 function Section({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
@@ -45,10 +55,11 @@ function Row({ children, actions }: { children: React.ReactNode; actions: React.
 }
 
 /**
- * The Archived page at /archived: archived projects and tasks. Each can be restored, or deleted
- * for good (after a confirmation that says it can't be undone). Restore is for anyone who can edit
- * the item; deleting for good is for project admins (and, on My board and the backlog,
- * whoever can edit the task).
+ * The Archived page at /archived: archived projects, phases and tasks. Each can be restored, or
+ * deleted for good (after a confirmation that says it can't be undone). Restore is for anyone who
+ * can edit the item; deleting for good is for project admins (and, on My board, the backlog and
+ * the Unscheduled board, whoever can edit it). A phase stands for the tasks archived with it; a
+ * task archived on its own before its phase waits for the phase to be restored first.
  */
 export function ArchivedPage() {
   const { data, isPending, error } = useArchive();
@@ -57,6 +68,8 @@ export function ArchivedPage() {
   const deleteTask = useDeleteArchivedTask();
   const restoreProject = useRestoreProject();
   const deleteProject = useDeleteArchivedProject();
+  const restorePhase = useRestorePhase();
+  const deletePhase = useDeleteArchivedPhase();
   const fail = (err: unknown) => toast({ message: errorMessage(err), tone: "error" });
 
   function restoreP(p: ArchivedProjectDTO) {
@@ -64,6 +77,12 @@ export function ArchivedPage() {
   }
   function deleteP(p: ArchivedProjectDTO) {
     deleteProject.mutate(p.id, { onSuccess: () => toast({ message: `Deleted ${p.name}` }), onError: fail, onSettled: () => setPending(null) });
+  }
+  function restorePh(p: ArchivedPhaseDTO) {
+    restorePhase.mutate(p.id, { onSuccess: () => toast({ message: `Restored phase ${p.name}` }), onError: fail });
+  }
+  function deletePh(p: ArchivedPhaseDTO) {
+    deletePhase.mutate(p.id, { onSuccess: () => toast({ message: `Deleted phase ${p.name}` }), onError: fail, onSettled: () => setPending(null) });
   }
   function restoreT(t: ArchivedTaskDTO) {
     restoreTask.mutate(t.id, { onSuccess: () => toast({ message: `Restored “${t.title}”` }), onError: fail });
@@ -73,13 +92,18 @@ export function ArchivedPage() {
   }
 
   // `window.confirm` is suppressed in embedded browsers, which would make Delete permanently do nothing.
-  const [pending, setPending] = useState<{ project: ArchivedProjectDTO } | { task: ArchivedTaskDTO } | null>(null);
+  const [pending, setPending] = useState<{ project: ArchivedProjectDTO } | { phase: ArchivedPhaseDTO } | { task: ArchivedTaskDTO } | null>(null);
   const pendingText = (() => {
     if (!pending) return { title: "", message: "" };
     if ("project" in pending) {
       const p = pending.project;
       const tasks = p.taskCount === 0 ? "" : ` and its ${p.taskCount} task${p.taskCount === 1 ? "" : "s"}`;
       return { title: `Delete ${p.name} permanently?`, message: `${p.name}${tasks} will be deleted. This cannot be undone.` };
+    }
+    if ("phase" in pending) {
+      const p = pending.phase;
+      const tasks = p.taskCount === 0 ? "" : ` and its ${p.taskCount} task${p.taskCount === 1 ? "" : "s"}`;
+      return { title: `Delete phase ${p.name} permanently?`, message: `The phase ${p.name}${tasks} will be deleted. This cannot be undone.` };
     }
     const t = pending.task;
     const kids = t.subtaskCount === 0 ? "" : ` and its ${t.subtaskCount} sub-task${t.subtaskCount === 1 ? "" : "s"}`;
@@ -90,7 +114,7 @@ export function ArchivedPage() {
     <div className="mx-auto max-w-4xl p-6">
       <h1 className="text-lg font-semibold text-zinc-100">Archived</h1>
       <p className="mt-1 text-sm text-zinc-500">
-        Archived projects and tasks are kept out of the way. Restore them, or delete them permanently.
+        Archived projects, phases and tasks are kept out of the way. Restore them, or delete them permanently.
       </p>
       <div aria-live="polite">
         {isPending ? (
@@ -99,8 +123,8 @@ export function ArchivedPage() {
           <div className="mt-5">
             <ErrorText error={error} />
           </div>
-        ) : data.projects.length === 0 && data.tasks.length === 0 ? (
-          <p className="mt-5 text-sm text-zinc-500">Nothing is archived. Archive a project from its Details, or a task from its menu.</p>
+        ) : data.projects.length === 0 && data.phases.length === 0 && data.tasks.length === 0 ? (
+          <p className="mt-5 text-sm text-zinc-500">Nothing is archived. Archive a project from its Details, or a phase or a task from its menu.</p>
         ) : (
           <>
             {data.projects.length > 0 && (
@@ -136,6 +160,38 @@ export function ArchivedPage() {
                 </ul>
               </Section>
             )}
+            {data.phases.length > 0 && (
+              <Section title="Phases" count={data.phases.length}>
+                <ul className="space-y-2">
+                  {data.phases.map((p) => (
+                    <Row
+                      key={p.id}
+                      actions={
+                        p.canRestore ? (
+                          <>
+                            <Button onClick={() => restorePh(p)} disabled={restorePhase.isPending}>
+                              <ArchiveRestore size={14} aria-hidden /> Restore
+                            </Button>
+                            {p.canDelete && (
+                              <Button variant="danger" onClick={() => setPending({ phase: p })}>
+                                <Trash2 size={14} aria-hidden /> Delete permanently
+                              </Button>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-xs text-zinc-500">Only an editor of the project can restore it</span>
+                        )
+                      }
+                    >
+                      <div className="truncate font-medium text-zinc-100">{p.name}</div>
+                      <div className="mt-0.5 truncate text-xs text-zinc-500">
+                        {phasePlace(p)} · {p.taskCount} task{p.taskCount === 1 ? "" : "s"} · {archivedOn(p.archivedAt)}
+                      </div>
+                    </Row>
+                  ))}
+                </ul>
+              </Section>
+            )}
             {data.tasks.length > 0 && (
               <Section title="Tasks" count={data.tasks.length}>
                 <ul className="space-y-2">
@@ -144,9 +200,14 @@ export function ArchivedPage() {
                       key={t.id}
                       actions={
                         <>
-                          <Button onClick={() => restoreT(t)} disabled={restoreTask.isPending}>
-                            <ArchiveRestore size={14} aria-hidden /> Restore
-                          </Button>
+                          {t.phaseArchived ? (
+                            // Its phase was archived after it: the task has nowhere to go back to yet.
+                            <span className="text-xs text-zinc-500">Restore its phase first</span>
+                          ) : (
+                            <Button onClick={() => restoreT(t)} disabled={restoreTask.isPending}>
+                              <ArchiveRestore size={14} aria-hidden /> Restore
+                            </Button>
+                          )}
                           {t.canDelete && (
                             <Button variant="danger" onClick={() => setPending({ task: t })}>
                               <Trash2 size={14} aria-hidden /> Delete permanently
@@ -176,8 +237,13 @@ export function ArchivedPage() {
         message={pendingText.message}
         confirmLabel="Delete permanently"
         danger
-        busy={deleteProject.isPending || deleteTask.isPending}
-        onConfirm={() => pending && ("project" in pending ? deleteP(pending.project) : deleteT(pending.task))}
+        busy={deleteProject.isPending || deletePhase.isPending || deleteTask.isPending}
+        onConfirm={() => {
+          if (!pending) return;
+          if ("project" in pending) deleteP(pending.project);
+          else if ("phase" in pending) deletePh(pending.phase);
+          else deleteT(pending.task);
+        }}
         onCancel={() => setPending(null)}
       />
     </div>
