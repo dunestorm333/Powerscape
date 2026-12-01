@@ -1,11 +1,12 @@
 import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
 import { ZodError } from "zod";
 import { MAX_IMAGE_BYTES, type ApiErrorDTO, type AppConfigDTO } from "@powerscape/shared";
+import { registerCompression } from "./compression.js";
 import type { Config } from "./config.js";
 import type { Sql } from "./db/postgres.js";
 import { HttpError } from "./errors.js";
@@ -88,6 +89,7 @@ export async function buildApp(
 
   await app.register(cookie, { secret: config.sessionSecret });
   await app.register(rateLimit, { global: false });
+  registerCompression(app);
 
   // Image uploads send the raw file bytes; a little over the limit so oversized files reach the
   // service's own size check and get a readable error.
@@ -156,7 +158,18 @@ export async function buildApp(
 
   const staticDir = config.staticDir ? resolve(config.staticDir) : null;
   if (staticDir && existsSync(join(staticDir, "index.html"))) {
-    await app.register(fastifyStatic, { root: staticDir, wildcard: false });
+    await app.register(fastifyStatic, {
+      root: staticDir,
+      wildcard: false,
+      // The build writes .br and .gz copies next to each text asset (frontend/scripts/compress.mjs).
+      preCompressed: true,
+      // Vite names every file under assets/ after a hash of its content, so a browser may keep
+      // it for good; index.html (which names the current ones) is checked on every load.
+      cacheControl: false,
+      setHeaders: (reply, path) => {
+        reply.header("cache-control", path.includes(`${sep}assets${sep}`) ? "public, max-age=31536000, immutable" : "no-cache");
+      },
+    });
     // Client-side routes fall back to the SPA; unknown API paths stay JSON 404s.
     app.setNotFoundHandler((req, reply) => {
       if (req.method === "GET" && !req.url.startsWith("/api/")) return reply.sendFile("index.html");

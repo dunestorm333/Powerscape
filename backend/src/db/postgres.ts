@@ -33,6 +33,8 @@ const TYPES = {
 export interface ConnectOptions {
   /** Pool size (DATABASE_POOL_SIZE). */
   max?: number;
+  /** Called with every statement sent (benchmarks and tests count queries with it). */
+  onQuery?: (query: string) => void;
 }
 
 export interface MigrateOptions {
@@ -43,9 +45,10 @@ export interface MigrateOptions {
   timezone?: string;
 }
 
-export function connect(url: string, { max = 10 }: ConnectOptions = {}): Sql {
+export function connect(url: string, { max = 10, onQuery }: ConnectOptions = {}): Sql {
   return postgres(url, {
     max,
+    ...(onQuery ? { debug: (_connection: number, query: string) => onQuery(query) } : {}),
     types: TYPES,
     onnotice: () => {},
     connection: { TimeZone: "UTC", application_name: "powerscape" },
@@ -113,7 +116,8 @@ export const REMINDER_JOB_LOCK = 7_301_002;
 export const SESSION_PURGE_LOCK = 7_301_003;
 export const BACKUP_JOB_LOCK = 7_301_004;
 
-const isTransaction = (db: DB): db is Tx => "savepoint" in db;
+/** True for a transaction (or savepoint) handle, false for the pool. */
+export const isTransaction = (db: DB): db is Tx => "savepoint" in db;
 
 /** SQLSTATEs that mean "run the transaction again": serialization failure and deadlock. */
 const RETRYABLE = new Set(["40001", "40P01"]);

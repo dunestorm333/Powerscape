@@ -8,7 +8,7 @@ import type {
 } from "@powerscape/shared";
 import { nowISO, type DB } from "../db/postgres.js";
 import { conflict } from "../errors.js";
-import { writeAudit } from "./auditService.js";
+import { writeAudits } from "./auditService.js";
 import type { ProjectRow } from "./projectService.js";
 
 /**
@@ -47,19 +47,29 @@ export function toChangeList(changes: Map<ProjectId, DateChange>): ProjectChange
 }
 
 export async function applyDateChanges(db: DB, userId: number, batchId: string, changes: ProjectChangeDTO[]): Promise<void> {
-  for (const c of changes) {
-    await db`UPDATE projects SET start_date = ${c.newStart}, predicted_end_date = ${c.newEnd}, updated_at = ${nowISO()} WHERE id = ${c.projectId}`;
-    await writeAudit(
-      db,
-      userId,
-      batchId,
-      "project_moved",
-      "project",
-      c.projectId,
-      { startDate: c.oldStart, predictedEndDate: c.oldEnd },
-      { startDate: c.newStart, predictedEndDate: c.newEnd },
-    );
-  }
+  if (changes.length === 0) return;
+  // One statement for every project (a move down a long chain changes hundreds); a project listed
+  // twice keeps the last of its dates, as the row-by-row updates did.
+  const last = new Map(changes.map((c) => [c.projectId, c]));
+  const rows = [...last.values()];
+  await db`
+    UPDATE projects p
+    SET start_date = v.start_date, predicted_end_date = v.end_date, updated_at = ${nowISO()}
+    FROM unnest(${rows.map((c) => c.projectId)}::int[], ${rows.map((c) => c.newStart)}::date[], ${rows.map((c) => c.newEnd)}::date[])
+      AS v(id, start_date, end_date)
+    WHERE p.id = v.id`;
+  await writeAudits(
+    db,
+    userId,
+    batchId,
+    changes.map((c) => ({
+      action: "project_moved",
+      entityType: "project",
+      entityId: c.projectId,
+      oldValues: { startDate: c.oldStart, predictedEndDate: c.oldEnd },
+      newValues: { startDate: c.newStart, predictedEndDate: c.newEnd },
+    })),
+  );
 }
 
 export function conflictError(result: ShiftResult) {

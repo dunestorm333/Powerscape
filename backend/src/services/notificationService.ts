@@ -366,19 +366,31 @@ export async function notifyProjectsDelayed(
   cause: Pick<ProjectRow, "id" | "name">,
   movedByUser: number | null,
 ): Promise<void> {
-  for (const c of changes) {
-    if (c.projectId === movedByUser) continue;
-    if (c.newStart <= c.oldStart && c.newEnd <= c.oldEnd) continue;
-    const [project] = await db<
-      { name: string }[]
-    >`SELECT name FROM projects WHERE id = ${c.projectId}`;
+  const delayed = changes.filter((c) => c.projectId !== movedByUser && !(c.newStart <= c.oldStart && c.newEnd <= c.oldEnd));
+  if (delayed.length === 0) return;
+  // Names, workspaces and subscribers of every delayed project in two queries, not two per project.
+  const ids = [...new Set(delayed.map((c) => c.projectId))];
+  const projects = new Map(
+    (await db<{ id: number; name: string; workspace_id: number | null }[]>`
+      SELECT id, name, workspace_id FROM projects WHERE id = ANY(${ids}::int[])`).map((p) => [p.id, p]),
+  );
+  const subscribers = new Map<number, number[]>();
+  for (const r of await db<{ project_id: number; user_id: number }[]>`
+    SELECT project_id, user_id FROM subscribers WHERE project_id = ANY(${ids}::int[]) ORDER BY user_id`) {
+    const list = subscribers.get(r.project_id);
+    if (list) list.push(r.user_id);
+    else subscribers.set(r.project_id, [r.user_id]);
+  }
+  for (const c of delayed) {
+    const project = projects.get(c.projectId);
     await notify(
       db,
-      await projectSubscriberIds(db, c.projectId),
+      subscribers.get(c.projectId) ?? [],
       {
         type: "project_delayed",
         entityType: "project",
         entityId: c.projectId,
+        workspaceId: project?.workspace_id ?? null,
         payload: {
           ...projectPayload({ id: c.projectId, name: project!.name }),
           oldStart: c.oldStart,

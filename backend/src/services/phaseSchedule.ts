@@ -10,14 +10,17 @@ import {
   type SchedulableTask,
 } from "@powerscape/shared";
 import { inDryRun, nowISO, single, type DB } from "../db/postgres.js";
-import { conflict } from "../errors.js";
-import { writeAudit } from "./auditService.js";
+import { conflict, notFound } from "../errors.js";
+import { writeAudit, writeAudits, type AuditEntry } from "./auditService.js";
 import { phasesUnblocked } from "./phaseEvents.js";
 import {
   getPhaseRow,
   getTaskRow,
   loadPhaseList,
+  PHASE_ARCHIVED,
+  writePhaseDates,
   writePhaseRow,
+  writeTaskReminders,
   writeTaskRow,
   type PhaseRow,
   type TaskRow,
@@ -135,14 +138,51 @@ export async function requireUnblocked(db: DB, phase: PhaseRow): Promise<void> {
  */
 export async function applyPhaseShift(db: DB, userId: number, batchId: string, shift: PhaseShiftResult): Promise<void> {
   const now = nowISO();
+  const phaseIds = shift.phaseChanges.map((c) => c.phaseId);
+  const taskIds = shift.reminderChanges.map((c) => c.taskId);
+  // A row listed twice would read its own earlier write: keep that rare case row by row.
+  if (new Set(phaseIds).size < phaseIds.length || new Set(taskIds).size < taskIds.length) {
+    for (const c of shift.phaseChanges) {
+      const before = await getPhaseRow(db, c.phaseId);
+      if (before.start_date === c.newStart && before.end_date === c.newEnd) continue;
+      const after: PhaseRow = { ...before, start_date: c.newStart, end_date: c.newEnd, updated_at: now };
+      await writePhaseRow(db, after);
+      await writeAudit(db, userId, batchId, "phase_updated", "phase", c.phaseId, before, after);
+    }
+    for (const c of shift.reminderChanges) await applyReminderChange(db, userId, batchId, c, now);
+    return;
+  }
+
+  // Every row in one read and one write per table (a shift down a long chain moves many).
+  const phases = await rowsById(db<PhaseRow[]>`SELECT * FROM project_phases WHERE id = ANY(${phaseIds}::int[])`);
+  const tasks = await rowsById(db<TaskRow[]>`SELECT * FROM tasks WHERE id = ANY(${taskIds}::int[])`);
+  const audits: AuditEntry[] = [];
+  const phaseWrites: PhaseRow[] = [];
   for (const c of shift.phaseChanges) {
-    const before = await getPhaseRow(db, c.phaseId);
+    const before = phases.get(c.phaseId);
+    if (!before) throw notFound("Phase not found");
+    // As getPhaseRow: an archived phase is never moved.
+    if (before.archived_at !== null) throw conflict(PHASE_ARCHIVED);
     if (before.start_date === c.newStart && before.end_date === c.newEnd) continue;
     const after: PhaseRow = { ...before, start_date: c.newStart, end_date: c.newEnd, updated_at: now };
-    await writePhaseRow(db, after);
-    await writeAudit(db, userId, batchId, "phase_updated", "phase", c.phaseId, before, after);
+    phaseWrites.push(after);
+    audits.push({ action: "phase_updated", entityType: "phase", entityId: c.phaseId, oldValues: before, newValues: after });
   }
-  for (const c of shift.reminderChanges) await applyReminderChange(db, userId, batchId, c, now);
+  const taskWrites: TaskRow[] = [];
+  for (const c of shift.reminderChanges) {
+    const before = tasks.get(c.taskId);
+    if (!before) throw notFound("Task not found");
+    const after: TaskRow = { ...before, reminder_at: c.newReminder, updated_at: now };
+    taskWrites.push(after);
+    audits.push({ action: "task_updated", entityType: "task", entityId: c.taskId, oldValues: before, newValues: after });
+  }
+  await writePhaseDates(db, phaseWrites);
+  await writeTaskReminders(db, taskWrites);
+  await writeAudits(db, userId, batchId, audits);
+}
+
+async function rowsById<T extends { id: number }>(query: PromiseLike<readonly T[]>): Promise<Map<number, T>> {
+  return new Map((await query).map((r) => [r.id, r]));
 }
 
 async function applyReminderChange(db: DB, userId: number, batchId: string, c: ReminderChange, now: string): Promise<void> {
