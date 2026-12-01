@@ -91,6 +91,11 @@ export interface CanvasApi {
   tick: (task: TaskDTO) => void;
   /** Sets a task's status (the card's stepped slider). */
   setStatus: (task: TaskDTO, status: TaskStatus) => void;
+  /**
+   * Renames a task or sub-task in place (the card's Rename item). `title` is already trimmed and
+   * non-blank; an unchanged title is not sent.
+   */
+  renameTask: (task: TaskDTO, title: string) => void;
   /** Sets or clears a top-level task's priority (the card's dropdown, or a priority chip dropped on it). */
   setPriority: (task: TaskDTO, priority: TaskPriority | null) => void;
   /** Moves a task to `index` among the other cards on screen in `phaseId`. */
