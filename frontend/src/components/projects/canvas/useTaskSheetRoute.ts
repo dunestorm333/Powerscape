@@ -7,7 +7,7 @@ import { useUiStore } from "../../../stores/uiStore";
 import { sheetSearch, type FlyoutControl, type SheetTarget } from "../canvasContext";
 
 /**
- * The task sheet beside the canvas: which task it shows (from the URL), opening and closing it with
+ * The task sheet docked over the canvas: which task it shows (from the URL), opening and closing it with
  * focus returning to what opened it, keeping the selected row in view, and the panel's width.
  */
 export function useTaskSheetRoute({
@@ -38,8 +38,9 @@ export function useTaskSheetRoute({
   const sheetTaskId = flyout ? flyout.taskId : personal || teamBoard ? (taskSearch ?? null) : taskParam ? Number(taskParam) : null;
   const opener = useRef<HTMLElement | null>(null);
 
-  // The sheet narrows the canvas beside it, which can leave the task it opened at its right edge
-  // clipped. Scroll just enough to keep the selected row in the visible area left of the panel.
+  // The sheet lies over the canvas's right side, which can leave the task it opened under it. Scroll
+  // just enough to keep the selected row in the visible area left of the panel (the canvas's scroll
+  // padding on that side is the panel's width while it is open).
   useEffect(() => {
     if (sheetTaskId === null) return;
     const frame = requestAnimationFrame(() => {

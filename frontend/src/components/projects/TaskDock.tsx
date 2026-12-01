@@ -502,7 +502,8 @@ export function TaskDock() {
     <div
       ref={bay}
       aria-hidden={goMode || undefined}
-      className={`pointer-events-none absolute inset-x-0 bottom-4 z-[15] flex justify-center px-3 transition-transform duration-300 ease-out motion-reduce:transition-none ${
+      // Centred in the part of the board the docked task panel leaves uncovered (--sheet-inset).
+      className={`pointer-events-none absolute right-[var(--sheet-inset,0px)] bottom-4 left-0 z-[15] flex justify-center px-3 transition-transform duration-300 ease-out motion-reduce:transition-none ${
         goMode ? "translate-y-[calc(100%+1.5rem)] delay-0" : "delay-150"
       }`}
     >
