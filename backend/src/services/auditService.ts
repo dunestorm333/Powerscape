@@ -1,6 +1,6 @@
 import type { AuditEntryDTO } from "@powerscape/shared";
-import { json, type DB } from "../db/postgres.js";
-import { announceChange, projectAudience, type ChangeAudience, type ChangeKind } from "./changeStream.js";
+import { isTransaction, json, type DB } from "../db/postgres.js";
+import { announceChange, projectAudience, projectAudiences, type ChangeAudience, type ChangeKind } from "./changeStream.js";
 import { currentApiKeyId } from "./requestContext.js";
 
 export type AuditAction =
@@ -86,19 +86,37 @@ function snapshotProjectId(values: unknown): number | null {
   return null;
 }
 
-/** Who hears about an audited change: the workspaces or boards of the projects it touches. */
-async function auditAudiences(db: DB, entityType: string, entityId: number, oldValues: unknown, newValues: unknown): Promise<ChangeAudience[]> {
-  if (entityType === "workspace") return [{ workspaceId: entityId }];
+/** The projects an audited change touches (whose workspaces or boards hear about it). */
+function auditProjectIds(entityType: string, entityId: number, oldValues: unknown, newValues: unknown): Set<number> {
   const projectIds = new Set<number>();
   if (entityType === "project") projectIds.add(entityId);
   for (const values of [oldValues, newValues]) {
     const id = snapshotProjectId(values);
     if (id !== null) projectIds.add(id);
   }
+  return projectIds;
+}
+
+/** Who hears about an audited change: the workspaces or boards of the projects it touches. */
+async function auditAudiences(
+  db: DB,
+  entityType: string,
+  entityId: number,
+  oldValues: unknown,
+  newValues: unknown,
+  /** Project id -> audience already looked up in this call (writeAudits). */
+  cache?: Map<number, ChangeAudience>,
+): Promise<ChangeAudience[]> {
+  if (entityType === "workspace") return [{ workspaceId: entityId }];
+  const projectIds = auditProjectIds(entityType, entityId, oldValues, newValues);
   if (projectIds.size === 0) return [null];
   const seen = new Map<string, ChangeAudience>();
   for (const id of projectIds) {
-    const audience = await projectAudience(db, id);
+    let audience = cache?.get(id);
+    if (audience === undefined) {
+      audience = await projectAudience(db, id);
+      cache?.set(id, audience);
+    }
     seen.set(JSON.stringify(audience), audience);
   }
   return [...seen.values()];
@@ -145,6 +163,95 @@ export async function writeAudit(
     INSERT INTO audit_log (user_id, batch_id, action, entity_type, entity_id, old_values, new_values, api_key_id)
     VALUES (${userId}, ${batchId}, ${action}, ${entityType}, ${entityId}, ${json(db, oldValues)}, ${json(db, newValues)},
             ${currentApiKeyId()})`;
+}
+
+export interface AuditEntry {
+  action: AuditAction;
+  entityType: string;
+  entityId: number;
+  oldValues: unknown;
+  newValues: unknown;
+}
+
+/** Rows per INSERT: 8 parameters each, well under Postgres's 65535. */
+const AUDIT_INSERT_CHUNK = 2000;
+
+/**
+ * Records several changes of one batch, with the same result as calling writeAudit for each in
+ * order, in a handful of statements instead of four or five per row (a move that carries hundreds
+ * of phases and reminders writes them all at once): the audiences are looked up once per project,
+ * each distinct announcement is sent once (inside a transaction Postgres delivers identical ones
+ * once anyway), earlier rows of the batch to coalesce with are found in one query, and the new
+ * rows go in with multi-row INSERTs, in the order given.
+ */
+export async function writeAudits(db: DB, userId: number, batchId: string, entries: readonly AuditEntry[]): Promise<void> {
+  if (entries.length === 0) return;
+  // An entity listed twice coalesces with itself; leave that rare case to the row-by-row path.
+  if (new Set(entries.map((e) => `${e.entityType}:${e.entityId}`)).size < entries.length) {
+    for (const e of entries) await writeAudit(db, userId, batchId, e.action, e.entityType, e.entityId, e.oldValues, e.newValues);
+    return;
+  }
+
+  // Every project's audience in one query.
+  const audiences = await projectAudiences(
+    db,
+    entries.filter((e) => e.entityType !== "workspace").flatMap((e) => [...auditProjectIds(e.entityType, e.entityId, e.oldValues, e.newValues)]),
+  );
+  const announced = new Set<string>();
+  const dedupe = isTransaction(db);
+  for (const e of entries) {
+    for (const audience of await auditAudiences(db, e.entityType, e.entityId, e.oldValues, e.newValues, audiences)) {
+      const key = JSON.stringify([e.entityType, audience]);
+      if (dedupe && announced.has(key)) continue;
+      announced.add(key);
+      await announceChange(db, e.entityType as ChangeKind, userId, audience);
+    }
+  }
+
+  // Earlier rows of this batch for the coalesced entity types, found in one query.
+  const coalesced = entries.filter((e) => COALESCED[e.entityType]);
+  const previous = new Map<string, Pick<AuditRow, "id" | "action">>();
+  if (coalesced.length > 0) {
+    const rows = await db<Pick<AuditRow, "id" | "action" | "entity_type" | "entity_id">[]>`
+      SELECT id, action, entity_type, entity_id FROM audit_log
+      WHERE batch_id = ${batchId}
+        AND entity_type = ANY(${[...new Set(coalesced.map((e) => e.entityType))]}::text[])
+        AND entity_id = ANY(${[...new Set(coalesced.map((e) => e.entityId))]}::int[])`;
+    for (const r of rows) previous.set(`${r.entity_type}:${r.entity_id}`, r);
+  }
+
+  const inserts: AuditEntry[] = [];
+  for (const e of entries) {
+    const prev = COALESCED[e.entityType] ? previous.get(`${e.entityType}:${e.entityId}`) : undefined;
+    if (!prev) {
+      inserts.push(e);
+      continue;
+    }
+    const actions = COALESCED[e.entityType]!;
+    const first = kindOf(prev.action);
+    const last = kindOf(e.action);
+    if (first === "create" && last === "delete") {
+      await db`DELETE FROM audit_log WHERE id = ${prev.id}`;
+      continue;
+    }
+    const merged: Kind = first === "create" ? "create" : last === "delete" ? "delete" : "update";
+    await db`UPDATE audit_log SET action = ${actions[merged]}, new_values = ${json(db, e.newValues)} WHERE id = ${prev.id}`;
+  }
+
+  const apiKeyId = currentApiKeyId();
+  for (let i = 0; i < inserts.length; i += AUDIT_INSERT_CHUNK) {
+    const rows = inserts.slice(i, i + AUDIT_INSERT_CHUNK).map((e) => ({
+      user_id: userId,
+      batch_id: batchId,
+      action: e.action,
+      entity_type: e.entityType,
+      entity_id: e.entityId,
+      old_values: json(db, e.oldValues),
+      new_values: json(db, e.newValues),
+      api_key_id: apiKeyId,
+    }));
+    await db`INSERT INTO audit_log ${db(rows)}`;
+  }
 }
 
 /**

@@ -78,3 +78,15 @@ export async function projectAudience(db: DB, projectId: number): Promise<Change
   if (p.workspace_id !== null) return { workspaceId: p.workspace_id };
   return p.personal_owner_id !== null ? { userId: p.personal_owner_id } : null;
 }
+
+/** projectAudience for several projects in one query. */
+export async function projectAudiences(db: DB, projectIds: readonly number[]): Promise<Map<number, ChangeAudience>> {
+  const ids = [...new Set(projectIds)];
+  const out = new Map<number, ChangeAudience>(ids.map((id) => [id, null]));
+  if (ids.length === 0) return out;
+  for (const p of await db<{ id: number; workspace_id: number | null; personal_owner_id: number | null }[]>`
+    SELECT id, workspace_id, personal_owner_id FROM projects WHERE id = ANY(${ids}::int[])`) {
+    out.set(p.id, p.workspace_id !== null ? { workspaceId: p.workspace_id } : p.personal_owner_id !== null ? { userId: p.personal_owner_id } : null);
+  }
+  return out;
+}

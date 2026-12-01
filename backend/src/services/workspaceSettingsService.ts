@@ -18,6 +18,18 @@ export async function projectCalendar(db: DB, projectId: number): Promise<Workin
   return workspaceCalendar(row?.working_weekends ?? false);
 }
 
+/** projectCalendar for several projects in one query (an unknown id gets Monday to Friday, as there). */
+export async function projectCalendars(db: DB, projectIds: readonly number[]): Promise<Map<number, WorkingCalendar>> {
+  const ids = [...new Set(projectIds)];
+  const rows =
+    ids.length === 0
+      ? []
+      : await db<{ id: number; working_weekends: boolean | null }[]>`
+          SELECT p.id, w.working_weekends FROM projects p LEFT JOIN workspaces w ON w.id = p.workspace_id WHERE p.id = ANY(${ids}::int[])`;
+  const weekends = new Map(rows.map((r) => [r.id, r.working_weekends ?? false]));
+  return new Map(ids.map((id) => [id, workspaceCalendar(weekends.get(id) ?? false)]));
+}
+
 /**
  * Settings > General: the current workspace's working calendar and time zone, plus the app-wide
  * master switch for notification emails. The calendar and zone live on the workspace row; the

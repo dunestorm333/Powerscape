@@ -151,6 +151,34 @@ export async function writeTaskRow(db: DB, row: TaskRow): Promise<void> {
   await db`UPDATE tasks SET ${db({ ...row, priority: row.priority ?? null }, TASK_COLUMNS)} WHERE id = ${row.id}`;
 }
 
+/**
+ * Sets the dates of several phases in one statement: the same result as writePhaseRow for each
+ * row when only `start_date`, `end_date` and `updated_at` differ from what is stored (a shift).
+ */
+export async function writePhaseDates(db: DB, rows: readonly Pick<PhaseRow, "id" | "start_date" | "end_date" | "updated_at">[]): Promise<void> {
+  if (rows.length === 0) return;
+  await db`
+    UPDATE project_phases p
+    SET start_date = v.start_date, end_date = v.end_date, updated_at = v.updated_at
+    FROM unnest(${rows.map((r) => r.id)}::int[], ${rows.map((r) => r.start_date)}::date[], ${rows.map((r) => r.end_date)}::date[],
+                ${rows.map((r) => r.updated_at)}::timestamptz[]) AS v(id, start_date, end_date, updated_at)
+    WHERE p.id = v.id`;
+}
+
+/**
+ * Sets the reminders of several tasks in one statement: the same result as writeTaskRow for each
+ * row when only `reminder_at` and `updated_at` differ from what is stored (a shift).
+ */
+export async function writeTaskReminders(db: DB, rows: readonly Pick<TaskRow, "id" | "reminder_at" | "updated_at">[]): Promise<void> {
+  if (rows.length === 0) return;
+  await db`
+    UPDATE tasks t
+    SET reminder_at = v.reminder_at, updated_at = v.updated_at
+    FROM unnest(${rows.map((r) => r.id)}::int[], ${rows.map((r) => r.reminder_at)}::timestamp[],
+                ${rows.map((r) => r.updated_at)}::timestamptz[]) AS v(id, reminder_at, updated_at)
+    WHERE t.id = v.id`;
+}
+
 // ---- Dependencies, progress and DTOs ----
 
 async function loadDependencies(db: DB, projectId: number): Promise<PhaseDependencyDTO[]> {
