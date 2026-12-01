@@ -7,6 +7,7 @@
     "build": "tsc -p tsconfig.build.json && rm -rf dist/db/migrations && cp -R src/db/migrations dist/db/migrations",
     "dev": "tsx watch --conditions=source --env-file-if-exists=../.env src/server.ts",
     "seed": "tsx --conditions=source scripts/seed.ts",
+    "seed:large": "tsx --conditions=source scripts/seed-large.ts",
     "bench:auto-shift": "tsx --conditions=source scripts/bench-auto-shift.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
