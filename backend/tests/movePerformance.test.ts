@@ -25,8 +25,8 @@ afterAll(async () => {
 beforeEach(async () => {
   db = await freshDatabase();
   if (!counting) {
-    const { url, max } = await testDatabase();
-    counting = connect(url, { max, onQuery: () => queries++ });
+    // One connection, so no new one (and its type lookup) joins the count halfway.
+    counting = connect((await testDatabase()).url, { max: 1, onQuery: () => queries++ });
     // A new connection first looks up the server's array types: keep that out of the counts.
     await counting`SELECT ${[1]}::int[]`;
   }

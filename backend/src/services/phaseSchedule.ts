@@ -17,6 +17,7 @@ import {
   getPhaseRow,
   getTaskRow,
   loadPhaseList,
+  PHASE_ARCHIVED,
   writePhaseDates,
   writePhaseRow,
   writeTaskReminders,
@@ -160,6 +161,8 @@ export async function applyPhaseShift(db: DB, userId: number, batchId: string, s
   for (const c of shift.phaseChanges) {
     const before = phases.get(c.phaseId);
     if (!before) throw notFound("Phase not found");
+    // As getPhaseRow: an archived phase is never moved.
+    if (before.archived_at !== null) throw conflict(PHASE_ARCHIVED);
     if (before.start_date === c.newStart && before.end_date === c.newEnd) continue;
     const after: PhaseRow = { ...before, start_date: c.newStart, end_date: c.newEnd, updated_at: now };
     phaseWrites.push(after);

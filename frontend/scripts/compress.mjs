@@ -1,3 +1,4 @@
+/* global URL, console -- a Node script run after the build */
 // Writes a brotli (.br) and a gzip (.gz) copy next to every text file of the build (dist/), so the
 // server sends them compressed without compressing on each request (@fastify/static's
 // `preCompressed`). Runs after `vite build`; maximum compression, since it happens once.
