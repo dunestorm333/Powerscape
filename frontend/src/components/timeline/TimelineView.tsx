@@ -19,6 +19,7 @@ import { useUsers } from "../../queries/useTeam";
 import { taskMembers } from "../../lib/taskMembers";
 import { useProjectMemberIds, useProjectEditors, useProjects } from "../../queries/useProjects";
 import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
+import { useIsWorkspaceAdmin } from "../../queries/useWorkspaces";
 import { useUiStore } from "../../stores/uiStore";
 import { useIsMobile } from "../../lib/responsive";
 import { Button, ErrorText } from "../shared/ui";
@@ -43,6 +44,7 @@ export function TimelineView() {
   const loadExpanded = useUiStore((s) => s.loadExpanded);
   const setMoveLocked = useUiStore((s) => s.setMoveLocked);
   const me = useMe();
+  const canCreate = useIsWorkspaceAdmin();
   const move = useMoveProject();
   const scrollRef = useRef<HTMLDivElement>(null);
   const today = todayISO();
@@ -87,7 +89,7 @@ export function TimelineView() {
     <div className="flex h-full flex-col">
       <TimelineControls
         onToday={() => scrollRef.current?.scrollTo({ left: Math.max(0, scale.x(today) - 160), behavior: "smooth" })}
-        onCreate={() => setCreateOpen(true)}
+        onCreate={canCreate ? () => setCreateOpen(true) : undefined}
         projectIds={shown.map((p) => p.id)}
         filters={filters}
         onFiltersChange={setFilters}
@@ -101,10 +103,16 @@ export function TimelineView() {
           <div className="card max-w-sm text-center">
             <CalendarDays className="mx-auto mb-3 text-indigo-300" />
             <h2 className="mb-1 text-base font-semibold">No projects yet</h2>
-            <p className="mb-4 text-zinc-400">Create a project to start building your roadmap.</p>
-            <Button variant="primary" onClick={() => setCreateOpen(true)}>
-              <Plus size={14} /> New project
-            </Button>
+            {canCreate ? (
+              <>
+                <p className="mb-4 text-zinc-400">Create a project to start building your roadmap.</p>
+                <Button variant="primary" onClick={() => setCreateOpen(true)}>
+                  <Plus size={14} /> New project
+                </Button>
+              </>
+            ) : (
+              <p className="text-zinc-400">A workspace admin can create the first project.</p>
+            )}
           </div>
         </div>
       ) : shown.length === 0 ? (

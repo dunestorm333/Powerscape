@@ -11,8 +11,10 @@ export interface ArchivedProjectDTO {
   archivedAt: string;
   taskCount: number;
   myRole: ProjectRole;
-  /** Restore and delete permanently: project admins (and so system admins). */
+  /** Restore: project admins (and so workspace and system admins). */
   canManage: boolean;
+  /** Delete permanently: workspace admins and the Global Admin only. */
+  canDelete: boolean;
 }
 
 /** An archived top-level task (its sub-tasks go with it). */
@@ -30,7 +32,7 @@ export interface ArchivedTaskDTO {
   /** The task it was a sub-task of, when it was archived on its own; null for a top-level task. */
   parentTitle: string | null;
   archivedAt: string;
-  /** Delete permanently: project admins; anyone who can edit it on a personal board or the backlog. */
+  /** Delete permanently: workspace admins and the Global Admin; the owner on My board. */
   canDelete: boolean;
   /**
    * Its phase is archived too (the task was archived on its own before the phase was): it can't be
@@ -58,7 +60,7 @@ export interface ArchivedPhaseDTO {
   archivedAt: string;
   /** Restore: anyone who can edit the project, as for deleting a phase. */
   canRestore: boolean;
-  /** Delete permanently: project admins; anyone who can edit it on My board or the Unscheduled board. */
+  /** Delete permanently: workspace admins and the Global Admin; the owner on My board. */
   canDelete: boolean;
 }
 

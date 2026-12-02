@@ -57,6 +57,10 @@ export interface ChainDragState {
 /** Shared state and actions of one phase canvas, so lanes and rows don't need prop chains. */
 export interface CanvasApi {
   canEdit: boolean;
+  /** May post comments: editors and above (viewers only read them). Unlike `canEdit`, true on mobile too. */
+  canComment: boolean;
+  /** May add or remove phase dependencies: they shift dates, so only those who reschedule (project admins and above). */
+  canLinkPhases: boolean;
   /** The canvas shows the user's personal board: no phase dependencies, dates ruler or project inspector. */
   personal: boolean;
   /** The canvas shows the workspace's Unscheduled board: like the personal board, no dependencies, ruler or inspector, and no subscribers. */

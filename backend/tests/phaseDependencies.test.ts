@@ -717,10 +717,18 @@ describe("deleting a phase with dependencies", () => {
 });
 
 describe("undo access for phase dependency changes", () => {
-  it("re-checks editor access on undo and redo of links", async () => {
+  it("needs project admin to add or remove a link, and re-checks it on undo and redo", async () => {
     const eve = await createUser(ctx, "eve@example.com");
     const member = (role: string) => post(`/api/projects/${pid}/members`, { userId: eve.id, role });
     await member("editor");
+    const C = await mkPhase("C", "2030-01-28");
+    // Links shift dates: an editor may neither add nor remove one.
+    expect((await post(`/api/phases/${C}/dependencies`, { predecessorId: A }, eve.cookie)).statusCode).toBe(403);
+    const own = (await post(`/api/phases/${C}/dependencies`, { predecessorId: A })).json() as PhaseDependencyResult;
+    expect((await del(`/api/phases/${C}/dependencies/${own.dependency.id}`, eve.cookie)).statusCode).toBe(403);
+    expect((await del(`/api/phases/${C}/dependencies/${own.dependency.id}`)).statusCode).toBe(200);
+
+    await member("admin");
     const B = await mkPhase("B", "2030-01-21");
     const added = (await post(`/api/phases/${B}/dependencies`, { predecessorId: A }, eve.cookie)).json() as PhaseDependencyResult;
 
@@ -728,7 +736,7 @@ describe("undo access for phase dependency changes", () => {
     expect(undone.statusCode).toBe(200);
     expect((await list()).dependencies).toEqual([]);
 
-    await member("viewer");
+    await member("editor");
     expect((await undo((undone.json() as { batchId: string }).batchId, eve.cookie)).statusCode).toBe(403);
     expect((await list()).dependencies).toEqual([]);
 

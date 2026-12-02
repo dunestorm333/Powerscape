@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { ArchiveDTO, ArchivedPhaseDTO, ArchivedProjectDTO, ArchivedTaskDTO, ProjectRole } from "@powerscape/shared";
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
-import { badRequest, conflict } from "../errors.js";
+import { badRequest, conflict, forbidden } from "../errors.js";
 import { administersWorkspace, hasRole, projectRoleFor, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite, loadPhaseDependencies, type PhaseScheduleResult } from "./phaseSchedule.js";
-import { getProjectRow, updateProject } from "./projectService.js";
+import { getProjectRow, updateProject, type ProjectRow } from "./projectService.js";
 import { compactPhaseOrder, getPhaseRow, getTaskRow, writePhaseRow, type PhaseRow, type TaskRow } from "./phaseService.js";
 import { applySiblingOrder, leaveLinked, planOrder, requireUnmirrored, saveTask } from "./taskCore.js";
 
@@ -89,19 +89,26 @@ async function requireLivePhase(tx: DB, task: TaskRow): Promise<void> {
   throw conflict(`Its phase “${phase.name}” is archived. Restore the phase first.`);
 }
 
-/** Whether `user` (holding `role`) may delete an archived task of that project for good. */
-function canPurge(role: ProjectRole, project: { personal: boolean; backlog: boolean }): boolean {
-  return role === "admin" || project.personal || project.backlog;
+export const PURGE_FORBIDDEN = "Only a workspace admin can delete archived items permanently";
+
+/**
+ * Whether the user may delete an archived task, phase or project of that project for good: the
+ * workspace's admins and the Global Admin; on My board, its owner (nobody else can see it).
+ */
+async function canPurge(db: DB, user: UserRow, project: ProjectRow): Promise<boolean> {
+  if (project.personal_owner_id !== null) return project.personal_owner_id === user.id;
+  return administersWorkspace(db, user, project.workspace_id);
+}
+
+async function requirePurge(db: DB, user: UserRow, project: ProjectRow): Promise<void> {
+  if (!(await canPurge(db, user, project))) throw forbidden(PURGE_FORBIDDEN);
 }
 
 export async function deleteArchivedTask(db: DB, user: UserRow, taskId: number): Promise<void> {
   await transaction(db, async (tx) => {
     const row = await getTaskRow(tx, taskId);
-    const role = await requireProjectRole(tx, user, row.project_id, "editor");
-    const project = await getProjectRow(tx, row.project_id);
-    if (!canPurge(role, { personal: project.personal_owner_id !== null, backlog: project.is_backlog || project.is_team_board })) {
-      await requireProjectRole(tx, user, row.project_id, "admin");
-    }
+    await requireProjectRole(tx, user, row.project_id, "editor");
+    await requirePurge(tx, user, await getProjectRow(tx, row.project_id));
     if (row.archived_at === null) throw conflict("Only archived tasks can be deleted permanently");
     const parent = row.parent_id === null ? null : await getTaskRow(tx, row.parent_id);
     if (parent && parent.archived_at === row.archived_at) throw conflict("Delete its parent task instead");
@@ -237,11 +244,8 @@ export async function restorePhase(db: DB, user: UserRow, phaseId: number): Prom
 export async function deleteArchivedPhase(db: DB, user: UserRow, phaseId: number): Promise<void> {
   await transaction(db, async (tx) => {
     const phase = await getPhaseRow(tx, phaseId, { archived: true });
-    const role = await requireProjectRole(tx, user, phase.project_id, "editor");
-    const project = await getProjectRow(tx, phase.project_id);
-    if (!canPurge(role, { personal: project.personal_owner_id !== null, backlog: project.is_backlog || project.is_team_board })) {
-      await requireProjectRole(tx, user, phase.project_id, "admin");
-    }
+    await requireProjectRole(tx, user, phase.project_id, "editor");
+    await requirePurge(tx, user, await getProjectRow(tx, phase.project_id));
     if (phase.archived_at === null) throw conflict("Only archived phases can be deleted permanently");
     for (const task of await tx<TaskRow[]>`SELECT * FROM tasks WHERE phase_id = ${phaseId} ORDER BY parent_id NULLS LAST, id`) {
       await writeAudit(tx, user.id, randomUUID(), "task_deleted", "task", task.id, task, null);
@@ -268,6 +272,7 @@ export async function deleteArchivedProject(db: DB, user: UserRow, projectId: nu
   await transaction(db, async (tx) => {
     await requireProjectRole(tx, user, projectId, "admin");
     const project = await getProjectRow(tx, projectId);
+    await requirePurge(tx, user, project);
     if (project.status !== "archived" || project.personal_owner_id !== null || project.is_backlog || project.is_team_board) {
       throw conflict("Only archived projects can be deleted permanently");
     }
@@ -308,6 +313,7 @@ export async function listArchive(db: DB, user: UserRow, workspaceId: number | n
       taskCount: r.task_count,
       myRole: r.my_role,
       canManage: r.my_role === "admin",
+      canDelete: isAdmin,
     }));
 
     const taskRows = await db<
@@ -362,7 +368,7 @@ export async function listArchive(db: DB, user: UserRow, workspaceId: number | n
       subtaskCount: r.subtask_count,
       parentTitle: r.parent_title,
       archivedAt: r.archived_at,
-      canDelete: r.is_personal || r.is_backlog || r.my_role === "admin",
+      canDelete: r.is_personal || isAdmin,
       phaseArchived: r.phase_archived,
     }));
 
@@ -407,7 +413,7 @@ export async function listArchive(db: DB, user: UserRow, workspaceId: number | n
         taskCount: r.task_count,
         archivedAt: r.archived_at,
         canRestore: hasRole(role, "editor"),
-        canDelete: hasRole(role, "editor") && canPurge(role, { personal: r.is_personal, backlog: r.is_backlog || r.is_team_board }),
+        canDelete: hasRole(role, "editor") && (r.is_personal || isAdmin),
       });
     }
     return { projects, phases, tasks };

@@ -57,8 +57,8 @@ function Row({ children, actions }: { children: React.ReactNode; actions: React.
 /**
  * The Archived page at /archived: archived projects, phases and tasks. Each can be restored, or
  * deleted for good (after a confirmation that says it can't be undone). Restore is for anyone who
- * can edit the item; deleting for good is for project admins (and, on My board, the backlog and
- * the Unscheduled board, whoever can edit it). A phase stands for the tasks archived with it; a
+ * can edit the item (a project's admins for a project); deleting for good is for workspace admins
+ * and the Global Admin (and, on My board, its owner). A phase stands for the tasks archived with it; a
  * task archived on its own before its phase waits for the phase to be restored first.
  */
 export function ArchivedPage() {
@@ -139,12 +139,14 @@ export function ArchivedPage() {
                             <Button onClick={() => restoreP(p)} disabled={restoreProject.isPending}>
                               <ArchiveRestore size={14} aria-hidden /> Restore
                             </Button>
-                            <Button variant="danger" onClick={() => setPending({ project: p })}>
-                              <Trash2 size={14} aria-hidden /> Delete permanently
-                            </Button>
+                            {p.canDelete && (
+                              <Button variant="danger" onClick={() => setPending({ project: p })}>
+                                <Trash2 size={14} aria-hidden /> Delete permanently
+                              </Button>
+                            )}
                           </>
                         ) : (
-                          <span className="text-xs text-zinc-500">Only a project admin can restore or delete it</span>
+                          <span className="text-xs text-zinc-500">Only a project admin can restore it</span>
                         )
                       }
                     >

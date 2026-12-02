@@ -171,7 +171,8 @@ function mockApi() {
   undo = vi.spyOn(endpoints, "undo").mockResolvedValue({} as Awaited<ReturnType<typeof endpoints.undo>>);
 }
 
-function renderCanvas(myRole: "admin" | "editor" | "viewer" = "editor") {
+/** As a project admin by default: adding and removing phase links is for those who reschedule. */
+function renderCanvas(myRole: "admin" | "editor" | "viewer" = "admin") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } });
   qc.setQueryData(["me"], me);
   return render(
@@ -431,6 +432,14 @@ describe("compact links", () => {
     const links = await screen.findAllByRole("img", { name: /waits on/ });
     expect(links.map((l) => l.getAttribute("aria-label"))).toEqual(["Build waits on Design (waiting)", "Launch waits on Build"]);
     for (const l of links) expect(l.tabIndex).toBe(0);
+    expect(screen.queryByRole("button", { name: /Link actions/ })).toBeNull();
+  });
+
+  it("shows editors the links with no menu: adding and removing one is for project admins", async () => {
+    renderCanvas("editor");
+    await screen.findByRole("region", { name: "Phase Design" });
+    const links = await screen.findAllByRole("img", { name: /waits on/ });
+    expect(links).toHaveLength(2);
     expect(screen.queryByRole("button", { name: /Link actions/ })).toBeNull();
   });
 

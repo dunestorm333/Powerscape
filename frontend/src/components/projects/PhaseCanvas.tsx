@@ -11,7 +11,7 @@ import { defaultOwnerId, ownerOptions } from "../../lib/phaseCanvas";
 import { chainTargets } from "../../lib/phaseDependencies";
 import { usePhaseLayout } from "../../lib/phaseLayout";
 import { useIsMobile } from "../../lib/responsive";
-import { canAddPhase } from "../../lib/reschedule";
+import { canAddPhase, canReschedule } from "../../lib/reschedule";
 import { useMe } from "../../queries/useAuth";
 import { browserStorage } from "../../lib/expandedProjects";
 import { KanbanFilters } from "../board/KanbanFilters";
@@ -115,6 +115,8 @@ export function PhaseCanvas({
   const canEdit = !isMobile && project.myRole !== "viewer" && project.status !== "archived";
   // Editors can work on tasks but not add phases: those are the owner's and admins'.
   const addsPhases = canEdit && canAddPhase(project, personal || teamBoard);
+  // Phase links shift dates, so adding or removing one is for those who reschedule (project admins and above).
+  const linksPhases = canEdit && !personal && !teamBoard && canReschedule(project);
   const { phases, tasks, boardGroups, boardProjects, shownProjects, groups, shown, parentIds, expandable } = useBoardView({
     list,
     teamBoard,
@@ -152,8 +154,8 @@ export function PhaseCanvas({
   const cal = useWorkingCalendar();
   const chainSourceId = chain?.sourceId ?? null;
   const linkTargets = useMemo(
-    () => (chainSourceId === null ? null : chainTargets(chainSourceId, phases, dependencies)),
-    [chainSourceId, phases, dependencies],
+    () => (chainSourceId === null || !linksPhases ? null : chainTargets(chainSourceId, phases, dependencies)),
+    [chainSourceId, phases, dependencies, linksPhases],
   );
 
   function focusPhase(phaseId: number) {
@@ -224,6 +226,8 @@ export function PhaseCanvas({
 
   const api: CanvasApi = {
     canEdit,
+    canComment: project.myRole !== "viewer",
+    canLinkPhases: linksPhases,
     personal,
     teamBoard,
     backlog: false,

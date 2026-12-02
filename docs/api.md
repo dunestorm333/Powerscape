@@ -114,12 +114,14 @@ least that role on the project the item belongs to. In addition:
 
 - **Rescheduling** (moving or resizing a project or a phase, scheduling phases, adding a phase to a
   roadmap project, linking or unlinking an Unscheduled column, and undoing such moves) needs
-  project admin. Editors may call the `…/move/preview` endpoints, which change nothing. Adding a
-  dependency needs only editor, even when it pushes dates (the MCP server is stricter).
+  project admin, and so do adding and removing a phase dependency (and undoing either). Editors
+  may call the `…/move/preview` endpoints, which change nothing.
 - **My board** is its owner's alone. The **backlog** and the **Unscheduled board** belong to the
-  workspace: every member can edit them.
-- **Permanent deletion** of archived items needs project admin, except on My board, the backlog and
-  the Unscheduled board, where anyone who can edit them may.
+  workspace: every member can edit them, and its admins are admins there too.
+- **Creating a project** is for workspace admins and the Global Admin.
+- **Comments** need editor to post or edit; viewers read them.
+- **Permanent deletion** of archived tasks, phases and projects is for workspace admins and the
+  Global Admin; on My board, for its owner.
 
 ## Health and config
 
@@ -162,7 +164,7 @@ Session cookie only: a key can never manage keys.
 
 | Method and path | Body / query | Returns | Who |
 | --- | --- | --- | --- |
-| `GET /api/users` | `?workspaceId=`; `?all=1` for every active user | `UserDTO[]`: the workspace's active members, the Global Admin and yourself | signed in (`all=1`: Global Admin and workspace admins) |
+| `GET /api/users` | `?workspaceId=`; `?all=1` for the add-member picker | `UserDTO[]`: the workspace's active members, the Global Admin and yourself; with `all=1`, every active user for the Global Admin, or the active members of the workspaces a workspace admin administers | signed in (`all=1`: Global Admin and workspace admins) |
 | `GET /api/team` | | `TeamUserDTO[]`: every user with their workspaces and roles | Global Admin |
 | `PATCH /api/users/:id` | `userUpdateSchema`: `{ isActive }` | `UserDTO`. Deactivating ends the user's sessions; `409` while they own active projects or for the Global Admin | Global Admin |
 | `DELETE /api/users/:id` | | `204`. Only a deactivated user. Their My board goes, projects they still own pass to you, their tasks become unowned, their comments stay by a "Former member" | Global Admin |
@@ -182,7 +184,7 @@ Session cookie only: a key can never manage keys.
 | `PATCH /api/workspaces/:id` | `{ name }` | `WorkspaceDTO` | Global Admin |
 | `DELETE /api/workspaces/:id` | | `204` | Global Admin |
 | `GET /api/workspaces/:id/members` | | `WorkspaceMemberDTO[]` | members of the workspace |
-| `POST /api/workspaces/:id/members` | `{ userId, role }` (`member` by default) | `201` `WorkspaceMemberDTO` | workspace admins |
+| `POST /api/workspaces/:id/members` | `{ userId, role }` (`member` by default) | `201` `WorkspaceMemberDTO`; a workspace admin may only add active members of a workspace they administer (`404` otherwise; invite anyone else) | workspace admins |
 | `PATCH /api/workspaces/:id/members/:userId` | `{ role }` | `WorkspaceMemberDTO`; only the Global Admin demotes a workspace admin | workspace admins |
 | `DELETE /api/workspaces/:id/members/:userId` | | `204`; only the Global Admin removes a workspace admin | workspace admins |
 | `GET /api/workspace/settings` | | `WorkspaceSettingsDTO` of the current workspace: `workingWeekends`, `timeZone`, `teamBoardColor`, `emailNotifications` | members |
@@ -193,7 +195,7 @@ Session cookie only: a key can never manage keys.
 | Method and path | Body / query | Returns | Who |
 | --- | --- | --- | --- |
 | `GET /api/projects` | `?workspaceId=`, `?includeArchived=1` | `ProjectListDTO`: `{ projects: ProjectListItemDTO[], dependencies: DependencyDTO[] }` (the roadmap) | members |
-| `POST /api/projects` | `projectCreateSchema`: `{ name, description?, status? (planning, active, completed), startDate, predictedEndDate, ownerId?, isPinned? }`; `?workspaceId=` | `201` `ProjectDTO`; you become owner unless `ownerId` names another member | members |
+| `POST /api/projects` | `projectCreateSchema`: `{ name, description?, status? (planning, active, completed), startDate, predictedEndDate, ownerId?, isPinned? }`; `?workspaceId=` | `201` `ProjectDTO`; you become owner unless `ownerId` names another member | workspace admins |
 | `GET /api/projects/:id` | | `ProjectDetailDTO`: the project, its members and dependencies | viewer |
 | `PATCH /api/projects/:id` | `projectUpdateSchema`: any of `name`, `description`, `status`, `ownerId`, `isPinned`, `actualEndDate`. Dates change only through the move endpoints | `ProjectDTO` | editor; `ownerId` and archiving: admin |
 | `DELETE /api/projects/:id` | | `ProjectDTO`: **archives** the project (status `archived`), nothing is deleted | admin |
@@ -224,12 +226,12 @@ Archived projects are restored and deleted under [Archive](#archive).
 | `POST /api/projects/:projectId/phases/schedule` | same | the plan, applied, with `batchId` (the Schedule dialog) | admin (reschedule) |
 | `POST /api/phases/:id/move/preview` | `phaseMoveSchema`: `{ startDate?, endDate? }` (at least one) | what moves: the phase, phases pushed later, reminders that move with them | viewer |
 | `POST /api/phases/:id/move` | same | the same, applied, with `batchId` | admin (reschedule) |
-| `POST /api/phases/:id/dependencies` | `{ predecessorId }` (a phase of the same project) | `201`; phases are pushed later where the new link requires | editor |
-| `DELETE /api/phases/:id/dependencies/:depId` | | the result with `batchId` | editor |
+| `POST /api/phases/:id/dependencies` | `{ predecessorId }` (a phase of the same project) | `201`; phases are pushed later where the new link requires | admin (reschedule) |
+| `DELETE /api/phases/:id/dependencies/:depId` | | the result with `batchId` | admin (reschedule) |
 | `DELETE /api/phases/:id` | `?moveTasksTo=<phaseId>` moves its tasks to another phase, or `?archiveTasks=1` archives them | the result with `batchId` | editor |
 | `POST /api/phases/:id/archive` | | `PhaseArchiveResult`: the phase and all its tasks archived together, with `batchId` | editor |
 | `POST /api/phases/:id/restore` | | `PhaseArchiveResult`: back in its place with the tasks archived along with it | editor (not while its project is archived) |
-| `DELETE /api/phases/:id/permanent` | | `204`: an archived phase and its archived tasks, for good | admin (editor on My board and Unscheduled) |
+| `DELETE /api/phases/:id/permanent` | | `204`: an archived phase and its archived tasks, for good | workspace admins (the owner on My board) |
 | `POST /api/phases/:id/link` | `teamBoardPhaseLinkSchema`: `{ projectId, beforePhaseId? }` | `PhaseDTO` and `batchId`: an Unscheduled board column becomes the project's last (unscheduled) phase | editor on the board, admin on the project |
 | `POST /api/phases/:id/unlink` | `{ beforePhaseId? }` | `PhaseDTO` and `batchId`: a project's unscheduled phase goes back to the Unscheduled board | admin on the project |
 
@@ -256,7 +258,7 @@ Archived projects are restored and deleted under [Archive](#archive).
 | `PUT /api/tasks/:id/tags` | `tagSetSchema`: `{ tagIds }` (the whole set, at most 20) | `TaskDTO` and `batchId` | editor |
 | `POST /api/tasks/:id/archive` | | `TaskArchiveResult` with `batchId`: a task with its sub-tasks, or one sub-task | editor |
 | `POST /api/tasks/:id/restore` | | `TaskArchiveResult` | editor |
-| `DELETE /api/tasks/:id/permanent` | | `204`: an archived task, for good | admin (editor on My board, backlog, Unscheduled) |
+| `DELETE /api/tasks/:id/permanent` | | `204`: an archived task, for good | workspace admins (the owner on My board) |
 | `GET /api/tasks/:id/activity` | `?before=`, `?since=`, `?until=` | `ActivityPageDTO` | viewer |
 
 Moving tasks between boards is under [Boards](#boards-my-board-backlog-unscheduled); comments,
@@ -268,7 +270,7 @@ subscribers and images have their own sections.
 | --- | --- | --- | --- |
 | `GET /api/archive` | `?workspaceId=` | `ArchiveDTO`: `{ projects: ArchivedProjectDTO[], phases: ArchivedPhaseDTO[], tasks: ArchivedTaskDTO[] }` you can see, plus your own My board's | members |
 | `POST /api/projects/:id/restore` | | `204` | admin |
-| `DELETE /api/projects/:id/permanent` | | `204`: an archived project and everything in it, for good | admin |
+| `DELETE /api/projects/:id/permanent` | | `204`: an archived project and everything in it, for good | workspace admins |
 
 Tasks and phases are archived, restored and deleted with `POST /api/tasks/:id/archive`,
 `POST /api/phases/:id/archive` and their `restore` and `permanent` neighbours (see
@@ -323,8 +325,8 @@ Bodies are Markdown text up to `COMMENT_MAX_LENGTH` characters; a mention is sto
 | Method and path | Body / query | Returns | Who |
 | --- | --- | --- | --- |
 | `GET /api/tasks/:id/comments` | `?before=<comment id>`, `?limit=` (1–100, default 30) | `TaskCommentPageDTO`: the latest page, oldest first within it, with `nextBefore` | viewer |
-| `POST /api/tasks/:id/comments` | `commentWriteSchema`: `{ body }` | `201` `TaskCommentResultDTO`; mentioned people are notified (they must be able to see the task) | viewer |
-| `PATCH /api/comments/:id` | `{ body }` | `TaskCommentResultDTO` | the author |
+| `POST /api/tasks/:id/comments` | `commentWriteSchema`: `{ body }` | `201` `TaskCommentResultDTO`; mentioned people are notified (they must be able to see the task) | editor |
+| `PATCH /api/comments/:id` | `{ body }` | `TaskCommentResultDTO` | the author, while an editor |
 | `DELETE /api/comments/:id` | | `TaskCommentResultDTO` | the author or a project admin |
 | `POST /api/tasks/:id/comments/read` | | `CommentReadResultDTO`: marks the thread read for you | viewer |
 | `GET /api/tasks/:id/comments/mention-candidates` | | `MentionCandidateListDTO`: people who can see the task | viewer |

@@ -25,7 +25,8 @@ export function TimelineControls({
   onChipDrag,
 }: {
   onToday: () => void;
-  onCreate: () => void;
+  /** Absent for those who can't create projects (only workspace admins and the Global Admin can). */
+  onCreate?: () => void;
   /** The projects shown (those the filters let through). */
   projectIds: readonly number[];
   filters: RoadmapFilterState;
@@ -80,15 +81,19 @@ export function TimelineControls({
         <button type="button" onClick={onToday} className={`${PILL_ITEM} text-zinc-500 hover:text-zinc-200`}>
           Today
         </button>
-        <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
-        <button
-          type="button"
-          onClick={onCreate}
-          className={`${PILL_ITEM} bg-indigo-500 text-[color:var(--on-accent,#fff)] hover:bg-indigo-400`}
-        >
-          <Plus size={14} aria-hidden />
-          New project
-        </button>
+        {onCreate && (
+          <>
+            <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
+            <button
+              type="button"
+              onClick={onCreate}
+              className={`${PILL_ITEM} bg-indigo-500 text-[color:var(--on-accent,#fff)] hover:bg-indigo-400`}
+            >
+              <Plus size={14} aria-hidden />
+              New project
+            </button>
+          </>
+        )}
         </div>
       </div>
     </div>

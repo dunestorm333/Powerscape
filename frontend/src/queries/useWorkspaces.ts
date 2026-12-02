@@ -200,7 +200,7 @@ export function useRemoveWorkspaceMember(id: number) {
 
 /**
  * Everyone who could be added to a workspace: the Global Admin reads Settings > Team's full list,
- * a workspace admin the instance's active users.
+ * a workspace admin the active members of the workspaces they administer.
  */
 export function useUserDirectory(enabled: boolean) {
   const me = useMe();

@@ -22,7 +22,7 @@ import {
 } from "@powerscape/shared";
 import { nowISO, single, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, forbidden, HttpError, notFound } from "../errors.js";
-import { administersProjectWorkspace, projectRoleFor } from "./accessService.js";
+import { administersProjectWorkspace, hasRole, projectRoleFor } from "./accessService.js";
 import type { UserRow } from "./authService.js";
 import { announceChange, projectAudience } from "./changeStream.js";
 import { loadCommentSummaries } from "./commentSummary.js";
@@ -82,20 +82,24 @@ interface TaskAccess {
   task: TaskRow;
   /** Project admin or system admin: may delete anyone's comment. */
   isAdmin: boolean;
+  /** Editor or above: may post comments and edit their own. Viewers only read. */
+  isEditor: boolean;
   archived: boolean;
 }
 
 const ARCHIVED = "This task is archived, so its comments are read only";
+const VIEWER = "Viewers can read comments but not post them";
 
 /** The task and the user's access to its comments: 404 when they can't see it, as for reading the task. */
 async function taskAccess(db: DB, user: UserRow, taskId: number): Promise<TaskAccess> {
   const task = await getTaskRow(db, taskId);
   const role = await projectRoleFor(db, user, task.project_id);
   if (!role) throw notFound("Project not found");
-  // The backlog makes everyone an editor, so a system admin is told apart by their own role.
+  // An admin of the workspace (or the Global Admin) is an effective admin everywhere in it.
   return {
     task,
     isAdmin: role === "admin" || (await administersProjectWorkspace(db, user, task.project_id)),
+    isEditor: hasRole(role, "editor"),
     archived: task.archived_at !== null,
   };
 }
@@ -265,7 +269,7 @@ async function toDTOs(db: DB, user: UserRow, access: TaskAccess, rows: readonly 
       editedAt: r.edited_at,
       deletedAt: r.deleted_at,
       viaKey: r.via_key,
-      canEdit: live && own,
+      canEdit: live && own && access.isEditor,
       canDelete: live && (own || access.isAdmin),
     };
   });
@@ -329,7 +333,7 @@ export async function listComments(db: DB, user: UserRow, taskId: number, query:
     total,
     hasOlder,
     nextBefore: hasOlder ? page[0]!.id : null,
-    canComment: !access.archived,
+    canComment: access.isEditor && !access.archived,
     threadTasks: await threadTasksOnPage(db, access.task, page),
   };
 }
@@ -401,6 +405,7 @@ export async function addComment(db: DB, user: UserRow, taskId: number, input: u
   let body = validBody(input);
   return transaction(db, async (tx) => {
     const access = await taskAccess(tx, user, taskId);
+    if (!access.isEditor) throw forbidden(VIEWER);
     if (access.archived) throw conflict(ARCHIVED);
     const extra = [...new Set(options.mentions ?? [])].filter((id) => !parseMentionIds(body).includes(id));
     if (options.mentions && options.mentions.length > 0) {
@@ -447,6 +452,7 @@ export async function editComment(db: DB, user: UserRow, commentId: number, inpu
     const access = await commentAccess(tx, user, row);
     if (row.deleted_at !== null) throw conflict("This comment was deleted");
     if (row.author_id !== user.id) throw forbidden("Only its author can edit a comment");
+    if (!access.isEditor) throw forbidden(VIEWER);
     if (access.archived) throw conflict(ARCHIVED);
     const kept = await keepVisibleMentions(tx, access.task, body);
     const stored = checkStored(kept.body);

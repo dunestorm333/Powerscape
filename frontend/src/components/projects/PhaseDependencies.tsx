@@ -32,7 +32,7 @@ export function PhaseDependencies({ phase }: { phase: PhaseDTO }) {
   const waiting = phase.waitingOnIds
     .map((id) => ({ id, phase: c.phases.find((p) => p.id === id), indirect: phase.waitingOnIndirectIds.includes(id) }))
     .filter((w): w is { id: number; phase: PhaseDTO; indirect: boolean } => w.phase !== undefined);
-  const allOptions = c.canEdit ? predecessorOptions(phase.id, c.phases, c.dependencies) : [];
+  const allOptions = c.canLinkPhases ? predecessorOptions(phase.id, c.phases, c.dependencies) : [];
   // Offered only when one can be chosen; unavailable ones are listed disabled with the reason.
   const options = allOptions.some((o) => o.disabledReason === null) ? allOptions : [];
 
@@ -77,7 +77,7 @@ export function PhaseDependencies({ phase }: { phase: PhaseDTO }) {
               {p.complete ? <Check size={11} aria-hidden /> : <Lock size={10} aria-hidden />}
               <span className="sr-only">{p.complete ? "complete:" : "incomplete:"} </span>
               <PhaseLink phase={p.phase} className="min-w-0" />
-              {c.canEdit ? (
+              {c.canLinkPhases ? (
                 <button
                   type="button"
                   aria-label={`Remove dependency on ${p.phase.name}`}

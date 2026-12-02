@@ -102,10 +102,11 @@ describe("posting and listing", () => {
     const older = await list(task.id, ctx.admin, `?before=${latest.nextBefore}`);
     expect(older.comments.map((c) => c.body)).toEqual(["Line one\nLine two", "Comment 2", "Comment 3", "Comment 4", "Comment 5"]);
     expect(older).toMatchObject({ hasOlder: false, nextBefore: null });
-    // Viewers and subscribers read and post too: a comment doesn't change the task.
-    expect((await post(task.id, "From a viewer", vic.cookie)).statusCode).toBe(201);
-    expect((await post(task.id, "From a subscriber", sue.cookie)).statusCode).toBe(201);
-    expect((await list(task.id, sue.cookie)).commentCount).toBe(37);
+    // Viewers (a subscriber with no project role included) read comments but can't post them.
+    expect((await list(task.id, vic.cookie)).canComment).toBe(false);
+    expect((await post(task.id, "From a viewer", vic.cookie)).statusCode).toBe(403);
+    expect((await post(task.id, "From a subscriber", sue.cookie)).statusCode).toBe(403);
+    expect((await list(task.id, sue.cookie)).commentCount).toBe(35);
   });
 
   it("shows a sub-task's comments on its parent too, and only its own on the sub-task", async () => {
@@ -218,19 +219,19 @@ describe("mention notifications", () => {
 
   it("on an edit, tell only the people the edit newly mentions", async () => {
     const task = await mkTask();
-    const c = await postOk(task.id, `Hi ${mentionToken(sam.id)}`, vic.cookie);
+    const c = await postOk(task.id, `Hi ${mentionToken(sam.id)}`, ctx.admin);
     expect(await mentionsIn(sam)).toHaveLength(1);
     ctx.mail.sent.length = 0;
-    const edited = await ok<TaskCommentResultDTO>(req("PATCH", `/api/comments/${c.comment.id}`, vic.cookie, { body: `Hi ${mentionToken(sam.id)} and ${mentionToken(pat.id)}` }));
+    const edited = await ok<TaskCommentResultDTO>(req("PATCH", `/api/comments/${c.comment.id}`, ctx.admin, { body: `Hi ${mentionToken(sam.id)} and ${mentionToken(pat.id)}` }));
     expect(edited.comment.editedAt).not.toBeNull();
     expect(await mentionsIn(sam)).toHaveLength(1);
     expect(await mentionsIn(pat)).toHaveLength(1);
     expect(await mailTo()).toEqual(["pat@example.com"]);
     // Dropping a mention and adding it back counts as new again; the same text again is no edit.
-    await ok(req("PATCH", `/api/comments/${c.comment.id}`, vic.cookie, { body: "Hi all" }));
-    await ok(req("PATCH", `/api/comments/${c.comment.id}`, vic.cookie, { body: `Hi ${mentionToken(sam.id)}` }));
+    await ok(req("PATCH", `/api/comments/${c.comment.id}`, ctx.admin, { body: "Hi all" }));
+    await ok(req("PATCH", `/api/comments/${c.comment.id}`, ctx.admin, { body: `Hi ${mentionToken(sam.id)}` }));
     expect(await mentionsIn(sam)).toHaveLength(2);
-    const same = await ok<TaskCommentResultDTO>(req("PATCH", `/api/comments/${c.comment.id}`, vic.cookie, { body: `Hi ${mentionToken(sam.id)}` }));
+    const same = await ok<TaskCommentResultDTO>(req("PATCH", `/api/comments/${c.comment.id}`, ctx.admin, { body: `Hi ${mentionToken(sam.id)}` }));
     expect(await mentionsIn(sam)).toHaveLength(2);
     expect(same.comment.body).toBe(`Hi ${mentionToken(sam.id)}`);
   });

@@ -151,7 +151,7 @@ export const TASKS = [
 ];
 
 export const ARCHIVE: ArchiveDTO = {
-  projects: [{ id: 9, name: "Old site", color: "#0ea5e9", archivedAt: "2030-01-05T00:00:00Z", taskCount: 4, myRole: "admin", canManage: true }],
+  projects: [{ id: 9, name: "Old site", color: "#0ea5e9", archivedAt: "2030-01-05T00:00:00Z", taskCount: 4, myRole: "admin", canManage: true, canDelete: true }],
   tasks: [
     {
       id: 20,

@@ -85,8 +85,9 @@ Completed or Archived), **project tags** (the first, primary tag gives the proje
 and can be **pinned** in place so auto-shift never moves it. The details also hold the
 dependencies (what it depends on and what it blocks), the subscribers and the activity log.
 
-**Members and roles.** Each member is a **Viewer** (reads), an **Editor** (changes tasks and
-phases) or an **Admin** (also members, subscribers, dates and archiving). The owner is an admin.
+**Members and roles.** Each member is a **Viewer** (reads everything, comments too, but can't post), an **Editor** (changes
+tasks and phases, and comments) or an **Admin** (also members, subscribers, dates, phase
+dependencies and archiving). Only workspace admins and the Global Admin create projects. The owner is an admin.
 Workspace admins and the Global Admin are admins on every project in the workspace. To add
 someone, pick them from the Members card, or type an email address: someone new is invited to the
 workspace and the project in one go (only workspace admins can invite).
@@ -299,9 +300,9 @@ restored.
 - **Projects**: the **Archive** button in a project's details (project admins). It leaves the
   roadmap.
 
-On the Archived page, **Restore** is for anyone who can edit the item. **Delete permanently**
-cannot be undone and is for project admins (on My board, the Backlog and Unscheduled, for anyone
-who can edit them). A task that was archived together with its phase comes back only with the
+On the Archived page, **Restore** is for anyone who can edit the item (a project's admins for a
+project). **Delete permanently** cannot be undone and is for workspace admins and the Global Admin
+(on My board, for its owner). A task that was archived together with its phase comes back only with the
 phase, and is deleted with it.
 
 **Eliminate** (card menu, or `Shift` on the dock) deletes a task straight away instead of

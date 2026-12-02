@@ -165,6 +165,29 @@ export async function addUnscheduledPhase(ctx: TestContext, cookie: string, proj
   return (res.json() as { id: number }).id;
 }
 
+/**
+ * Runs `fn` with the cookie's user made an admin of their current workspace, then puts their
+ * membership back as it was. Only workspace admins create projects; fixtures that set up a
+ * project owned by a plain member use this, so the member's own role is untouched afterwards.
+ */
+export async function asWorkspaceAdmin<T>(ctx: TestContext, cookie: string, fn: () => Promise<T>): Promise<T> {
+  const me = (await as(ctx, cookie, { method: "GET", url: "/api/auth/me" })).json() as { id: number; currentWorkspaceId: number | null };
+  const workspaceId = me.currentWorkspaceId;
+  if (workspaceId === null) return fn();
+  const [before] = await ctx.db<{ role: string }[]>`
+    SELECT role FROM workspace_members WHERE workspace_id = ${workspaceId} AND user_id = ${me.id}`;
+  if (before?.role === "admin") return fn();
+  await ctx.db`
+    INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (${workspaceId}, ${me.id}, 'admin')
+    ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = 'admin'`;
+  try {
+    return await fn();
+  } finally {
+    if (before) await ctx.db`UPDATE workspace_members SET role = ${before.role} WHERE workspace_id = ${workspaceId} AND user_id = ${me.id}`;
+    else await ctx.db`DELETE FROM workspace_members WHERE workspace_id = ${workspaceId} AND user_id = ${me.id}`;
+  }
+}
+
 export async function createProject(
   ctx: TestContext,
   cookie: string,
@@ -173,11 +196,13 @@ export async function createProject(
   predictedEndDate: string,
   extra: Record<string, unknown> = {},
 ): Promise<number> {
-  const res = await as(ctx, cookie, {
-    method: "POST",
-    url: "/api/projects",
-    payload: { name, startDate, predictedEndDate, ...extra },
-  });
+  const res = await asWorkspaceAdmin(ctx, cookie, () =>
+    as(ctx, cookie, {
+      method: "POST",
+      url: "/api/projects",
+      payload: { name, startDate, predictedEndDate, ...extra },
+    }),
+  );
   if (res.statusCode !== 201) throw new Error(`createProject failed: ${res.body}`);
   const id = (res.json() as { id: number }).id;
   // Most tests need a column to work in; the app itself leaves new projects phase-less.

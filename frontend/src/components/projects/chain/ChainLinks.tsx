@@ -231,7 +231,7 @@ export function ChainLinks({ container }: { container: HTMLElement | null }) {
               onFocus={() => hoverLink(dep.id, true)}
               onBlur={() => hoverLink(dep.id, false)}
             >
-              {c.canEdit ? (
+              {c.canLinkPhases ? (
                 <Menu
                   label={`${label}${waiting ? " (waiting)" : ""}. Link actions`}
                   trigger={glyph}

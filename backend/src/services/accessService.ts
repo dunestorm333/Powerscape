@@ -57,11 +57,11 @@ export async function projectRoleFor(db: DB, user: UserRow, projectId: number): 
   // admins: there is nobody to manage (no members, subscribers or links).
   if (project.personal_owner_id != null) return project.personal_owner_id === user.id ? "editor" : null;
   if (project.workspace_id == null || !(await entersWorkspace(db, user, project.workspace_id))) return null;
-  // The backlog is visible to, and editable by, every member of its workspace.
-  if (project.is_backlog) return "editor";
-  // The Unscheduled board is open to the whole workspace too; its admins keep their admin role.
-  if (project.is_team_board && !(await administersWorkspace(db, user, project.workspace_id))) return "editor";
+  // A workspace's admins (and the Global Admin) are admins everywhere in it, backlog and
+  // Unscheduled board included.
   if (await administersWorkspace(db, user, project.workspace_id)) return "admin";
+  // The backlog and the Unscheduled board are open to, and editable by, every member of the workspace.
+  if (project.is_backlog || project.is_team_board) return "editor";
   const [member] = await db<{ role: ProjectRole }[]>`
     SELECT role FROM project_members WHERE project_id = ${projectId} AND user_id = ${user.id}`;
   // Everyone in the workspace sees all of its projects.

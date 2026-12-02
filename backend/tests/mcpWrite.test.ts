@@ -3,7 +3,7 @@ import type { PhaseListDTO, TaskDTO } from "@powerscape/shared";
 import { READ_ONLY_KEY_MESSAGE } from "../src/mcp/protocol.js";
 import { taskWriteTools } from "../src/mcp/taskWriteTools.js";
 import { ALL_TOOLS } from "../src/mcp/tools.js";
-import { as, callTool, createApiKey, createPhase, createProject, createOutsider, createUser, mcp, setup, toolOk, value, type TestContext } from "./helpers.js";
+import { as, asWorkspaceAdmin, callTool, createApiKey, createPhase, createProject, createOutsider, createUser, mcp, setup, toolOk, value, type TestContext } from "./helpers.js";
 
 // The MCP write tools: permissions, archive and restore, moves with previews, the
 // MCP-only date rule, audit and undo. Approval for other users' tasks: mcpWriteApproval.test.ts.
@@ -147,12 +147,18 @@ describe("project tags by name", () => {
 
   it("creates a project with tags and adds or removes them with update_project", async () => {
     await ok(req("POST", "/api/project-tags", { name: "Q3", color: "#123456" }, alex.cookie));
-    const created = await toolOk(ctx, alex.key, "create_project", {
-      name: "Beta",
-      startDate: "2030-01-07",
-      predictedEndDate: "2030-02-01",
-      tags: [{ name: "q3" }, { name: "Launch" }],
-    });
+    // Only workspace admins create projects: a plain member is refused.
+    expect(await refusal(alex.key, "create_project", { name: "Nope", startDate: "2030-01-07", predictedEndDate: "2030-02-01" })).toContain(
+      "Only a workspace admin can create projects",
+    );
+    const created = await asWorkspaceAdmin(ctx, alex.cookie, () =>
+      toolOk(ctx, alex.key, "create_project", {
+        name: "Beta",
+        startDate: "2030-01-07",
+        predictedEndDate: "2030-02-01",
+        tags: [{ name: "q3" }, { name: "Launch" }],
+      }),
+    );
     expect(tagNamesOf(created)).toEqual(["Q3", "Launch"]);
     expect(created.project.primaryTag.name).toBe("Q3");
     expect(created.tags.created.map((t: { name: string }) => t.name)).toEqual(["Launch"]);
@@ -296,15 +302,18 @@ describe("project and phase dates only for owners and admins", () => {
     expect((await toolOk(ctx, editor.key, "update_phase", { phaseId: general, name: "Build" })).phase.name).toBe("Build");
   });
 
-  it("refuses an editor's dependency only when it would shift dates", async () => {
+  it("refuses an editor's phase dependency, and a project dependency only when it would shift dates", async () => {
     const p1 = await createPhase(ctx, alex.cookie, pid, "Design", "2030-01-07", "2030-01-18");
     const p2 = await createPhase(ctx, alex.cookie, pid, "Build", "2030-01-14", "2030-01-25");
     const p3 = await createPhase(ctx, alex.cookie, pid, "Ship", "2030-02-04", "2030-02-08");
     expect(await refusal(editor.key, "add_phase_dependency", { phaseId: p2, predecessorId: p1 })).toBe(DATE_RULE);
     expect(await value(ctx.db`SELECT COUNT(*) FROM phase_dependencies`)).toBe(0);
     expect(await phaseDates(p2)).toEqual({ start_date: "2030-01-14", end_date: "2030-01-25" });
-    // Already after its predecessor: nothing shifts, so an editor may link it.
-    expect((await toolOk(ctx, editor.key, "add_phase_dependency", { phaseId: p3, predecessorId: p1 })).phaseChanges).toEqual([]);
+    // Phase links are for those who reschedule, even when nothing would shift.
+    expect(await refusal(editor.key, "add_phase_dependency", { phaseId: p3, predecessorId: p1 })).toBe(DATE_RULE);
+    expect((await toolOk(ctx, alex.key, "add_phase_dependency", { phaseId: p3, predecessorId: p1 })).phaseChanges).toEqual([]);
+    const p3Link = await value<number>(ctx.db`SELECT id FROM phase_dependencies WHERE target_phase_id = ${p3}`);
+    expect(await refusal(editor.key, "remove_phase_dependency", { phaseId: p3, dependencyId: p3Link })).toBe(DATE_RULE);
 
     const beta = await createProject(ctx, alex.cookie, "Beta", "2030-02-01", "2030-02-28");
     await addMember(beta, editor, "editor");

@@ -1,7 +1,7 @@
 import { wouldCreateCycle } from "@powerscape/shared";
 import { nowISO, single, type DB } from "../db/postgres.js";
 import { conflict } from "../errors.js";
-import { requireProjectRole } from "./accessService.js";
+import { requireProjectRole, requireReschedule } from "./accessService.js";
 import type { UserRow } from "./authService.js";
 import { writeAudit, type AuditRow } from "./auditService.js";
 import {
@@ -115,7 +115,8 @@ export async function undoPhaseDependencyRow(
   restored: (projectId: number, predecessorId: number) => void,
 ): Promise<void> {
   const values = (row.old_values ?? row.new_values) as PhaseDependencySnapshot;
-  await requireProjectRole(db, user, values.project_id, "editor");
+  // Adding or removing a phase link is for those who reschedule; so is undoing one.
+  await requireReschedule(db, user, values.project_id);
   if (row.action === "phase_dependency_added") {
     const current = await getPhaseDependencyRow(db, row.entity_id);
     if (!current) throw conflict("That phase link has already been removed");

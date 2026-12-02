@@ -60,8 +60,8 @@ function moveEntries(task: TaskDTO, c: CanvasApi): MenuEntry[] {
 }
 
 /**
- * The menu's Comment… entry: opens the task's sheet with the comment composer focused.
- * The sheet always has the composer (unless the task is archived), so the sheet keeps parity.
+ * The menu's Comment… entry: opens the task's sheet with the comment composer focused. Offered
+ * to those who may comment (editors and above); the sheet has the composer for them too.
  */
 function commentEntry(task: TaskDTO, c: CanvasApi): MenuEntry {
   return {
@@ -319,7 +319,7 @@ function TaskSection({
   const items: MenuEntry[] = [
     { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
     ...(c.canEdit ? [renameEntry(() => setRenaming(true))] : []),
-    commentEntry(task, c),
+    ...(c.canComment ? [commentEntry(task, c)] : []),
     ...(c.canEdit
       ? [
           // A completed task can't be pinned, but one still pinned can be unpinned.
@@ -752,7 +752,7 @@ function SubtaskRow({
   const items: MenuEntry[] = [
     { label: "Open…", icon: <Pencil size={14} />, onSelect: () => c.openTask(task) },
     ...(c.canEdit ? [renameEntry(() => setRenaming(true))] : []),
-    commentEntry(task, c),
+    ...(c.canComment ? [commentEntry(task, c)] : []),
     // A completed sub-task can't be pinned, but one still pinned can be unpinned.
     ...(c.canEdit && (!done || pinnedForMe)
       ? [{ label: pinnedForMe ? "Unpin" : "Pin for you", icon: <Pin size={14} />, onSelect: () => c.setPinned(task, !pinnedForMe) }]

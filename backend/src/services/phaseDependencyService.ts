@@ -15,7 +15,7 @@ import {
 } from "@powerscape/shared";
 import { nowISO, transaction, type DB } from "../db/postgres.js";
 import { badRequest, conflict, notFound } from "../errors.js";
-import { rejectPersonalProject, requireProjectRole, requireReschedule } from "./accessService.js";
+import { requireReschedule } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { notifyProjectsDelayed } from "./notificationService.js";
@@ -283,8 +283,8 @@ export async function addPhaseDependency(db: DB, user: UserRow, phaseId: number,
   const data = phaseDependencyCreateSchema.parse(input);
   return transaction(db, async (tx) => {
     const successor = await getPhaseRow(tx, phaseId);
-    await requireProjectRole(tx, user, successor.project_id, "editor");
-    await rejectPersonalProject(tx, successor.project_id);
+    // A link shifts dates: the same people who reschedule (project admins and above) add one.
+    await requireReschedule(tx, user, successor.project_id);
     const [predecessor] = await tx<PhaseRow[]>`SELECT * FROM project_phases WHERE id = ${data.predecessorId}`;
     // Another project's phase is reported exactly like a missing one.
     if (!predecessor || predecessor.project_id !== successor.project_id) throw notFound("Phase not found");
@@ -316,7 +316,8 @@ export async function addPhaseDependency(db: DB, user: UserRow, phaseId: number,
 export async function removePhaseDependency(db: DB, user: UserRow, phaseId: number, dependencyId: number): Promise<PhaseDependencyRemoveResult> {
   return transaction(db, async (tx) => {
     const phase = await getPhaseRow(tx, phaseId);
-    await requireProjectRole(tx, user, phase.project_id, "editor");
+    // Taking a link off changes the schedule too: project admins and above, as for rescheduling.
+    await requireReschedule(tx, user, phase.project_id);
     const row = await getPhaseDependencyRow(tx, dependencyId);
     if (!row || (row.source_phase_id !== phaseId && row.target_phase_id !== phaseId)) throw notFound("Dependency not found");
     const batchId = randomUUID();

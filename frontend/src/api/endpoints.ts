@@ -232,8 +232,8 @@ export const endpoints = {
   // Team
   users: () => api<UserDTO[]>("/api/users"),
   /**
-   * Every active user of the instance, for a workspace admin's "Manage members…" add field (the
-   * plain list holds only the current workspace's members).
+   * For a workspace admin's "Manage members…" add field: the active members of every workspace
+   * they administer (the plain list holds only the current workspace's members).
    */
   allUsers: () => api<UserDTO[]>("/api/users?all=1"),
   /** Settings > Team (Global Admin): every user with their workspace memberships. */

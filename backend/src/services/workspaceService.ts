@@ -209,13 +209,26 @@ export async function listMembers(db: DB, user: UserRow, workspaceId: number): P
   }));
 }
 
-/** Adds an existing user to a workspace; workspace admins and the Global Admin may, as member or admin. */
+/**
+ * Adds an existing user to a workspace; workspace admins and the Global Admin may, as member or
+ * admin. A workspace admin may only add active members of another workspace they administer (the
+ * people their picker lists); anyone else needs an invitation.
+ */
 export async function addMember(db: DB, user: UserRow, workspaceId: number, userId: number, role: WorkspaceRole): Promise<WorkspaceMemberDTO> {
   if (!(await administersWorkspace(db, user, workspaceId))) throw forbidden();
   return transaction(db, async (tx) => {
     await getWorkspaceRow(tx, workspaceId);
     const [target] = await tx<{ id: number }[]>`SELECT id FROM users WHERE id = ${userId}`;
     if (!target) throw notFound("User not found");
+    if (user.system_role !== "global_admin") {
+      const [reachable] = await tx`
+        SELECT 1 FROM users u
+        JOIN workspace_members wm ON wm.user_id = u.id
+        JOIN workspace_members mine ON mine.workspace_id = wm.workspace_id AND mine.user_id = ${user.id} AND mine.role = 'admin'
+        WHERE u.id = ${userId} AND u.is_active LIMIT 1`;
+      // Reported like a missing user, so other workspaces' people aren't revealed.
+      if (!reachable) throw notFound("User not found");
+    }
     const [existing] = await tx<MembershipRow[]>`SELECT * FROM workspace_members WHERE workspace_id = ${workspaceId} AND user_id = ${userId}`;
     if (existing) throw conflict("That user is already a member of this workspace");
     await tx`INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (${workspaceId}, ${userId}, ${role})`;

@@ -660,7 +660,7 @@ const addPhaseDependencyTool = defineTool({
 
 const removePhaseDependencyTool = defineTool({
   name: "remove_phase_dependency",
-  description: describe("Removes a dependency between two phases (dates stay; a phase it held may become unblocked)."),
+  description: describe("Removes a dependency between two phases (dates stay; a phase it held may become unblocked).", { dates: true }),
   input: z.object({ phaseId, dependencyId: id.describe("The dependency's id (list_phases lists them)") }).strict(),
   readOnly: false,
   handler: async (ctx, input) =>

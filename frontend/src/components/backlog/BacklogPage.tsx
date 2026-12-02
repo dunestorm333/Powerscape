@@ -178,6 +178,9 @@ function Backlog({ flyout }: { flyout?: FlyoutControl }) {
 
   const api: CanvasApi = {
     canEdit: true,
+    // Every member edits the backlog, so all may comment; it has no phases to link.
+    canComment: true,
+    canLinkPhases: false,
     personal: false,
     teamBoard: false,
     backlog: true,

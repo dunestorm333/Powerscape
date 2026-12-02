@@ -2,14 +2,17 @@ import { addDays, todayISO, toWorkingRange } from "@powerscape/shared";
 import { useState, type FormEvent } from "react";
 import { useMe } from "../../queries/useAuth";
 import { useCreateProject } from "../../queries/useProjects";
+import { useIsWorkspaceAdmin } from "../../queries/useWorkspaces";
 import { useUsers } from "../../queries/useTeam";
 import { useUiStore } from "../../stores/uiStore";
 import { Button, ErrorText, Field, Modal } from "../shared/ui";
 import { ProjectDatesField } from "./ScheduleCalendar";
 import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
 
+/** Only the workspace's admins (and the Global Admin) create projects; for anyone else it never opens. */
 export function CreateProjectDialog() {
-  const open = useUiStore((s) => s.createProjectOpen);
+  const isAdmin = useIsWorkspaceAdmin();
+  const open = useUiStore((s) => s.createProjectOpen) && isAdmin;
   const setOpen = useUiStore((s) => s.setCreateProjectOpen);
   return (
     <Modal open={open} onOpenChange={setOpen} title="New project" description="Add a project to the roadmap." fill>

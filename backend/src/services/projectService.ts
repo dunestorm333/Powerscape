@@ -17,7 +17,7 @@ import {
 } from "@powerscape/shared";
 import { nowISO, readTransaction, transaction, type DB } from "../db/postgres.js";
 import { updateTask } from "./taskService.js";
-import { badRequest, conflict, notFound } from "../errors.js";
+import { badRequest, conflict, forbidden, notFound } from "../errors.js";
 import { administersWorkspace, entersWorkspace, rejectPersonalProject, requireProjectRole } from "./accessService.js";
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
@@ -228,6 +228,8 @@ async function upsertMemberAudited(db: DB, actorId: number, batchId: string, pro
   await writeAudit(db, actorId, batchId, before ? "member_updated" : "member_added", "project_member", userId, before, after);
 }
 
+export const CREATE_PROJECT_FORBIDDEN = "Only a workspace admin can create projects";
+
 /** Creates a project in `workspaceId` (an explicit one the caller has entered), else the current workspace. */
 export async function createProject(db: DB, user: UserRow, input: ProjectCreateInput, explicitWorkspaceId?: number): Promise<ProjectDTO> {
   const data = projectCreateSchema.parse(input);
@@ -236,6 +238,8 @@ export async function createProject(db: DB, user: UserRow, input: ProjectCreateI
   return transaction(db, async (tx) => {
     const workspaceId = await resolveWorkspace(tx, user, explicitWorkspaceId);
     if (workspaceId === null) throw badRequest("Join a workspace before creating a project");
+    // Only the workspace's admins (and the Global Admin) start projects; members join them.
+    if (!(await administersWorkspace(tx, user, workspaceId))) throw forbidden(CREATE_PROJECT_FORBIDDEN);
     await requireActiveUser(tx, ownerId);
     // The owner must be a member of the workspace (the Global Admin excepted).
     await requireWorkspaceUser(tx, ownerId, workspaceId, "The owner");

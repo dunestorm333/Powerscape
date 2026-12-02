@@ -414,7 +414,7 @@ describe("move to board", () => {
 
   it("recalculates a blocked successor when the last open task leaves", async () => {
     const second = { id: await createPhase(ctx, ctx.admin, alpha, "Next", "2030-02-04", "2030-02-08") };
-    await json(ann.cookie, "POST", `/api/phases/${second.id}/dependencies`, { predecessorId: general });
+    await json(ctx.admin, "POST", `/api/phases/${second.id}/dependencies`, { predecessorId: general });
     const open = await road("open");
     expect((await phaseOf(alpha, second.id)).isBlocked).toBe(true);
     const res = await toBoard(open.id);
@@ -487,7 +487,7 @@ describe("move to roadmap", () => {
 
   it("keeps the To do gate of a blocked phase", async () => {
     const next = { id: await createPhase(ctx, ctx.admin, alpha, "Next", "2030-02-04", "2030-02-08") };
-    await json(ann.cookie, "POST", `/api/phases/${next.id}/dependencies`, { predecessorId: general });
+    await json(ctx.admin, "POST", `/api/phases/${next.id}/dependencies`, { predecessorId: general });
     await road("blocker");
     const started = await mine("started", { status: "in_progress" });
     const todo = await mine("todo");

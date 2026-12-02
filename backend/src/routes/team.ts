@@ -78,14 +78,23 @@ export function teamRoutes(
    */
   app.get<{ Querystring: { workspaceId?: string; all?: string } }>("/api/users", async (req): Promise<UserDTO[]> => {
     const user = requireUser(req);
-    // `?all=1`: every active user, for the "Manage members…" add picker (the Global Admin and
-    // workspace admins only).
+    // `?all=1`: the "Manage members…" add picker. The Global Admin sees every active user; a
+    // workspace admin only the active members of the workspaces they administer (anyone else is
+    // invited instead).
     if (req.query.all === "1") {
-      if (user.system_role !== "global_admin") {
-        const [admin] = await db`SELECT 1 FROM workspace_members WHERE user_id = ${user.id} AND role = 'admin' LIMIT 1`;
-        if (!admin) throw forbidden();
+      if (user.system_role === "global_admin") {
+        return (await db<UserRow[]>`SELECT * FROM users WHERE is_active ORDER BY display_name, id`).map(toUserDTO);
       }
-      return (await db<UserRow[]>`SELECT * FROM users WHERE is_active ORDER BY display_name, id`).map(toUserDTO);
+      const [admin] = await db`SELECT 1 FROM workspace_members WHERE user_id = ${user.id} AND role = 'admin' LIMIT 1`;
+      if (!admin) throw forbidden();
+      const rows = await db<UserRow[]>`
+        SELECT u.* FROM users u
+        WHERE u.is_active AND EXISTS (
+          SELECT 1 FROM workspace_members wm
+          JOIN workspace_members mine ON mine.workspace_id = wm.workspace_id AND mine.user_id = ${user.id} AND mine.role = 'admin'
+          WHERE wm.user_id = u.id)
+        ORDER BY u.display_name, u.id`;
+      return rows.map(toUserDTO);
     }
     const workspaceId = await resolveWorkspace(db, user, req.query.workspaceId);
     const rows = await db<UserRow[]>`
