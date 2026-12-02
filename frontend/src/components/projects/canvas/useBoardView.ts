@@ -4,7 +4,7 @@ import { splitHidden, type KanbanFilterState } from "../../../lib/kanbanFilters"
 import { subtasksByParent, tasksByPhase } from "../../../lib/phaseCanvas";
 
 /**
- * What the canvas shows: the phases and tasks, how Unscheduled groups phases by project, and which
+ * What the canvas shows: the phases and tasks, how Team Board groups phases by project, and which
  * cards the filters leave visible in each phase.
  */
 export function useBoardView({
@@ -20,7 +20,7 @@ export function useBoardView({
 }) {
   const phases = useMemo(() => list?.phases ?? [], [list]);
   /**
-   * Unscheduled's layout: runs of phases that share a project, in board order. The phases with no
+   * Team Board's layout: runs of phases that share a project, in board order. The phases with no
    * project come first, loose; each project's unscheduled phases follow in a group of their own.
    * Elsewhere the whole canvas is one run.
    */
@@ -34,7 +34,7 @@ export function useBoardView({
     });
     return out;
   }, [phases, teamBoard]);
-  // Unscheduled's Projects filter: "No project" (the board's own phases) and each project on the board.
+  // Team Board's Projects filter: "No project" (the board's own phases) and each project on the board.
   const boardProjects = useMemo(() => {
     if (!teamBoard) return undefined;
     const list: { id: number; name: string; color: string | null }[] = [];

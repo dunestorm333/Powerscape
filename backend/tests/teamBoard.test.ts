@@ -1,6 +1,6 @@
 /**
- * The Unscheduled board: a workspace's shared, hidden project. Every member of the workspace edits it, it
- * never shows on the roadmap, and its phases are undated columns like My board's.
+ * The Team Board: a workspace's shared, hidden project. Every member of the workspace edits it, it
+ * never shows on the roadmap, and its phases are undated columns like Personal Board's.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PhaseListDTO, ProjectDetailDTO, ProjectListDTO, TaskDTO } from "@powerscape/shared";
@@ -27,7 +27,7 @@ const board = async (cookie: string) => (await req(cookie, "GET", "/api/team-boa
 const firstPhase = async (cookie: string, projectId: number) =>
   ((await req(cookie, "GET", `/api/projects/${projectId}/phases`)).json() as PhaseListDTO).phases[0]!;
 
-describe("Unscheduled", () => {
+describe("Team Board", () => {
   it("is created once per workspace, with a General phase and the members as its members", async () => {
     const a = await board(ann.cookie);
     const b = await board(bob.cookie);
@@ -98,7 +98,7 @@ describe("Unscheduled", () => {
     expect((await req(ctx.admin, "PATCH", "/api/workspace/settings", { teamBoardColor: "green" })).statusCode).toBe(400);
   });
 
-  it("upgrades an Unscheduled board whose phases had a placeholder start", async () => {
+  it("upgrades a Team Board whose phases had a placeholder start", async () => {
     const { project } = await board(ann.cookie);
     await ctx.db`UPDATE project_phases SET start_date = '2000-01-01' WHERE project_id = ${project.id}`;
     await rewindMigrations(ctx.db, "024");
@@ -108,7 +108,7 @@ describe("Unscheduled", () => {
     expect(await column(ctx.db`SELECT start_date FROM project_phases WHERE project_id = ${project.id}`)).toEqual([null]);
   });
 
-  it("upgrades a database that has no Unscheduled column", async () => {
+  it("upgrades a database that has no Team Board column", async () => {
     await board(ann.cookie);
     await ctx.db`DELETE FROM projects WHERE is_team_board`;
     await ctx.db`ALTER TABLE projects DROP CONSTRAINT projects_team_board_kind`;
@@ -118,7 +118,7 @@ describe("Unscheduled", () => {
 
     await migrate(ctx.db);
 
-    expect((await board(ann.cookie)).project.name).toBe("Unscheduled");
+    expect((await board(ann.cookie)).project.name).toBe("Team Board");
     // Running it again on the upgraded database changes nothing.
     await rewindMigrations(ctx.db, "023");
     await migrate(ctx.db);
@@ -159,7 +159,7 @@ describe("Unscheduled", () => {
       expect((await req(bob.cookie, "POST", `/api/tasks/${idea.id}/move-to-team-board`, {})).statusCode).toBe(400);
     });
 
-    it("sends an Unscheduled board task on to the roadmap, My board or the backlog", async () => {
+    it("sends a Team Board task on to the roadmap, Personal Board or the backlog", async () => {
       const alpha = await createProject(ctx, ann.cookie, "Alpha", "2030-01-07", "2030-03-29");
       const phase = await createPhase(ctx, ann.cookie, alpha, "Build", "2030-01-07", "2030-01-18");
       const { project } = await board(ann.cookie);
@@ -174,7 +174,7 @@ describe("Unscheduled", () => {
   });
 });
 
-describe("Unscheduled columns from projects", () => {
+describe("Team Board columns from projects", () => {
   type Listed = PhaseListDTO["phases"][number];
   const list = async (cookie: string) => {
     const { project } = await board(cookie);
@@ -303,7 +303,7 @@ describe("Unscheduled columns from projects", () => {
     expect((await req(ann.cookie, "GET", "/api/projects")).statusCode).toBe(200);
   });
 
-  it("lets a project's last phase be deleted, but keeps a column on My board", async () => {
+  it("lets a project's last phase be deleted, but keeps a column on the Personal Board", async () => {
     const pid = await createProject(ctx, ann.cookie, "Solo", "2030-01-07", "2030-03-29");
     const only = await column(ctx.db`SELECT id FROM project_phases WHERE project_id = ${pid}`);
     expect((await as(ctx, ann.cookie, { method: "DELETE", url: `/api/phases/${only[0]}` })).statusCode).toBe(200);

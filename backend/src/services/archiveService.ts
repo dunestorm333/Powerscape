@@ -93,7 +93,7 @@ export const PURGE_FORBIDDEN = "Only a workspace admin can delete archived items
 
 /**
  * Whether the user may delete an archived task, phase or project of that project for good: the
- * workspace's admins and the Global Admin; on My board, its owner (nobody else can see it).
+ * workspace's admins and the Global Admin; on the Personal Board, its owner (nobody else can see it).
  */
 async function canPurge(db: DB, user: UserRow, project: ProjectRow): Promise<boolean> {
   if (project.personal_owner_id !== null) return project.personal_owner_id === user.id;
@@ -147,7 +147,7 @@ export interface PhaseArchiveResult extends PhaseScheduleResult {
  *   back in the same place relative to its project.
  * - Linked tasks: a link between two tasks of the phase is kept; a link to a task in another phase
  *   ends first, as when one task is archived (the partner keeps its own copy of the sub-tasks).
- * - The Unscheduled board: an unscheduled phase leaves the board with its tasks, and comes back
+ * - The Team Board: an unscheduled phase leaves the board with its tasks, and comes back
  *   to it when restored.
  */
 export async function archivePhase(db: DB, user: UserRow, phaseId: number): Promise<PhaseArchiveResult> {
@@ -160,7 +160,7 @@ export async function archivePhase(db: DB, user: UserRow, phaseId: number): Prom
     if (project.personal_owner_id !== null) {
       const [other] = await tx`
         SELECT 1 FROM project_phases WHERE project_id = ${project.id} AND id <> ${phaseId} AND archived_at IS NULL LIMIT 1`;
-      if (!other) throw conflict("My board needs at least one column");
+      if (!other) throw conflict("Personal Board needs at least one column");
     }
     const batchId = randomUUID();
     const w = await beginPhaseWrite(tx, user.id, batchId, before.project_id);
@@ -239,7 +239,7 @@ export async function restorePhase(db: DB, user: UserRow, phaseId: number): Prom
 /**
  * Deletes an archived phase for good, with the tasks archived along with it and any archived on
  * their own before that are still in it (they have no phase to go back to). Cannot be undone.
- * Project admins; on My board and the Unscheduled board, anyone who can edit it.
+ * Project admins; on the Personal Board and the Team Board, anyone who can edit it.
  */
 export async function deleteArchivedPhase(db: DB, user: UserRow, phaseId: number): Promise<void> {
   await transaction(db, async (tx) => {
@@ -284,7 +284,7 @@ export async function deleteArchivedProject(db: DB, user: UserRow, projectId: nu
 
 /**
  * Everything archived in a workspace that the user can see (its roadmap projects, and phases and
- * tasks in its projects, backlog and Unscheduled board), plus the user's own archived My board
+ * tasks in its projects, backlog and Team Board), plus the user's own archived Personal Board
  * columns and tasks. `workspaceId` is null
  * for a user in no workspace: only their board's tasks are listed.
  */
@@ -407,7 +407,7 @@ export async function listArchive(db: DB, user: UserRow, workspaceId: number | n
         projectId: r.project_id,
         projectName: r.project_name,
         place: r.is_personal ? "board" : r.is_team_board ? "team-board" : "roadmap",
-        // My board's columns keep a placeholder start; they have no dates.
+        // the Personal Board's columns keep a placeholder start; they have no dates.
         startDate: r.is_personal ? null : r.start_date,
         endDate: r.is_personal ? null : r.end_date,
         taskCount: r.task_count,

@@ -8,19 +8,19 @@ import type { DB } from "../db/postgres.js";
 
 /**
  * Time zones are per workspace: each workspace row carries its IANA zone, and every "today" or
- * "now" is computed in the zone of the workspace the work belongs to. My board (no workspace)
+ * "now" is computed in the zone of the workspace the work belongs to. Personal Board (no workspace)
  * uses its owner's current workspace's zone, falling back to the instance's own
  * (WORKSPACE_TIMEZONE). Zones are read from the database each time, never cached, so a change
  * made on another replica applies at once.
  */
 let fallbackZone = "UTC";
 
-/** The instance's own zone: what My board uses when it has no workspace to take one from. */
+/** The instance's own zone: what Personal Board uses when it has no workspace to take one from. */
 export function setFallbackTimezone(zone: string): void {
   fallbackZone = zone;
 }
 
-/** A workspace's IANA zone; the instance's zone when there is no workspace (My board). */
+/** A workspace's IANA zone; the instance's zone when there is no workspace (Personal Board). */
 export async function workspaceZone(db: DB, workspaceId: number | null | undefined): Promise<string> {
   if (workspaceId == null) return fallbackZone;
   const [row] = await db<{ time_zone: string }[]>`SELECT time_zone FROM workspaces WHERE id = ${workspaceId}`;
@@ -28,7 +28,7 @@ export async function workspaceZone(db: DB, workspaceId: number | null | undefin
 }
 
 /**
- * The zone My board work uses: the signed-in user's current workspace's zone, falling back to the
+ * The zone Personal Board work uses: the signed-in user's current workspace's zone, falling back to the
  * earliest workspace (the Global Admin's) and then the instance's own.
  */
 export async function personalZone(db: DB, userId: number | null | undefined): Promise<string> {
@@ -51,7 +51,7 @@ export function workspaceNow(zone: string, now: Date = new Date()): LocalDateTim
   return sharedNowInZone(zone, now);
 }
 
-/** The zone a project's dates and reminders are read in: its workspace's, or for My board its owner's. */
+/** The zone a project's dates and reminders are read in: its workspace's, or for Personal Board its owner's. */
 export async function projectZone(db: DB, projectId: number): Promise<string> {
   const [row] = await db<{ workspace_id: number | null; personal_owner_id: number | null }[]>`
     SELECT workspace_id, personal_owner_id FROM projects WHERE id = ${projectId}`;

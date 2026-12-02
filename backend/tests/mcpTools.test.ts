@@ -113,14 +113,14 @@ describe("access matches the app", () => {
     expect(await refusal(adminKey, "list_tasks", { phaseId: 9999 })).toBe("Phase not found");
   });
 
-  it("keeps each user's My board to themselves, admins included", async () => {
+  it("keeps each user's Personal Board to themselves, admins included", async () => {
     const samBoard = (await ok<ProjectDetailDTO>(req("GET", "/api/personal-project", undefined, outsider.cookie))).project.id;
     const column = (await ok<PhaseListDTO>(req("GET", `/api/projects/${samBoard}/phases`, undefined, outsider.cookie))).phases[0]!.id;
     const secret = await mkTask({ title: "Private plan" }, samBoard, column, outsider.cookie);
 
     const mine = await toolOk(ctx, outsider.key, "get_my_board");
     expect(mine).toMatchObject({ projectId: samBoard, columns: [{ id: column }], total: 1 });
-    expect(mine.tasks[0]).toMatchObject({ id: secret.id, title: "Private plan", project: { id: samBoard, name: "My board" } });
+    expect(mine.tasks[0]).toMatchObject({ id: secret.id, title: "Private plan", project: { id: samBoard, name: "Personal Board" } });
 
     for (const key of [adminKey, editor.key]) {
       expect(await refusal(key, "get_task", { taskId: secret.id })).toBe("Project not found");

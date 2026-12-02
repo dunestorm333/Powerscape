@@ -14,7 +14,7 @@ import { SwatchPicker } from "../tags/TagPicker";
 interface TagListProps {
   /**
    * "task" or "project" (the current workspace's lists), or "personal" (the user's own task tags
-   * for My board): names the section and what deleting a tag removes it from.
+   * for Personal Board): names the section and what deleting a tag removes it from.
    */
   kind: "task" | "project" | "personal";
   tags: TagDTO[];
@@ -29,7 +29,7 @@ export function TagsSection() {
   return <TagList kind="task" tags={tags} create={useCreateTag("workspace")} update={useUpdateTag()} remove={useDeleteTag()} />;
 }
 
-/** The user's personal task tags, which My board's tasks and filters use. */
+/** The user's personal task tags, which Personal Board's tasks and filters use. */
 export function PersonalTagsSection() {
   const { data: tags = [] } = useTags("personal");
   return <TagList kind="personal" tags={tags} create={useCreateTag("personal")} update={useUpdateTag()} remove={useDeleteTag()} />;
@@ -48,7 +48,7 @@ export function ProjectTagsSection() {
 const FIELD_HEIGHT = "h-[38px]";
 const FIELD_ROW = `flex min-h-[38px] items-center`;
 
-const SECTION_TITLE: Record<TagListProps["kind"], string> = { task: "Task tags", project: "Project tags", personal: "My board tags" };
+const SECTION_TITLE: Record<TagListProps["kind"], string> = { task: "Task tags", project: "Project tags", personal: "Personal Board tags" };
 
 function TagList({ kind, tags, create, update, remove }: TagListProps) {
   const isWorkspaceAdmin = useIsWorkspaceAdmin();
@@ -80,7 +80,7 @@ function TagList({ kind, tags, create, update, remove }: TagListProps) {
         <p className="text-xs wrap-anywhere text-zinc-500">
           {kind === "personal" ? (
             <>
-              Your own task tags, used by the tasks on My board. Only you see them. A task moved onto My board takes the personal tag of the same
+              Your own task tags, used by the tasks on the Personal Board. Only you see them. A task moved onto the Personal Board takes the personal tag of the same
               name as each of its tags, and one moved into a workspace takes that workspace's tag of the same name.
             </>
           ) : (

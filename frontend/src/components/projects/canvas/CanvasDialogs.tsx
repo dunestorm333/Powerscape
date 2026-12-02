@@ -83,7 +83,7 @@ export function CanvasDialogs({
   projectId: number;
   project: ProjectDTO;
   teamBoard: boolean;
-  /** My board and Unscheduled have no dates, so no Schedule dialog. */
+  /** Personal Board and Team Board have no dates, so no Schedule dialog. */
   dateless: boolean;
   phases: PhaseDTO[];
   tasks: TaskDTO[];

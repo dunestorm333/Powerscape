@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * Completing a phase's last task celebrates in the project's colour; My board has no project, so
+ * Completing a phase's last task celebrates in the project's colour; Personal Board has no project, so
  * it keeps the shared palette. The API is the real `endpoints` object with each call spied.
  */
 import { NOTIFICATION_SETTING_DEFAULTS, type MeDTO, type PhaseDTO, type PhaseListDTO, type ProjectDetailDTO, type TaskDTO } from "@powerscape/shared";
@@ -159,7 +159,7 @@ describe("done confetti", () => {
     expect(celebrate).toHaveBeenCalledWith(undefined, "#ef4444");
   });
 
-  it("keeps the shared palette on My board", async () => {
+  it("keeps the shared palette on the Personal Board", async () => {
     await completeTask(true);
     expect(celebrate).toHaveBeenCalledWith(undefined, undefined);
   });

@@ -12,7 +12,7 @@ import { NOTIFICATION_CHANNEL, type NotificationAnnouncement } from "./notificat
  * text and link a system notification needs. `event: changed` when any data change
  * commits (`announceChange` announces on a second channel, payload: `[kind, actorUserId, audience,
  * originClientId]`): the connections of the people it is for hear it (a workspace's members and the
- * Global Admin, one user for My board, or everyone), except the one tab that made it, which already
+ * Global Admin, one user for Personal Board, or everyone), except the one tab that made it, which already
  * refetched what it wrote. The actor's other tabs hear it, and so do all of them when the change
  * came through MCP (no tab), so a write by an assistant shows in the app at once. Every
  * instance listens to both channels and forwards to the connections it holds, so it works with

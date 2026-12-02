@@ -52,7 +52,7 @@ function ctx(over: Partial<LossContext> = {}): LossContext {
 }
 
 describe("what a dock drop would change on a card", () => {
-  it("moving to My board: its phase, owner, other people's sub-tasks, subscribers and tags", () => {
+  it("moving to Personal Board: its phase, owner, other people's sub-tasks, subscribers and tags", () => {
     const card = t({ ownerId: ANA, tagIds: [1, 2], reminderAt: "2030-02-01T09:00" });
     const kids = [t({ id: 11, parentId: 10, ownerId: ANA }), t({ id: 12, parentId: 10, ownerId: ME })];
     const lines = moveLosses("mine", card, ctx({ tasks: [card, ...kids], targetTagNames: new Set(["design"]) }));
@@ -85,10 +85,10 @@ describe("what a dock drop would change on a card", () => {
     );
   });
 
-  it("moving from My board to the roadmap swaps the tags into the workspace's list", () => {
+  it("moving from the Personal Board to the roadmap swaps the tags into the workspace's list", () => {
     const card = t({ tagIds: [1] });
     const lines = moveLosses("roadmap", card, ctx({ source: "mine", tasks: [card], targetTagNames: new Set(["design"]) }));
-    expect(lines).toEqual(["Leaves the column “Build” on My board", "Its tags are swapped for the workspace's tags of the same name"]);
+    expect(lines).toEqual(["Leaves the column “Build” on the Personal Board", "Its tags are swapped for the workspace's tags of the same name"]);
   });
 
   it("an unowned backlog task gets you as its owner on the roadmap", () => {
@@ -126,7 +126,7 @@ describe("what a dock drop would change on a card", () => {
     const card = t({ status: "in_progress", reminderAt: "2030-02-01T09:00", tagIds: [2] });
     const lines = moveLosses({ nestInto: { title: "Epic" } }, card, ctx({ source: "mine", tasks: [card], targetTagNames: new Set(["urgent"]) }));
     expect(lines).toEqual([
-      "Leaves the column “Build” on My board",
+      "Leaves the column “Build” on the Personal Board",
       "Its tags are swapped for the workspace's tags of the same name",
       "Its status goes back to To do (sub-tasks are only To do or Done)",
       "Its reminder is removed",

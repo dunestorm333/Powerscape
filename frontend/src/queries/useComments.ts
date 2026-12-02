@@ -12,7 +12,7 @@ import { phaseKeys, pinnedKey } from "./usePhases";
  * so a write seen from the parent's sheet lands in the parent's page cache even when the comment
  * itself sits on a sub-task; the server's `threadCommentCount` keeps the header honest. A post,
  * edit or delete writes its result straight into that cache, and the commenting task's own new
- * count into every task cache that holds that task (a project's or My board's phase list, the
+ * count into every task cache that holds that task (a project's or Personal Board's phase list, the
  * backlog, Pinned), so the section header and the cards agree without a refetch. Opening a sheet
  * marks its thread read, which clears the task's unread dot — and a parent's read clears its
  * sub-tasks' dots too, per the result's summaries.

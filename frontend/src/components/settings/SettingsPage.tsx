@@ -44,7 +44,7 @@ import { InviteForm, InviteOutcomeNotice, inviteOutcome, type InviteOutcome, Lin
 
 /**
  * Settings' tabs: what applies to the whole app, what applies to the current workspace, and the
- * tags (the workspace's task and project tags and the user's own My board tags).
+ * tags (the workspace's task and project tags and the user's own Personal Board tags).
  */
 export type SettingsTab = "global" | "workspace" | "tags";
 export const SETTINGS_TABS: { value: SettingsTab; label: string }[] = [
@@ -205,7 +205,7 @@ function GlobalSettings() {
 }
 
 /**
- * The Tags tab: the current workspace's task and project tags and the user's own My board tags.
+ * The Tags tab: the current workspace's task and project tags and the user's own Personal Board tags.
  * The workspace's lists need a workspace; the personal list is the user's own.
  */
 function TagSettings() {
@@ -267,19 +267,19 @@ export function GeneralSection() {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-56 flex-1">
-          <span className="font-medium">Unscheduled board colour</span>
-          <span className="block text-xs text-zinc-500">The colour this workspace's Unscheduled board wears for everyone.</span>
+          <span className="font-medium">Team Board colour</span>
+          <span className="block text-xs text-zinc-500">The colour this workspace's Team Board wears for everyone.</span>
         </div>
         {isAdmin ? (
           <SwatchPicker
             value={(settings?.teamBoardColor ?? DEFAULT_TEAM_BOARD_COLOR).toLowerCase()}
             onChange={(teamBoardColor) => update.mutate({ teamBoardColor }, { onError })}
-            label="Unscheduled board colour"
+            label="Team Board colour"
           />
         ) : (
           <span
             role="img"
-            aria-label="Unscheduled board colour"
+            aria-label="Team Board colour"
             title="Only admins can change this"
             className="size-5 rounded-full border border-zinc-600"
             style={{ backgroundColor: settings?.teamBoardColor ?? DEFAULT_TEAM_BOARD_COLOR }}
@@ -835,7 +835,7 @@ function UsersSection() {
       <ConfirmDialog
         open={deleting !== null}
         title="Delete user permanently?"
-        message={`Delete ${deleting?.displayName ?? ""} (${deleting?.email ?? ""}) for good? Their account and My board are removed, tasks they owned become unassigned, and any project they still own passes to you. Their comments and activity stay, shown as "Former member". This can't be undone.`}
+        message={`Delete ${deleting?.displayName ?? ""} (${deleting?.email ?? ""}) for good? Their account and Personal Board are removed, tasks they owned become unassigned, and any project they still own passes to you. Their comments and activity stay, shown as "Former member". This can't be undone.`}
         confirmLabel="Delete permanently"
         danger
         busy={removeUser.isPending}

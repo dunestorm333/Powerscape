@@ -157,6 +157,8 @@ describe("the 1.0 schema", () => {
       "030_unscheduled_board_name.sql",
       "031_user_experimental_features.sql",
       "032_archived_phases.sql",
+      "033_team_board_name.sql",
+      "034_drop_unused_columns.sql",
     ]);
   });
 
@@ -202,7 +204,7 @@ describe("the 1.0 schema", () => {
 
   it("upgrades a database whose projects had a colour, which goes while projects load untagged", async () => {
     await ctx.db`ALTER TABLE projects DROP COLUMN primary_tag_id`;
-    // Workspaces and the Unscheduled board came later: without them, so the columns come back in their original order.
+    // Workspaces and the Team Board came later: without them, so the columns come back in their original order.
     await ctx.db`ALTER TABLE projects DROP COLUMN is_team_board`;
     await ctx.db`ALTER TABLE projects DROP COLUMN workspace_id`;
     await ctx.db`DROP TABLE project_tag_links`;
@@ -348,7 +350,7 @@ describe("the 1.0 schema", () => {
     expect((await req("GET", "/api/workspace/settings")).json()).toMatchObject({ workingWeekends: true, timeZone: "Europe/Berlin" });
   });
 
-  it("upgrades My board tasks that kept workspace tags onto their owner's personal tags, so tags can change", async () => {
+  it("upgrades Personal Board tasks that kept workspace tags onto their owner's personal tags, so tags can change", async () => {
     const board = ((await req("GET", "/api/personal-project")).json() as { project: ProjectDTO }).project.id;
     const boardPhase = (await phases(board)).phases[0]!.id;
     const created = await req("POST", `/api/projects/${board}/tasks`, { phaseId: boardPhase, title: "Old board task" });

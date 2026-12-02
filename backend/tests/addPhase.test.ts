@@ -63,7 +63,7 @@ describe("adding a phase", () => {
     expect((await call(editor.cookie, "POST", `/api/projects/${pid}/tasks`, { phaseId, title: "Write it" })).statusCode).toBe(201);
   });
 
-  it("lets anyone add columns to their own My board", async () => {
+  it("lets anyone add columns to their own Personal Board", async () => {
     const board = (await call(editor.cookie, "GET", "/api/personal-project")).json() as { project: { id: number } };
     expect((await call(editor.cookie, "POST", `/api/projects/${board.project.id}/phases`, { name: "Someday" })).statusCode).toBe(201);
   });

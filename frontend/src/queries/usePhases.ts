@@ -62,7 +62,7 @@ export function useProjectSubscribers(projectId: number, enabled = true) {
 export function invalidateProject(qc: QueryClient, projectId: number) {
   return Promise.all([
     qc.invalidateQueries({ queryKey: phaseKeys.list(projectId) }),
-    // The Unscheduled board shows other projects' phases, so their lists (and the board's) may have moved too.
+    // The Team Board shows other projects' phases, so their lists (and the board's) may have moved too.
     qc.invalidateQueries({ queryKey: phaseKeys.all }),
     qc.invalidateQueries({ queryKey: projectKeys.all }),
     qc.invalidateQueries({ queryKey: ["tasks"] }),
@@ -168,7 +168,7 @@ export function useDeletePhase(projectId: number) {
 export function useCreateTask(projectId: number) {
   const qc = useQueryClient();
   return useMutation({
-    // On the Unscheduled board a phase may belong to another project: the task is created there.
+    // On the Team Board a phase may belong to another project: the task is created there.
     mutationFn: (input: TaskCreateInput) => {
       const phase = qc.getQueryData<PhaseListDTO>(phaseKeys.list(projectId))?.phases.find((p) => p.id === input.phaseId);
       return endpoints.createTask(phase?.projectId ?? projectId, input);
@@ -244,7 +244,7 @@ export function useUpdateTask(projectId: number) {
 }
 
 /**
- * Moves a card to another phase of the Unscheduled board, which may belong to another project (POST
+ * Moves a card to another phase of the Team Board, which may belong to another project (POST
  * /api/tasks/:id/team-board-move). Applied to the board's cache straight away, rolled back on refusal.
  */
 export function useTeamBoardMove(projectId: number) {
@@ -265,7 +265,7 @@ export function useTeamBoardMove(projectId: number) {
   });
 }
 
-/** Links one of the Unscheduled board's own phases to a project (POST /api/phases/:id/link). */
+/** Links one of the Team Board's own phases to a project (POST /api/phases/:id/link). */
 export function useLinkPhase(projectId: number) {
   const qc = useQueryClient();
   return useMutation({
@@ -275,7 +275,7 @@ export function useLinkPhase(projectId: number) {
   });
 }
 
-/** Takes a project's unscheduled phase back to the Unscheduled board (POST /api/phases/:id/unlink). */
+/** Takes a project's unscheduled phase back to the Team Board (POST /api/phases/:id/unlink). */
 export function useUnlinkPhase(projectId: number) {
   const qc = useQueryClient();
   return useMutation({

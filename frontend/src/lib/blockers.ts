@@ -41,15 +41,15 @@ export function confirmBlockedMove(task: Pick<TaskDTO, "title" | "status"> & Blo
   return warning === null || window.confirm(warning);
 }
 
-/** Where a blocker opens: its project's focus view, the backlog, My board or the Unscheduled board. */
+/** Where a blocker opens: its project's focus view, the backlog, Personal Board or the Team Board. */
 export type BlockerTarget =
-  | { to: "/backlog" | "/board" | "/unscheduled"; search: { task: number } }
+  | { to: "/backlog" | "/board" | "/team-board"; search: { task: number } }
   | { to: "/projects/$projectId/tasks/$taskId"; params: { projectId: string; taskId: string } };
 
 export function blockerTarget(ref: TaskBlockerRefDTO): BlockerTarget | null {
   if (!ref.available || ref.projectId === null) return null;
   if (ref.place === "backlog") return { to: "/backlog", search: { task: ref.taskId } };
   if (ref.place === "board") return { to: "/board", search: { task: ref.taskId } };
-  if (ref.place === "team-board") return { to: "/unscheduled", search: { task: ref.taskId } };
+  if (ref.place === "team-board") return { to: "/team-board", search: { task: ref.taskId } };
   return { to: "/projects/$projectId/tasks/$taskId", params: { projectId: String(ref.projectId), taskId: String(ref.taskId) } };
 }

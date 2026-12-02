@@ -71,7 +71,7 @@ export function PhaseCanvas({
    * ruler or the subscribers/project inspector; the task sheet follows `?task=` instead of the project URL.
    */
   personal?: boolean;
-  /** The workspace's Unscheduled board (/unscheduled): the personal board's canvas, shared by the workspace. */
+  /** The workspace's Team Board (/team-board): the personal board's canvas, shared by the workspace. */
   teamBoard?: boolean;
   /** Held by the caller so they survive switching tabs in the focus view. */
   filters: KanbanFilterState;
@@ -83,8 +83,7 @@ export function PhaseCanvas({
   const isMobile = useIsMobile();
   // Auto / Horizontal / Vertical, kept per user in this browser; Auto follows the window (not the panel).
   // Every role gets the toggle, read-only ones included (viewers, archived projects, phones).
-  // Horizontal and Auto are experimental: without the user's opt-in the canvas is Vertical and has no toggle.
-  const { mode: layoutMode, setMode: changeLayoutMode, layout } = usePhaseLayout(browserStorage(), me.id, me.experimentalFeatures);
+  const { mode: layoutMode, setMode: changeLayoutMode, layout } = usePhaseLayout(browserStorage(), me.id);
   const asRows = layout === "rows";
   // The layout switch is a cheap crossfade, so it only respects the OS reduced-motion preference.
   const motionReduced = useReducedMotion() ?? false;
@@ -142,7 +141,7 @@ export function PhaseCanvas({
     return personal && options.length === 0 ? [{ id: me.id, name: me.displayName }] : options;
   }, [detail.members, subscribers, personal, me.id, me.displayName]);
   const names = useMemo(() => new Map(users.map((u) => [u.id, u.displayName])), [users]);
-  // Neither My board nor the Unscheduled board has dates: no ruler, schedule or phase links.
+  // Neither Personal Board nor the Team Board has dates: no ruler, schedule or phase links.
   const dateless = personal || teamBoard;
   const dependencies = useMemo(() => (dateless ? [] : (list?.dependencies ?? [])), [list, dateless]);
   const phaseName = (id: number) => phases.find((p) => p.id === id)?.name ?? "another phase";
@@ -176,9 +175,9 @@ export function PhaseCanvas({
   // to the canvas's own width, only to the scroll room and padding that keep things clear of it.
   const sheetInset = useSheetInset(!flyout && sheetTaskId !== null, sheetWidth);
 
-  // The done burst wears the project's colour; My board has no project, so it keeps the shared palette.
+  // The done burst wears the project's colour; Personal Board has no project, so it keeps the shared palette.
   const burstColor = personal ? undefined : projectColor(project);
-  // My board wears the user's profile colour, the Unscheduled board its workspace's colour.
+  // Personal Board wears the user's profile colour, the Team Board its workspace's colour.
   const accent = teamBoard ? projectColor(project) : me.accentColor;
 
   const { actions: taskActions, saveTask, patch } = useTaskActions({
@@ -209,7 +208,7 @@ export function PhaseCanvas({
     archivePhase,
   } = usePhaseActions({ projectId, teamBoard, phases, tasks, dependencies, phaseName, projectName, shift, cal, writeToast, fail });
 
-  // A project's phase being dragged on Unscheduled: dropping it outside every box takes it out of its project.
+  // A project's phase being dragged on the Team Board: dropping it outside every box takes it out of its project.
   const leaving = teamBoard && drag?.kind === "phase" ? projectOf(drag.phaseId) : null;
   // The drag that is over the space outside the boxes, so an earlier drag never lights it.
   const [outFor, setOutFor] = useState<DragItem | null>(null);
@@ -231,7 +230,7 @@ export function PhaseCanvas({
     personal,
     teamBoard,
     backlog: false,
-    // My board is the user's own, not a team project: the card headers wear their profile colour.
+    // Personal Board is the user's own, not a team project: the card headers wear their profile colour.
     projectColor: personal ? me.accentColor : projectColor(project),
     layout,
     hiddenCount: (phaseId) => shown.hidden.get(phaseId) ?? 0,
@@ -279,7 +278,7 @@ export function PhaseCanvas({
     ...phaseActions,
   };
 
-  // Wears the board's accent like the canvas does (My board and Unscheduled remap the indigo scale).
+  // Wears the board's accent like the canvas does (Personal Board and the Team Board remap the indigo scale).
   const accentScope = personal || teamBoard
     ? { className: "project-accent", style: { "--project-color": accent, "--on-accent": contrastText(accent) } as CSSProperties }
     : { className: "", style: undefined };
@@ -347,7 +346,7 @@ export function PhaseCanvas({
     <CanvasContext.Provider value={api}>
       {/* The canvas and the task panel lying over its right side, in one grid cell: the canvas keeps
           its width (and the phases their packing) whether the panel is open or not.
-          My board wears the user's profile colour the way a focus view wears its project's: this scope remaps the indigo scale, so everything accent-styled inside it — the
+          Personal Board wears the user's profile colour the way a focus view wears its project's: this scope remaps the indigo scale, so everything accent-styled inside it — the
           selected card's glow, the sheet's divider, primary buttons like Save, focus rings and form
           ticks — reads in the accent. Portals (dialogs, popovers) sit outside, as in the focus view. */}
       <div className={`${SHEET_STACK} h-full min-h-0 ${accentScope.className}`} style={accentScope.style}>
@@ -378,7 +377,6 @@ export function PhaseCanvas({
                 <CanvasActionsMenu
                   personal={dateless}
                   canEdit={canEdit}
-                  showLayout={me.experimentalFeatures}
                   layoutMode={layoutMode}
                   changeLayoutMode={changeLayoutMode}
                   expandable={expandable}
@@ -463,7 +461,7 @@ export function PhaseCanvas({
                   >
                     {boardGroups.map((group) => {
                       if (shownProjects && !shownProjects.has(group.project?.id ?? projectId)) return null;
-                      // My board's columns have no dates but aren't unscheduled: only a roadmap phase is.
+                      // Personal Board's columns have no dates but aren't unscheduled: only a roadmap phase is.
                       const isUnscheduled = (p: PhaseDTO) => p.startDate === null && !personal;
                       // Phases are numbered in order among the scheduled ones ("2/3"); unscheduled ones aren't numbered.
                       const scheduled = group.phases.filter((p) => !isUnscheduled(p));

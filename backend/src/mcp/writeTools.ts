@@ -439,7 +439,7 @@ const setProjectSubscriberTool = defineTool({
 const createPhaseTool = defineTool({
   name: "create_phase",
   description: describe(
-    "Adds a phase at the end of a project, unscheduled (no dates; schedule it afterwards with preview_phase_move and apply_phase_move, giving both dates), or a column on your My board. Only the project's owner, a project admin or a system admin can add a phase to a roadmap project.",
+    "Adds a phase at the end of a project, unscheduled (no dates; schedule it afterwards with preview_phase_move and apply_phase_move, giving both dates), or a column on your Personal Board. Only the project's owner, a project admin or a system admin can add a phase to a roadmap project.",
     { dates: true },
   ),
   input: z.object({ projectId, ...phaseCreateSchema.shape }).strict(),
@@ -461,7 +461,7 @@ const createPhaseTool = defineTool({
 const linkTeamBoardPhaseTool = defineTool({
   name: "link_team_board_phase",
   description: describe(
-    "Links one of the Unscheduled board's own columns (get_team_board, project null) to a roadmap project of the same workspace: the phase and all its tasks become that project's last phase, still unscheduled, so they stay on the Unscheduled board under the project's name until the phase is scheduled. unlink_team_board_phase takes it back. Only the project's owner, a project admin or a system admin can link a phase to it.",
+    "Links one of the Team Board's own columns (get_team_board, project null) to a roadmap project of the same workspace: the phase and all its tasks become that project's last phase, still unscheduled, so they stay on the Team Board under the project's name until the phase is scheduled. unlink_team_board_phase takes it back. Only the project's owner, a project admin or a system admin can link a phase to it.",
     { dates: true },
   ),
   input: z.object({ phaseId, projectId }).strict(),
@@ -472,7 +472,7 @@ const linkTeamBoardPhaseTool = defineTool({
         ctx,
         tool: "link_team_board_phase",
         input: { phaseId: phid, projectId: pid },
-        change: `Link Unscheduled board phase ${phid}, with its tasks, to project ${pid}.`,
+        change: `Link Team Board phase ${phid}, with its tasks, to project ${pid}.`,
         dateProjects: async () => [pid],
         run: (tx) => linkBoardPhase(tx, ctx.user, phid, { projectId: pid }),
       }),
@@ -483,7 +483,7 @@ const linkTeamBoardPhaseTool = defineTool({
 const unlinkTeamBoardPhaseTool = defineTool({
   name: "unlink_team_board_phase",
   description: describe(
-    "Takes a roadmap project's unscheduled phase, with all its tasks, out of the project and back to its workspace's Unscheduled board as a column with no project (get_team_board, project null), before beforePhaseId among those columns or at their end. The links it waits on go, since the board has no phase links. Only the project's owner, a project admin or a system admin can take a phase off it.",
+    "Takes a roadmap project's unscheduled phase, with all its tasks, out of the project and back to its workspace's Team Board as a column with no project (get_team_board, project null), before beforePhaseId among those columns or at their end. The links it waits on go, since the board has no phase links. Only the project's owner, a project admin or a system admin can take a phase off it.",
     { dates: true },
   ),
   input: z.object({ phaseId, beforePhaseId: id.optional().describe("One of the board's own columns to put it before; the end by default") }).strict(),
@@ -496,7 +496,7 @@ const unlinkTeamBoardPhaseTool = defineTool({
         ctx,
         tool: "unlink_team_board_phase",
         input: { phaseId: phid, beforePhaseId },
-        change: `Take phase ${phid}, with its tasks, out of its project to the Unscheduled board.`,
+        change: `Take phase ${phid}, with its tasks, out of its project to the Team Board.`,
         dateProjects: async () => [leaves],
         run: async (tx) => {
           leaves = (await getPhaseRow(tx, phid)).project_id;
@@ -528,7 +528,7 @@ const updatePhaseTool = defineTool({
 
 const reorderPhasesTool = defineTool({
   name: "reorder_phases",
-  description: describe("Sets the order of a project's phases (or your My board's columns); list every phase exactly once."),
+  description: describe("Sets the order of a project's phases (or your Personal Board's columns); list every phase exactly once."),
   input: z.object({ projectId, phaseIds: z.array(id).min(1).describe("Every phase id of the project, in the new order") }).strict(),
   readOnly: false,
   handler: async (ctx, { projectId: pid, phaseIds }) =>

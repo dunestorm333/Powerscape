@@ -17,7 +17,7 @@ export function NoWorkspaceState({ page }: { page: string }) {
         <p className="text-sm text-zinc-500">
           Meanwhile{" "}
           <Link to="/board" className="text-indigo-300 underline underline-offset-2 hover:text-indigo-200">
-            My board
+            Personal Board
           </Link>{" "}
           and your{" "}
           <Link to="/profile" className="text-indigo-300 underline underline-offset-2 hover:text-indigo-200">

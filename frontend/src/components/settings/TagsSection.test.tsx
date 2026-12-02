@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /*
  * Settings' Tags tab lists task tags and project tags in two sections that stay independent: the
- * same name can exist in both, and adding to one never touches the other. The personal My board
+ * same name can exist in both, and adding to one never touches the other. The personal Personal Board
  * tags are a third list, created in the personal scope.
  */
 import type { MeDTO, ProjectTagDTO, TagDTO } from "@powerscape/shared";
@@ -91,7 +91,7 @@ describe("Profile tag sections", () => {
     expect(within(screen.getByRole("region", { name: "Task tags" })).queryAllByText("Customer")).toHaveLength(0);
   });
 
-  it("keeps the personal My board tags apart and creates them in the personal scope", async () => {
+  it("keeps the personal Personal Board tags apart and creates them in the personal scope", async () => {
     const create = vi.spyOn(endpoints, "createTag").mockImplementation(async (b) => {
       const tag = { id: 10, name: b.name, color: b.color };
       personalTags = [...personalTags, tag];
@@ -105,7 +105,7 @@ describe("Profile tag sections", () => {
         <PersonalTagsSection />
       </QueryClientProvider>,
     );
-    const personal = screen.getByRole("region", { name: "My board tags" });
+    const personal = screen.getByRole("region", { name: "Personal Board tags" });
     await waitFor(() => expect(within(personal).getAllByText("Errand").length).toBeGreaterThan(0));
     expect(within(screen.getByRole("region", { name: "Task tags" })).queryAllByText("Errand")).toHaveLength(0);
     fireEvent.change(within(personal).getByLabelText("New task tag"), { target: { value: "Home" } });

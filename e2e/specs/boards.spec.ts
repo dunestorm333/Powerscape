@@ -1,7 +1,7 @@
 import { card, cardMenu, openProject, phase, seedProject, uniq } from "../support/app";
 import { expect, test } from "../support/fixtures";
 
-test("a task's trip: Backlog, My board, Unscheduled, then a phase on the roadmap", async ({ page }) => {
+test("a task's trip: Backlog, Personal Board, Team Board, then a phase on the roadmap", async ({ page }) => {
   const title = uniq("Plan offsite");
   const project = uniq("Offsite");
   const { projectId } = await seedProject(page.request, project, { Venue: [] });
@@ -16,21 +16,21 @@ test("a task's trip: Backlog, My board, Unscheduled, then a phase on the roadmap
   const backlog = page.getByRole("list", { name: "Backlog tasks" });
   await expect(card(backlog, title)).toBeVisible();
 
-  // To My board.
-  await cardMenu(page, title, "Move to my board…");
+  // To Personal Board.
+  await cardMenu(page, title, "Move to Personal Board…");
   await expect(page.getByRole("region", { name: "Notifications" })).toContainText(`Moved "${title}" to your board`);
   await expect(card(page, title)).toHaveCount(0);
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "My board" }).click();
-  await expect(page.getByRole("heading", { name: "My board", level: 1 })).toBeVisible();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Personal Board" }).click();
+  await expect(page.getByRole("heading", { name: "Personal Board", level: 1 })).toBeVisible();
   await expect(card(phase(page, "General"), title)).toBeVisible();
 
-  // To the Unscheduled board.
-  await cardMenu(page, title, "Move to Unscheduled");
+  // To the Team Board.
+  await cardMenu(page, title, "Move to Team Board");
   await expect(card(page, title)).toHaveCount(0);
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Unscheduled" }).click();
-  await expect(page.getByRole("heading", { name: "Unscheduled", level: 1 })).toBeVisible();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Team Board" }).click();
+  await expect(page.getByRole("heading", { name: "Team Board", level: 1 })).toBeVisible();
   await expect(card(phase(page, "General"), title)).toBeVisible();
-  // The Unscheduled board also shows every project's unscheduled phases.
+  // The Team Board also shows every project's unscheduled phases.
   await expect(phase(page.getByRole("region", { name: `Project ${project}` }), "Venue")).toBeVisible();
 
   // Into a project's phase, by dragging the card onto the dock's Roadmap target (the card menu here

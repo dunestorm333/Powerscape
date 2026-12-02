@@ -77,7 +77,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function show(who: MeDTO = me, ready: "People" | "General" | "My board tags" | null = "People") {
+async function show(who: MeDTO = me, ready: "People" | "General" | "Personal Board tags" | null = "People") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   qc.setQueryData(meQuery.queryKey, who);
   qc.setQueryData(appConfigQuery.queryKey, { env: "development", mailEnabled: false });
@@ -210,7 +210,7 @@ describe("Settings for a workspace admin", () => {
     vi.spyOn(endpoints, "personalTags").mockResolvedValue([]);
     vi.spyOn(endpoints, "projectTags").mockResolvedValue([]);
     const member: MeDTO = { ...me, id: 3, systemRole: "member", currentWorkspaceId: 2 };
-    const { router } = await show(member, "My board tags");
+    const { router } = await show(member, "Personal Board tags");
     expect(router.state.location.pathname).toBe("/settings");
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.queryByRole("heading", { name: "General" })).toBeNull();

@@ -66,7 +66,7 @@ export async function myId(request: APIRequestContext): Promise<number> {
 
 // ---- Locators ----
 
-/** A phase column on a canvas (project view, My board, Unscheduled). */
+/** A phase column on a canvas (project view, Personal Board, Team Board). */
 export function phase(scope: Page | Locator, name: string): Locator {
   return scope.getByRole("region", { name: `Phase ${name}`, exact: true });
 }

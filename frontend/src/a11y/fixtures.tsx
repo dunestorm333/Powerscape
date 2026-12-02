@@ -238,8 +238,8 @@ export function mockApi() {
   vi.spyOn(endpoints, "phases").mockResolvedValue(phases);
   vi.spyOn(endpoints, "subscribers").mockResolvedValue([]);
   vi.spyOn(endpoints, "taskSubscribers").mockResolvedValue({ effective: [], overrides: [] });
-  vi.spyOn(endpoints, "personalProject").mockResolvedValue(projectDetail("My board"));
-  vi.spyOn(endpoints, "teamBoard").mockResolvedValue(projectDetail("Unscheduled"));
+  vi.spyOn(endpoints, "personalProject").mockResolvedValue(projectDetail("Personal Board"));
+  vi.spyOn(endpoints, "teamBoard").mockResolvedValue(projectDetail("Team Board"));
   vi.spyOn(endpoints, "backlog").mockResolvedValue({ projectId: PROJECT_ID, phase: phase(1, "Backlog"), tasks: TASKS.map((t) => ({ ...t, isBacklog: true })) });
   vi.spyOn(endpoints, "archive").mockResolvedValue(ARCHIVE);
   vi.spyOn(endpoints, "teamOverview").mockResolvedValue(OVERVIEW);

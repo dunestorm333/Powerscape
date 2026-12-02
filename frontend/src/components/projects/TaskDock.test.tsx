@@ -81,19 +81,19 @@ describe("dragging a sub-task onto the dock", () => {
     expect(c.setPinned).toHaveBeenCalledWith(sub, true);
   });
 
-  it("moves it to My board on the roadmap", () => {
+  it("moves it to Personal Board on the roadmap", () => {
     const c = showDock();
-    const mine = target(/^My board:/);
+    const mine = target(/^Personal Board:/);
     expect(dragOver(mine)).toBe(true);
     fireEvent.drop(mine);
     expect(c.moveToBoard).toHaveBeenCalledWith(sub);
   });
 
-  it("moves it to the backlog, the Unscheduled board or the roadmap, and archives it, on its own", () => {
+  it("moves it to the backlog, the Team Board or the roadmap, and archives it, on its own", () => {
     const c = showDock({ moveToTeamBoard: vi.fn(), moveToRoadmap: vi.fn(), delegate: vi.fn() } as Partial<CanvasApi>);
     const calls: [RegExp, keyof CanvasApi][] = [
       [/^Backlog:/, "moveToBacklog"],
-      [/^Unscheduled:/, "moveToTeamBoard"],
+      [/^Team Board:/, "moveToTeamBoard"],
       [/^Archive:/, "archive"],
       [/^Delegate:/, "delegate"],
     ];
@@ -108,7 +108,7 @@ describe("dragging a sub-task onto the dock", () => {
   it("dims and refuses the moves for a sub-task mirrored in a linked task's list", () => {
     const parent = { id: 1, parentId: null, title: "Parent", linkedWithId: 9 } as unknown as TaskDTO;
     const c = showDock({ tasks: [parent, sub] });
-    for (const name of ["Backlog", "Archive", "Unscheduled"]) {
+    for (const name of ["Backlog", "Archive", "Team Board"]) {
       const el = target(new RegExp(`^${name}: unlink`));
       expect(el.getAttribute("aria-disabled")).toBe("true");
       expect(el.className).toContain("opacity-35");
@@ -141,15 +141,15 @@ describe("dragging a sub-task onto the dock", () => {
     }
   });
 
-  it("refuses My board on My board itself", () => {
+  it("refuses Personal Board on the Personal Board itself", () => {
     const c = showDock({ personal: true });
-    // My board's own target is there, greyed out, and takes no drop.
-    const mine = target(/^My board: you are here/);
+    // the Personal Board's own target is there, greyed out, and takes no drop.
+    const mine = target(/^Personal Board: you are here/);
     expect(mine.getAttribute("aria-disabled")).toBe("true");
     expect(dragOver(mine)).toBe(false);
     fireEvent.drop(mine);
     expect(c.moveToBoard).not.toHaveBeenCalled();
-    expect(dragOver(target(/^Unscheduled:/))).toBe(true);
+    expect(dragOver(target(/^Team Board:/))).toBe(true);
   });
 });
 
@@ -194,13 +194,13 @@ function showDockOn(over: Partial<CanvasApi>) {
   return { c, targets };
 }
 
-const LABELS = ["Pin", "Delegate", "Backlog", "My board", "Unscheduled", "Roadmap", "Archive"];
+const LABELS = ["Pin", "Delegate", "Backlog", "Personal Board", "Team Board", "Roadmap", "Archive"];
 
 const VIEWS: { name: string; flags: Partial<CanvasApi>; current: string }[] = [
   { name: "a project's focus view", flags: {}, current: "Roadmap" },
-  { name: "My board", flags: { personal: true }, current: "My board" },
+  { name: "Personal Board", flags: { personal: true }, current: "Personal Board" },
   { name: "the backlog", flags: { backlog: true }, current: "Backlog" },
-  { name: "the Unscheduled board", flags: { teamBoard: true }, current: "Unscheduled" },
+  { name: "the Team Board", flags: { teamBoard: true }, current: "Team Board" },
 ];
 
 describe("the dock on every view", () => {
@@ -224,7 +224,7 @@ describe("the dock on every view", () => {
     expect([...word!.children].map((l) => l.textContent)).toEqual(["M", "O", "V", "E"]);
     expect(arrow!.tagName.toLowerCase()).toBe("svg");
     const inGroup = targets.filter((t) => group.contains(t)).map((t) => t.textContent);
-    expect(inGroup).toEqual(["Backlog", "My board", "Unscheduled", "Roadmap"]);
+    expect(inGroup).toEqual(["Backlog", "Personal Board", "Team Board", "Roadmap"]);
     expect(group.closest("[hidden]")).toBeNull();
     expect(screen.queryByRole("button", { name: /move to/i })).toBeNull();
   });
@@ -233,10 +233,10 @@ describe("the dock on every view", () => {
     const { c, targets } = showDockOn({ personal: true, drag: { kind: "task", taskId: task.id } as CanvasApi["drag"] });
     const target = (label: string) => targets.find((t) => within(t).queryByText(label))!;
 
-    fireEvent.drop(target("My board"));
+    fireEvent.drop(target("Personal Board"));
     expect(c.moveToBoard).not.toHaveBeenCalled();
 
-    fireEvent.drop(target("Unscheduled"));
+    fireEvent.drop(target("Team Board"));
     expect(c.moveToTeamBoard).toHaveBeenCalledWith(task);
   });
 });
@@ -263,7 +263,7 @@ const phaseOf = (id: number, projectId: number, name: string) =>
   ({ id, projectId, name, isBlocked: false, waitingOn: [] }) as unknown as PhaseDTO;
 const epic = { ...card, id: 80, projectId: 7, phaseId: 71, title: "Epic", reminderAt: null } as TaskDTO;
 
-/** A query client with the pickers' data loaded: My board, the Unscheduled board and one roadmap project. */
+/** A query client with the pickers' data loaded: Personal Board, the Team Board and one roadmap project. */
 function pickerQueries(): QueryClient {
   const qc = queries();
   qc.setQueryData(["personal-project"], { project: { id: 50 } });
@@ -275,7 +275,7 @@ function pickerQueries(): QueryClient {
   return qc;
 }
 
-/** The dock while `dragged` is dragged: on My board unless `over` says otherwise. */
+/** The dock while `dragged` is dragged: on the Personal Board unless `over` says otherwise. */
 function dragCard(dragged: TaskDTO = card, tasks: TaskDTO[] = [dragged], over: Partial<CanvasApi> = { personal: true }) {
   const c = spyCanvas({
     drag: { kind: "task", taskId: dragged.id, phaseId: dragged.phaseId },
@@ -316,7 +316,7 @@ describe("the note of what a drop would change", () => {
     dragOn(target(/^Backlog:/));
     const note = screen.getByRole("status");
     expect(note.textContent).toContain("Backlog: what changes");
-    expect(note.textContent).toContain("Leaves the column “Today” on My board");
+    expect(note.textContent).toContain("Leaves the column “Today” on the Personal Board");
     expect(note.textContent).toContain("Its reminder is removed (backlog tasks have none)");
   });
 
@@ -339,18 +339,18 @@ describe("the note of what a drop would change", () => {
 
   it("shows no note on the open view's own target", () => {
     dragCard();
-    dragOn(target(/^My board: you are here/));
+    dragOn(target(/^Personal Board: you are here/));
     expect(screen.queryByRole("status")).toBeNull();
   });
 });
 
 describe("the picker of destinations", () => {
   it("opens with Shift held over a board target and lists its columns", () => {
-    // From the roadmap, so My board is a target.
+    // From the roadmap, so Personal Board is a target.
     dragCard(card, [card], {});
-    dragOn(target(/^My board:/));
+    dragOn(target(/^Personal Board:/));
     expect(picker()).toBeNull();
-    shiftOn(target(/^My board:/));
+    shiftOn(target(/^Personal Board:/));
     const list = picker()!;
     expect(list.getAttribute("data-dock-picker")).toBe("mine");
     expect([...list.querySelectorAll("[data-picker-item]")].map((li) => li.textContent)).toEqual(["Today", "Later"]);
@@ -361,7 +361,7 @@ describe("the picker of destinations", () => {
     try {
       vi.useFakeTimers();
       dragCard();
-      dragOn(target(/^Unscheduled:/));
+      dragOn(target(/^Team Board:/));
       act(() => void vi.advanceTimersByTime(300));
       expect(picker()).toBeNull();
       act(() => void vi.advanceTimersByTime(300));
@@ -376,7 +376,7 @@ describe("the picker of destinations", () => {
     try {
       vi.useFakeTimers();
       dragCard();
-      dragOn(target(/^Unscheduled:/));
+      dragOn(target(/^Team Board:/));
       act(() => void vi.advanceTimersByTime(2000));
       expect(picker()).toBeNull();
     } finally {
@@ -384,10 +384,10 @@ describe("the picker of destinations", () => {
     }
   });
 
-  it("drops into an Unscheduled board column", async () => {
+  it("drops into a Team Board column", async () => {
     const move = vi.spyOn(endpoints, "moveTaskToTeamBoard").mockResolvedValue({ ...card, batchId: "b" });
     const c = dragCard();
-    shiftOn(target(/^Unscheduled:/));
+    shiftOn(target(/^Team Board:/));
     const inbox = within(picker()!).getByTitle("Inbox");
     expect(dragOn(inbox)).toBe(true);
     fireEvent.drop(inbox);
@@ -403,7 +403,7 @@ describe("the picker of destinations", () => {
     expect(dragOn(within(picker()!).getByTitle("Apollo"))).toBe(false);
     const build = within(picker()!).getByTitle("Build");
     dragOn(build);
-    expect(hint()).toContain("Leaves the column “Today” on My board");
+    expect(hint()).toContain("Leaves the column “Today” on the Personal Board");
     fireEvent.drop(build);
     await waitFor(() => expect(move).toHaveBeenCalledWith(card.id, { projectId: 7, phaseId: 71 }));
   });
@@ -453,7 +453,7 @@ describe("the picker of destinations", () => {
         qc,
       );
     const { rerender } = render(ui(c));
-    shiftOn(target(/^Unscheduled:/));
+    shiftOn(target(/^Team Board:/));
     expect(picker()).not.toBeNull();
     rerender(ui(spyCanvas({ personal: true, drag: null, findTask: () => card, tasks: [card], phases: [] })));
     return waitFor(() => expect(picker()).toBeNull());
@@ -478,7 +478,7 @@ describe("a dock too narrow for all its targets", () => {
     // On the roadmap, its own (greyed) Roadmap target folds first, then Archive.
     expect(within(dock).queryByTitle(/^Roadmap/)).toBeNull();
     expect(within(dock).queryByTitle(/^Archive/)).toBeNull();
-    expect(within(dock).getByTitle(/^Unscheduled/)).toBeTruthy();
+    expect(within(dock).getByTitle(/^Team Board/)).toBeTruthy();
     expect(within(dock).getByRole("button", { name: "More targets" })).toBeTruthy();
     // Icon-only: the labels are kept for screen readers.
     expect(within(dock).getByText("Pin").className).toContain("sr-only");

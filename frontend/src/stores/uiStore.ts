@@ -118,7 +118,7 @@ interface UiState {
   closePinnedFlyout: () => void;
 }
 
-/** What the Pinned fly-in needs to find a task's board: the backlog, My board, or a project (the Unscheduled board's included). */
+/** What the Pinned fly-in needs to find a task's board: the backlog, Personal Board, or a project (the Team Board's included). */
 export interface PinnedFlyoutTask {
   id: number;
   projectId: number;

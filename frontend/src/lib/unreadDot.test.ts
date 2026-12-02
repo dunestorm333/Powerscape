@@ -6,7 +6,7 @@ import { hueOf, isRedHue, UNREAD_DOT_CLASSES, UNREAD_DOT_INK, unreadDotTone } fr
 
 /*
  * The unread-comments dot swaps to the theme's ink with a red ring when the colour
- * around it (a project's colour, or the accent on My board) is red, rose or pink.
+ * around it (a project's colour, or the accent on the Personal Board) is red, rose or pink.
  */
 
 const RED = "#ef4444";

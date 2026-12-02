@@ -26,14 +26,14 @@ import { remapTaskTags } from "./tagService.js";
 import { applySiblingOrder, leaveLinked, planOrder, requireUnmirrored, saveTask } from "./taskCore.js";
 import { inWorkspace } from "./workspaceService.js";
 
-/** A workspace's Unscheduled board project id, if it exists yet. */
+/** A workspace's Team Board project id, if it exists yet. */
 export async function teamBoardProjectId(db: DB, workspaceId: number): Promise<number | null> {
   const [row] = await db<{ id: number }[]>`SELECT id FROM projects WHERE is_team_board AND workspace_id = ${workspaceId}`;
   return row?.id ?? null;
 }
 
 /**
- * A workspace's one Unscheduled, created on first use with a General phase (owned by the user who
+ * A workspace's one Team Board, created on first use with a General phase (owned by the user who
  * first opens it). It is a hidden project so its tasks keep every phase and project invariant, but
  * it never shows on the roadmap, and every member of the workspace may edit it.
  */
@@ -44,12 +44,12 @@ export async function ensureTeamBoard(db: DB, workspaceId: number, user: UserRow
     // Two first uses at once: the unique index lets one insert win and the other read it.
     const [created] = await tx<{ id: number }[]>`
       INSERT INTO projects (owner_id, name, description, status, start_date, predicted_end_date, is_team_board, workspace_id)
-      VALUES (${user.id}, 'Unscheduled', '', 'active', ${PERSONAL_START}, ${PERSONAL_END}, true, ${workspaceId})
+      VALUES (${user.id}, 'Team Board', '', 'active', ${PERSONAL_START}, ${PERSONAL_END}, true, ${workspaceId})
       ON CONFLICT (workspace_id) WHERE is_team_board DO NOTHING
       RETURNING id`;
     if (!created) {
       const id = await teamBoardProjectId(tx, workspaceId);
-      if (id === null) throw badRequest("The Unscheduled board could not be created");
+      if (id === null) throw badRequest("The Team Board could not be created");
       return id;
     }
     await tx`
@@ -59,7 +59,7 @@ export async function ensureTeamBoard(db: DB, workspaceId: number, user: UserRow
   });
 }
 
-/** The workspace's members, as the people an Unscheduled board task can be handed to. */
+/** The workspace's members, as the people a Team Board task can be handed to. */
 async function workspaceMembers(db: DB, workspaceId: number): Promise<MemberDTO[]> {
   const rows = await db<{ user_id: number; display_name: string; email: string; system_role: MemberDTO["systemRole"]; role: string }[]>`
     SELECT u.id AS user_id, u.display_name, u.email, u.system_role, wm.role
@@ -82,7 +82,7 @@ export async function getTeamBoard(db: DB, user: UserRow, workspaceId: number): 
   const [{ color }] = await db<{ color: string }[]>`SELECT team_board_color AS color FROM workspaces WHERE id = ${workspaceId}`;
   const project = await loadProjectDTO(db, await getProjectRow(db, id), await requireProjectRole(db, user, id, "viewer"));
   return {
-    // The board wears the workspace's Unscheduled board colour, which its admins choose in Settings.
+    // The board wears the workspace's Team Board colour, which its admins choose in Settings.
     project: { ...project, color },
     dependencies: [],
     members: await workspaceMembers(db, workspaceId),
@@ -90,11 +90,11 @@ export async function getTeamBoard(db: DB, user: UserRow, workspaceId: number): 
 }
 
 /**
- * Moves any task the caller can edit to the end of a phase of the workspace's Unscheduled board. Sub-tasks
+ * Moves any task the caller can edit to the end of a phase of the workspace's Team Board. Sub-tasks
  * go along; a sub-task moved alone becomes a top-level task. The task keeps its owner when that is
- * a member of the workspace, and otherwise (an unowned backlog task, or a task from My board) goes
- * to the caller. Its subscriber overrides are dropped, and tags of My board are swapped for the
- * workspace's tags of the same name. A task from another workspace goes through My board first.
+ * a member of the workspace, and otherwise (an unowned backlog task, or a task from the Personal Board) goes
+ * to the caller. Its subscriber overrides are dropped, and tags of the Personal Board are swapped for the
+ * workspace's tags of the same name. A task from another workspace goes through Personal Board first.
  * One audit batch, so it is undoable.
  */
 export async function moveToTeamBoard(db: DB, user: UserRow, taskId: number, workspaceId: number, input: unknown): Promise<TaskDTO & { batchId: string }> {
@@ -103,18 +103,18 @@ export async function moveToTeamBoard(db: DB, user: UserRow, taskId: number, wor
   return transaction(db, async (tx) => {
     const before = await getTaskRow(tx, taskId);
     await requireProjectRole(tx, user, before.project_id, "editor");
-    if (before.project_id === boardId) throw badRequest("That task is already on the Unscheduled board");
+    if (before.project_id === boardId) throw badRequest("That task is already on the Team Board");
     await requireUnmirrored(tx, before);
     const fromPersonal = await isPersonalProject(tx, before.project_id);
     if (!fromPersonal && (await projectWorkspaceId(tx, before.project_id)) !== workspaceId) {
-      throw badRequest("Move the task to My board first to take it to another workspace");
+      throw badRequest("Move the task to Personal Board first to take it to another workspace");
     }
     const batchId = randomUUID();
     let phaseId = data.phaseId;
     if (phaseId === undefined) {
       phaseId = await firstBoardPhase(tx, user.id, batchId, boardId);
     } else if ((await getPhaseRow(tx, phaseId)).project_id !== boardId) {
-      throw badRequest("That phase isn't on the Unscheduled board");
+      throw badRequest("That phase isn't on the Team Board");
     }
     const keepsOwner = async (ownerId: number | null) => ownerId !== null && !fromPersonal && (await inWorkspace(tx, ownerId, workspaceId));
     const w = await beginPhaseWrite(tx, user.id, batchId, before.project_id);
@@ -166,13 +166,13 @@ async function sourceProjects(db: DB, workspaceId: number): Promise<ProjectRow[]
     ORDER BY p.start_date, p.id`;
 }
 
-/** A roadmap project whose unscheduled phases show on its workspace's Unscheduled board. */
+/** A roadmap project whose unscheduled phases show on its workspace's Team Board. */
 function isSourceProject(project: ProjectRow): boolean {
   return project.personal_owner_id === null && !project.is_backlog && !project.is_team_board && project.status !== "archived";
 }
 
 /**
- * The Unscheduled board's phase list (GET /api/projects/:teamBoardId/phases): the board's own phases
+ * The Team Board's phase list (GET /api/projects/:teamBoardId/phases): the board's own phases
  * first, then each project's unscheduled phases with all their tasks, project by project in
  * roadmap order. Every phase says which project it belongs to and whether the viewer may edit
  * it. A phase leaves the board once it is scheduled. No phase links: the board has no dates.
@@ -199,7 +199,7 @@ export async function loadTeamBoardList(db: DB, user: UserRow, boardId: number):
   });
 }
 
-/** The phase is on its workspace's Unscheduled board: one of the board's own, or an unscheduled roadmap phase. */
+/** The phase is on its workspace's Team Board: one of the board's own, or an unscheduled roadmap phase. */
 async function onBoard(db: DB, phase: PhaseRow, workspaceId: number): Promise<boolean> {
   const project = await getProjectRow(db, phase.project_id);
   if (project.workspace_id !== workspaceId) return false;
@@ -218,7 +218,7 @@ export async function firstBoardPhase(db: DB, userId: number, batchId: string, b
 }
 
 /**
- * Moves a top-level task, with its sub-tasks, to another phase on the Unscheduled board, which may belong
+ * Moves a top-level task, with its sub-tasks, to another phase on the Team Board, which may belong
  * to another project of the workspace (or be one of the board's own). The caller needs edit
  * rights on both projects. The task keeps its owner, tags and subscribers, which all belong to
  * the workspace; a link to another task's sub-tasks ends, as on any move off a board. Started or
@@ -236,7 +236,7 @@ export async function moveTaskOnTeamBoard(db: DB, user: UserRow, taskId: number,
     const workspaceId = await projectWorkspaceId(tx, before.project_id);
     const source = await getPhaseRow(tx, before.phase_id);
     if (workspaceId === null || !(await onBoard(tx, source, workspaceId)) || !(await onBoard(tx, target, workspaceId))) {
-      throw badRequest("Both phases must be on the Unscheduled board of the same workspace");
+      throw badRequest("Both phases must be on the Team Board of the same workspace");
     }
     const batchId = randomUUID();
     const projects = [...new Set([before.project_id, target.project_id])];
@@ -259,7 +259,7 @@ export async function moveTaskOnTeamBoard(db: DB, user: UserRow, taskId: number,
 }
 
 /**
- * Links one of the Unscheduled board's own phases to a roadmap project of the same workspace: the phase
+ * Links one of the Team Board's own phases to a roadmap project of the same workspace: the phase
  * and all its tasks move into the project as its last phase (or just before `beforePhaseId`), still unscheduled, so they stay on
  * the board under the project's name until someone schedules the phase there. Adding a phase to
  * a project is its owner's and admins' call, so linking is too. unlinkBoardPhase takes it back. One
@@ -270,7 +270,7 @@ export async function linkBoardPhase(db: DB, user: UserRow, phaseId: number, inp
   return transaction(db, async (tx) => {
     const phase = await getPhaseRow(tx, phaseId);
     const board = await getProjectRow(tx, phase.project_id);
-    if (!board.is_team_board) throw badRequest("Only an Unscheduled board phase that isn't linked yet can be linked to a project");
+    if (!board.is_team_board) throw badRequest("Only a Team Board phase that isn't linked yet can be linked to a project");
     await requireProjectRole(tx, user, board.id, "editor");
     const project = await getProjectRow(tx, data.projectId);
     if (project.workspace_id !== board.workspace_id || (await projectRoleFor(tx, user, project.id)) === null) throw notFound("Project not found");
@@ -315,7 +315,7 @@ export async function linkBoardPhase(db: DB, user: UserRow, phaseId: number, inp
 }
 
 /**
- * Takes a project's unscheduled phase, with all its tasks, back to its workspace's Unscheduled
+ * Takes a project's unscheduled phase, with all its tasks, back to its workspace's Team Board
  * board as a phase with no project (the reverse of linkBoardPhase), just before `beforePhaseId`
  * among the board's own phases, or at their end. The board has no phase links, so the links the
  * phase waits on go (none can wait on it while it is unscheduled). Like linking, it is the

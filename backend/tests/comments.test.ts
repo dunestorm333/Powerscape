@@ -131,7 +131,7 @@ describe("posting and listing", () => {
     expect((await req("POST", `/api/tasks/${task.id}/comments`, ctx.admin, { body: "x", extra: 1 })).statusCode).toBe(400);
   });
 
-  it("matches reading the task: someone who can't see it gets 404, and no one sees My board's but its owner", async () => {
+  it("matches reading the task: someone who can't see it gets 404, and no one sees Personal Board's but its owner", async () => {
     const task = await mkTask();
     const c = await postOk(task.id, "Hello");
     expect((await req("GET", `/api/tasks/${task.id}/comments`, out.cookie)).statusCode).toBe(404);
@@ -164,14 +164,14 @@ describe("mention picker", () => {
     expect(first).toEqual({ id: pat.id, displayName: "pat", email: "pat@example.com", avatarUrl: null, accentColor: expect.any(String) });
   });
 
-  it("offers everyone in the workspace for a backlog task, and nobody on My board", async () => {
+  it("offers everyone in the workspace for a backlog task, and nobody on the Personal Board", async () => {
     const backlogTask = await ok<TaskDTO>(req("POST", "/api/backlog/tasks", sam.cookie, { title: "Idea" }));
     expect(await candidates(backlogTask.id, sam.cookie)).toEqual(ids(ada, vic, pat, sue));
     const board = await ok<ProjectDetailDTO>(req("GET", "/api/personal-project", sam.cookie));
     const column = (await ok<PhaseListDTO>(req("GET", `/api/projects/${board.project.id}/phases`, sam.cookie))).phases[0]!.id;
     const mine = (await ok<{ task: TaskDTO }>(req("POST", `/api/projects/${board.project.id}/tasks`, sam.cookie, { phaseId: column, title: "Private" }))).task;
     expect(await candidates(mine.id, sam.cookie)).toEqual([]);
-    // A mention of someone else on My board is kept as plain text, and tells nobody.
+    // A mention of someone else on the Personal Board is kept as plain text, and tells nobody.
     const c = await postOk(mine.id, `ping ${mentionToken(ada.id)}`, sam.cookie);
     expect(c.comment.body).toBe("ping @Ada Admin");
     expect(await mentionsIn(ada)).toEqual([]);
@@ -645,7 +645,7 @@ describe("task references", () => {
     expect((await req("GET", `/api/tasks/${task.id}/reference-candidates`, out.cookie)).statusCode).toBe(404);
     expect((await req("GET", `/api/tasks/${task.id}/reference-candidates`, vic.cookie)).statusCode).toBe(200);
 
-    // The backlog counts as one project; a My board task offers only that board.
+    // The backlog counts as one project; a Personal Board task offers only that board.
     const idea = await ok<TaskDTO>(req("POST", "/api/backlog/tasks", sam.cookie, { title: "Idea" }));
     const idea2 = await ok<TaskDTO>(req("POST", "/api/backlog/tasks", sam.cookie, { title: "Idea 2" }));
     expect((await refCandidates(idea.id, sam.cookie)).tasks.map((t) => t.id)).toEqual([idea2.id]);

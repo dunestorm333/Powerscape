@@ -219,7 +219,7 @@ export function SearchHud() {
     inputRef.current?.blur();
     if (t.to === "/projects/$projectId" && t.phaseId !== undefined) setPhaseToFocus(t.phaseId);
     const go = () => {
-      if (t.to === "/board" || t.to === "/backlog" || t.to === "/unscheduled") void navigate({ to: t.to, search: t.search ?? {} });
+      if (t.to === "/board" || t.to === "/backlog" || t.to === "/team-board") void navigate({ to: t.to, search: t.search ?? {} });
       else void navigate({ to: t.to, params: t.params });
     };
     // A task found by id may be in another workspace: switch to it first.

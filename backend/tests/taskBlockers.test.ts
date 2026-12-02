@@ -70,7 +70,7 @@ describe("blocker tasks", () => {
     const b = await task(alpha, "B");
     expect((await block(b, a, viewer.cookie)).statusCode).toBe(403);
 
-    // A My board task blocks a roadmap task: other readers see the blocker as unavailable.
+    // A Personal Board task blocks a roadmap task: other readers see the blocker as unavailable.
     const mine = await task(await myBoard(ctx.admin), "Mine");
     expect((await block(a, mine)).statusCode).toBe(201);
     expect((await get(a, viewer.cookie)).blockedBy).toEqual([{ taskId: mine, title: "", done: false, projectId: null, place: null, available: false }]);

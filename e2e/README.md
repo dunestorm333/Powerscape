@@ -3,7 +3,7 @@
 Playwright drives Chromium against the **production Docker image** (the root `Dockerfile`) running
 with Postgres, the way a deployment runs it. The suite covers sign-in and invitations, switching
 workspaces, creating and moving projects and phases on the roadmap, tasks and sub-tasks on the
-phase canvas, the Backlog, My board and the Unscheduled board, dragging tag and member chips onto
+phase canvas, the Backlog, Personal Board and the Team Board, dragging tag and member chips onto
 tasks, comments and mentions, a second tab receiving live updates, archiving a phase and restoring
 it from Archived, renaming a task in place from its right-click menu, and jumping to a task by
 typing `#<id>` in search.
@@ -97,7 +97,7 @@ e2e/
                              the roadmap; archive a phase and restore it from Archived
     canvas.spec.ts           tasks and sub-tasks; rename in place; tag and member chips dragged onto
                              cards; #<id> jump from search
-    boards.spec.ts           Backlog -> My board -> Unscheduled -> a project phase -> Backlog
+    boards.spec.ts           Backlog -> Personal Board -> Team Board -> a project phase -> Backlog
     comments.spec.ts         @mention -> live notification -> reply shows up live
     live.spec.ts             two tabs: task, status, rename, phase and project changes arrive live
   support/                   env, fixtures, locators and API seeding helpers
@@ -113,7 +113,7 @@ session (`seedProject` in `support/app.ts`); what a spec is about is always done
 - **Roadmap bars** move with pointer events while the roadmap is unlocked: the test clicks
   *Locked*, then drags with `page.mouse` in small steps.
 - **Phase bars** on the roadmap are thin SVG targets; the test focuses one and presses Enter.
-- **The Unscheduled board's card menu** lists every project's unscheduled phase as a "To …" item,
+- **The Team Board's card menu** lists every project's unscheduled phase as a "To …" item,
   so its last items can sit below the fold; the test moves a card from there by dragging it onto
   the dock's *Roadmap* target instead.
 - **Live updates** come over the `/api/notifications/stream` server-sent events. The second-tab test

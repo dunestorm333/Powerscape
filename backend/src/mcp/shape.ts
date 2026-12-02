@@ -59,7 +59,7 @@ const ids = (values: Iterable<number | null> | undefined) => [...new Set([...(va
 
 /** Personal boards and the backlog are hidden projects; they are named as the app shows them. */
 const hiddenProjectName = (row: { name: string; personal_owner_id: number | null; is_backlog: boolean }) =>
-  row.personal_owner_id !== null ? "My board" : row.is_backlog ? "Backlog" : row.name;
+  row.personal_owner_id !== null ? "Personal Board" : row.is_backlog ? "Backlog" : row.name;
 
 export async function loadNames(db: DB, wanted: NameIds): Promise<Names> {
   const userIds = ids(wanted.users);
@@ -127,7 +127,7 @@ export interface TaskResult {
   status: TaskDTO["status"];
   /** "low", "medium" or "high", or null for none; always null for sub-tasks. */
   priority: TaskDTO["priority"];
-  /** The task's workspace; null on My board. */
+  /** The task's workspace; null on the Personal Board. */
   workspaceId: number | null;
   project: Ref;
   phase: Ref;

@@ -69,7 +69,7 @@ const dest = (extra: Record<string, unknown> = {}) => ({ projectId: alpha, phase
 async function mkTag(name: string): Promise<number> {
   return (await json<{ id: number }>(ann.cookie, "POST", "/api/tags", { name, color: "#112233" })).body.id;
 }
-/** One of Ann's personal tags, the list My board's tasks use. */
+/** One of Ann's personal tags, the list Personal Board's tasks use. */
 async function mkPersonalTag(name: string): Promise<number> {
   return (await json<{ id: number }>(ann.cookie, "POST", "/api/tags", { name, color: "#112233", scope: "personal" })).body.id;
 }
@@ -162,7 +162,7 @@ describe("privacy", () => {
     expect((await json(ann.cookie, "POST", `/api/projects/${pid}/dependencies`, { predecessorId: alpha })).status).toBe(400);
     const second = (await json<PhaseDTO>(ann.cookie, "POST", `/api/projects/${pid}/phases`, { name: "Later" })).body;
     expect((await json(ann.cookie, "POST", `/api/phases/${second.id}/dependencies`, { predecessorId: annPhase })).status).toBe(400);
-    expect((await board(ann)).project.name).toBe("My board");
+    expect((await board(ann)).project.name).toBe("Personal Board");
   });
 });
 
@@ -287,12 +287,12 @@ describe("exclusions", () => {
     expect(own.tasks.find((t) => t.id === p.id)).toMatchObject({ projectId: annBoard.project.id, phaseId: annPhase });
     expect((await find(ann.cookie, "zebra")) as object).not.toHaveProperty("personalTasks");
     for (const who of [bob.cookie, ctx.admin]) expect((await find(who, "zebra")).tasks.map((t) => t.id)).toEqual([r.id]);
-    for (const q of ["My board", "General"]) {
+    for (const q of ["Personal Board", "General"]) {
       const res = await find(ann.cookie, q);
       expect(res.projects.map((x) => x.id)).not.toContain(annBoard.project.id);
       expect(res.phases.map((x) => x.id)).not.toContain(annPhase);
     }
-    expect((await find(ctx.admin, "My board")).projects).toEqual([]);
+    expect((await find(ctx.admin, "Personal Board")).projects).toEqual([]);
   });
 
   it("doesn't count the personal project towards deactivating its owner", async () => {

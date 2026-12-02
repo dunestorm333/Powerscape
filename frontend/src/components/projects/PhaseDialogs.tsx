@@ -9,11 +9,11 @@ import { usePhaseList } from "../../queries/usePhases";
 import type { PhaseDeleteChoice } from "../../api/endpoints";
 import { useCanvas } from "./canvasContext";
 
-/** An Unscheduled board phase stays on the board alone until it is linked to a project. */
+/** A Team Board phase stays on the board alone until it is linked to a project. */
 const TEAM_ONLY = "";
 
 /**
- * The projects an Unscheduled board phase can be linked to: the workspace's roadmap projects that aren't
+ * The projects a Team Board phase can be linked to: the workspace's roadmap projects that aren't
  * archived and where the viewer may add phases (owners and admins), by name.
  */
 function useLinkTargets() {
@@ -44,7 +44,7 @@ function ProjectSelect({ value, onChange, allowNone }: { value: string; onChange
 }
 
 /**
- * Links one of the Unscheduled board's own phases to a project: the phase and its tasks become that
+ * Links one of the Team Board's own phases to a project: the phase and its tasks become that
  * project's last phase, still unscheduled, so they stay on the board under the project's name.
  */
 export function LinkPhaseDialog({
@@ -106,7 +106,7 @@ function LinkPhaseForm({ phase, onClose, onLink }: { phase: PhaseDTO; onClose: (
 
 /**
  * Delete a phase. A phase with tasks offers two ways: move them to another phase of its project
- * (the default), or archive them (the checkbox, unticked until chosen). The server's refusal (e.g. My board's last
+ * (the default), or archive them (the checkbox, unticked until chosen). The server's refusal (e.g. Personal Board's last
  * column, or started work moving into a blocked phase) is shown as is.
  */
 export function DeletePhaseDialog({
@@ -149,7 +149,7 @@ function DeletePhaseForm({
   onDelete: (phase: PhaseDTO, choice: PhaseDeleteChoice) => Promise<unknown>;
 }) {
   const c = useCanvas();
-  // Tasks only move within their project, to any of its phases: on Unscheduled the canvas shows
+  // Tasks only move within their project, to any of its phases: on Team Board the canvas shows
   // only its unscheduled ones, so the project's own list is read too.
   const { data: list } = usePhaseList(phase.projectId);
   const siblings = (list?.phases ?? c.phases).filter((p) => p.projectId === phase.projectId);
@@ -262,7 +262,7 @@ export function DelegateDialog({
         >
           {candidates.length === 0 ? (
             <p className="rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
-              {c.personal ? "Your personal board is private, so there is no one to hand this to." : "There is no one else on this project to hand it to. Add a member first."}
+              {c.personal ? "Your Personal Board is private, so there is no one to hand this to." : "There is no one else on this project to hand it to. Add a member first."}
             </p>
           ) : (
             <Field label="New owner">
@@ -301,7 +301,7 @@ export function AddPhaseColumn({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The phase's name, and on the Unscheduled board the project to link it to (null: the board alone). */
+  /** The phase's name, and on the Team Board the project to link it to (null: the board alone). */
   onCreate: (name: string, projectId: number | null) => Promise<unknown>;
 }) {
   const c = useCanvas();

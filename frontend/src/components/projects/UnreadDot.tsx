@@ -4,7 +4,7 @@ import { UNREAD_DOT_CLASSES, unreadDotTone, type UnreadDotTone } from "../../lib
  * The small dot (6 px) before a card's or sub-task row's title while it has comments you haven't
  * read. Labelled "Unread comments" for screen readers and as a tooltip, so it never
  * relies on colour alone. `surround` is the colour around it (the project's colour, or the user's
- * accent on My board): a red one swaps the dot to the theme's ink with a red ring.
+ * accent on the Personal Board): a red one swaps the dot to the theme's ink with a red ring.
  */
 export function UnreadDot({ surround, tone, className = "" }: { surround?: string | null; tone?: UnreadDotTone; className?: string }) {
   const t = tone ?? unreadDotTone(surround);

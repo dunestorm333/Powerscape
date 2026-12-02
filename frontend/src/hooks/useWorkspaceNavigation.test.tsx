@@ -132,7 +132,7 @@ describe("opening something from another workspace", () => {
     expect(qc.getQueryData<MeDTO>(meQuery.queryKey)?.currentWorkspaceId).toBe(2);
   });
 
-  it("opens My board things and the current workspace's at once", async () => {
+  it("opens Personal Board things and the current workspace's at once", async () => {
     const go = vi.fn();
     const { switchWorkspace } = show(
       <>

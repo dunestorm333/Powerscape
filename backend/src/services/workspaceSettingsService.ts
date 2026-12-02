@@ -11,7 +11,7 @@ import { administersWorkspace, requireSystemAdmin } from "./accessService.js";
 import { announceChange } from "./changeStream.js";
 import type { UserRow } from "./authService.js";
 
-/** The calendar of the workspace a project belongs to (My board: Monday to Friday, though it has no dates). */
+/** The calendar of the workspace a project belongs to (Personal Board: Monday to Friday, though it has no dates). */
 export async function projectCalendar(db: DB, projectId: number): Promise<WorkingCalendar> {
   const [row] = await db<{ working_weekends: boolean | null }[]>`
     SELECT w.working_weekends FROM projects p LEFT JOIN workspaces w ON w.id = p.workspace_id WHERE p.id = ${projectId}`;

@@ -11,27 +11,27 @@ function parseId(value: string): number {
   return id;
 }
 
-/** Each workspace's Unscheduled board: the current workspace's, or the one `?workspaceId=` names. */
+/** Each workspace's Team Board: the current workspace's, or the one `?workspaceId=` names. */
 export function teamBoardRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   app.get<{ Querystring: { workspaceId?: string } }>("/api/team-board", async (req) => {
     const user = requireUser(req);
     return getTeamBoard(db, user, await requireWorkspace(db, user, req.query.workspaceId));
   });
 
-  /** A task lands on the current workspace's Unscheduled board (or the one `?workspaceId=` names). */
+  /** A task lands on the current workspace's Team Board (or the one `?workspaceId=` names). */
   app.post<{ Params: { id: string }; Querystring: { workspaceId?: string } }>("/api/tasks/:id/move-to-team-board", async (req) => {
     const user = requireUser(req);
     return moveToTeamBoard(db, user, parseId(req.params.id), await requireWorkspace(db, user, req.query.workspaceId), req.body ?? {});
   });
 
-  /** Moves a task to another phase on the Unscheduled board, which may belong to another project. */
+  /** Moves a task to another phase on the Team Board, which may belong to another project. */
   app.post<{ Params: { id: string } }>("/api/tasks/:id/team-board-move", async (req) =>
     moveTaskOnTeamBoard(db, requireUser(req), parseId(req.params.id), req.body),
   );
 
-  /** Links one of the Unscheduled board's own phases to a project: it becomes the project's last phase. */
+  /** Links one of the Team Board's own phases to a project: it becomes the project's last phase. */
   app.post<{ Params: { id: string } }>("/api/phases/:id/link", async (req) => linkBoardPhase(db, requireUser(req), parseId(req.params.id), req.body));
 
-  /** Takes a project's unscheduled phase back to the Unscheduled board, with no project. */
+  /** Takes a project's unscheduled phase back to the Team Board, with no project. */
   app.post<{ Params: { id: string } }>("/api/phases/:id/unlink", async (req) => unlinkBoardPhase(db, requireUser(req), parseId(req.params.id), req.body));
 }

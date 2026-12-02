@@ -26,7 +26,7 @@ interface Arrow {
 /**
  * In the rows layout, where phases pack left to right and wrap, an arrow from the last phase on
  * each line to the first on the next, so the order reads on across the wrap. Only between phases
- * in the same group (a project's box on Unscheduled starts its own lines). Left out where a
+ * in the same group (a project's box on Team Board starts its own lines). Left out where a
  * dependency chain already joins the two (unless chains are hidden), and never drawn into an
  * unscheduled phase.
  */

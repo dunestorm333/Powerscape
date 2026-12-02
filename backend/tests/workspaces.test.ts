@@ -308,7 +308,7 @@ describe("one Global Admin", () => {
   });
 });
 
-describe("My board across workspaces", () => {
+describe("Personal Board across workspaces", () => {
   it("maps tags by name onto personal tags and into the destination workspace, creating missing ones", async () => {
     const pid = await createProject(ctx, ctx.admin, "Alpha", "2030-01-07", "2030-03-29");
     const general = ((await call(ctx.admin, "GET", `/api/projects/${pid}/phases`)).json() as { phases: { id: number }[] }).phases[0]!.id;
@@ -330,7 +330,7 @@ describe("My board across workspaces", () => {
     expect(moved).toMatchObject({ workspaceId: other, isBacklog: true, tagIds: [otherTags[0]!.id] });
     const backlog = (await call(ctx.admin, "GET", "/api/backlog")).json() as BacklogDTO;
     expect(backlog.tasks.map((t) => t.title).sort()).toEqual(["Carry me", "kid"]);
-    // A backlog task can't skip My board to reach another workspace's roadmap.
+    // A backlog task can't skip Personal Board to reach another workspace's roadmap.
     expect((await call(ctx.admin, "POST", `/api/tasks/${task.id}/move-to-roadmap`, { projectId: pid, phaseId: general })).statusCode).toBe(400);
   });
 
@@ -382,7 +382,7 @@ describe("calendars in use", () => {
     expect((await call(ctx.admin, "POST", "/api/projects", { name: "Weekend", startDate: "2030-01-12", predictedEndDate: "2030-01-19" })).statusCode).toBe(400);
   });
 
-  it("a task's due status follows its workspace's time zone, and My board's the current workspace's", async () => {
+  it("a task's due status follows its workspace's time zone, and Personal Board's the current workspace's", async () => {
     // Kiritimati (UTC+14) and Pago Pago (UTC-11) are always on different dates: a reminder at the
     // end of today in Kiritimati is due today there and still days ahead in Pago Pago.
     const kiritimatiToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Kiritimati" }).format(new Date());
@@ -397,7 +397,7 @@ describe("calendars in use", () => {
 
     await newWorkspace("Other");
     await call(ctx.admin, "PATCH", "/api/workspace/settings", { timeZone: "Pacific/Pago_Pago" });
-    // The roadmap task keeps Default's zone; the My board task takes the current (Other's) one.
+    // The roadmap task keeps Default's zone; the Personal Board task takes the current (Other's) one.
     expect([await status(roadmapTask.id), await status(boardTask.id)]).toEqual(["due_today", null]);
   });
 });

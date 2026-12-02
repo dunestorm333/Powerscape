@@ -9,16 +9,16 @@ export type PageTab = "roadmap" | "board" | "backlog" | "team-board" | "team" | 
 export function pageTab(pathname: string): PageTab {
   const first = pathname.split("/")[1] ?? "";
   if (first === "unscheduled") return "team-board";
-  if (first === "board" || first === "backlog" || first === "team" || first === "archived" || first === "settings" || first === "profile") return first;
+  if (first === "board" || first === "backlog" || first === "team-board" || first === "team" || first === "archived" || first === "settings" || first === "profile") return first;
   return "roadmap";
 }
 
 /** Each page's name, as the sidebar and the header breadcrumb show it. */
 export const PAGE_LABEL: Record<PageTab, string> = {
   roadmap: "Roadmap",
-  board: "My board",
+  board: "Personal Board",
   backlog: "Backlog",
-  "team-board": "Unscheduled",
+  "team-board": "Team Board",
   team: "Team",
   archived: "Archived",
   settings: "Settings",

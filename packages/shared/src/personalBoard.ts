@@ -10,11 +10,11 @@ export const taskMoveToRoadmapSchema = z
   })
   .strict();
 
-/** Moves a task onto its workspace's Unscheduled board; the phase defaults to the first. */
+/** Moves a task onto its workspace's Team Board; the phase defaults to the first. */
 export const taskMoveToTeamBoardSchema = z.object({ phaseId: z.number().int().positive().optional() }).strict();
 
 /**
- * Moves a top-level task to another phase shown on the Unscheduled board: one of the board's own phases
+ * Moves a top-level task to another phase shown on the Team Board: one of the board's own phases
  * or an unscheduled phase of a project in the same workspace, possibly in another project.
  */
 export const teamBoardTaskMoveSchema = z
@@ -24,7 +24,7 @@ export const teamBoardTaskMoveSchema = z
   })
   .strict();
 
-/** Links one of the Unscheduled board's own phases to a roadmap project: it becomes that project's last phase. */
+/** Links one of the Team Board's own phases to a roadmap project: it becomes that project's last phase. */
 export const teamBoardPhaseLinkSchema = z
   .object({
     projectId: z.number().int().positive(),
@@ -33,7 +33,7 @@ export const teamBoardPhaseLinkSchema = z
   })
   .strict();
 
-/** Takes a project's unscheduled phase back to the Unscheduled board, as a phase with no project. */
+/** Takes a project's unscheduled phase back to the Team Board, as a phase with no project. */
 export const teamBoardPhaseUnlinkSchema = z
   .object({
     /** Where it goes among the board's own phases: before this one. At the end when left out. */

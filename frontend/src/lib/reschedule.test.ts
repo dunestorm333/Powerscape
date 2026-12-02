@@ -14,7 +14,7 @@ describe("canReschedule", () => {
 });
 
 describe("canAddPhase", () => {
-  it("is for a roadmap project's admins, and My board's owner", () => {
+  it("is for a roadmap project's admins, and Personal Board's owner", () => {
     expect(canAddPhase({ myRole: "admin", status: "active" }, false)).toBe(true);
     expect(canAddPhase({ myRole: "editor", status: "active" }, false)).toBe(false);
     expect(canAddPhase({ myRole: "editor", status: "active" }, true)).toBe(true);

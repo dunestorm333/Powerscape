@@ -1,5 +1,5 @@
 import { BACKLOG_REMINDER_NOTE, type TaskDTO, type TaskUpdateInput } from "@powerscape/shared";
-import { Archive, ArrowLeft, ArrowUpRight, Lock, Pin, X } from "lucide-react";
+import { Archive, ArrowLeft, ArrowUpRight, Check, Link2, Lock, Pin, X } from "lucide-react";
 import { useSearch } from "@tanstack/react-router";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
@@ -29,6 +29,8 @@ import { PriorityPicker } from "./PriorityPicker";
 import { StatusStepper, SUBTASK_STEPS } from "./StatusStepper";
 import { TASK_STATUS_LABEL } from "./TaskForm";
 import { confirmBlockedMove } from "../../lib/blockers";
+import { taskUrl } from "../../lib/taskLink";
+import { crossFade } from "../../lib/animations";
 import { UnsavedChangesDialog, useUnsavedChangesGuard } from "./UnsavedChanges";
 
 const KEYS = ["title", "description", "ownerId", "status", "priority", "phaseId", "reminderAt"] as const;
@@ -294,6 +296,56 @@ export function useDescriptionHighlight(taskId: number) {
   return { descriptionRef, descriptionLit: litKey !== null };
 }
 
+/**
+ * Copies a link to the task to the clipboard: the icon turns into a tick for a moment and a toast
+ * confirms it, or says why it couldn't (the browser refused clipboard access).
+ */
+function ShareButton({ task, url }: { task: TaskDTO; url: () => string }) {
+  const toast = useUiStore((s) => s.toast);
+  const reduced = useReducedMotion() ?? false;
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(t);
+  }, [copied]);
+  const share = () => {
+    const link = url();
+    const done = navigator.clipboard?.writeText(link) ?? Promise.reject(new Error("no clipboard"));
+    done.then(
+      () => {
+        setCopied(true);
+        toast({ message: `Copied a link to "${task.title}"` });
+      },
+      () => toast({ message: "Couldn't copy the link: the browser blocked the clipboard", tone: "error" }),
+    );
+  };
+  const Icon = copied ? Check : Link2;
+  return (
+    <button
+      type="button"
+      data-task-sheet-share
+      aria-label={`Copy a link to ${task.title}`}
+      title="Share: copy a link to this task"
+      onClick={share}
+      className={`rounded p-1.5 hover:bg-zinc-800 ${copied ? "text-emerald-400" : "text-zinc-400 hover:text-zinc-100"}`}
+    >
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span
+          key={copied ? "copied" : "share"}
+          className="block"
+          initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.6 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.6 }}
+          transition={crossFade}
+        >
+          <Icon size={18} aria-hidden />
+        </motion.span>
+      </AnimatePresence>
+    </button>
+  );
+}
+
 function TaskSheetBody({
   task,
   projectOwnerId,
@@ -462,6 +514,7 @@ function TaskSheetBody({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          <ShareButton task={task} url={() => taskUrl(task, { personal: c.personal, teamBoard: c.teamBoard, phase })} />
           {backTo && (
             <button
               type="button"

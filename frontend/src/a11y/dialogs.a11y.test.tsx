@@ -194,7 +194,7 @@ describe("a task card's … menu", () => {
     fireEvent.click(trigger);
     const menu = await screen.findByRole("menu", { name: "Actions for Task 1" });
     const names = within(menu).getAllByRole("menuitem").map((i) => i.textContent?.trim());
-    expect(names).toEqual(expect.arrayContaining(["Move up", "Move down", "To Build", "Move to roadmap…", "Move to Unscheduled"]));
+    expect(names).toEqual(expect.arrayContaining(["Move up", "Move down", "To Build", "Move to roadmap…", "Move to Team Board"]));
   });
 });
 
@@ -238,7 +238,7 @@ describe("modal dialogs", () => {
     act(() => useUiStore.getState().setCreateProjectOpen(false));
   });
 
-  it("Move to roadmap (the keyboard route off the backlog or My board) has no axe violations", async () => {
+  it("Move to roadmap (the keyboard route off the backlog or Personal Board) has no axe violations", async () => {
     renderWithQuery(<MoveToRoadmapDialog task={{ ...TASKS[0]!, isBacklog: true }} onClose={() => {}} />);
     await screen.findByRole("dialog", { name: "Move to roadmap" });
     await screen.findAllByRole("combobox");
@@ -259,7 +259,7 @@ describe("modal dialogs", () => {
     renderWithQuery(<KeyboardShortcuts />);
     fireEvent.keyDown(document, { key: "?" });
     const dialog = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
-    for (const page of ["Roadmap", "Board", "Unscheduled", "Backlog", "Team", "Archived", "Settings"]) {
+    for (const page of ["Roadmap", "Personal Board", "Team Board", "Backlog", "Team", "Archived", "Settings"]) {
       expect(within(dialog).getByText(page)).toBeTruthy();
     }
     expect(await axeViolations()).toEqual([]);

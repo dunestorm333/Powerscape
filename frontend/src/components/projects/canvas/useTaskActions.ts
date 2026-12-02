@@ -151,7 +151,7 @@ export function useTaskActions({
         if (all.findIndex(mine) === at) return;
         patch(task, { orderIndex: at }, null);
       } else if (target && target.projectId !== task.projectId) {
-        // Unscheduled: the task moves into another project's phase (or the board's own).
+        // Team Board: the task moves into another project's phase (or the board's own).
         const where = target.board?.project ? `${target.name} (${target.board.project.name})` : target.name;
         teamMove.mutate(
           { id: task.id, phaseId, orderIndex: at },

@@ -136,7 +136,7 @@ export interface SearchNarrow {
  * `scope` limits the results: "roadmap" covers roadmap tasks, projects and phases the user can see
  * and the tags in use on them; "backlog" covers the backlog's tasks and their tags; "board"
  * covers only the user's own personal board (its tasks and the tags on them); "team-board" covers
- * the workspace's Unscheduled board. Without a scope, or with "all", all four are searched. Matching is case-insensitive. `owners` and `narrow` filter
+ * the workspace's Team Board. Without a scope, or with "all", all four are searched. Matching is case-insensitive. `owners` and `narrow` filter
  * the task results themselves (the pickers — tags, projects, phases, members — stay browsable so
  * more filters can be added); nothing here changes what any view shows. `narrow.completion` keeps
  * only open or only complete tasks, projects and phases: a task is complete when done, a project

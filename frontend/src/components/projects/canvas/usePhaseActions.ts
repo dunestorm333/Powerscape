@@ -24,7 +24,7 @@ import type { CanvasApi } from "../canvasContext";
 export type PhaseActions = Pick<CanvasApi, "renamePhase" | "placePhase" | "unlinkPhase" | "addDependency" | "removeDependency">;
 
 /**
- * What the canvas can do to its phases: add, rename, reorder (on Unscheduled, also moving them in
+ * What the canvas can do to its phases: add, rename, reorder (on Team Board, also moving them in
  * and out of projects), link and unlink, archive, delete, schedule and chain them. Changes that would shift
  * other phases or projects are confirmed first (usePhaseShift).
  */
@@ -113,7 +113,7 @@ export function usePhaseActions({
   const projectOf = (id: number | undefined) => phases.find((p) => p.id === id)?.board?.project ?? null;
 
   /**
-   * Unscheduled: `next` is the board's phase order after a move, and `group` the project whose
+   * Team Board: `next` is the board's phase order after a move, and `group` the project whose
    * column it was dropped on (null: a phase with no project; undefined: moved from its menu, so it
    * stays in its group). A phase with no project moves among the others, or, dropped in a project's
    * group, is linked to that project at that place. A project's phase moves within its group, which
@@ -205,7 +205,7 @@ export function usePhaseActions({
       ),
   };
 
-  /** The new-phase form: added to this board, or (Unscheduled) straight to the end of a project. */
+  /** The new-phase form: added to this board, or (Team Board) straight to the end of a project. */
   async function addPhase(name: string, linkTo: number | null) {
     if (linkTo === null) {
       writeToast(`Added phase ${name}`, await createPhase.mutateAsync({ name }));
@@ -216,7 +216,7 @@ export function usePhaseActions({
     writeToast(`Added phase ${name} to ${projectName(linkTo)}`, created);
   }
 
-  /** The Link dialog on Unscheduled: links a phase to the end of a project. */
+  /** The Link dialog on Team Board: links a phase to the end of a project. */
   const linkPhaseTo = (phase: PhaseDTO, target: number) =>
     linkPhase.mutateAsync({ id: phase.id, projectId: target }).then((result) => writeToast(`Linked ${phase.name} to ${projectName(target)}`, result));
 
@@ -228,7 +228,7 @@ export function usePhaseActions({
 
   /**
    * The Archive phase confirmation: archives the phase with all its tasks. The toast offers undo;
-   * otherwise it comes back from the Archived page. A refusal (My board's last column) is shown.
+   * otherwise it comes back from the Archived page. A refusal (Personal Board's last column) is shown.
    */
   const archivePhase = (phase: PhaseDTO) =>
     endpoints

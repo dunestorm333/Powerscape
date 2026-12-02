@@ -32,7 +32,7 @@ export interface SearchTaskHit {
   isPersonal: boolean;
   /** In the workspace's backlog (project/phase are the hidden backlog ones). */
   isBacklog: boolean;
-  /** On the workspace's Unscheduled board (project/phase are the hidden Unscheduled ones). */
+  /** On the workspace's Team Board (project/phase are the hidden Team Board ones). */
   isTeamBoard: boolean;
 }
 
@@ -94,7 +94,7 @@ export type SearchKind = "tasks" | "members" | "tags" | "projects" | "phases";
  */
 export type SearchCompletion = "open" | "complete";
 
-/** Where a search runs: everywhere, the shared roadmap, the user's own private board, the backlog, or the workspace's Unscheduled board. */
+/** Where a search runs: everywhere, the shared roadmap, the user's own private board, the backlog, or the workspace's Team Board. */
 export type SearchScope = "all" | "roadmap" | "board" | "backlog" | "team-board";
 
 /** Results of GET /api/search?q=, limited to what the signed-in user can access. */

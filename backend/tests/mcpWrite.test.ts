@@ -344,7 +344,7 @@ describe("project and phase dates only for owners and admins", () => {
     await toolOk(ctx, adminKey, "update_project", { projectId: pid, actualEndDate: "2030-04-26" });
   });
 
-  it("lets the same editor set and clear reminders on their own tasks, on My board too", async () => {
+  it("lets the same editor set and clear reminders on their own tasks, on the Personal Board too", async () => {
     const task = await mkTask({ title: "Mine" }, editor.cookie);
     const set = await toolOk(ctx, editor.key, "update_task", { taskId: task.id, reminderAt: "2030-01-09T10:00" });
     expect(set.task.reminderAt).toBe("2030-01-09T10:00");
@@ -355,12 +355,12 @@ describe("project and phase dates only for owners and admins", () => {
     expect(created.task.reminderAt).toBe("2030-01-08T08:00");
     expect((await toolOk(ctx, editor.key, "update_task", { taskId: created.task.id, reminderAt: "2030-01-09T08:00" })).task.reminderAt).toBe("2030-01-09T08:00");
     expect((await toolOk(ctx, editor.key, "update_task", { taskId: created.task.id, reminderAt: null })).task.reminderAt).toBeNull();
-    // A My board column needs no dates, so adding one is fine.
+    // A Personal Board column needs no dates, so adding one is fine.
     expect((await toolOk(ctx, editor.key, "create_phase", { projectId: board.projectId, name: "Someday" })).phase.name).toBe("Someday");
   });
 });
 
-describe("the Unscheduled board", () => {
+describe("the Team Board", () => {
   it("is read, written and searched through MCP, and a task is moved onto it", async () => {
     const board = await toolOk(ctx, editor.key, "get_team_board", {});
     expect(board.columns).toHaveLength(1);

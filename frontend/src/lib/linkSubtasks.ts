@@ -22,7 +22,7 @@ export function subtaskCountLabel(n: number): string {
   return n === 0 ? "No sub-tasks" : n === 1 ? "1 sub-task" : `${n} sub-tasks`;
 }
 
-/** One line under a candidate's title: phase, owner and sub-task count (the backlog and My board have no phase worth naming). */
+/** One line under a candidate's title: phase, owner and sub-task count (the backlog and Personal Board have no phase worth naming). */
 export function candidateMeta(c: Pick<LinkCandidateDTO, "phaseName" | "ownerName" | "subtaskCount">): string {
   return [c.phaseName, c.ownerName ?? "Unassigned", subtaskCountLabel(c.subtaskCount)].filter((x) => x !== "").join(" · ");
 }

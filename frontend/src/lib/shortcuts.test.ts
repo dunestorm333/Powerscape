@@ -38,13 +38,13 @@ describe("shortcut matcher", () => {
     expect(act(m, "g")).toBe(null);
     expect(act(m, "r")).toBe("roadmap");
     expect(act(m, "g")).toBe(null);
-    expect(act(m, "b")).toBe("board");
+    expect(act(m, "p")).toBe("board");
     expect(act(m, "g")).toBe(null);
     expect(act(m, "l")).toBe("backlog");
     expect(act(m, "g")).toBe(null);
-    expect(act(m, "u")).toBe("team-board");
+    expect(act(m, "t")).toBe("team-board");
     expect(act(m, "g")).toBe(null);
-    expect(act(m, "t")).toBe("team");
+    expect(act(m, "m")).toBe("team");
     expect(act(m, "g")).toBe(null);
     expect(act(m, "a")).toBe("archived");
     expect(act(m, "g")).toBe(null);

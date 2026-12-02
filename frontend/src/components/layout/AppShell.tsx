@@ -346,7 +346,7 @@ function PinnedLink({ task, children }: { task: PinnedTaskDTO; children: ReactNo
 /** One Pinned entry: the title, then where it lives (with its workspace when not the current one) and when it's due. */
 export function PinnedEntry({ task, workspaceNames }: { task: PinnedTaskDTO; workspaceNames: ReadonlyMap<number, string> }) {
   const me = useMe();
-  const where = task.isBacklog ? "Backlog" : task.isPersonal ? "My board" : task.projectName;
+  const where = task.isBacklog ? "Backlog" : task.isPersonal ? "Personal Board" : task.projectName;
   const workspace = task.workspaceId !== null && task.workspaceId !== me.currentWorkspaceId ? workspaceNames.get(task.workspaceId) : undefined;
   const place = workspace ? `${workspace} · ${where}` : where;
   return (
@@ -375,7 +375,7 @@ function useWorkspaceNames(): ReadonlyMap<number, string> {
 }
 
 /**
- * The user's tasks in Do, across all projects of every workspace and My board, soonest due first; a
+ * The user's tasks in Do, across all projects of every workspace and Personal Board, soonest due first; a
  * click opens the task in its project. Anchored at the bottom of the sidebar, with one slowly pulsing red glow around the whole
  * group (not each task) while anything is pinned.
  */
@@ -482,15 +482,15 @@ function Sidebar() {
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
   const items = [
     { to: "/", label: "Roadmap", icon: GanttChart, exact: true },
-    { to: "/board", label: "My board", icon: KanbanSquare },
-    { to: "/unscheduled", label: "Unscheduled", icon: LayoutDashboard },
+    { to: "/board", label: "Personal Board", icon: KanbanSquare },
+    { to: "/team-board", label: "Team Board", icon: LayoutDashboard },
     { to: "/backlog", label: "Backlog", icon: Inbox },
     { to: "/team", label: "Team", icon: Users },
     { to: "/archived", label: "Archived", icon: Archive },
     { to: "/settings", label: "Settings", icon: Settings },
   ] as const;
-  // The workspace's pages sit in a group under its badge; My board is outside it, at the bottom.
-  const GROUPED = new Set<string>(["/", "/unscheduled", "/backlog", "/team", "/archived"]);
+  // The workspace's pages sit in a group under its badge; Personal Board is outside it, at the bottom.
+  const GROUPED = new Set<string>(["/", "/team-board", "/backlog", "/team", "/archived"]);
   const grouped = items.filter((item) => GROUPED.has(item.to));
   const outside = items.filter((item) => !GROUPED.has(item.to) && item.to !== "/board");
   const board = items.filter((item) => item.to === "/board");
@@ -502,9 +502,9 @@ function Sidebar() {
   const teamColor = useWorkspaceSettings().data?.teamBoardColor ?? DEFAULT_TEAM_BOARD_COLOR;
   const renderLink = (item: (typeof items)[number]) => {
     const { to, label, icon: Icon } = item;
-    // My board is the user's own page, so its highlight wears their profile colour; the Unscheduled board's
+    // Personal Board is the user's own page, so its highlight wears their profile colour; the Team Board's
     // wears the colour its workspace's admins chose.
-    const accent = to === "/board" ? me.accentColor : to === "/unscheduled" ? teamColor : undefined;
+    const accent = to === "/board" ? me.accentColor : to === "/team-board" ? teamColor : undefined;
     const personal = accent !== undefined;
     return (
       <Link

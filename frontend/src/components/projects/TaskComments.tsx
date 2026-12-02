@@ -354,7 +354,7 @@ function CommentItem({
  * rest), with mentions as chips with the person's current name, and `!` references as chips with
  * the referenced task's current title that open its sheet — struck through when archived, and
  * plain "!Unavailable task" text for a task that is deleted or hidden from the reader ("!In another
- * workspace" on My board). Tokens inside code stay as written.
+ * workspace" on the Personal Board). Tokens inside code stay as written.
  */
 export function CommentText({ comment, opener }: { comment: Pick<TaskCommentDTO, "body" | "mentions" | "references">; opener: CommentTaskOpener }) {
   const names = new Map(comment.mentions.map((m) => [m.userId, m.name]));
@@ -394,7 +394,7 @@ export function CommentText({ comment, opener }: { comment: Pick<TaskCommentDTO,
   );
 }
 
-/** How a My board task's reference to a task out of the reader's sight reads. */
+/** How a Personal Board task's reference to a task out of the reader's sight reads. */
 const IN_ANOTHER_WORKSPACE = "In another workspace";
 
 /**
@@ -406,7 +406,7 @@ const IN_ANOTHER_WORKSPACE = "In another workspace";
 function ReferenceChip({ seg, entry, opener }: { seg: { type: "reference"; taskId: number }; entry: CommentReferenceDTO | undefined; opener: CommentTaskOpener }) {
   const scope = useBoardScope();
   if (!entry?.available) {
-    // A My board task came from a workspace; the tasks it points to that the reader can't see are there.
+    // A Personal Board task came from a workspace; the tasks it points to that the reader can't see are there.
     return (
       <span data-reference="unavailable" className="rounded bg-zinc-800 px-1 text-zinc-400 italic">
         !{scope === "personal" ? IN_ANOTHER_WORKSPACE : UNAVAILABLE_TASK}

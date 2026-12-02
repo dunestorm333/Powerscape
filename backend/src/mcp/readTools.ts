@@ -314,7 +314,7 @@ const listTasksTool = defineTool({
   description: "Tasks the user can see, by project, phase, owner, tag, status, priority or due status, with sub-tasks, tags and owner; paged.",
   input: z
     .object({
-      projectId: id.optional().describe("Only this project's tasks (your My board's id works too, from get_my_board)"),
+      projectId: id.optional().describe("Only this project's tasks (your Personal Board's id works too, from get_my_board)"),
       ...workspaceIdInput,
       phaseId: id.optional().describe("Only this phase's tasks"),
       ...taskFilterInput,
@@ -369,7 +369,7 @@ const getTaskTool = defineTool({
 
 const getMyBoard = defineTool({
   name: "get_my_board",
-  description: "Your own My board (personal Kanban): its columns and tasks, filterable and paged. Nobody else's board is reachable.",
+  description: "Your own Personal Board (personal Kanban): its columns and tasks, filterable and paged. Nobody else's board is reachable.",
   input: z.object({ ...taskFilterInput, phaseId: id.optional().describe("Only this column's tasks"), ...pageInput }).strict(),
   readOnly: true,
   handler: async ({ db, user }, input) => {
@@ -386,7 +386,7 @@ const getMyBoard = defineTool({
 const getTeamBoardTool = defineTool({
   name: "get_team_board",
   description:
-    "A workspace's Unscheduled board (your current workspace's unless workspaceId is given): every unscheduled phase of the workspace, as columns with their tasks, filterable and paged. First the board's own columns (project null: a hidden shared project every member edits, whose projectId works with list_tasks and create_task), then each roadmap project's unscheduled phases, naming the project; those follow the project's rules (canEdit) and leave the board once scheduled. move_to_team_board puts a task in one of its own columns, move_on_team_board moves a task between any of its columns (across projects too), and link_team_board_phase links one of its own columns to a project.",
+    "A workspace's Team Board (your current workspace's unless workspaceId is given): every unscheduled phase of the workspace, as columns with their tasks, filterable and paged. First the board's own columns (project null: a hidden shared project every member edits, whose projectId works with list_tasks and create_task), then each roadmap project's unscheduled phases, naming the project; those follow the project's rules (canEdit) and leave the board once scheduled. move_to_team_board puts a task in one of its own columns, move_on_team_board moves a task between any of its columns (across projects too), and link_team_board_phase links one of its own columns to a project.",
   input: z
     .object({
       workspaceId: id.optional().describe("The workspace (list_workspaces); your current one when omitted"),
@@ -525,7 +525,7 @@ const searchTool = defineTool({
   input: z
     .object({
       query: z.string().max(300).default("").describe('Text to match (case-insensitive); may be empty when kinds or filters are given. "#<id>" also looks that task up by id'),
-      scope: z.enum(["all", "roadmap", "board", "backlog", "team-board"]).optional().describe("Where to search: everywhere (default), the roadmap, your My board, the backlog, or the workspace's Unscheduled board"),
+      scope: z.enum(["all", "roadmap", "board", "backlog", "team-board"]).optional().describe("Where to search: everywhere (default), the roadmap, your Personal Board, the backlog, or the workspace's Team Board"),
       kinds: z.array(z.enum(["tasks", "members", "tags", "projects", "phases"])).optional().describe("Only these kinds of result"),
       ownerIds: z.array(userRef).optional().describe('Only tasks owned by any of these users (ids, or "me")'),
       tagIds: z.array(id).optional().describe("Only tasks with any of these tags"),
@@ -557,7 +557,7 @@ const searchTool = defineTool({
 
 const listTagsTool = defineTool({
   name: "list_tags",
-  description: "Task tags (id, name, colour, workspaceId): each workspace's own list, and your personal My board tags (workspaceId null); paged.",
+  description: "Task tags (id, name, colour, workspaceId): each workspace's own list, and your personal Personal Board tags (workspaceId null); paged.",
   input: z
     .object({
       query: z.string().trim().max(40).optional().describe("Only tags whose name contains this"),
@@ -658,7 +658,7 @@ const listArchived = defineTool({
     .strict(),
   readOnly: true,
   handler: async ({ db, user }, input) => {
-    // Every workspace's archive (each also lists your My board's archived columns and tasks, so they are merged once).
+    // Every workspace's archive (each also lists your Personal Board's archived columns and tasks, so they are merged once).
     const archive: Awaited<ReturnType<typeof listArchive>> = { projects: [], phases: [], tasks: [] };
     const seenTasks = new Set<number>();
     const seenPhases = new Set<number>();

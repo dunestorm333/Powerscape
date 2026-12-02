@@ -34,7 +34,7 @@ and one Postgres database.
 - **Small and medium teams that want their data in-house.** It runs from one
   `docker compose up`, with invite-only accounts and no external services required.
 - **Mixing team and personal work.** Each person has a private board, and tasks move between it,
-  the backlog, the Unscheduled board and the roadmap.
+  the backlog, the Team Board and the roadmap.
 
 ## Features
 
@@ -81,7 +81,7 @@ and one Postgres database.
 - Drag tasks within and between phases, and drag tag, member or priority chips onto a task to tag,
   assign or prioritise it
 - A floating action dock: Pin (take the task and pin it in your sidebar), Backlog, Delegate,
-  My board, Unscheduled, Roadmap, Archive and (with Shift) Eliminate
+  Personal Board, Team Board, Roadmap, Archive and (with Shift) Eliminate
 - A task panel that opens over the canvas, with every action from the card's menu; rename a task
   in place from its right-click menu; duplicate it
 - Undo for moves, dependency changes, archiving, and phase and task edits
@@ -90,9 +90,9 @@ and one Postgres database.
 
 ### Boards beyond the roadmap
 
-- **My board**: a private board per person, laid out like a project, with undoable moves to and
+- **Personal Board**: a private board per person, laid out like a project, with undoable moves to and
   from the roadmap
-- **Unscheduled**: every unscheduled phase of the workspace on one canvas, the board's own shared
+- **Team Board**: every unscheduled phase of the workspace on one canvas, the board's own shared
   columns first, then each project's undated phases; a column can be linked to a project
 - **Backlog**: a workspace-wide grid of unscheduled tasks with its own order
 - **Team**: an overview of each person's workload
@@ -102,7 +102,7 @@ and one Postgres database.
 ### Search and navigation
 
 - A header search bar over tasks, projects, phases, tags and members, opened with `Ctrl+F` (the
-  current view) or `/` (All), with scopes (All, Roadmap, My board, Backlog, Unscheduled; `Ctrl+0`
+  current view) or `/` (All), with scopes (All, Roadmap, Personal Board, Backlog, Team Board; `Ctrl+0`
   to `Ctrl+4`) and filter chips by member, tag, project, phase, completion and priority
 - Prefixes: `@` members, `&` tags, `%` projects, `!` tasks, `,` open, `.` complete, `$h`/`$m`/`$l`
   priority, and `#<id>` to jump to a task in any of your workspaces
@@ -124,7 +124,7 @@ and one Postgres database.
 
 - Invite-only local accounts (email and password) with server-side sessions
 - Invitations and password resets by email, or as links to copy when no mail server is set up
-- Workspaces: separate sets of projects, tags, backlog and Unscheduled board, each with its own
+- Workspaces: separate sets of projects, tags, backlog and Team Board, each with its own
   members; one person can belong to several
 - Roles: one Global Admin (the Global settings, every workspace and project, users and
   invitations), workspace admins (their workspace's settings, members, invitations and every
@@ -161,8 +161,8 @@ tools too, so a read-only key can call them:
 | `list_projects`, `get_project` | Roadmap projects (filter by name, status, tags, owner, pinned, archived) and one project with its links and members, plus its phases and tasks with `include` |
 | `list_phases` | A project's phases with dates, progress, blocked state and phase dependencies |
 | `list_tasks`, `get_task` | Tasks by project, phase, owner, tags, status or due status, with sub-tasks, tags and owner (`compact` for leaner results); one task in full, with its latest comments when `includeComments` is set |
-| `get_my_board`, `get_backlog`, `list_pinned_tasks` | Your My board, the backlog and your Pinned list |
-| `get_team_board` | The workspace's Unscheduled board: its own columns, then every project's unscheduled phases, with their tasks |
+| `get_my_board`, `get_backlog`, `list_pinned_tasks` | Your Personal Board, the backlog and your Pinned list |
+| `get_team_board` | The workspace's Team Board: its own columns, then every project's unscheduled phases, with their tasks |
 | `list_schedule` | Projects, phases and task reminders in a date range |
 | `search` | The Search HUD, with its scopes and filters |
 | `list_tags`, `list_project_tags` | The workspace's task tags, and its project tags |
@@ -185,15 +185,15 @@ from the app with the usual Undo (comments aside, which, as in the app, aren't u
 | `preview_project_move`, `apply_project_move` | Move or resize a project, auto-shifting the projects that depend on it |
 | `add_project_dependency`, `remove_project_dependency` | Link projects (FS, SS or FF, with lag) and unlink them |
 | `set_project_subscriber` | Add, change or (with `remove`) remove a project's subscribers (project admins) |
-| `create_phase`, `update_phase`, `reorder_phases` | Add a phase (or a My board column), rename it, reorder them |
+| `create_phase`, `update_phase`, `reorder_phases` | Add a phase (or a Personal Board column), rename it, reorder them |
 | `preview_phase_move`, `apply_phase_move` | Move or resize a phase, pushing dependent phases later |
 | `add_phase_dependency`, `remove_phase_dependency` | Make a phase wait on another, or stop |
 | `create_task`, `create_tasks` | Create a task (or sub-task) with its sub-tasks and tags in one call, or several tasks at once |
 | `update_task`, `update_tasks` | Change title, description, status, priority, owner, pin, reminder, phase or position, and add or remove tags, of one task or several (the same change for all, or each its own) |
 | `set_task_blocker` | Make a task wait on another task or on a phase, or (with `remove`) stop |
-| `move_to_my_board`, `move_to_backlog`, `move_to_team_board`, `move_to_roadmap` | Move a task (a sub-task alone becomes a task) to your My board, the backlog, the Unscheduled board or a roadmap phase |
-| `move_on_team_board` | Move a task between columns of the Unscheduled board, across projects |
-| `link_team_board_phase`, `unlink_team_board_phase` | Make an Unscheduled column a project's last phase, or take a project's unscheduled phase back to the board (project owners and admins) |
+| `move_to_my_board`, `move_to_backlog`, `move_to_team_board`, `move_to_roadmap` | Move a task (a sub-task alone becomes a task) to your Personal Board, the backlog, the Team Board or a roadmap phase |
+| `move_on_team_board` | Move a task between columns of the Team Board, across projects |
+| `link_team_board_phase`, `unlink_team_board_phase` | Make a Team Board column a project's last phase, or take a project's unscheduled phase back to the board (project owners and admins) |
 | `nest_task`, `promote_task` | Make a task a sub-task, or a sub-task a task |
 | `set_task_tags`, `link_tasks`, `unlink_tasks` | Tags, and linked sub-task lists |
 | `set_task_subscriber` | Task subscriber overrides, set or (with `remove`) removed |

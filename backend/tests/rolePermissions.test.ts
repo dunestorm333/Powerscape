@@ -97,7 +97,7 @@ describe("deleting archived items for good", () => {
     expect((await call(wa.cookie, "DELETE", `/api/tasks/${id}/permanent`)).statusCode).toBe(204);
   });
 
-  it("still lets the owner of My board delete their own", async () => {
+  it("still lets the owner of the Personal Board delete their own", async () => {
     const board = (await call(editor.cookie, "GET", "/api/personal-project")).json() as { project: { id: number } };
     const columns = (await call(editor.cookie, "GET", `/api/projects/${board.project.id}/phases`)).json() as PhaseListDTO;
     const task = await archivedTask(editor.cookie, board.project.id, columns.phases[0]!.id);

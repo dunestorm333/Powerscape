@@ -28,7 +28,7 @@ describe("deleting a user", () => {
     expect(created.statusCode, created.body).toBe(201);
     const task = (created.json() as TaskResultDTO).task as TaskDTO;
     await as(ctx, sam.cookie, { method: "POST", url: `/api/tasks/${task.id}/comments`, payload: { body: "Done soon" } });
-    // An archived project they still own, and their My board.
+    // An archived project they still own, and their Personal Board.
     const old = await createProject(ctx, ctx.admin, "Old", "2030-01-07", "2030-03-29");
     await ctx.db`UPDATE projects SET owner_id = ${sam.id}, status = 'archived' WHERE id = ${old}`;
     await as(ctx, sam.cookie, { method: "GET", url: "/api/personal-project" });

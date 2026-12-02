@@ -180,7 +180,7 @@ export function PinnedTaskFlyout() {
   );
 }
 
-/** The task's own board, drawing only its panel: the backlog, My board, Unscheduled or a project. */
+/** The task's own board, drawing only its panel: the backlog, Personal Board, Team Board or a project. */
 function FlyoutBoard({ task, control }: { task: PinnedFlyoutTask; control: FlyoutControl }) {
   if (task.isBacklog) return <BacklogTaskFlyout flyout={control} />;
   if (task.isPersonal) return <PersonalFlyout control={control} />;
@@ -189,7 +189,7 @@ function FlyoutBoard({ task, control }: { task: PinnedFlyoutTask; control: Flyou
 
 function PersonalFlyout({ control }: { control: FlyoutControl }) {
   const project = usePersonalProject();
-  // My board's tags are the user's personal ones, as on /board.
+  // Personal Board's tags are the user's personal ones, as on /board.
   return (
     <BoardScopeContext.Provider value="personal">
       {project.data ? <PhaseCanvas detail={project.data} personal filters={NO_FILTERS} onFiltersChange={noop} flyout={control} /> : <Pending error={project.error} />}
@@ -198,7 +198,7 @@ function PersonalFlyout({ control }: { control: FlyoutControl }) {
 }
 
 function ProjectFlyout({ projectId, control }: { projectId: number; control: FlyoutControl }) {
-  // The Unscheduled board is a hidden project with phases from other projects too: open it as /unscheduled does.
+  // The Team Board is a hidden project with phases from other projects too: open it as /team-board does.
   const teamBoard = useTeamBoard();
   const project = useProject(projectId);
   if (teamBoard.data?.project.id === projectId)

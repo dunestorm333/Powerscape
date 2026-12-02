@@ -59,7 +59,7 @@ export function canManageMembers(me: Pick<MeDTO, "systemRole">, workspace: Pick<
 /**
  * Queries that hold no one workspace's data and so survive a switch: the account, the workspace
  * list, app-wide settings, notifications and pins (from every workspace) and the personal tags.
- * My board is refetched too, since its reminders follow the current workspace's time zone.
+ * Personal Board is refetched too, since its reminders follow the current workspace's time zone.
  */
 const KEPT_ON_SWITCH = new Set(["me", "workspaces", "app-config", "notifications", "notification-template", "backups", "team"]);
 

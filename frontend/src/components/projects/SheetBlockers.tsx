@@ -229,7 +229,7 @@ function RefList({
 
 /** Where a phase blocker lives, in words: its project, or the board it is a column of. */
 function phasePlace(ref: { place: PhaseBlockerRefDTO["place"]; projectName: string }): string {
-  return ref.place === "backlog" ? "Backlog" : ref.place === "board" ? "My board" : ref.place === "team-board" ? "Unscheduled" : ref.projectName;
+  return ref.place === "backlog" ? "Backlog" : ref.place === "board" ? "Personal Board" : ref.place === "team-board" ? "Team Board" : ref.projectName;
 }
 
 type PickedPhase = SearchPhaseHit & { kind: "phase" };
@@ -268,9 +268,9 @@ function BlockerPicker({ task, onPick }: { task: TaskDTO; onPick: (hit: Pick) =>
       : h.isBacklog
         ? "Backlog"
         : h.isPersonal
-          ? "My board"
+          ? "Personal Board"
           : h.isTeamBoard
-            ? "Unscheduled"
+            ? "Team Board"
             : `${h.projectName} / ${h.phaseName}`;
 
   async function pick(hit: Pick) {

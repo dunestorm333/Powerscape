@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /*
  * The unread-comments dot on task cards and sub-task rows, and the card menu's
- * Comment… entry. Every card view (a project's focus view, My board, the backlog) renders the same
+ * Comment… entry. Every card view (a project's focus view, Personal Board, the backlog) renders the same
  * TaskRow inside its CanvasContext, so the card is rendered here with a stub canvas per view.
  */
 import { NOTIFICATION_SETTING_DEFAULTS, type MeDTO, type TaskDTO } from "@powerscape/shared";
@@ -119,7 +119,7 @@ afterEach(() => {
 
 const VIEWS: [string, Partial<CanvasApi>][] = [
   ["a project's focus view", {}],
-  ["My board", { personal: true, projectColor: "#22c55e" }],
+  ["Personal Board", { personal: true, projectColor: "#22c55e" }],
   ["the backlog", { backlog: true, projectColor: null }],
 ];
 

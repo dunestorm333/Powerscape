@@ -98,11 +98,11 @@ export interface PhaseDTO {
   escalation: PhaseEscalation;
   createdAt: string;
   updatedAt: string;
-  /** Set only on the Unscheduled board, which gathers phases from several projects. */
+  /** Set only on the Team Board, which gathers phases from several projects. */
   board?: TeamBoardPhaseDTO;
 }
 
-/** Where an Unscheduled board column comes from, and what the viewer may do with it. */
+/** Where a Team Board column comes from, and what the viewer may do with it. */
 export interface TeamBoardPhaseDTO {
   /** The roadmap project the phase belongs to; null for one of the board's own (team-only) phases. */
   project: { id: number; name: string; color: string | null } | null;
@@ -141,7 +141,7 @@ export interface TaskBlockerRefDTO {
   /** Done, or archived: either way it no longer holds the other task up. */
   done: boolean;
   projectId: number | null;
-  /** Where the task lives, to open it: a roadmap project, the backlog, My board or the Unscheduled board. */
+  /** Where the task lives, to open it: a roadmap project, the backlog, Personal Board or the Team Board. */
   place: "roadmap" | "backlog" | "board" | "team-board" | null;
   available: boolean;
 }
@@ -156,7 +156,7 @@ export interface PhaseBlockerRefDTO {
   title: string;
   projectId: number | null;
   projectName: string;
-  /** Where the phase lives: a roadmap project, or a column of the backlog, My board or the Unscheduled board. */
+  /** Where the phase lives: a roadmap project, or a column of the backlog, Personal Board or the Team Board. */
   place: TaskBlockerRefDTO["place"];
   /** No open task left in the phase (an empty phase counts): it no longer holds the task up. */
   done: boolean;
@@ -232,7 +232,7 @@ export interface PinnedTaskDTO extends TaskDTO {
   projectName: string;
   /** On the owner's personal board rather than a roadmap project. */
   isPersonal: boolean;
-  /** The name of the task's workspace (for the "in another workspace" label); null on My board. */
+  /** The name of the task's workspace (for the "in another workspace" label); null on the Personal Board. */
   workspaceName: string | null;
 }
 
@@ -597,7 +597,7 @@ export interface WorkspaceSettingsDTO {
    * The IANA time zone of the CURRENT workspace: what "today" and reminder times are read in.
    */
   timeZone: string;
-  /** The colour the CURRENT workspace's Unscheduled board wears; its admins choose it. */
+  /** The colour the CURRENT workspace's Team Board wears; its admins choose it. */
   teamBoardColor: string;
   /**
    * The master switch for notification emails (Settings > Email), app-wide. Off, no notification

@@ -270,7 +270,7 @@ describe("task activity", () => {
     expect((await req("GET", "/api/tasks/999999/activity")).statusCode).toBe(404);
   });
 
-  it("lets the owner of a My board task read its log, and logs the move to the board", async () => {
+  it("lets the owner of a Personal Board task read its log, and logs the move to the board", async () => {
     const task = await mkTask({ title: "Mine" }, pid, general);
     await ok(req("POST", `/api/tasks/${task.id}/move-to-board`, {}, ctx.admin));
     const entry = await latest(task.id);

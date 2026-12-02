@@ -546,7 +546,7 @@ describe("composer", () => {
     expect(box.value).toBe("@s");
   });
 
-  it("shows no picker when nobody can be mentioned (My board)", async () => {
+  it("shows no picker when nobody can be mentioned (Personal Board)", async () => {
     vi.spyOn(endpoints, "mentionCandidates").mockResolvedValue({ users: [] });
     await show();
     const box = screen.getByRole("textbox", { name: "Add a comment" });

@@ -16,11 +16,11 @@ export function PersonalBoardPage() {
   // The view's own filters, remembered for the user: the search bar never touches them.
   const [filters, setFilters] = useViewFilters(viewFilterKey.myBoard, "kanban");
 
-  // My board belongs to the user, not a workspace: its tags are the user's personal ones.
+  // Personal Board belongs to the user, not a workspace: its tags are the user's personal ones.
   return (
     <BoardScopeContext.Provider value="personal">
       <div className="flex h-full min-h-0 flex-col">
-        <h1 className="sr-only">My board</h1>
+        <h1 className="sr-only">Personal Board</h1>
         <div className="relative min-h-0 flex-1">
           {project.data ? (
             <PhaseCanvas detail={project.data} personal filters={filters} onFiltersChange={setFilters} />

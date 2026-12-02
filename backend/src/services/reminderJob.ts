@@ -5,7 +5,7 @@ import { personalZone, workspaceNow } from "./workspaceTime.js";
 
 /**
  * The reminder check: three notifications for a task with a reminder (in its workspace's time
- * zone; a My board task in the zone of its owner's current workspace), each to its owner and its effective subscribers, each switchable in a user's settings:
+ * zone; a Personal Board task in the zone of its owner's current workspace), each to its owner and its effective subscribers, each switchable in a user's settings:
  *
  * - `task_due_soon`: the user's "almost due" lead (default 24 h) before the reminder;
  * - `task_reminder` ("due"): when the reminder time is reached;
@@ -78,7 +78,7 @@ interface DueRow {
 
 /**
  * "Now" in every zone a project can be in, as parallel arrays for `unnest`: each workspace's zone
- * and the zone My board falls back to. `fallback` is that zone.
+ * and the zone Personal Board falls back to. `fallback` is that zone.
  */
 interface ZoneClock {
   zones: string[];
@@ -94,7 +94,7 @@ async function zoneClock(tx: DB, now: Date): Promise<ZoneClock> {
   return { zones, nows: zones.map((z) => workspaceNow(z, now)), fallback };
 }
 
-/** Joins `z` (zone, local_now) to the project `p`: its workspace's zone, or for My board its owner's current one. */
+/** Joins `z` (zone, local_now) to the project `p`: its workspace's zone, or for Personal Board its owner's current one. */
 function projectClock(tx: DB, clock: ZoneClock) {
   return tx`
     LEFT JOIN workspaces pw ON pw.id = p.workspace_id

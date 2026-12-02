@@ -3,7 +3,7 @@ import { TASK_PRIORITIES } from "./phases.js";
 
 /**
  * Which view a saved filter selection belongs to: a project's focus view, a workspace's backlog,
- * Unscheduled or roadmap, or the user's own My board.
+ * Team Board or roadmap, or the user's own Personal Board.
  */
 export const viewFilterKey = {
   project: (projectId: number) => `project:${projectId}`,
@@ -17,14 +17,14 @@ export const VIEW_FILTER_KEY = /^(?:(?:project|backlog|team|roadmap):[1-9]\d{0,9
 
 const ids = z.array(z.number().int().positive()).max(500);
 
-/** A Kanban view's filters: Completion, Tags, Members, Priority and (Unscheduled) Projects, and whether its chains are hidden. */
+/** A Kanban view's filters: Completion, Tags, Members, Priority and (Team Board) Projects, and whether its chains are hidden. */
 export const kanbanFiltersSchema = z
   .object({
     tagIds: ids,
     completion: z.enum(["all", "open", "done"]),
     memberIds: ids,
     priorities: z.array(z.enum(TASK_PRIORITIES)).max(TASK_PRIORITIES.length),
-    /** Unscheduled only: the projects whose phases show (the board's own id stands for "No project"). */
+    /** Team Board only: the projects whose phases show (the board's own id stands for "No project"). */
     projectIds: ids.optional(),
     hideChains: z.boolean().optional(),
   })

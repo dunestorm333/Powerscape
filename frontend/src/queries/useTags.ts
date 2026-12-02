@@ -7,7 +7,7 @@ import { sortTags } from "../lib/tags";
 import { phaseKeys, pinnedKey } from "./usePhases";
 
 /**
- * Task tags: `all` is the current workspace's list, `personal` the user's own list for My board.
+ * Task tags: `all` is the current workspace's list, `personal` the user's own list for Personal Board.
  * The personal key sits under `all`, so invalidating `all` refreshes both.
  */
 export const tagKeys = { all: ["tags"] as const, personal: ["tags", "personal"] as const };
@@ -18,7 +18,7 @@ export function tagListKey(scope: BoardScope): readonly unknown[] {
 }
 
 /**
- * The task tags of the view this renders in: the personal list on My board (see BoardScopeContext),
+ * The task tags of the view this renders in: the personal list on the Personal Board (see BoardScopeContext),
  * the current workspace's everywhere else. `scope` overrides the context.
  */
 export function useTags(scope?: BoardScope) {
@@ -31,7 +31,7 @@ export function useTags(scope?: BoardScope) {
   });
 }
 
-/** Creates a tag in the view's list: the personal one on My board, the workspace's elsewhere. */
+/** Creates a tag in the view's list: the personal one on the Personal Board, the workspace's elsewhere. */
 export function useCreateTag(scope?: BoardScope) {
   const context = useBoardScope();
   const which = scope ?? context;

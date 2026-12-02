@@ -23,7 +23,7 @@ type TagQuery = { Querystring: { workspaceId?: string; scope?: string } };
 
 /**
  * Task tags come in lists: each workspace's (the current one, or `?workspaceId=`) and each user's
- * personal list for My board (`?scope=personal`, or `scope: "personal"` when creating).
+ * personal list for Personal Board (`?scope=personal`, or `scope: "personal"` when creating).
  */
 export function tagRoutes(app: FastifyInstance, { db }: { db: DB }): void {
   app.get<TagQuery>("/api/tags", async (req) => {

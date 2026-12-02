@@ -9,7 +9,7 @@ export interface TagDTO {
 }
 
 export const tagName = z.string().trim().min(1, "Give the tag a name").max(40);
-/** Which tag list a tag is created in: the current workspace's, or the user's personal one for My board. */
+/** Which tag list a tag is created in: the current workspace's, or the user's personal one for Personal Board. */
 export const tagScope = z.enum(["workspace", "personal"]);
 export const tagCreateSchema = z
   .object({ name: tagName, color: colorTag, scope: tagScope.optional() })

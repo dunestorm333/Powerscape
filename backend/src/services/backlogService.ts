@@ -105,7 +105,7 @@ export async function createBacklogTask(db: DB, user: UserRow, workspaceId: numb
 
 /**
  * Moves any task the caller can edit into a backlog, with its sub-tasks: a roadmap task into its
- * own workspace's backlog, a My board task into `workspaceId` (the caller's current workspace),
+ * own workspace's backlog, a Personal Board task into `workspaceId` (the caller's current workspace),
  * its personal tags swapped for that workspace's tags of the same name. The owner is kept (the
  * backlog is shared, so nobody is reassigned) unless they aren't a member of the destination, and
  * reminders are cleared: backlog tasks have no reminder. A linked task is unlinked first. One

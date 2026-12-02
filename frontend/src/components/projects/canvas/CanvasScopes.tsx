@@ -15,7 +15,7 @@ export function CanvasLayoutScope({ layout, children }: { layout: PhaseLayout; c
 }
 
 /**
- * One Unscheduled column's scope: a project's phase follows that project's rules, so the viewer
+ * One Team Board column's scope: a project's phase follows that project's rules, so the viewer
  * may edit some columns and only read others.
  */
 export function CanvasColumnScope({ canEdit, children }: { canEdit: boolean; children: ReactNode }) {

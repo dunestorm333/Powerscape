@@ -24,7 +24,7 @@ async function task(title: string, extra: Record<string, unknown> = {}, cookie =
 }
 
 describe("moving tasks between boards through MCP", () => {
-  it("takes a sub-task alone to the backlog, My board and back onto the roadmap as a task of its own", async () => {
+  it("takes a sub-task alone to the backlog, Personal Board and back onto the roadmap as a task of its own", async () => {
     const parent = await task("Parent");
     const sub = await task("Sub", { parentId: parent });
 

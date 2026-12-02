@@ -68,7 +68,7 @@ export function useMoveToBoard() {
   });
 }
 
-/** Moves a task (with its sub-tasks) onto the current workspace's Unscheduled board. */
+/** Moves a task (with its sub-tasks) onto the current workspace's Team Board. */
 export function useMoveToTeamBoard() {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -76,7 +76,7 @@ export function useMoveToTeamBoard() {
   const showError = useUiStore((s) => s.toast);
   return useMutation({
     mutationFn: ({ id, input }: { id: number; input?: TaskMoveToTeamBoardInput }) => endpoints.moveTaskToTeamBoard(id, input),
-    onSuccess: (task) => toast(`Moved "${task.title}" to the Unscheduled board`, task.batchId, () => void navigate({ to: "/unscheduled", search: { task: task.id } })),
+    onSuccess: (task) => toast(`Moved "${task.title}" to the Team Board`, task.batchId, () => void navigate({ to: "/team-board", search: { task: task.id } })),
     onError: (err) => showError({ message: errorMessage(err), tone: "error" }),
     onSettled: () => invalidateMoves(qc),
   });

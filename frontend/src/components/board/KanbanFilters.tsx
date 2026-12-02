@@ -279,7 +279,7 @@ const togglePriority = (list: readonly TaskPriority[], p: TaskPriority) => (list
 
 /**
  * Filter bar for Kanban boards: Completion status, Priority and Tags (any of the selected) and,
- * when `members` is given, Members. Unscheduled also passes `projects`, whose chips show only the
+ * when `members` is given, Members. Team Board also passes `projects`, whose chips show only the
  * selected projects' phases.
  */
 export function KanbanFilters({

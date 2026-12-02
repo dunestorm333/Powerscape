@@ -124,7 +124,7 @@ afterEach(() => {
 
 const VIEWS: [string, Partial<CanvasApi>][] = [
   ["a project's focus view", {}],
-  ["My board", { personal: true, projectColor: "#22c55e" }],
+  ["Personal Board", { personal: true, projectColor: "#22c55e" }],
   ["the backlog", { backlog: true, projectColor: null }],
 ];
 

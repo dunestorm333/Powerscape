@@ -52,8 +52,8 @@ export function Avatar({ name, userId }: { name: string; userId?: number | null 
 /** The menu items that move a task between the roadmap, the personal board and the backlog. */
 function moveEntries(task: TaskDTO, c: CanvasApi): MenuEntry[] {
   const roadmap: MenuEntry = { label: "Move to roadmap…", icon: <Milestone size={14} />, onSelect: () => c.moveToRoadmap(task) };
-  const board: MenuEntry = { label: "Move to my board…", icon: <KanbanSquare size={14} />, onSelect: () => c.moveToBoard(task) };
-  const team: MenuEntry = { label: "Move to Unscheduled", icon: <LayoutDashboard size={14} />, onSelect: () => c.moveToTeamBoard(task) };
+  const board: MenuEntry = { label: "Move to Personal Board…", icon: <KanbanSquare size={14} />, onSelect: () => c.moveToBoard(task) };
+  const team: MenuEntry = { label: "Move to Team Board", icon: <LayoutDashboard size={14} />, onSelect: () => c.moveToTeamBoard(task) };
   if (c.backlog) return [board, team, roadmap];
   if (c.personal) return [team, roadmap];
   return c.teamBoard ? [board, roadmap] : [board, team];
@@ -87,7 +87,7 @@ export function LinkedBadge({ task, c }: { task: TaskDTO; c: CanvasApi }) {
   const scope = useBoardScope();
   if (task.linkedWithId === null) return null;
   const other = c.findTask(task.linkedWithId);
-  // On My board a partner out of sight lives in a workspace the task came from.
+  // On Personal Board a partner out of sight lives in a workspace the task came from.
   const away = !other && scope === "personal";
   const label = other ? `Sub-tasks linked with “${other.title}”. Open it` : away ? "Sub-tasks linked with a task in another workspace" : "Sub-tasks linked with another task";
   return (
@@ -427,7 +427,7 @@ function TaskSection({
     >
       <div data-card-main className={splitAt !== null ? "w-72 shrink-0" : undefined}>
       {/* The header: title and status on a band tinted with the board's colour — the canvas is one
-          project, or My board wearing the user's own profile colour, so every card reads alike — set
+          project, or Personal Board wearing the user's own profile colour, so every card reads alike — set
           off from the details below. The description gets its own full-width row, so it isn't
           cramped beside the band's buttons. */}
       <div

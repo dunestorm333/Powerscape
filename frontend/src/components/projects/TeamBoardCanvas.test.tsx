@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * The Unscheduled board's canvas: the workspace's shared project, shown like My board without phase links,
+ * The Team Board's canvas: the workspace's shared project, shown like Personal Board without phase links,
  * a date ruler or a Schedule action, while a roadmap project's canvas keeps them. jsdom has no
  * layout, so the browser stand-ins are the same as the chain tests'; the API is the real
  * `endpoints` object with each call spied.
@@ -109,7 +109,7 @@ function detail(): ProjectDetailDTO {
       id: PROJECT_ID,
       ownerId: 1,
       workspaceId: 1,
-      name: "Unscheduled",
+      name: "Team Board",
       description: "",
       color: null,
       tagIds: [],
@@ -165,7 +165,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("the Unscheduled board canvas", () => {
+describe("the Team Board canvas", () => {
   it("has no phase links, schedule action, dates or subscribers, but still adds phases", async () => {
     mockApi([phase(1, "General", "2000-01-01", null), phase(2, "Doing", "2000-01-01", null)]);
     renderCanvas(true);
@@ -267,7 +267,7 @@ describe("adding a task to a phase", () => {
   });
 });
 
-describe("the Unscheduled board's columns from projects", () => {
+describe("the Team Board's columns from projects", () => {
   const apollo = { id: 9, name: "Apollo", color: "#0ea5e9" };
   function fromProject(id: number, name: string, canEdit: boolean): PhaseDTO {
     return { ...phase(id, name, null, null), projectId: apollo.id, board: { project: apollo, canEdit } };

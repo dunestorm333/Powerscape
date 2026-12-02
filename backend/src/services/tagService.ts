@@ -17,7 +17,7 @@ interface TagRow {
   owner_user_id: number | null;
 }
 
-/** Which list a task tag belongs to: a workspace's, or one user's personal list for My board. */
+/** Which list a task tag belongs to: a workspace's, or one user's personal list for Personal Board. */
 export type TagScope = { workspaceId: number } | { ownerUserId: number };
 
 const toDTO = (r: TagRow): TagDTO => ({ id: r.id, name: r.name, color: r.color });
@@ -25,7 +25,7 @@ const toDTO = (r: TagRow): TagDTO => ({ id: r.id, name: r.name, color: r.color }
 const scopeSql = (db: DB, scope: TagScope) =>
   "workspaceId" in scope ? db`workspace_id = ${scope.workspaceId}` : db`owner_user_id = ${scope.ownerUserId}`;
 
-/** The tag list a task's tags come from: its workspace's, or for My board its owner's personal one. */
+/** The tag list a task's tags come from: its workspace's, or for Personal Board its owner's personal one. */
 export async function taskTagScope(db: DB, projectId: number): Promise<TagScope> {
   const [p] = await db<{ workspace_id: number | null; personal_owner_id: number | null }[]>`
     SELECT workspace_id, personal_owner_id FROM projects WHERE id = ${projectId}`;
@@ -125,7 +125,7 @@ export async function requireTagsExist(db: DB, tagIds: readonly number[], scope:
 }
 
 /**
- * After tasks moved between tag lists (onto My board, or off it into a workspace): each tag is
+ * After tasks moved between tag lists (onto the Personal Board, or off it into a workspace): each tag is
  * swapped for the destination list's tag of the same name (regardless of case), created with the
  * same colour when missing. Audited in the move's batch against the destination project, so the
  * move's undo puts the original tags back first.
@@ -278,7 +278,7 @@ export interface ResolvedTagNames {
 /**
  * Finds each named tag in the list a project's tasks use (regardless of case, so "Bug" reuses
  * "bug" rather than adding a near duplicate) and creates the ones that are missing. Creating needs
- * what it needs in the app: membership of the workspace, or the user's own My board.
+ * what it needs in the app: membership of the workspace, or the user's own Personal Board.
  */
 export async function resolveTagNames(db: DB, user: UserRow, projectId: number, tags: readonly TagByName[]): Promise<ResolvedTagNames> {
   const scope = await taskTagScope(db, projectId);

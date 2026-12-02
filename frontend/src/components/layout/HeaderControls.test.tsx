@@ -207,7 +207,7 @@ describe("the breadcrumb on Settings", () => {
   it("adds no tab crumb on other pages", async () => {
     const nav = await at("/board");
     const items = [...nav.querySelectorAll("ol > li")];
-    expect(items.slice(1).map((li) => li.textContent)).toEqual(["My board"]);
+    expect(items.slice(1).map((li) => li.textContent)).toEqual(["Personal Board"]);
     expect(nav.querySelector("[data-settings-crumb]")).toBeNull();
   });
 });

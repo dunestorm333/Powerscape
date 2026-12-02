@@ -123,40 +123,6 @@ describe("layout state", () => {
   });
 });
 
-describe("layout without experimental features", () => {
-  it("is always Vertical, whatever was chosen or the window does, and restores the choice when turned back on", () => {
-    resizeWindow(2560, 1440);
-    const storage = memoryStorage({ [LAYOUT_KEY]: JSON.stringify({ 1: "rows" }) });
-    const { result, rerender } = renderHook(({ on }) => usePhaseLayout(storage, 1, on), { initialProps: { on: false } });
-    expect(result.current).toMatchObject({ mode: "columns", layout: "columns" });
-    rerender({ on: true });
-    expect(result.current).toMatchObject({ mode: "rows", layout: "rows" });
-  });
-
-  it("hides the layout toggle, in the pill and in the collapsed menu", () => {
-    render(
-      <CanvasActionsMenu
-        personal={false}
-        canEdit={false}
-        showLayout={false}
-        layoutMode="columns"
-        changeLayoutMode={() => {}}
-        expandable={false}
-        descriptionsOpen={false}
-        onToggleDescriptions={() => {}}
-        onSchedule={() => {}}
-        onAddPhase={() => {}}
-        canAddPhase={false}
-        chainsHidden={false}
-        onChainsHiddenChange={() => {}}
-      />,
-    );
-    expect(screen.queryByRole("radiogroup", { name: "Phase layout" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Canvas actions" }));
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Hide chains"]);
-  });
-});
-
 describe("layout toggle icons", () => {
   it("draws horizontal bars for Horizontal and vertical bars for Vertical", () => {
     render(<LayoutToggle mode="auto" onChange={() => {}} />);
@@ -179,9 +145,9 @@ describe("layout toggle in read-only views", () => {
     onChainsHiddenChange: () => {},
   };
 
-  // Viewers, archived projects and phones all reach the toolbar with canEdit false; My board is `personal`.
+  // Viewers, archived projects and phones all reach the toolbar with canEdit false; Personal Board is `personal`.
   for (const personal of [false, true]) {
-    it(`keeps the toggle working without editing actions${personal ? " on My board" : ""}`, () => {
+    it(`keeps the toggle working without editing actions${personal ? " on the Personal Board" : ""}`, () => {
       const changeLayoutMode = vi.fn();
       render(<CanvasActionsMenu {...props} personal={personal} canEdit={false} changeLayoutMode={changeLayoutMode} />);
 

@@ -414,7 +414,7 @@ async function archiveHome(tx: DB, phase: PhaseRow): Promise<PhaseRow> {
 
 export async function listPhases(db: DB, user: UserRow, projectId: number): Promise<PhaseListDTO> {
   await requireProjectRole(db, user, projectId, "viewer");
-  // The Unscheduled board also gathers every project's unscheduled phases.
+  // The Team Board also gathers every project's unscheduled phases.
   if (await isTeamBoardProject(db, projectId)) return loadTeamBoardList(db, user, projectId);
   return loadPhaseList(db, projectId, user.id);
 }
@@ -432,7 +432,7 @@ export const NEW_PHASE_UNSCHEDULED = "A new phase has no dates: add it, then sch
 
 /**
  * Adds a phase at the end of a project. A roadmap phase starts unscheduled, with no dates, until
- * the project's owner or an admin schedules it; My board's columns are never dated.
+ * the project's owner or an admin schedules it; Personal Board's columns are never dated.
  */
 export async function createPhase(db: DB, user: UserRow, projectId: number, input: unknown): Promise<PhaseCreateResult> {
   if (input !== null && typeof input === "object" && ("startDate" in input || "endDate" in input)) throw badRequest(NEW_PHASE_UNSCHEDULED);
@@ -442,14 +442,14 @@ export async function createPhase(db: DB, user: UserRow, projectId: number, inpu
     const project = await getProjectRow(tx, projectId);
     if (project.is_backlog) throw badRequest("The backlog has no phases to add");
     const personal = await isPersonalProject(tx, projectId);
-    // A roadmap project's phases are added by its owner and admins; the columns of My board and
-    // the Unscheduled board by anyone who can edit them.
+    // A roadmap project's phases are added by its owner and admins; the columns of the Personal Board and
+    // the Team Board by anyone who can edit them.
     const board = personal || project.is_team_board;
     if (!board && role !== "admin") throw new AddPhaseForbidden(projectId);
     if (board && !hasRole(role, "editor")) throw forbidden();
     const { next } = await single(tx<{ next: number }[]>`
       SELECT COALESCE(MAX(order_index) + 1, 0) AS next FROM project_phases WHERE project_id = ${projectId} AND archived_at IS NULL`);
-    // My board's columns keep the placeholder start every personal phase has; the Unscheduled board's
+    // the Personal Board's columns keep the placeholder start every personal phase has; the Team Board's
     // phases are always unscheduled, like a new roadmap phase.
     const startDate = personal ? PERSONAL_PHASE_START : null;
     const [row] = await tx<PhaseRow[]>`
@@ -542,8 +542,8 @@ export async function deletePhase(
     await requireProjectRole(tx, user, phase.project_id, "editor");
     const { phaseCount } = await single(tx<{ phaseCount: number }[]>`
       SELECT COUNT(*) AS "phaseCount" FROM project_phases WHERE project_id = ${phase.project_id} AND archived_at IS NULL`);
-    // A roadmap project may have no phases; My board keeps a column for the tasks moved onto it.
-    if (phaseCount <= 1 && (await isPersonalProject(tx, phase.project_id))) throw conflict("My board needs at least one column");
+    // A roadmap project may have no phases; Personal Board keeps a column for the tasks moved onto it.
+    if (phaseCount <= 1 && (await isPersonalProject(tx, phase.project_id))) throw conflict("Personal Board needs at least one column");
     const batchId = randomUUID();
     const w = await beginPhaseWrite(tx, user.id, batchId, phase.project_id);
     const unlinked = archiveTasks ? await archivePhaseTasks(tx, user.id, batchId, phaseId) : new Set<number>();

@@ -29,7 +29,7 @@ export async function ensurePersonalProject(db: DB, user: UserRow): Promise<numb
       // Two first uses at once: the unique index lets one insert win and the other read it.
       const [created] = await tx<{ id: number }[]>`
         INSERT INTO projects (owner_id, name, status, start_date, predicted_end_date, personal_owner_id)
-        VALUES (${user.id}, 'My board', 'active', ${PERSONAL_START}, ${PERSONAL_END}, ${user.id})
+        VALUES (${user.id}, 'Personal Board', 'active', ${PERSONAL_START}, ${PERSONAL_END}, ${user.id})
         ON CONFLICT (personal_owner_id) WHERE personal_owner_id IS NOT NULL DO NOTHING
         RETURNING id`;
       if (!created) {
@@ -125,10 +125,10 @@ export async function moveToRoadmap(db: DB, user: UserRow, taskId: number, input
     if (await isPersonalProject(tx, data.projectId)) throw badRequest("Choose a roadmap project");
     const phase = await getPhaseRow(tx, data.phaseId);
     if (phase.project_id !== data.projectId) throw badRequest("That phase belongs to a different project");
-    // A backlog task stays in its workspace; only My board carries tasks between workspaces.
+    // A backlog task stays in its workspace; only Personal Board carries tasks between workspaces.
     const targetWorkspace = (await projectWorkspaceId(tx, data.projectId))!;
     if (!fromBoard && (await projectWorkspaceId(tx, first.project_id)) !== targetWorkspace) {
-      throw badRequest("Move the task to My board first to take it to another workspace");
+      throw badRequest("Move the task to Personal Board first to take it to another workspace");
     }
     // A backlog task keeps its owner, who may not be a member of the target project; a board task
     // is always the caller's own. An unowned backlog task goes to the caller, so no roadmap task

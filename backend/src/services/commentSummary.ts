@@ -16,7 +16,7 @@ export const NO_COMMENTS: CommentSummary = { commentCount: 0, hasUnreadComments:
  * as read, so joining a project doesn't light up every card. It is the earliest grant the user
  * holds now: membership (`project_members.created_at`), a project subscription
  * (`subscribers.created_at`), or, for the Global Admin and the admins of the project's workspace (who
- * see every project in it) and for the backlog (every member's), the user's own creation. My board is its owner's from the start.
+ * see every project in it) and for the backlog (every member's), the user's own creation. Personal Board is its owner's from the start.
  * Null when the user can't see the project, so nothing there is unread for them.
  */
 export function visibleSinceSql(db: DB, userId: number, projectIds: readonly number[]) {

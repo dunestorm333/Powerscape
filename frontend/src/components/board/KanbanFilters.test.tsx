@@ -154,7 +154,7 @@ describe("Kanban filter bar", () => {
     vi.restoreAllMocks();
   });
 
-  it("uses the personal tags on My board and keeps the Members section", () => {
+  it("uses the personal tags on the Personal Board and keeps the Members section", () => {
     const qc = new QueryClient();
     qc.setQueryData(tagKeys.all, [{ id: 1, name: "Bug", color: "#ef4444" }]);
     qc.setQueryData(tagKeys.personal, [{ id: 9, name: "Errand", color: "#22c55e" }]);

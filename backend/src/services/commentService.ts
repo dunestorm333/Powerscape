@@ -105,7 +105,7 @@ async function taskAccess(db: DB, user: UserRow, taskId: number): Promise<TaskAc
 }
 
 /**
- * Who can see a task, for the mention picker and for keeping mentions: on My board only its owner;
+ * Who can see a task, for the mention picker and for keeping mentions: on the Personal Board only its owner;
  * anywhere else every member of its workspace. Active users only, by name.
  */
 export async function taskAudience(db: DB, task: Pick<TaskRow, "id" | "project_id">): Promise<AudienceUser[]> {

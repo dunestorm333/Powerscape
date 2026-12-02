@@ -18,7 +18,7 @@ export interface KanbanFilterState {
   memberIds: readonly number[];
   priorities: readonly TaskPriority[];
   /**
-   * Unscheduled only: the projects whose phases show, whole (the board's own project id stands for
+   * Team Board only: the projects whose phases show, whole (the board's own project id stands for
    * the phases with no project). It hides columns, not tasks, so tasks are never matched against it.
    */
   projectIds?: readonly number[];

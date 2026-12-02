@@ -76,20 +76,20 @@ const TARGETS: Record<Target, TargetSpec> = {
     takesSubtask: () => true,
   },
   mine: {
-    label: "My board",
+    label: "Personal Board",
     dragAction: "Move",
     icon: KanbanSquare,
-    title: "My board: move the task to your personal board",
+    title: "Personal Board: move the task to your Personal Board",
     className: "border-indigo-500/40 bg-indigo-500/10 text-indigo-300",
     dataAttr: "board",
     run: (c, task) => c.moveToBoard(task),
     takesSubtask: leavesList,
   },
   team: {
-    label: "Unscheduled",
+    label: "Team Board",
     dragAction: "Move",
     icon: LayoutDashboard,
-    title: "Unscheduled: move the task to the workspace's Unscheduled board",
+    title: "Team Board: move the task to the workspace's Team Board",
     className: "border-violet-500/40 bg-violet-500/10 text-violet-300",
     dataAttr: null,
     run: (c, task) => c.moveToTeamBoard(task),
@@ -193,7 +193,7 @@ function sourceOf(c: CanvasApi): DockSource {
 function useLossesFor(c: CanvasApi, task: TaskDTO | undefined, dragging: boolean) {
   const me = useQuery(meQuery).data;
   const sourceTags = useTags().data;
-  // Moves between My board and a workspace swap tags into the other list, so that one is loaded too.
+  // Moves between Personal Board and a workspace swap tags into the other list, so that one is loaded too.
   const other = c.personal ? "workspace" : "personal";
   const otherTags = useQuery({
     queryKey: tagListKey(other),
@@ -228,7 +228,7 @@ function useLossesFor(c: CanvasApi, task: TaskDTO | undefined, dragging: boolean
  * CanvasApi flags) is greyed out and takes no drop. Each target's drop behaviour lives in one place
  * (`TARGETS`). The card menu is the keyboard route.
  * A card dragged close to a target shows a note listing everything that drop would change on it.
- * Holding Shift over My board, Unscheduled or Roadmap (or holding the card there a moment, for
+ * Holding Shift over Personal Board, Team Board or Roadmap (or holding the card there a moment, for
  * touch screens) pops out a picker of destinations: a board's columns, or the roadmap's projects,
  * phases and tasks, where dropping on a task nests the card as its sub-task.
  * While the `g` chord's go-to hint is up (`uiStore.goMode`) the dock slides off screen

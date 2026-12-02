@@ -331,7 +331,7 @@ export const endpoints = {
 
   // ---- Tags, personal board, team overview, search ----
   tags: () => api<TagDTO[]>("/api/tags"),
-  /** The signed-in user's personal task tags, used on My board. */
+  /** The signed-in user's personal task tags, used on the Personal Board. */
   personalTags: () => api<TagDTO[]>("/api/tags?scope=personal"),
   /** A single task, wherever it lives; carries `workspaceId` so a link can switch workspace first. */
   task: (id: number) => api<TaskDTO>(`/api/tasks/${id}`),
@@ -348,7 +348,7 @@ export const endpoints = {
     api<ProjectTagsResult>(`/api/projects/${projectId}/tags`, { method: "POST", body }),
   setTaskTags: (taskId: number, tagIds: number[]) => api<TaskDTO & { batchId: string | null }>(`/api/tasks/${taskId}/tags`, { method: "PUT", body: { tagIds } }),
   personalProject: () => api<ProjectDetailDTO>("/api/personal-project"),
-  /** The current workspace's Unscheduled board: a hidden project every member edits. */
+  /** The current workspace's Team Board: a hidden project every member edits. */
   teamBoard: () => api<ProjectDetailDTO>("/api/team-board"),
   // ---- The backlog ----
   backlog: () => api<BacklogDTO>("/api/backlog"),
@@ -362,13 +362,13 @@ export const endpoints = {
     api<TaskDTO & { batchId: string | null }>(`/api/tasks/${taskId}/move-to-board`, { method: "POST", body }),
   moveTaskToTeamBoard: (taskId: number, body: TaskMoveToTeamBoardInput = {}) =>
     api<TaskDTO & { batchId: string }>(`/api/tasks/${taskId}/move-to-team-board`, { method: "POST", body }),
-  /** Moves a task to another phase on the Unscheduled board, possibly of another project. */
+  /** Moves a task to another phase on the Team Board, possibly of another project. */
   moveTaskOnTeamBoard: (taskId: number, body: TeamBoardTaskMoveInput) =>
     api<TaskDTO & { batchId: string }>(`/api/tasks/${taskId}/team-board-move`, { method: "POST", body }),
-  /** Links one of the Unscheduled board's own phases to a project, as that project's last phase. */
+  /** Links one of the Team Board's own phases to a project, as that project's last phase. */
   linkPhase: (phaseId: number, body: TeamBoardPhaseLinkInput) =>
     api<PhaseDTO & { batchId: string }>(`/api/phases/${phaseId}/link`, { method: "POST", body }),
-  /** Takes a project's unscheduled phase back to the Unscheduled board, with no project. */
+  /** Takes a project's unscheduled phase back to the Team Board, with no project. */
   unlinkPhase: (phaseId: number, body: TeamBoardPhaseUnlinkInput = {}) =>
     api<PhaseDTO & { batchId: string }>(`/api/phases/${phaseId}/unlink`, { method: "POST", body }),
   moveTaskToRoadmap: (taskId: number, body: TaskMoveToRoadmapInput) =>

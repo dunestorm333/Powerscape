@@ -98,7 +98,7 @@ describe("GET /api/tasks/:id/link-candidates", () => {
     expect((await candidates(t.id)).map((x) => x.id)).not.toContain(third.id);
   });
 
-  it("is scoped to My board and to the backlog", async () => {
+  it("is scoped to Personal Board and to the backlog", async () => {
     const board = (await req("GET", "/api/personal-project", undefined, editor.cookie)).json() as ProjectDetailDTO;
     const phase = (await list(board.project.id, editor.cookie)).phases[0]!.id;
     const m1 = await mk({ title: "Mine 1" }, phase, board.project.id, editor.cookie);
@@ -268,7 +268,7 @@ describe("POST /api/tasks/:id/link-subtasks", () => {
     expect((await link(other.id, third.id)).statusCode).toBe(400);
   });
 
-  it("works on My board and in the backlog", async () => {
+  it("works on the Personal Board and in the backlog", async () => {
     const board = (await req("GET", "/api/personal-project", undefined, editor.cookie)).json() as ProjectDetailDTO;
     const phase = (await list(board.project.id, editor.cookie)).phases[0]!.id;
     const m1 = await mk({ title: "Mine 1" }, phase, board.project.id, editor.cookie);

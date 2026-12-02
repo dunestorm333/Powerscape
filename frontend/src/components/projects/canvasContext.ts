@@ -63,7 +63,7 @@ export interface CanvasApi {
   canLinkPhases: boolean;
   /** The canvas shows the user's personal board: no phase dependencies, dates ruler or project inspector. */
   personal: boolean;
-  /** The canvas shows the workspace's Unscheduled board: like the personal board, no dependencies, ruler or inspector, and no subscribers. */
+  /** The canvas shows the workspace's Team Board: like the personal board, no dependencies, ruler or inspector, and no subscribers. */
   teamBoard: boolean;
   /** The canvas shows the workspace's backlog: no phases, dates or project inspector. */
   backlog: boolean;
@@ -123,7 +123,7 @@ export interface CanvasApi {
   archive: (task: TaskDTO, opts?: { onArchived?: () => void }) => void;
   /** Opens the "Move to your board?" confirmation for a task. */
   moveToBoard: (task: TaskDTO) => void;
-  /** Moves a task (with its sub-tasks) onto the workspace's Unscheduled board, with an Undo toast. */
+  /** Moves a task (with its sub-tasks) onto the workspace's Team Board, with an Undo toast. */
   moveToTeamBoard: (task: TaskDTO) => void;
   /** Opens the "Move to roadmap" dialog for a task of a board or the backlog. */
   moveToRoadmap: (task: TaskDTO) => void;
@@ -175,18 +175,18 @@ export interface CanvasApi {
   /** The Kanban filters, and whether the view's chains are hidden. */
   filters: KanbanFilterState;
   /**
-   * Moves a phase to `index` in the order. On Unscheduled a drop also says which group it landed
+   * Moves a phase to `index` in the order. On Team Board a drop also says which group it landed
    * in: the project of the column it was dropped on, or null for the phases with no project.
    */
   placePhase: (phaseId: number, index: number, group?: number | null) => void;
   deletePhase: (phase: PhaseDTO) => void;
   /** Asks to archive a phase with all its tasks (restored from the Archived page). */
   archivePhase: (phase: PhaseDTO) => void;
-  /** Unscheduled: opens a project's phase in that project's focus view, where it is scheduled. */
+  /** Team Board: opens a project's phase in that project's focus view, where it is scheduled. */
   openInProject: (phase: PhaseDTO) => void;
-  /** Unscheduled: asks which project to link one of the board's own phases to. */
+  /** Team Board: asks which project to link one of the board's own phases to. */
   linkPhase: (phase: PhaseDTO) => void;
-  /** Unscheduled: takes a project's phase back to the board, with no project. */
+  /** Team Board: takes a project's phase back to the board, with no project. */
   unlinkPhase: (phase: PhaseDTO) => void;
   /** Adds `predecessor` as a phase `phase` depends on, confirming any shifts first. */
   addDependency: (phase: PhaseDTO, predecessor: PhaseDTO) => Promise<ShiftOutcome>;

@@ -112,12 +112,8 @@ export function useWindowShape(): { width: number; height: number } {
  * The canvas's layout state for one user: the remembered mode (read once, written on every change)
  * and the layout it resolves to. In Auto the layout follows the window as it is resized or rotated;
  * a locked choice stays put.
- *
- * Horizontal and Auto are experimental: unless `experimental` is on (the Profile page's
- * Experimental features), the canvas is always Vertical. The remembered choice is kept, so turning
- * the features back on restores it.
  */
-export function usePhaseLayout(storage: Store | undefined, userId: number, experimental = true): {
+export function usePhaseLayout(storage: Store | undefined, userId: number): {
   mode: LayoutMode;
   setMode: (mode: LayoutMode) => void;
   layout: PhaseLayout;
@@ -128,8 +124,7 @@ export function usePhaseLayout(storage: Store | undefined, userId: number, exper
     setModeState(next);
     writeLayoutMode(storage, userId, next);
   };
-  const mode: LayoutMode = experimental ? stored : "columns";
-  return { mode, setMode, layout: resolveLayout(mode, shape.width, shape.height) };
+  return { mode: stored, setMode, layout: resolveLayout(stored, shape.width, shape.height) };
 }
 
 export interface Rect {

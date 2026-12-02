@@ -7,7 +7,7 @@ import { projectColor } from "../../../lib/projectColor";
 const GROUP_FADE = "linear-gradient(to bottom, black 0, black 12px, transparent 140px)";
 
 /**
- * One project's unscheduled phases on Unscheduled, in a box named after the project. The name
+ * One project's unscheduled phases on Team Board, in a box named after the project. The name
  * opens the project; its phases are scheduled there. In rows the box is only as wide as its phases
  * (up to the whole line), so boxes and unlinked phases pack side by side and wrap like the phases do.
  */
@@ -52,7 +52,7 @@ export function ProjectGroup({
 }
 
 /**
- * Shown on Unscheduled while one of a project's phases is dragged: dropping it here (or anywhere
+ * Shown on Team Board while one of a project's phases is dragged: dropping it here (or anywhere
  * outside the boxes) takes it out of its project. `over` lights it while the drag is over it.
  */
 export function LeaveProjectZone({

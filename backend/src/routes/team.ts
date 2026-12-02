@@ -148,7 +148,7 @@ export function teamRoutes(
   });
 
   /**
-   * Permanently deletes a deactivated account (Global Admin). Their My board goes with them; any
+   * Permanently deletes a deactivated account (Global Admin). Their Personal Board goes with them; any
    * project they still own (archived ones, since deactivating needs the active ones reassigned)
    * passes to the deleting admin; tasks they owned become unassigned; their comments and activity
    * stay, by a "Former member". The deletion itself is written to the activity log.

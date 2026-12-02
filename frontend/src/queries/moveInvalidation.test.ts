@@ -7,7 +7,7 @@ import { tagKeys } from "./useTags";
 /** Moving a task maps its tags into the destination's list, creating any that are missing there. */
 describe("refreshing after a move", () => {
   for (const [name, invalidate] of [
-    ["to or from My board", invalidateMoves],
+    ["to or from the Personal Board", invalidateMoves],
     ["into the backlog", invalidateBacklog],
   ] as const) {
     it(`refetches the workspace and personal tag lists after a move ${name}`, async () => {

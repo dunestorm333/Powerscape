@@ -106,15 +106,25 @@ export function ProfilePage() {
   );
 }
 
+/** A feature not yet ready for release, which the Experimental features switch unlocks. */
+interface ExperimentalFeature {
+  name: string;
+  description: string;
+}
+
+/** The features the switch unlocks today; none, so the switch is off and disabled until one is added. */
+export const EXPERIMENTAL_FEATURES: readonly ExperimentalFeature[] = [];
+
 /**
  * The opt-in to features that are not yet ready for release, saved straight to the account like the
- * accent colour. Today it unlocks the Horizontal and Auto phase layouts (the canvas toolbar's
- * layout toggle); with it off the phase canvas is always Vertical.
+ * accent colour. With nothing experimental to try the switch is disabled, but the account keeps its
+ * setting for the next feature.
  */
-export function ExperimentalFeaturesSection() {
+export function ExperimentalFeaturesSection({ features = EXPERIMENTAL_FEATURES }: { features?: readonly ExperimentalFeature[] }) {
   const me = useMe();
   const update = useUpdateProfile();
   const toast = useUiStore((s) => s.toast);
+  const none = features.length === 0;
   return (
     <section className="card space-y-4">
       <div>
@@ -125,18 +135,23 @@ export function ExperimentalFeaturesSection() {
       </div>
       <Switch
         label="Enable experimental features"
-        checked={me.experimentalFeatures}
-        disabled={update.isPending}
+        checked={!none && me.experimentalFeatures}
+        disabled={none || update.isPending}
         onChange={(experimentalFeatures) =>
           update.mutate({ experimentalFeatures }, { onError: (err) => toast({ message: errorMessage(err), tone: "error" }) })
         }
       />
-      <ul className="list-disc space-y-1 pl-5 text-xs text-zinc-400">
-        <li>
-          <span className="text-zinc-300">Horizontal and Auto phase layouts</span>: show a project's phases as rows, or let the
-          window's width choose. Without this, phases are always shown as columns.
-        </li>
-      </ul>
+      {none ? (
+        <p className="text-xs text-zinc-400">There are no experimental features to try right now.</p>
+      ) : (
+        <ul className="list-disc space-y-1 pl-5 text-xs text-zinc-400">
+          {features.map((f) => (
+            <li key={f.name}>
+              <span className="text-zinc-300">{f.name}</span>: {f.description}
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

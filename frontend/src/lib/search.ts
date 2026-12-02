@@ -16,7 +16,7 @@ export interface SearchItem {
   isPersonal?: boolean;
   /** A task in the backlog (opens on /backlog). */
   isBacklog?: boolean;
-  /** A task on the workspace's Unscheduled board (opens on /unscheduled). */
+  /** A task on the workspace's Team Board (opens on /team-board). */
   isTeamBoard?: boolean;
   color?: string;
   /** The task a "#<id>" query names; it leads the list and Enter opens it. */
@@ -45,7 +45,7 @@ export type SearchTarget =
   | { to: "/projects/$projectId"; params: { projectId: string }; phaseId?: number }
   | { to: "/board"; search?: { task: number } }
   | { to: "/backlog"; search?: { task: number } }
-  | { to: "/unscheduled"; search?: { task: number } }
+  | { to: "/team-board"; search?: { task: number } }
   /** A member, tag, project or phase picked in the search panel: toggles its filter chip and stays open. */
   | { to: "chip" };
 
@@ -166,7 +166,7 @@ export function lastChip(chips: readonly SearchChip[], scope: SearchScope): Sear
 }
 
 /**
- * The chips that apply to a scope: My board holds only your own tasks in one hidden project, and the
+ * The chips that apply to a scope: Personal Board holds only your own tasks in one hidden project, and the
  * backlog is its own hidden project, so member, project and phase chips are hidden there (and come
  * back when the scope switches) — the same rule the member filter always followed. The completion
  * and priority chips apply in every scope.
@@ -183,20 +183,20 @@ export function scopeChips(chips: readonly SearchChip[], scope: SearchScope): Se
 export const SEARCH_SCOPES: { scope: SearchScope; label: string; key: string }[] = [
   { scope: "all", label: "All", key: "0" },
   { scope: "roadmap", label: "Roadmap", key: "1" },
-  { scope: "board", label: "My board", key: "2" },
+  { scope: "board", label: "Personal Board", key: "2" },
   { scope: "backlog", label: "Backlog", key: "3" },
-  { scope: "team-board", label: "Unscheduled", key: "4" },
+  { scope: "team-board", label: "Team Board", key: "4" },
 ];
 
 /**
- * A search opened with Ctrl+F starts in the current view — My board and Backlog on their pages,
+ * A search opened with Ctrl+F starts in the current view — Personal Board and Backlog on their pages,
  * the Roadmap on it and on a project's pages, All elsewhere. `/` starts on All instead (the HUD
  * overrides after focus).
  */
 export function defaultScopeFor(pathname: string): SearchScope {
   if (pathname === "/board" || pathname.startsWith("/board/")) return "board";
   if (pathname === "/backlog" || pathname.startsWith("/backlog/")) return "backlog";
-  if (pathname === "/unscheduled" || pathname.startsWith("/unscheduled/")) return "team-board";
+  if (pathname === "/team-board" || pathname.startsWith("/team-board/")) return "team-board";
   if (pathname === "/" || pathname.startsWith("/projects")) return "roadmap";
   return "all";
 }
@@ -241,7 +241,7 @@ export function debounce<A extends unknown[]>(fn: (...args: A) => void, ms: numb
 
 /** Where a task result lives, shown beside its title. */
 function taskDetail(t: SearchTaskHit): string {
-  return t.isBacklog ? "Backlog" : t.isPersonal ? "My board" : t.isTeamBoard ? "Unscheduled" : `${t.projectName} / ${t.phaseName}`;
+  return t.isBacklog ? "Backlog" : t.isPersonal ? "Personal Board" : t.isTeamBoard ? "Team Board" : `${t.projectName} / ${t.phaseName}`;
 }
 
 /** Groups in display order; empty groups are dropped. A "#<id>" match leads the tasks. */
@@ -322,7 +322,7 @@ export function targetFor(item: SearchItem): SearchTarget {
     case "tasks":
       if (item.isBacklog) return { to: "/backlog", search: { task: item.id } };
       if (item.isPersonal) return { to: "/board", search: { task: item.id } };
-      if (item.isTeamBoard) return { to: "/unscheduled", search: { task: item.id } };
+      if (item.isTeamBoard) return { to: "/team-board", search: { task: item.id } };
       return { to: "/projects/$projectId/tasks/$taskId", params: { projectId: String(item.projectId), taskId: String(item.id) } };
     case "phases":
       return { to: "/projects/$projectId", params: { projectId: String(item.projectId) }, phaseId: item.id };

@@ -69,7 +69,7 @@ afterEach(cleanup);
 describe("the page title", () => {
   it.each([
     ["/", "Roadmap – Powerscape"],
-    ["/board", "My board – Powerscape"],
+    ["/board", "Personal Board – Powerscape"],
     ["/backlog", "Backlog – Powerscape"],
     ["/team", "Team – Powerscape"],
     ["/archived", "Archived – Powerscape"],
@@ -106,7 +106,7 @@ describe("the page title", () => {
     await waitFor(() => expect(document.title).toBe("Task X < Project Y – Default"));
     cleanup();
     await open("/board");
-    expect(document.title).toBe("My board – Default");
+    expect(document.title).toBe("Personal Board – Default");
     cleanup();
     await open("/login");
     expect(document.title).toBe("Sign in – Powerscape");
@@ -118,13 +118,13 @@ describe("the page title", () => {
     expect(document.title).toBe("Project Y < Roadmap – Powerscape");
   });
 
-  it("names a task opened from a project, My board and the backlog", async () => {
+  it("names a task opened from a project, Personal Board and the backlog", async () => {
     seed();
     await open("/projects/5/tasks/9");
     expect(document.title).toBe("Task X < Project Y – Powerscape");
     cleanup();
     await open("/board?task=20");
-    expect(document.title).toBe("Task Z < My board – Powerscape");
+    expect(document.title).toBe("Task Z < Personal Board – Powerscape");
     cleanup();
     await open("/backlog?task=30");
     expect(document.title).toBe("Backlog task < Backlog – Powerscape");
@@ -158,7 +158,7 @@ describe("the page title", () => {
     expect(document.title).toBe("Roadmap – Powerscape");
     cleanup();
     await open("/board?task=20");
-    expect(document.title).toBe("My board – Powerscape");
+    expect(document.title).toBe("Personal Board – Powerscape");
     cleanup();
     await open("/backlog?task=30");
     expect(document.title).toBe("Backlog – Powerscape");

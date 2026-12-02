@@ -32,7 +32,7 @@ export function backlogRoutes(app: FastifyInstance, { db }: { db: DB }): void {
     return reorderBacklog(db, user, await requireWorkspace(db, user, req.query.workspaceId), req.body);
   });
 
-  /** A My board task lands in the current workspace's backlog (or `?workspaceId=`); others in their own. */
+  /** A Personal Board task lands in the current workspace's backlog (or `?workspaceId=`); others in their own. */
   app.post<{ Params: { id: string }; Querystring: { workspaceId?: string } }>("/api/tasks/:id/move-to-backlog", async (req) => {
     const user = requireUser(req);
     return moveToBacklog(db, user, parseId(req.params.id), await requireWorkspace(db, user, req.query.workspaceId), req.body ?? {});

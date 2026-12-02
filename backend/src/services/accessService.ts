@@ -58,9 +58,9 @@ export async function projectRoleFor(db: DB, user: UserRow, projectId: number): 
   if (project.personal_owner_id != null) return project.personal_owner_id === user.id ? "editor" : null;
   if (project.workspace_id == null || !(await entersWorkspace(db, user, project.workspace_id))) return null;
   // A workspace's admins (and the Global Admin) are admins everywhere in it, backlog and
-  // Unscheduled board included.
+  // Team Board included.
   if (await administersWorkspace(db, user, project.workspace_id)) return "admin";
-  // The backlog and the Unscheduled board are open to, and editable by, every member of the workspace.
+  // The backlog and the Team Board are open to, and editable by, every member of the workspace.
   if (project.is_backlog || project.is_team_board) return "editor";
   const [member] = await db<{ role: ProjectRole }[]>`
     SELECT role FROM project_members WHERE project_id = ${projectId} AND user_id = ${user.id}`;
@@ -96,7 +96,7 @@ export class RescheduleForbidden extends HttpError {
  * Throws unless the user may change a roadmap project's dates or its phases' dates: its owner and
  * project admins, its workspace's admins and the Global Admin (all an effective `admin`). Editors
  * keep every other edit, and may still preview a move, which writes nothing. 404 when the project
- * is hidden, 400 for My board and the backlog.
+ * is hidden, 400 for Personal Board and the backlog.
  */
 export async function requireReschedule(db: DB, user: UserRow, projectId: number, opts: { preview?: boolean } = {}): Promise<void> {
   const role = await requireProjectRole(db, user, projectId, opts.preview ? "editor" : "viewer");
@@ -137,12 +137,12 @@ export async function isBacklogProject(db: DB, projectId: number): Promise<boole
 export async function rejectPersonalProject(db: DB, projectId: number): Promise<void> {
   if (await isPersonalProject(db, projectId)) throw badRequest("Not available on your personal board");
   if (await isBacklogProject(db, projectId)) throw badRequest("Not available in the backlog");
-  if (await isTeamBoardProject(db, projectId)) throw badRequest("Not available on the Unscheduled board");
+  if (await isTeamBoardProject(db, projectId)) throw badRequest("Not available on the Team Board");
 }
 
 /**
  * A SQL condition on a `projects` row aliased `p`: the project is one the user can see. Their own
- * My board, and every project (roadmap, backlog and Unscheduled) of a workspace they may enter.
+ * Personal Board, and every project (roadmap, backlog and Team Board) of a workspace they may enter.
  */
 export function visibleProjectSql(db: DB, user: UserRow) {
   const isGlobalAdmin = user.system_role === "global_admin";

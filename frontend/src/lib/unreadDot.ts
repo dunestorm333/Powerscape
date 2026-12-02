@@ -1,7 +1,7 @@
 /*
  * The unread-comments dot on cards and sub-task rows. It is red with a thin ring in
  * the card's surface colour. When the colour around it is itself red (a red, rose or pink project
- * colour, or a red accent on My board), a red dot would be lost against the header band, glow and
+ * colour, or a red accent on the Personal Board), a red dot would be lost against the header band, glow and
  * focus ring, so it swaps to the theme's ink with a red ring instead.
  */
 
@@ -44,7 +44,7 @@ export function isRedHue(hex: string | null | undefined): boolean {
 
 export type UnreadDotTone = "red" | "ink";
 
-/** The dot's tone for the colour around it (the project's colour, or the accent on My board; null when neutral). */
+/** The dot's tone for the colour around it (the project's colour, or the accent on the Personal Board; null when neutral). */
 export function unreadDotTone(surround: string | null | undefined): UnreadDotTone {
   return isRedHue(surround) ? "ink" : "red";
 }

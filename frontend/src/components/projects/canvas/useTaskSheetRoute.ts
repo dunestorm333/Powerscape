@@ -25,7 +25,7 @@ export function useTaskSheetRoute({
   flyout?: FlyoutControl;
 }) {
   const navigate = useNavigate();
-  const boardPath = teamBoard ? "/unscheduled" : "/board";
+  const boardPath = teamBoard ? "/team-board" : "/board";
   // The task panel's width, dragged by the user and kept in this browser.
   const [sheetWidth, setSheetWidth] = useState(() => readSheetWidth(browserStorage()));
   const changeSheetWidth = (width: number) => {

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /*
  * The task sheet's footer: Archive sits just before Save and archives the task; the task's other
- * actions live in the card's "..." menu, not in the sheet.
+ * actions live in the card's "..." menu, not in the sheet. The header's Share button copies a link.
  */
 import { NOTIFICATION_SETTING_DEFAULTS, type MeDTO, type TaskCommentPageDTO, type TaskDTO } from "@powerscape/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -79,6 +79,7 @@ function canvas(tasks: TaskDTO[], over: Partial<CanvasApi>): CanvasApi {
   const base: Partial<CanvasApi> = {
     canEdit: true,
     personal: false,
+    teamBoard: false,
     backlog: false,
     projectColor: "#6366f1",
     layout: "columns",
@@ -163,10 +164,32 @@ describe("the task sheet's footer", () => {
 
   it("drops the actions the card's menu already offers", () => {
     showSheet(parent);
-    for (const name of [/Move up/, /Move down/, /Eliminate/, /Delegate/, /Move to backlog/, /Make sub-task of/, /Duplicate/, /Link sub-tasks/, /Move to Unscheduled/, /Move to my board/]) {
+    for (const name of [/Move up/, /Move down/, /Eliminate/, /Delegate/, /Move to backlog/, /Make sub-task of/, /Duplicate/, /Link sub-tasks/, /Move to Team Board/, /Move to Personal Board/]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
     expect(screen.queryByRole("region", { name: "Task actions" })).toBeNull();
+  });
+});
+
+describe("the task sheet's Share button", () => {
+  it("sits first in the header and copies a link to the task", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    showSheet(sub);
+    const share = screen.getByRole("button", { name: "Copy a link to Task 2" });
+    const header = document.querySelector("header")!;
+    const buttons = within(header).getAllByRole("button").filter((b) => b.parentElement === share.parentElement);
+    expect(buttons[0]).toBe(share);
+    fireEvent.click(share);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/projects/1/tasks/2`));
+  });
+
+  it("links a Personal Board task to the board", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    showSheet(parent, { personal: true });
+    fireEvent.click(screen.getByRole("button", { name: "Copy a link to Task 1" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/board?task=1`));
   });
 });
 

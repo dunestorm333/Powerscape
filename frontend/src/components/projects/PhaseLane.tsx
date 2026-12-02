@@ -48,7 +48,7 @@ export function PhaseLane({
   /** The phase's top-level tasks the filters show, one card each. */
   tasks: TaskDTO[];
   /**
-   * Position in the phase order, for Move left/right (up/down in rows). On Unscheduled it counts
+   * Position in the phase order, for Move left/right (up/down in rows). On Team Board it counts
    * within the phase's group, which starts `offset` phases into the board.
    */
   position: { index: number; count: number; offset?: number };
@@ -58,7 +58,7 @@ export function PhaseLane({
   phaseDropEdge: "before" | "after" | null;
 }) {
   const c = useCanvas();
-  // On Unscheduled a project's phases sit in their project's group.
+  // On Team Board a project's phases sit in their project's group.
   const source = c.teamBoard ? (phase.board?.project ?? null) : null;
   const reorderable = c.canEdit;
   const offset = position.offset ?? 0;
@@ -143,7 +143,7 @@ export function PhaseLane({
         c.setDrop({ kind: "task", phaseId: phase.id, index: at });
       }
     } else if (drag.phaseId === phase.id || (c.teamBoard && !acceptsPhase(drag.phaseId))) {
-      // Over its own column, or (on Unscheduled) a group it can't join: no move.
+      // Over its own column, or (on Team Board) a group it can't join: no move.
       if (c.drop) c.setDrop(null);
     } else {
       const r = sectionRef.current!.getBoundingClientRect();
@@ -154,7 +154,7 @@ export function PhaseLane({
   }
 
   /**
-   * On Unscheduled a phase moves within its group, or between a project's group and the phases
+   * On Team Board a phase moves within its group, or between a project's group and the phases
    * with no project: into a group links it to that project, out of one takes it off its project.
    * It never goes straight from one project's group to another's.
    */
@@ -181,7 +181,7 @@ export function PhaseLane({
   }
 
   // A roadmap phase is unscheduled until an owner or admin gives it dates.
-  // My board's columns have no dates either, but they aren't "unscheduled": only a roadmap phase is.
+  // Personal Board's columns have no dates either, but they aren't "unscheduled": only a roadmap phase is.
   const unscheduled = phase.startDate === null && !c.personal;
   const dates = phase.startDate && phase.endDate ? `${shortDate(phase.startDate)} – ${shortDate(phase.endDate)}` : UNSCHEDULED_LABEL;
 

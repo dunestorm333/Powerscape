@@ -219,7 +219,7 @@ describe("archiving a phase", () => {
     expect(back.status).toBe(200);
   });
 
-  it("keeps My board's last column, and takes an Unscheduled board column off the board", async () => {
+  it("keeps Personal Board's last column, and takes a Team Board column off the board", async () => {
     const my = ((await call(ctx.admin, "GET", "/api/personal-project")).body as ProjectDetailDTO).project.id;
     const columns = (await list(ctx.admin, my)).phases;
     for (const c of columns.slice(1)) expect((await archivePhase(c.id)).status).toBe(200);

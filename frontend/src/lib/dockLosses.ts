@@ -22,7 +22,7 @@ export interface LossContext {
   phaseName: (id: number) => string | undefined;
   tagName: (id: number) => string | undefined;
   /**
-   * Lower-cased names of the tags in the list the move swaps the card's tags into (My board's own
+   * Lower-cased names of the tags in the list the move swaps the card's tags into (Personal Board's own
    * list, or the workspace's); undefined while unknown, when tags that would be created can't be named.
    */
   targetTagNames?: ReadonlySet<string>;
@@ -35,7 +35,7 @@ const list = (names: string[]) => names.map(quote).join(", ");
 /** Moves that take the card off its view onto another board, the backlog or the roadmap. */
 const MOVES: readonly DockTarget[] = ["backlog", "mine", "team", "roadmap"];
 
-/** Whether the move swaps the card's tags into another tag list (My board's and a workspace's are separate). */
+/** Whether the move swaps the card's tags into another tag list (Personal Board's and a workspace's are separate). */
 function swapsTags(source: DockSource, to: DockTarget): boolean {
   return to === "mine" ? source !== "mine" : MOVES.includes(to) && source === "mine";
 }
@@ -51,7 +51,7 @@ function leaving(task: TaskDTO, ctx: LossContext, moveWithoutParent: boolean): s
   if (ctx.source === "backlog") out.push("Leaves the backlog");
   else if (ctx.source === "roadmap") out.push(phase ? `Leaves the phase ${quote(phase)}` : "Leaves its phase");
   else {
-    const board = ctx.source === "mine" ? "My board" : "the Unscheduled board";
+    const board = ctx.source === "mine" ? "the Personal Board" : "the Team Board";
     out.push(phase ? `Leaves the column ${quote(phase)} on ${board}` : `Leaves ${board}`);
   }
   if (task.linkedWithId !== null) {

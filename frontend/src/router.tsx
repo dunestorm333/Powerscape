@@ -200,20 +200,20 @@ const backlogRoute = createRoute({
   validateSearch: taskSearch,
 });
 
-/** The workspace's Unscheduled board: the same optional `task` search param as the board. */
+/** The workspace's Team Board: the same optional `task` search param as the board. */
 const teamBoardRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/unscheduled",
-  validateSearch: taskSearch,
-});
-
-/** The page's old address: bookmarks and links still land on it. */
-const oldTeamBoardRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/team-board",
   validateSearch: taskSearch,
+});
+
+/** The page's former address: bookmarks and links still land on it. */
+const oldTeamBoardRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/unscheduled",
+  validateSearch: taskSearch,
   beforeLoad: ({ search }) => {
-    throw redirect({ to: "/unscheduled", search });
+    throw redirect({ to: "/team-board", search });
   },
 });
 

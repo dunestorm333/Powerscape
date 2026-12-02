@@ -230,7 +230,7 @@ describe("WorkspaceSwitcher", () => {
     await waitFor(() => expect(trigger.querySelector("[data-workspace-badge]")!.textContent).toBe("A"));
   });
 
-  it("plays the same transition on My board and the other pages that aren't a workspace's", async () => {
+  it("plays the same transition on the Personal Board and the other pages that aren't a workspace's", async () => {
     const switchWorkspace = vi.spyOn(endpoints, "switchWorkspace").mockResolvedValue({ currentWorkspaceId: 3 });
     const before = useUiStore.getState().workspaceSwitch;
     const { trigger } = await show({ path: "/board" });

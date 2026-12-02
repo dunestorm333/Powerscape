@@ -21,13 +21,13 @@ const archivedOn = (iso: string) => `Archived ${new Date(iso).toLocaleDateString
 /** Where a task lived: its project and phase, or the board or backlog it was on. */
 function taskPlace(t: ArchivedTaskDTO): string {
   if (t.isBacklog) return "Backlog";
-  if (t.isPersonal) return "My board";
+  if (t.isPersonal) return "Personal Board";
   return `${t.projectName} / ${t.phaseName}`;
 }
 
-/** Where a phase lived: its project, My board or the Unscheduled board, with its dates when it had them. */
+/** Where a phase lived: its project, Personal Board or the Team Board, with its dates when it had them. */
 function phasePlace(p: ArchivedPhaseDTO): string {
-  const place = p.place === "board" ? "My board" : p.place === "team-board" ? "Unscheduled" : p.projectName;
+  const place = p.place === "board" ? "Personal Board" : p.place === "team-board" ? "Team Board" : p.projectName;
   const fmt = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
   if (p.place === "roadmap" && p.startDate === null) return `${place} · Unscheduled`;
   return p.startDate && p.endDate ? `${place} · ${fmt(p.startDate)} – ${fmt(p.endDate)}` : place;
@@ -58,7 +58,7 @@ function Row({ children, actions }: { children: React.ReactNode; actions: React.
  * The Archived page at /archived: archived projects, phases and tasks. Each can be restored, or
  * deleted for good (after a confirmation that says it can't be undone). Restore is for anyone who
  * can edit the item (a project's admins for a project); deleting for good is for workspace admins
- * and the Global Admin (and, on My board, its owner). A phase stands for the tasks archived with it; a
+ * and the Global Admin (and, on the Personal Board, its owner). A phase stands for the tasks archived with it; a
  * task archived on its own before its phase waits for the phase to be restored first.
  */
 export function ArchivedPage() {

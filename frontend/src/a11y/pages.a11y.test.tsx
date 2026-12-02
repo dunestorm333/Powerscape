@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /*
  * axe on every page the `g` go-to chord reaches (KeyboardShortcuts' DESTINATIONS): Roadmap (g r),
- * My board (g b), Unscheduled (g u), Backlog (g l), Team (g t), Archived (g a) and Settings (g s,
+ * Personal Board (g p), Team Board (g t), Backlog (g l), Team (g m), Archived (g a) and Settings (g s,
  * each of its tabs). Each page renders with representative data and must have no WCAG A/AA
  * violations axe can find without layout (colour contrast is checked in a real browser).
  */
@@ -66,21 +66,21 @@ describe("pages reached by the g chord have no axe violations", () => {
     expect(await axeViolations()).toEqual([]);
   });
 
-  it("My board (g b)", async () => {
+  it("Personal Board (g p)", async () => {
     renderWithQuery(<PersonalBoardPage />);
     await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
     await screen.findAllByText("Task 1");
     expect(await axeViolations()).toEqual([]);
   });
 
-  it("My board's new-task form", async () => {
+  it("Personal Board's new-task form", async () => {
     renderWithQuery(<PersonalBoardPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Add task to Design" }));
     await screen.findByRole("form", { name: "New task in Design" });
     expect(await axeViolations()).toEqual([]);
   });
 
-  it("Unscheduled (g u)", async () => {
+  it("Team Board (g t)", async () => {
     renderWithQuery(<TeamBoardPage />);
     await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
     await screen.findAllByText("Task 1");
@@ -100,7 +100,7 @@ describe("pages reached by the g chord have no axe violations", () => {
     expect(await axeViolations()).toEqual([]);
   });
 
-  it("Team (g t)", async () => {
+  it("Team (g m)", async () => {
     renderWithQuery(<TeamOverviewPage />);
     await screen.findByText("Bea");
     expect(await axeViolations()).toEqual([]);
