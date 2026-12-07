@@ -18,8 +18,10 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
         transition={{ type: "spring", stiffness: 260, damping: 26 }}
         className="w-full max-w-sm"
       >
-        <div className="mb-6 flex items-center justify-center gap-2.5">
-          <img src="/favicon.svg" alt="" className="size-8" />
+        <div data-auth-logo className="mb-6 flex items-center justify-center gap-2.5">
+          {/* White outlines in the dark theme, black ones in the light theme (see index.css). */}
+          <img src="/app-icon.png" alt="" data-app-icon="on-dark" className="size-8" />
+          <img src="/app-icon-light.png" alt="" data-app-icon="on-light" className="size-8" />
           <span className="text-xl font-semibold tracking-tight">Powerscape</span>
         </div>
         <div className="card bg-zinc-900/80 shadow-2xl backdrop-blur">

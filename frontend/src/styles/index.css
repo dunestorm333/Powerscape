@@ -127,6 +127,28 @@
 }
 
 /*
+ * The app icon has white outlines, which vanish on a light background, so a copy with black outlines
+ * takes its place there: in the header and on the sign-in pages in the light theme, and on a project
+ * colour light enough to take dark text (data-ink="dark"). A project colour that takes white text
+ * keeps the white icon.
+ */
+[data-app-icon="on-light"] {
+  display: none;
+}
+
+:root[data-theme="light"] [data-app-header]:not([data-ink="light"]) [data-app-icon="on-dark"],
+:root[data-theme="light"] [data-auth-logo] [data-app-icon="on-dark"],
+[data-app-header][data-ink="dark"] [data-app-icon="on-dark"] {
+  display: none;
+}
+
+:root[data-theme="light"] [data-app-header]:not([data-ink="light"]) [data-app-icon="on-light"],
+:root[data-theme="light"] [data-auth-logo] [data-app-icon="on-light"],
+[data-app-header][data-ink="dark"] [data-app-icon="on-light"] {
+  display: block;
+}
+
+/*
  * The user badge has the same problem on a coloured header: its indigo initial and ring can vanish
  * against a project colour. Inheriting the header's on-colour text keeps the initial and its border
  * legible on every colour. The theme-prefixed repeat keeps the same promise against the light-mode

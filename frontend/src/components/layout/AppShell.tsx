@@ -245,10 +245,13 @@ export function AppShell() {
         data-app-header
         className={`relative z-40 flex shrink-0 items-center gap-4 border-b border-zinc-800 bg-zinc-950 px-4 py-2 transition-colors duration-300 ${focusColor ? "project-colour-header" : ""}`}
         style={headerStyle(focusColor)}
+        data-ink={focusColor ? (contrastText(focusColor) === "#ffffff" ? "light" : "dark") : undefined}
       >
         {/* The app's name and its environment label, before the divider. */}
         <div className="flex shrink-0 items-center gap-2.5">
-          <img src="/favicon.svg" alt="" className="size-7 shrink-0" />
+          {/* Two versions of the icon: white outlines on a dark header, black ones on a light header (see index.css). */}
+          <img src="/app-icon.png" alt="" data-app-icon="on-dark" className="size-9 shrink-0" />
+          <img src="/app-icon-light.png" alt="" data-app-icon="on-light" className="size-9 shrink-0" />
           <span className="flex flex-col items-start justify-center gap-0.5">
             <span className="text-base leading-none font-semibold tracking-tight">Powerscape</span>
             <EnvLabel />
