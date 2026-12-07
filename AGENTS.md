@@ -59,8 +59,10 @@ there only when you need how a built feature was specified, and never read that 
   (`IF NOT EXISTS`, `IF EXISTS`). Add the file to the expected list in
   `backend/tests/postgres.test.ts`, and when a change moves or renames a column or table, add a
   test there that rebuilds the previous schema, runs `migrate` and checks the app still loads.
-  The only exception is a deliberate squash of all migrations into a new baseline, which the user
-  must ask for.
+  The only exception is a deliberate squash of migrations into a new baseline, which the user
+  must ask for. For 1.0, migrations 001 to 032 (everything before 0.15.0.0) were squashed into
+  `000_baseline.sql`; `SQUASHED_MIGRATIONS` in `backend/src/db/postgres.ts` lets databases that
+  ran them adopt the baseline without running it. Never edit the baseline either.
 
 - **Never leave UI cut off.** No text, chip, badge, button or popover may be clipped by its
   container or the viewport, at any width or with long names or many items. Where content may not

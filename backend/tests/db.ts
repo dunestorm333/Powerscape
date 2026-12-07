@@ -86,26 +86,3 @@ afterAll(async () => {
   shared = undefined;
   database = undefined;
 });
-
-/**
- * Migrations that can't simply run a second time, with the SQL that takes them back out. Every
- * migration from 013 on (as far back as the upgrade tests rewind) is written to be re-runnable,
- * with IF NOT EXISTS and the like, except these.
- */
-const UNDO: Record<string, string> = {
-  "031_user_experimental_features.sql": "ALTER TABLE users DROP COLUMN IF EXISTS experimental_features",
-};
-
-/**
- * Forgets every migration from `first` (a prefix such as "021") on, so the next `migrate` runs them
- * again, as on a database last migrated before `first`. Later migrations that can't run twice are
- * undone, newest first, since a database of that age wouldn't have their changes either.
- */
-export async function rewindMigrations(sql: Sql, first: string): Promise<void> {
-  const forgotten = await sql<{ name: string }[]>`
-    DELETE FROM schema_migrations WHERE name >= ${first} RETURNING name`;
-  for (const { name } of forgotten.sort((a, b) => b.name.localeCompare(a.name))) {
-    const undo = UNDO[name];
-    if (undo) await sql.unsafe(undo);
-  }
-}

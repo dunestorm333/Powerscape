@@ -447,27 +447,3 @@ describe("unlinking", () => {
     expect(await get(m1.id)).toMatchObject({ linkedWithId: null });
   });
 });
-
-describe("migration 005", () => {
-  it("unlinks old pairs into independent tasks and drops the pairing data", async () => {
-    const cols = await ctx.db.unsafe("SELECT column_name FROM information_schema.columns WHERE table_name = 'tasks'");
-    const names = cols.map((c) => c.column_name as string);
-    expect(names).toContain("linked_with_id");
-    expect(names).not.toContain("linked_id");
-    const { readFileSync } = await import("node:fs");
-    const sql = readFileSync(new URL("../src/db/migrations/005_link_tasks.sql", import.meta.url), "utf8");
-    // Re-run the data part against a state shaped like the old one: both sub-task lists keep their rows and statuses.
-    const { t, other } = await linkedPair();
-    await ctx.db.unsafe("ALTER TABLE tasks ADD COLUMN linked_id integer");
-    await ctx.db.unsafe("UPDATE tasks SET linked_id = $1 WHERE id IN ($1, $2)", [t.id, other.id]);
-    await ctx.db.unsafe("ALTER TABLE tasks DROP COLUMN linked_with_id");
-    await ctx.db.unsafe(sql);
-    // The schema changed under the pool's prepared statements; the first query after it only re-prepares them.
-    await list();
-    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM tasks WHERE twin_id IS NOT NULL"))).toBe(0);
-    expect(await value(ctx.db.unsafe("SELECT COUNT(*) FROM tasks WHERE linked_with_id IS NOT NULL"))).toBe(0);
-    expect(await subs(t.id)).toEqual(["A", "B"]);
-    expect(await subs(other.id)).toEqual(["A", "B"]);
-    expect(await get(t.id)).toMatchObject({ linkedWithId: null });
-  });
-});

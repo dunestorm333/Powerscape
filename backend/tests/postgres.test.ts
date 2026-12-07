@@ -1,13 +1,14 @@
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PhaseListDTO, ProjectDTO, ProjectListDTO, TaskDTO } from "@powerscape/shared";
 import { loadConfig } from "../src/config.js";
-import { migrate, openDatabase, REMINDER_JOB_LOCK, type Sql } from "../src/db/postgres.js";
+import { BASELINE_MIGRATION, migrate, openDatabase, REMINDER_JOB_LOCK, SQUASHED_MIGRATIONS, type Sql } from "../src/db/postgres.js";
 import { getTaskRow } from "../src/services/phaseService.js";
 import { runReminderCheck } from "../src/services/reminderJob.js";
 import type { TaskResultDTO } from "../src/services/taskService.js";
-import { openPool, realPostgres, rewindMigrations } from "./db.js";
+import { openPool, realPostgres } from "./db.js";
 import { as, column, createProject, setup, value, type TestContext } from "./helpers.js";
 
 /** Postgres as the only database. */
@@ -123,263 +124,77 @@ describe("startup", () => {
 });
 
 describe("the 1.0 schema", () => {
-  it("is the init migration plus later ones, each recorded once", async () => {
+  it("is the baseline plus the migrations after it, each recorded once", async () => {
     expect(await column(ctx.db`SELECT name FROM schema_migrations ORDER BY name`)).toEqual([
-      "001_init.sql",
-      "002_checkbox_subtasks.sql",
-      "003_drop_checkbox_subtasks.sql",
-      "004_attachments.sql",
-      "005_link_tasks.sql",
-      "006_archived_tasks.sql",
-      "007_user_accent_color.sql",
-      "008_activity_log.sql",
-      "009_api_keys.sql",
-      "010_mcp_confirmations.sql",
-      "011_task_comments.sql",
-      "012_workspace_settings.sql",
-      "013_email_change_notification_template.sql",
-      "014_workspace_email_notifications.sql",
-      "015_workspace_admin_role.sql",
-      "016_project_tags.sql",
-      "017_admin_project_roles.sql",
-      "018_workspaces.sql",
-      "019_personal_board_tags.sql",
-      "020_user_deletion.sql",
-      "021_no_subtask_tags.sql",
-      "022_unscheduled_phases.sql",
-      "023_team_board.sql",
-      "024_team_board_colour.sql",
-      "025_team_board_green.sql",
-      "026_task_priority.sql",
-      "027_view_filters.sql",
-      "028_task_blockers.sql",
-      "029_task_phase_blockers.sql",
-      "030_unscheduled_board_name.sql",
-      "031_user_experimental_features.sql",
-      "032_archived_phases.sql",
+      "000_baseline.sql",
       "033_team_board_name.sql",
       "034_drop_unused_columns.sql",
     ]);
   });
 
-  it("upgrades a 0.9.1.0 database, whose email switch was on users, so phases still load", async () => {
-    await ctx.db`ALTER TABLE workspace_settings DROP COLUMN email_notifications`;
-    await ctx.db`ALTER TABLE users ADD COLUMN email_notifications boolean NOT NULL DEFAULT true`;
-    await rewindMigrations(ctx.db, "013");
-    await ctx.db`DROP TABLE email_changes`;
-    await ctx.db`ALTER TABLE workspace_settings DROP COLUMN notification_template`;
+  it("builds a new database with one workspace, Default, in the instance's time zone", async () => {
+    // Run the baseline in a scratch schema inside a transaction that is rolled back.
+    const baseline = readFileSync(new URL(`../src/db/migrations/${BASELINE_MIGRATION}`, import.meta.url), "utf8");
+    const rolledBack = new Error("roll back");
+    let seeded: unknown[] = [];
+    await ctx.db
+      .begin(async (tx) => {
+        await tx`CREATE SCHEMA baseline_check`;
+        await tx`SET LOCAL search_path = baseline_check, public`;
+        await tx`SELECT set_config('app.workspace_timezone', 'Europe/Berlin', true)`;
+        await tx.unsafe(baseline);
+        seeded = [
+          ...(await tx`SELECT name, time_zone, working_weekends FROM baseline_check.workspaces`),
+          await value(tx`SELECT count(*) FROM baseline_check.workspace_settings`),
+        ];
+        throw rolledBack;
+      })
+      .catch((err: unknown) => {
+        if (err !== rolledBack) throw err;
+      });
+    expect(seeded).toEqual([{ name: "Default", time_zone: "Europe/Berlin", working_weekends: false }, 1]);
+  });
+
+  /** Records the migrations as a database built by an earlier release would have them. */
+  async function recordAs(names: readonly string[]) {
+    await ctx.db`DELETE FROM schema_migrations`;
+    for (const name of names) await ctx.db`INSERT INTO schema_migrations (name) VALUES (${name})`;
+  }
+  const recorded = () => column(ctx.db`SELECT name FROM schema_migrations ORDER BY name`);
+
+  it("upgrades a 0.15.0.0 database without running the baseline, keeping its data", async () => {
+    await mkTask({ title: "Kept" });
+    await recordAs([...SQUASHED_MIGRATIONS, "033_team_board_name.sql", "034_drop_unused_columns.sql"]);
 
     await migrate(ctx.db);
 
-    const columns = (table: string) =>
-      column(ctx.db`SELECT column_name FROM information_schema.columns WHERE table_name = ${table}`);
-    expect(await columns("workspace_settings")).toContain("email_notifications");
-    expect(await columns("users")).not.toContain("email_notifications");
+    // The old rows stay, so the database can still go back to 0.15.0.0.
+    expect(await recorded()).toEqual([BASELINE_MIGRATION, ...SQUASHED_MIGRATIONS, "033_team_board_name.sql", "034_drop_unused_columns.sql"]);
+    expect(await column(ctx.db`SELECT title FROM tasks WHERE title = 'Kept'`)).toEqual(["Kept"]);
     expect((await req("GET", `/api/projects/${pid}/phases`)).statusCode).toBe(200);
-    expect((await req("GET", "/api/workspace/settings")).json()).toMatchObject({ emailNotifications: true });
+    // Later starts change nothing.
+    await migrate(ctx.db);
+    expect(await recorded()).toHaveLength(SQUASHED_MIGRATIONS.length + 3);
   });
 
-  it("upgrades a database whose admins held the role 'admin', keeping them and their invitations", async () => {
-    await ctx.db`ALTER TABLE users DROP CONSTRAINT users_system_role_check`;
-    await ctx.db`ALTER TABLE invitations DROP CONSTRAINT invitations_system_role_check`;
-    await ctx.db`UPDATE users SET system_role = 'admin'`;
-    await ctx.db`UPDATE invitations SET system_role = 'admin' WHERE system_role = 'global_admin'`;
-    await ctx.db`ALTER TABLE users ADD CONSTRAINT users_system_role_check CHECK (system_role IN ('admin', 'member'))`;
-    await ctx.db`ALTER TABLE invitations ADD CONSTRAINT invitations_system_role_check CHECK (system_role IN ('admin', 'member'))`;
-    await ctx.db`INSERT INTO invitations (email, token_hash, system_role, expires_at)
-      VALUES ('pending@example.com', 'hash-admin', 'admin', now() + interval '1 day'),
-             ('plain@example.com', 'hash-member', 'member', now() + interval '1 day')`;
-    await rewindMigrations(ctx.db, "015");
+  it("upgrades a 0.14.5.0 database, running only the migrations that came after it", async () => {
+    await recordAs(SQUASHED_MIGRATIONS);
 
     await migrate(ctx.db);
 
-    expect(await column(ctx.db`SELECT DISTINCT system_role FROM users`)).toEqual(["global_admin"]);
-    expect(await column(ctx.db`SELECT system_role FROM invitations WHERE email IN ('pending@example.com', 'plain@example.com') ORDER BY email`)).toEqual(["global_admin", "member"]);
-    expect((await rejection(ctx.db`UPDATE users SET system_role = 'admin'`)).code).toBe("23514");
-    expect((await rejection(ctx.db`UPDATE invitations SET system_role = 'admin'`)).code).toBe("23514");
-    // Workspace Admin is a role on a workspace now, never a system role.
-    expect((await rejection(ctx.db`UPDATE invitations SET system_role = 'workspace_admin' WHERE email = 'plain@example.com'`)).code).toBe("23514");
-    expect((await req("GET", `/api/projects/${pid}/phases`)).statusCode).toBe(200);
-  });
-
-  it("upgrades a database whose projects had a colour, which goes while projects load untagged", async () => {
-    await ctx.db`ALTER TABLE projects DROP COLUMN primary_tag_id`;
-    // Workspaces and the Team Board came later: without them, so the columns come back in their original order.
-    await ctx.db`ALTER TABLE projects DROP COLUMN is_team_board`;
-    await ctx.db`ALTER TABLE projects DROP COLUMN workspace_id`;
-    await ctx.db`DROP TABLE project_tag_links`;
-    await ctx.db`DROP TABLE project_tags`;
-    await ctx.db`ALTER TABLE projects ADD COLUMN color_tag text NOT NULL DEFAULT '#ef4444'`;
-    await rewindMigrations(ctx.db, "016");
-
-    await migrate(ctx.db);
-
-    const columns = await column(ctx.db`SELECT column_name FROM information_schema.columns WHERE table_name = 'projects'`);
-    expect(columns).not.toContain("color_tag");
-    expect(columns).toContain("primary_tag_id");
-    const list = (await req("GET", "/api/projects")).json() as { projects: { id: number; color: string | null; tagIds: number[]; primaryTagId: number | null }[] };
-    expect(list.projects.find((p) => p.id === pid)).toMatchObject({ color: null, tagIds: [], primaryTagId: null });
-    expect((await req("POST", "/api/project-tags", { name: "Web", color: "#112233" })).statusCode).toBe(201);
-  });
-
-  it("upgrades a database whose sub-tasks had tags, keeping their parents' tags", async () => {
-    const parent = await mkTask();
-    const sub = await mkTask({ parentId: parent.id });
-    const [{ id: tagId }] = await ctx.db<{ id: number }[]>`
-      INSERT INTO tags (name, color, workspace_id) SELECT 'urgent', '#112233', workspace_id FROM projects WHERE id = ${pid} RETURNING id`;
-    await ctx.db`INSERT INTO task_tags (task_id, tag_id) VALUES (${parent.id}, ${tagId}), (${sub.id}, ${tagId})`;
-    await rewindMigrations(ctx.db, "021");
-
-    await migrate(ctx.db);
-
-    expect(await column(ctx.db`SELECT task_id FROM task_tags WHERE tag_id = ${tagId}`)).toEqual([parent.id]);
-    // Running it again on the upgraded database changes nothing.
-    await rewindMigrations(ctx.db, "021");
-    await migrate(ctx.db);
-    expect(await column(ctx.db`SELECT task_id FROM task_tags WHERE tag_id = ${tagId}`)).toEqual([parent.id]);
+    expect(await recorded()).toEqual([BASELINE_MIGRATION, ...SQUASHED_MIGRATIONS, "033_team_board_name.sql", "034_drop_unused_columns.sql"]);
     expect((await req("GET", `/api/projects/${pid}/phases`)).statusCode).toBe(200);
   });
 
-  it("upgrades a database whose phases always had a start date, keeping their dates", async () => {
-    await ctx.db`ALTER TABLE project_phases DROP CONSTRAINT project_phases_end_needs_start`;
-    await ctx.db`ALTER TABLE project_phases ALTER COLUMN start_date SET NOT NULL`;
-    await rewindMigrations(ctx.db, "022");
+  it("refuses a database older than 0.14.5.0, changing nothing and saying which version to run first", async () => {
+    await recordAs(SQUASHED_MIGRATIONS.slice(0, 20));
 
-    await migrate(ctx.db);
-
-    expect(await column(ctx.db`SELECT start_date FROM project_phases WHERE id = ${general}`)).toEqual(["2030-01-07"]);
-    // A new phase is unscheduled, and an end date still needs a start date.
-    expect((await req("POST", `/api/projects/${pid}/phases`, { name: "Later" })).statusCode).toBe(201);
-    expect((await rejection(ctx.db`UPDATE project_phases SET start_date = NULL WHERE id = ${general}`)).code).toBe("23514");
-    // Running it again on the upgraded database changes nothing.
-    await rewindMigrations(ctx.db, "022");
-    await migrate(ctx.db);
-    expect((await req("GET", `/api/projects/${pid}/phases`)).statusCode).toBe(200);
-  });
-
-  it("upgrades admins who were project viewers or editors to project admins", async () => {
-    const [{ id: adminId }] = await ctx.db<{ id: number }[]>`SELECT id FROM users LIMIT 1`;
-    // The roles as they were before workspaces: the system role CHECK still allowed workspace_admin.
-    await ctx.db`ALTER TABLE users DROP CONSTRAINT users_system_role_check`;
-    await ctx.db`ALTER TABLE users ADD CONSTRAINT users_system_role_check CHECK (system_role IN ('global_admin', 'workspace_admin', 'member'))`;
-    const [{ id: memberId }] = await ctx.db<{ id: number }[]>`
-      INSERT INTO users (email, display_name, system_role) VALUES ('plain@example.com', 'Plain', 'member') RETURNING id`;
-    const [{ id: workspaceId }] = await ctx.db<{ id: number }[]>`
-      INSERT INTO users (email, display_name, system_role) VALUES ('ws@example.com', 'WS', 'workspace_admin') RETURNING id`;
-    await ctx.db`INSERT INTO project_members (project_id, user_id, role)
-      VALUES (${pid}, ${memberId}, 'viewer'), (${pid}, ${workspaceId}, 'viewer')
-      ON CONFLICT (project_id, user_id) DO UPDATE SET role = excluded.role`;
-    await ctx.db`UPDATE project_members SET role = 'editor' WHERE user_id = ${adminId}`;
-    await rewindMigrations(ctx.db, "017");
-
-    await migrate(ctx.db);
-
-    expect(await column(ctx.db`SELECT role FROM project_members WHERE user_id IN (${adminId}, ${workspaceId}) ORDER BY user_id`)).toEqual(["admin", "admin"]);
-    expect(await column(ctx.db`SELECT role FROM project_members WHERE user_id = ${memberId}`)).toEqual(["viewer"]);
-  });
-
-  it("upgrades a database from before workspaces into one named Default, with one Global Admin", async () => {
-    const [{ id: adminId }] = await ctx.db<{ id: number }[]>`SELECT id FROM users WHERE system_role = 'global_admin'`;
-    // The schema as it was: no workspaces, app-wide tags and calendar, and three system roles.
-    await ctx.db`ALTER TABLE notifications DROP COLUMN workspace_id`;
-    await ctx.db`DROP TABLE invitation_projects`;
-    await ctx.db`DROP TABLE invitation_workspaces`;
-    await ctx.db`ALTER TABLE project_tags DROP COLUMN workspace_id`;
-    await ctx.db`ALTER TABLE project_tags ADD CONSTRAINT project_tags_name_key UNIQUE (name)`;
-    await ctx.db`ALTER TABLE tags DROP COLUMN workspace_id`;
-    await ctx.db`ALTER TABLE tags DROP COLUMN owner_user_id`;
-    await ctx.db`ALTER TABLE tags ADD CONSTRAINT tags_name_key UNIQUE (name)`;
-    await ctx.db`ALTER TABLE projects DROP COLUMN is_team_board`;
-    await ctx.db`ALTER TABLE projects DROP COLUMN workspace_id`;
-    await ctx.db`CREATE UNIQUE INDEX idx_projects_backlog ON projects (is_backlog) WHERE is_backlog`;
-    await ctx.db`ALTER TABLE users DROP COLUMN current_workspace_id`;
-    await ctx.db`DROP TABLE workspace_members`;
-    await ctx.db`DROP TABLE workspaces`;
-    await ctx.db`DROP INDEX idx_users_one_global_admin`;
-    await ctx.db`ALTER TABLE workspace_settings ADD COLUMN working_weekends boolean NOT NULL DEFAULT false`;
-    await ctx.db`INSERT INTO workspace_settings DEFAULT VALUES ON CONFLICT DO NOTHING`;
-    await ctx.db`UPDATE workspace_settings SET working_weekends = true`;
-    for (const table of ["users", "invitations"]) {
-      await ctx.db`ALTER TABLE ${ctx.db(table)} DROP CONSTRAINT ${ctx.db(`${table}_system_role_check`)}`;
-      await ctx.db.unsafe(`ALTER TABLE ${table} ADD CONSTRAINT ${table}_system_role_check CHECK (system_role IN ('global_admin', 'workspace_admin', 'member'))`);
-    }
-    const users = await ctx.db<{ id: number; email: string }[]>`
-      INSERT INTO users (email, display_name, system_role, created_at) VALUES
-        ('wa@example.com', 'WA', 'workspace_admin', now()),
-        ('second@example.com', 'Second', 'global_admin', now() + interval '1 minute'),
-        ('plain@example.com', 'Plain', 'member', now())
-      RETURNING id, email`;
-    const id = (email: string) => users.find((u) => u.email === email)!.id;
-    await ctx.db`INSERT INTO invitations (email, token_hash, invited_by, system_role, expires_at) VALUES
-      ('inv-wa@example.com', 'h1', ${adminId}, 'workspace_admin', now() + interval '1 day'),
-      ('inv-ga@example.com', 'h2', ${adminId}, 'global_admin', now() + interval '1 day'),
-      ('inv-m@example.com', 'h3', ${adminId}, 'member', now() + interval '1 day')`;
-    await ctx.db`INSERT INTO tags (name, color) VALUES ('urgent', '#112233')`;
-    await ctx.db`INSERT INTO project_tags (name, color) VALUES ('Web', '#112233')`;
-    await rewindMigrations(ctx.db, "018");
-
-    await migrate(ctx.db, { timezone: "Europe/Berlin" });
-
-    const [workspace] = await ctx.db<{ id: number; name: string; working_weekends: boolean; time_zone: string }[]>`SELECT * FROM workspaces`;
-    expect(workspace).toMatchObject({ name: "Default", working_weekends: true, time_zone: "Europe/Berlin" });
-    expect(await column(ctx.db`SELECT DISTINCT workspace_id FROM projects WHERE personal_owner_id IS NULL`)).toEqual([workspace!.id]);
-    expect(await column(ctx.db`SELECT workspace_id FROM tags`)).toEqual([workspace!.id]);
-    expect(await column(ctx.db`SELECT workspace_id FROM project_tags`)).toEqual([workspace!.id]);
-    // Everyone is a member; the old Workspace Admin and the later Global Admin administer it.
-    const members = await ctx.db<{ user_id: number; role: string }[]>`SELECT user_id, role FROM workspace_members ORDER BY user_id`;
-    expect(members).toEqual(
-      [adminId, id("wa@example.com"), id("second@example.com"), id("plain@example.com")]
-        .sort((a, b) => a - b)
-        .map((u) => ({ user_id: u, role: u === id("plain@example.com") ? "member" : "admin" })),
+    await expect(migrate(ctx.db)).rejects.toThrow(
+      /older than 0\.14\.5\.0.*hasn't run 021_no_subtask_tags\.sql.*Run Powerscape 0\.15\.0\.0 on it once/,
     );
-    expect(await column(ctx.db`SELECT id FROM users WHERE system_role = 'global_admin'`)).toEqual([adminId]);
-    expect(await column(ctx.db`SELECT system_role FROM users WHERE id IN (${id("wa@example.com")}, ${id("second@example.com")})`)).toEqual(["member", "member"]);
-    // Pending invitations keep their access as grants of Default.
-    expect(await ctx.db`
-      SELECT i.email, i.system_role, iw.role FROM invitations i JOIN invitation_workspaces iw ON iw.invitation_id = i.id
-      WHERE i.email LIKE 'inv-%' ORDER BY i.email`).toEqual([
-      { email: "inv-ga@example.com", system_role: "member", role: "admin" },
-      { email: "inv-m@example.com", system_role: "member", role: "member" },
-      { email: "inv-wa@example.com", system_role: "member", role: "admin" },
-    ]);
-    expect((await rejection(ctx.db`UPDATE users SET system_role = 'workspace_admin' WHERE id = ${id("plain@example.com")}`)).code).toBe("23514");
-    expect((await rejection(ctx.db`UPDATE users SET system_role = 'global_admin' WHERE id = ${id("plain@example.com")}`)).code).toBe("23505");
-    // The app still loads, with the calendar moved onto the workspace.
-    const list = (await req("GET", "/api/projects")).json() as ProjectListDTO;
-    expect(list.projects.map((p) => p.id)).toContain(pid);
-    expect((await req("GET", "/api/workspace/settings")).json()).toMatchObject({ workingWeekends: true, timeZone: "Europe/Berlin" });
-  });
-
-  it("upgrades Personal Board tasks that kept workspace tags onto their owner's personal tags, so tags can change", async () => {
-    const board = ((await req("GET", "/api/personal-project")).json() as { project: ProjectDTO }).project.id;
-    const boardPhase = (await phases(board)).phases[0]!.id;
-    const created = await req("POST", `/api/projects/${board}/tasks`, { phaseId: boardPhase, title: "Old board task" });
-    const task = (created.json() as TaskResultDTO).task;
-    const tag = async (body: object) => ((await req("POST", "/api/tags", body)).json() as { id: number }).id;
-    const urgent = await tag({ name: "urgent", color: "#112233" });
-    const docs = await tag({ name: "docs", color: "#445566" });
-    // An existing personal tag of the same name, in another case, is reused rather than duplicated.
-    const personalDocs = await tag({ name: "DOCS", color: "#000000", scope: "personal" });
-    // As upgraded from before workspaces: the task still carries the shared tags.
-    await ctx.db`INSERT INTO task_tags (task_id, tag_id) VALUES (${task.id}, ${urgent}), (${task.id}, ${docs})`;
-    await rewindMigrations(ctx.db, "019");
-
-    await migrate(ctx.db);
-
-    const tags = await ctx.db<{ name: string; color: string; owner_user_id: number | null; id: number }[]>`
-      SELECT g.id, g.name, g.color, g.owner_user_id FROM task_tags tt JOIN tags g ON g.id = tt.tag_id
-      WHERE tt.task_id = ${task.id} ORDER BY g.name`;
-    expect(tags.map((t) => [t.name, t.color, t.owner_user_id !== null])).toEqual([
-      ["DOCS", "#000000", true],
-      ["urgent", "#112233", true],
-    ]);
-    expect(tags[0]!.id).toBe(personalDocs);
-    // The workspace tags stay for the workspace's own tasks.
-    expect(await column(ctx.db`SELECT id FROM tags WHERE id IN (${urgent}, ${docs}) ORDER BY id`)).toEqual([urgent, docs].sort((a, b) => a - b));
-    // A tag change on the task now succeeds.
-    const fresh = await tag({ name: "fresh", color: "#778899", scope: "personal" });
-    const set = await as(ctx, ctx.admin, { method: "PUT", url: `/api/tasks/${task.id}/tags`, payload: { tagIds: [...tags.map((t) => t.id), fresh] } });
-    expect(set.statusCode).toBe(200);
+    expect(await recorded()).toEqual(SQUASHED_MIGRATIONS.slice(0, 20));
+    // Put the record back, so the later tests' pools on this database can migrate.
+    await recordAs([BASELINE_MIGRATION, "033_team_board_name.sql", "034_drop_unused_columns.sql"]);
   });
 
   it("uses native types", async () => {

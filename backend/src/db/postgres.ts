@@ -98,6 +98,7 @@ export async function migrate(sql: Sql, { timezone }: MigrateOptions = {}): Prom
       applied_at timestamptz NOT NULL DEFAULT now()
     )`;
     const applied = new Set((await tx<{ name: string }[]>`SELECT name FROM schema_migrations`).map((r) => r.name));
+    await adoptBaseline(tx, applied);
     for (const file of files) {
       if (applied.has(file)) continue;
       await tx.begin(async (step) => {
@@ -108,6 +109,68 @@ export async function migrate(sql: Sql, { timezone }: MigrateOptions = {}): Prom
       });
     }
   });
+}
+
+/** The migration that builds the whole schema of 0.14.5.0 on a new database. */
+export const BASELINE_MIGRATION = "000_baseline.sql";
+
+/**
+ * The migrations squashed into the baseline for 1.0. Databases built by 0.14.5.0 or 0.15.0.0 have
+ * run all of them, and already have the schema the baseline would build.
+ */
+export const SQUASHED_MIGRATIONS = [
+  "001_init.sql",
+  "002_checkbox_subtasks.sql",
+  "003_drop_checkbox_subtasks.sql",
+  "004_attachments.sql",
+  "005_link_tasks.sql",
+  "006_archived_tasks.sql",
+  "007_user_accent_color.sql",
+  "008_activity_log.sql",
+  "009_api_keys.sql",
+  "010_mcp_confirmations.sql",
+  "011_task_comments.sql",
+  "012_workspace_settings.sql",
+  "013_email_change_notification_template.sql",
+  "014_workspace_email_notifications.sql",
+  "015_workspace_admin_role.sql",
+  "016_project_tags.sql",
+  "017_admin_project_roles.sql",
+  "018_workspaces.sql",
+  "019_personal_board_tags.sql",
+  "020_user_deletion.sql",
+  "021_no_subtask_tags.sql",
+  "022_unscheduled_phases.sql",
+  "023_team_board.sql",
+  "024_team_board_colour.sql",
+  "025_team_board_green.sql",
+  "026_task_priority.sql",
+  "027_view_filters.sql",
+  "028_task_blockers.sql",
+  "029_task_phase_blockers.sql",
+  "030_unscheduled_board_name.sql",
+  "031_user_experimental_features.sql",
+  "032_archived_phases.sql",
+] as const;
+
+/**
+ * On a database built before the squash, records the baseline as run instead of running it. The
+ * old rows stay, so the database can still go back to 0.15.0.0. A database that ran only some of
+ * the squashed migrations is older than 0.14.5.0 and has no path from here: refuse it.
+ */
+async function adoptBaseline(tx: Tx, applied: Set<string>): Promise<void> {
+  if (applied.has(BASELINE_MIGRATION)) return;
+  const missing = SQUASHED_MIGRATIONS.filter((name) => !applied.has(name));
+  if (missing.length === SQUASHED_MIGRATIONS.length) return;
+  if (missing.length > 0) {
+    throw new Error(
+      "This database was last upgraded by a Powerscape version older than 0.14.5.0, which 1.0 can't " +
+        `upgrade from (it hasn't run ${missing[0]}). Run Powerscape 0.15.0.0 on it once to bring it ` +
+        "up to date, then upgrade to 1.0.",
+    );
+  }
+  await tx`INSERT INTO schema_migrations (name) VALUES (${BASELINE_MIGRATION})`;
+  applied.add(BASELINE_MIGRATION);
 }
 
 // Advisory lock keys (any constant bigint; one per purpose).

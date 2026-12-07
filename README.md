@@ -420,7 +420,9 @@ docker compose -f docker-compose.prod.yml cp app:/app/backups/powerscape-attachm
 
 Restoring is manual and replaces all the current data: every table, and every file in the
 `app-images` volume. Restore a pair (the same `<timestamp>`) into the same app version that made
-it, or a newer one: the app runs any newer migrations when it starts. The commands below run in the
+it, or a newer one: the app runs any newer migrations when it starts. From 1.0 that holds for
+backups made by 0.14.5.0 or later; restore an older backup into 0.15.0.0 first and start it once.
+The commands below run in the
 app image, which has `unzip`, `psql` and `pg_restore` (Postgres 18), and see the backup volume at
 `/app/backups`. They work on the stack that made the backup and on a freshly deployed one; on a
 fresh stack, deploy it as above first. Use the Compose file and env file of the stack you restore

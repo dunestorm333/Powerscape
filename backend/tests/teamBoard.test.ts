@@ -4,9 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PhaseListDTO, ProjectDetailDTO, ProjectListDTO, TaskDTO } from "@powerscape/shared";
-import { rewindMigrations } from "./db.js";
 import { addUnscheduledPhase, as, column, createPhase, createProject, createUser, setup, type TestContext } from "./helpers.js";
-import { migrate } from "../src/db/postgres.js";
 
 let ctx: TestContext;
 let ann: { cookie: string; id: number };
@@ -96,33 +94,6 @@ describe("Team Board", () => {
     expect(changed.json()).toMatchObject({ teamBoardColor: "#10b981" });
     expect((await board(bob.cookie)).project.color).toBe("#10b981");
     expect((await req(ctx.admin, "PATCH", "/api/workspace/settings", { teamBoardColor: "green" })).statusCode).toBe(400);
-  });
-
-  it("upgrades a Team Board whose phases had a placeholder start", async () => {
-    const { project } = await board(ann.cookie);
-    await ctx.db`UPDATE project_phases SET start_date = '2000-01-01' WHERE project_id = ${project.id}`;
-    await rewindMigrations(ctx.db, "024");
-
-    await migrate(ctx.db);
-
-    expect(await column(ctx.db`SELECT start_date FROM project_phases WHERE project_id = ${project.id}`)).toEqual([null]);
-  });
-
-  it("upgrades a database that has no Team Board column", async () => {
-    await board(ann.cookie);
-    await ctx.db`DELETE FROM projects WHERE is_team_board`;
-    await ctx.db`ALTER TABLE projects DROP CONSTRAINT projects_team_board_kind`;
-    await ctx.db`DROP INDEX idx_projects_team_board`;
-    await ctx.db`ALTER TABLE projects DROP COLUMN is_team_board`;
-    await rewindMigrations(ctx.db, "023");
-
-    await migrate(ctx.db);
-
-    expect((await board(ann.cookie)).project.name).toBe("Team Board");
-    // Running it again on the upgraded database changes nothing.
-    await rewindMigrations(ctx.db, "023");
-    await migrate(ctx.db);
-    expect((await req(bob.cookie, "GET", "/api/team-board")).statusCode).toBe(200);
   });
 
   describe("moving tasks", () => {
