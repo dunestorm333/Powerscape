@@ -42,8 +42,7 @@ export function BackupsSection() {
       <div>
         <h2 className="font-semibold">Backups</h2>
         <p className="text-xs text-zinc-500">
-          Each backup is a zipped database dump and a zipped copy of the attachments, kept on the backup volume. Restoring is done by hand
-          (see the README).
+          Each backup is a zipped database dump and a zipped copy of the attachments, stored on the backup volume.
         </p>
       </div>
       {error && !data && <p className="text-sm text-rose-300">{errorMessage(error)}</p>}

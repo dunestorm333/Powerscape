@@ -278,7 +278,7 @@ describe("Profile > Notifications (user mode)", () => {
     );
     await waitFor(() => expect(requestPermission).toHaveBeenCalledTimes(1));
     expect(
-      await screen.findByText(/Browser notifications are allowed/),
+      await screen.findByText(/Browser notifications are on/),
     ).toBeTruthy();
   });
 

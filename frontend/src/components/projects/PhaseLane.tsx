@@ -394,7 +394,7 @@ export function PhaseLane({
               type="button"
               onClick={() => c.openSchedule(phase.id)}
               className="flex items-center gap-1 rounded text-xs text-zinc-400 tabular-nums hover:text-indigo-300"
-              title={phase.startDate === null ? "Not scheduled yet: open the project's schedule" : "Open the project's schedule to set phase dates"}
+              title={phase.startDate === null ? "Not scheduled yet" : "Open the project's schedule to set phase dates"}
             >
               <CalendarRange size={11} aria-hidden /> {dates}
             </button>

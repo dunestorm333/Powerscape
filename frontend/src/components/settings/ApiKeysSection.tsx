@@ -106,8 +106,8 @@ export function ApiKeysSection() {
             API keys
           </h2>
           <p className="text-xs text-zinc-500">
-            Let an AI assistant or other MCP client work with Powerscape as you. A key can do what you can, except
-            admin actions and deleting; a read-only key can only read.
+            Let an AI assistant or other MCP client use Powerscape as you. A key can do anything you can except admin
+            actions and deleting; a read-only key can only view.
           </p>
         </div>
         <Button variant="primary" disabled={atLimit} onClick={() => setCreating(true)}>
@@ -116,7 +116,7 @@ export function ApiKeysSection() {
       </div>
       {atLimit && (
         <p className="text-xs text-amber-300">
-          You have {MAX_API_KEYS} active keys, the most allowed. Revoke one to create another.
+          You've reached the limit of {MAX_API_KEYS} active keys.
         </p>
       )}
       <ErrorText error={error} />
@@ -233,7 +233,7 @@ function CreateApiKeyDialog({ open, onClose }: { open: boolean; onClose: () => v
       {created ? (
         <div className="space-y-4">
           <p role="alert" className="rounded-md border border-amber-900/60 bg-amber-950/40 px-3 py-2 text-sm text-amber-200">
-            Copy this key now. You won't see it again: once you close this dialog only its first characters are kept.
+            Copy this key now. It won't be shown again.
           </p>
           <CopyField label={`Key "${created.key.name}"`} value={created.token} copyLabel="Copy key" />
           <CopyField label="MCP endpoint" value={created.mcpUrl} copyLabel="Copy MCP endpoint" />

@@ -79,7 +79,7 @@ describe("Profile > API keys", () => {
     await waitFor(() => expect(createKey).toHaveBeenCalledWith({ name: "Claude", expiresInDays: null, readOnly: true }));
 
     const shown = await screen.findByRole("dialog", { name: "Your new API key" });
-    expect(within(shown).getByText(/won't see it again/)).toBeTruthy();
+    expect(within(shown).getByText(/won't be shown again/)).toBeTruthy();
     expect((within(shown).getByRole("textbox", { name: 'Key "Claude"' }) as HTMLInputElement).value).toBe("psk_new_full_secret_token");
     expect((within(shown).getByRole("textbox", { name: "MCP endpoint" }) as HTMLInputElement).value).toBe("https://ps.example.com/mcp");
     // The HTTPS endpoint gets the mcp-remote bridge, with the full key in AUTH_HEADER.
@@ -113,7 +113,7 @@ describe("Profile > API keys", () => {
     show();
     await screen.findByText("Key 20");
     expect((screen.getByRole("button", { name: "Create key" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText(/the most allowed/)).toBeTruthy();
+    expect(screen.getByText(/reached the limit of 20 active keys/)).toBeTruthy();
   });
 });
 

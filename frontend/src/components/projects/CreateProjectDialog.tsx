@@ -72,7 +72,7 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
           </Field>
           <label className="flex items-center gap-2 text-zinc-300">
             <input type="checkbox" checked={form.isPinned} onChange={(e) => set("isPinned", e.target.checked)} />
-            Pinned — auto-shift never moves this project
+            Pinned: auto-shift won't move this project
           </label>
         </div>
         <div className="flex min-h-0 flex-col">

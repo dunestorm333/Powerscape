@@ -98,7 +98,7 @@ describe("Settings > Email", () => {
     const master = (await screen.findByRole("switch", { name: "Email notifications" })) as HTMLInputElement;
     await waitFor(() => expect(master.disabled).toBe(false));
     expect(master.checked).toBe(true);
-    expect(screen.getByText(/no notification emails are sent to anyone until it is switched back on/)).toBeTruthy();
+    expect(screen.getByText(/notification emails follow each person's settings/)).toBeTruthy();
     fireEvent.click(master);
     await waitFor(() => expect(update).toHaveBeenCalledWith({ emailNotifications: false }));
   });

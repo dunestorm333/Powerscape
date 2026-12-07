@@ -159,7 +159,7 @@ function blockedFor(phase: PhaseDTO, task: TaskDTO, tasks: readonly TaskDTO[], n
   const started = nesting ? task.status === "done" : task.status !== "todo" || tasks.some((t) => t.parentId === task.id && t.status !== "todo");
   if (!started) return null;
   const waiting = phase.waitingOn.length > 0 ? ` (waiting on ${phase.waitingOn.join(", ")})` : "";
-  return `“${phase.name}” is blocked${waiting}: only To-do work can go there`;
+  return `“${phase.name}” is blocked${waiting}, so only To-do tasks can go there`;
 }
 
 interface Hint {

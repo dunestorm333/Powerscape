@@ -10,7 +10,7 @@ export const ESCALATION_LABEL: Record<PhaseEscalation, string> = {
 
 export const ESCALATION_HINT: Record<PhaseEscalation, string> = {
   on_track: "On track",
-  behind: "Behind schedule: less is done than the share of the phase's dates already elapsed",
+  behind: "Behind schedule: less work is done than time has passed",
   overdue: "Overdue: the phase's end date has passed with tasks still open",
 };
 

@@ -75,7 +75,7 @@ export function ArchiveButton({ project }: { project: ProjectDTO }) {
     archive
       .mutateAsync(project.id)
       .then(() => {
-        toast({ message: `Archived ${project.name}. Find it under Archived.` });
+        toast({ message: `Archived ${project.name}.` });
         void navigate({ to: "/" });
       })
       .catch((err) => toast({ message: errorMessage(err), tone: "error" }))
@@ -90,7 +90,7 @@ export function ArchiveButton({ project }: { project: ProjectDTO }) {
       <ConfirmDialog
         open={confirming}
         title={`Archive ${project.name}?`}
-        message="It will be hidden from the roadmap. You can restore it, or delete it permanently, from the Archived page."
+        message="It will be hidden from the roadmap until it's restored."
         confirmLabel="Archive"
         busy={archive.isPending}
         onConfirm={run}
@@ -171,7 +171,7 @@ function DetailsCard({ project, canEdit, isAdmin }: { project: ProjectDTO; canEd
         </div>
         <label className="flex items-center gap-2 text-zinc-300">
           <input type="checkbox" checked={form.isPinned} onChange={(e) => set("isPinned", e.target.checked)} />
-          Pinned — auto-shift never moves this project
+          Pinned: auto-shift won't move this project
         </label>
       </fieldset>
       <ErrorText error={update.error} />
@@ -342,8 +342,7 @@ function DependenciesCard({ detail, canEdit }: { detail: ProjectDetailDTO; canEd
       </div>
       {canEdit && project.isPinned && (
         <p className="border-t border-zinc-800 pt-4 text-zinc-500">
-          This project's dates are pinned, so it can't be chained to another project. Unpin it in Details to add a
-          dependency.
+          This project's dates are pinned, so it can't depend on another project.
         </p>
       )}
       {canEdit && !project.isPinned && (
@@ -628,7 +627,7 @@ function InviteByEmail({ projectId, workspaceId }: { projectId: number; workspac
           </div>
         ) : (
           <p role="status" className="text-sm wrap-anywhere text-zinc-400">
-            No one in this workspace has the address {offer}. Ask a workspace admin to invite them.
+            No one in this workspace has the address {offer}.
           </p>
         ))}
       <ErrorText error={invite.error} />

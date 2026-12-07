@@ -39,7 +39,7 @@ export function ProjectGroup({
         <button
           type="button"
           onClick={onOpen}
-          title={`${project.name}: open the project, where its phases are scheduled`}
+          title={`Open ${project.name}`}
           className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-950/60 px-2.5 py-0.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:text-white"
         >
           <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: projectColor({ color: project.color }) }} />

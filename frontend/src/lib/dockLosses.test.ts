@@ -110,7 +110,7 @@ describe("what a dock drop would change on a card", () => {
     const card = t({ isPinned: true });
     const kids = [t({ id: 11, parentId: 10 }), t({ id: 12, parentId: 10 })];
     expect(moveLosses("archive", card, ctx({ tasks: [card, ...kids] }))).toEqual([
-      "Taken off the board (restore it from the Archived page)",
+      "Taken off the board and archived",
       "Its 2 sub-tasks are archived with it",
       "Drops out of the Pinned list",
     ]);
@@ -119,7 +119,7 @@ describe("what a dock drop would change on a card", () => {
   it("eliminating deletes it and its sub-tasks", () => {
     const card = t({});
     const lines = moveLosses("eliminate", card, ctx({ tasks: [card, t({ id: 11, parentId: 10 })] }));
-    expect(lines).toEqual(["Deleted, with its comments (Undo is offered for a short while)", "Its 1 sub-task is deleted too"]);
+    expect(lines).toEqual(["Deleted, with its comments", "Its 1 sub-task is deleted too"]);
   });
 
   it("nesting under a roadmap task adds what a sub-task can't keep", () => {

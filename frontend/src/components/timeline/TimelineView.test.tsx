@@ -383,7 +383,7 @@ describe("dropping a chip on a project", () => {
 });
 
 describe("moving a project the user can't reschedule", () => {
-  const WARNING = "You don't have access to move this project. Only the project owner (Bea) or an admin can reschedule it.";
+  const WARNING = "Only the project owner (Bea) or an admin can reschedule this project.";
 
   it("warns on a drag, names the owner, snaps back and writes nothing", async () => {
     projects = [project(3, "Gamma", { ownerId: 2, myRole: "editor" })];

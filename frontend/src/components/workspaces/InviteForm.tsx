@@ -187,7 +187,7 @@ export function InviteForm({
       {offered.length > 0 && (
         <fieldset>
           <legend className="label">Projects (optional)</legend>
-          {adminSomewhere && <p className="mb-1 text-xs text-zinc-500">A workspace admin is admin on every project in that workspace, whatever is picked here.</p>}
+          {adminSomewhere && <p className="mb-1 text-xs text-zinc-500">Workspace admins are admins of every project in the workspace.</p>}
           <ul className="max-h-48 divide-y divide-zinc-800 overflow-y-auto rounded-lg border border-zinc-800 px-2">
             {offered.map((p) => {
               const role = projectGrants.get(p.id);

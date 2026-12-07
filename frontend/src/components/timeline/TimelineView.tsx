@@ -105,13 +105,13 @@ export function TimelineView() {
             <h2 className="mb-1 text-base font-semibold">No projects yet</h2>
             {canCreate ? (
               <>
-                <p className="mb-4 text-zinc-400">Create a project to start building your roadmap.</p>
+                <p className="mb-4 text-zinc-400">No projects yet.</p>
                 <Button variant="primary" onClick={() => setCreateOpen(true)}>
                   <Plus size={14} /> New project
                 </Button>
               </>
             ) : (
-              <p className="text-zinc-400">A workspace admin can create the first project.</p>
+              <p className="text-zinc-400">No projects yet.</p>
             )}
           </div>
         </div>

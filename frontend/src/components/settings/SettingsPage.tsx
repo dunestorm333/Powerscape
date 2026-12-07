@@ -243,7 +243,7 @@ export function GeneralSection() {
       <div className="min-w-0">
         <h2 className="font-semibold">General</h2>
         <p className="text-xs wrap-anywhere text-zinc-500">
-          For the current workspace{current ? `, ${current.name}` : ""}. Switch workspace in the header to change another one's.
+          Settings for {current ? `the ${current.name} workspace` : "the current workspace"}.
           {isAdmin ? "" : " Only admins can change these."}
         </p>
       </div>
@@ -268,7 +268,7 @@ export function GeneralSection() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-56 flex-1">
           <span className="font-medium">Team Board colour</span>
-          <span className="block text-xs text-zinc-500">The colour this workspace's Team Board wears for everyone.</span>
+          <span className="block text-xs text-zinc-500">The Team Board's colour for everyone in this workspace.</span>
         </div>
         {isAdmin ? (
           <SwatchPicker
@@ -289,7 +289,7 @@ export function GeneralSection() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-56 flex-1">
           <span className="font-medium">Time zone</span>
-          <span className="block text-xs text-zinc-500">What "today", due dates and reminder times are read in for this workspace.</span>
+          <span className="block text-xs text-zinc-500">Used for today's date, due dates and reminders in this workspace.</span>
         </div>
         <select
           aria-label="Time zone"
@@ -334,7 +334,7 @@ export function WorkspacesSection() {
     create.mutate(newName.trim(), {
       onSuccess: (w) => {
         setNewName("");
-        toast({ message: `Created ${w.name}. Switch to it in the header to fill it.` });
+        toast({ message: `Created ${w.name}.` });
       },
       onError,
     });
@@ -367,8 +367,7 @@ export function WorkspacesSection() {
       <div>
         <h2 className="font-semibold">Workspaces</h2>
         <p className="text-xs text-zinc-500">
-          Each workspace has its own roadmap, backlog, tags, members and working calendar. A workspace can be deleted only when it has no
-          projects (archived ones included) and no backlog tasks, and the last one can't be deleted.
+          Each workspace has its own roadmap, backlog, tags, members and working calendar.
         </p>
       </div>
       <form onSubmit={add} className="flex flex-wrap items-end gap-2">
@@ -446,7 +445,7 @@ export function WorkspacesSection() {
       <ConfirmDialog
         open={deleting !== null}
         title="Delete workspace?"
-        message={`Delete ${deleting?.name ?? ""}? Its tags and memberships are removed for good. Only a workspace with no projects and no backlog tasks can be deleted.`}
+        message={`Delete ${deleting?.name ?? ""}? Its tags and memberships will be permanently removed.`}
         confirmLabel="Delete workspace"
         danger
         busy={remove.isPending}
@@ -481,8 +480,7 @@ export function MailSection() {
       <div>
         <h2 className="font-semibold">Email</h2>
         <p className="text-xs text-zinc-500">
-          This workspace emails invitations, password resets and notifications through its mail server. Send a test email to check the
-          setup, to your own address or to another one to check delivery elsewhere.
+          The mail server used for invitations, password resets and notifications.
         </p>
       </div>
       <div className="flex items-center justify-between gap-3">
@@ -490,8 +488,8 @@ export function MailSection() {
           <span className="font-medium">Email notifications</span>
           <span className="block text-xs text-zinc-500">
             {settings?.emailNotifications === false
-              ? "Off: no notification emails are sent to anyone, whatever people chose for themselves, until you switch this back on. Notifications in the app are not affected."
-              : "On: notifications are emailed as each person chose in their Notifications settings. When switched off, no notification emails are sent to anyone until it is switched back on; notifications in the app are not affected."}
+              ? "Off: no notification emails are sent, regardless of personal settings. In-app notifications are unaffected."
+              : "On: notification emails follow each person's settings."}
           </span>
         </div>
         <Switch
@@ -523,7 +521,7 @@ export function MailSection() {
       </form>
       {result?.sent && (
         <p className="rounded-lg border border-emerald-900 bg-emerald-950/40 px-3 py-2 text-sm text-emerald-200">
-          Test email sent to {result.to}. Check the inbox.
+          Test email sent to {result.to}.
         </p>
       )}
       {result && !result.sent && (
@@ -571,10 +569,9 @@ function InvitationsSection() {
         <h2 className="font-semibold">Invite people</h2>
         <p className="text-xs text-zinc-500">
           {mailEnabled
-            ? "Invitations are emailed to the address. Links are valid for 7 days."
-            : "Invitation links are valid for 7 days. This instance sends no email, so send the link to the person yourself."}{" "}
-          Pick the workspaces they join, each as member or admin, and optionally projects in the current workspace. An address that already has an
-          account is added straight away.
+            ? "Invitation links are emailed and expire after 7 days."
+            : "Invitation links expire after 7 days. Email isn't set up, so share the link yourself."}{" "}
+          Choose their workspaces and roles, and optionally projects in this workspace. Existing accounts are added immediately.
         </p>
       </div>
       <InviteForm workspaces={workspaces.map((w) => ({ id: w.id, name: w.name }))} projects={projects} />
@@ -772,7 +769,7 @@ function UsersSection() {
                     className="size-8 shrink-0 px-0!"
                     disabled={resettingId === u.id}
                     aria-label={`Reset password of ${u.displayName}`}
-                    title={mailEnabled ? "Reset password: email this person a link to choose a new one" : "Reset password: no email here, so you get the link to hand over"}
+                    title={mailEnabled ? "Reset password: email this person a link to choose a new one" : "Reset password: get a link to share (email isn't set up)"}
                     onClick={() => sendPasswordReset(u.id, u.email)}
                   >
                     <Send size={15} />
@@ -781,7 +778,7 @@ function UsersSection() {
                     variant="ghost"
                     className="size-8 shrink-0 px-0!"
                     aria-label={`Revoke API keys of ${u.displayName}`}
-                    title="Revoke API keys: sign out every MCP client this person has"
+                    title="Revoke API keys: disconnect all of this person's MCP clients"
                     onClick={() => setRevokingKeysOf({ id: u.id, displayName: u.displayName })}
                   >
                     <KeyRound size={15} />
@@ -845,7 +842,7 @@ function UsersSection() {
       <ConfirmDialog
         open={revokingKeysOf !== null}
         title="Revoke API keys?"
-        message={`Every active API key of ${revokingKeysOf?.displayName ?? ""} stops working at once. They can create new ones from their profile.`}
+        message={`All of ${revokingKeysOf?.displayName ?? ""}'s active API keys will stop working immediately.`}
         confirmLabel="Revoke API keys"
         danger
         busy={revokeKeys.isPending}
@@ -908,7 +905,7 @@ export function TransferAdminDialog({
       open={user !== null}
       onOpenChange={(next) => !next && close()}
       title="Transfer Global Admin"
-      description={`Make ${user?.displayName ?? ""} the Global Admin? There is only one: you become a member, staying an admin of every workspace, and lose access to Settings.`}
+      description={`Make ${user?.displayName ?? ""} the Global Admin? There can only be one, so you'll become a member: still an admin of every workspace, but without access to Settings.`}
     >
       <form onSubmit={submit} className="space-y-4">
         <Field label="Your password">

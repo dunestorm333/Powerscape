@@ -163,7 +163,7 @@ export function ProjectSubscribersCard({ detail }: { detail: ProjectDetailDTO })
           Subscribers
         </h2>
         <p className="text-xs text-zinc-500">
-          They can see the project and hear when it starts, completes or is delayed, but can't edit it.
+          Subscribers can view the project and are notified when it starts, completes or is delayed. They can't edit it.
           {!isAdmin && " Only project admins can change them."}
         </p>
       </div>

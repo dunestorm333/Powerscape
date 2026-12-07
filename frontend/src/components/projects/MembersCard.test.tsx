@@ -143,11 +143,11 @@ describe("MembersCard", () => {
     expect(await screen.findByText(/already has an account/)).toBeTruthy();
   });
 
-  it("tells a project admin who isn't a workspace admin to ask one", async () => {
+  it("offers no invite to a project admin who isn't a workspace admin", async () => {
     show("member");
     fireEvent.change(screen.getByRole("textbox", { name: "Add by email" }), { target: { value: "new@example.com" } });
     fireEvent.submit(screen.getByRole("form", { name: "Add by email" }));
-    expect(await screen.findByText(/Ask a workspace admin to invite them/)).toBeTruthy();
+    expect(await screen.findByText(/No one in this workspace has the address new@example.com/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Invite" })).toBeNull();
   });
 });

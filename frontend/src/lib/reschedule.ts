@@ -22,5 +22,5 @@ export const ADD_PHASE_NOTE = "Only the project owner or an admin can add phases
 /** The toast for a move the user can't make, naming the project's owner when known. */
 export function moveRefusedMessage(ownerName: string | null | undefined): string {
   const owner = ownerName ? ` (${ownerName})` : "";
-  return `You don't have access to move this project. Only the project owner${owner} or an admin can reschedule it.`;
+  return `Only the project owner${owner} or an admin can reschedule this project.`;
 }

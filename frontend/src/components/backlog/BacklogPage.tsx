@@ -484,7 +484,7 @@ function Backlog({ flyout }: { flyout?: FlyoutControl }) {
                 <p className="text-zinc-400">Loading…</p>
               ) : shown.length === 0 && !adding ? (
                 <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-center text-sm text-zinc-500">
-                  The backlog is empty. New tasks and tasks moved here show up in this grid.
+                  The backlog is empty.
                 </p>
               ) : (
                 <ul

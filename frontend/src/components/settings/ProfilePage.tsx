@@ -74,7 +74,7 @@ export function ProfilePage() {
         <div>
           <h2 className="font-semibold">Profile colour</h2>
           <p className="text-xs text-zinc-500">
-            Your avatar — here, in the header and wherever else it shows — takes this colour.
+            The colour of your avatar.
           </p>
         </div>
         <div className="flex items-start gap-4">
@@ -130,7 +130,7 @@ export function ExperimentalFeaturesSection({ features = EXPERIMENTAL_FEATURES }
       <div>
         <h2 className="font-semibold">Experimental features</h2>
         <p className="text-xs text-zinc-500">
-          Try features that aren't quite ready for release yet. They may change, behave unexpectedly or be removed.
+          Try features that aren't ready yet. They may change or be removed.
         </p>
       </div>
       <Switch
@@ -257,7 +257,7 @@ function ChangePasswordSection() {
     <section className="card space-y-4">
       <div>
         <h2 className="font-semibold">Change password</h2>
-        <p className="text-xs text-zinc-500">Confirm your current password, then choose a new one. This device stays signed in.</p>
+        <p className="text-xs text-zinc-500">Enter your current password and a new one. Your other devices will be signed out.</p>
       </div>
       <form onSubmit={submit} className="space-y-4">
         <Field label="Current password">
@@ -339,15 +339,15 @@ export function EmailSection() {
       <div>
         <h2 className="font-semibold">Email</h2>
         <p className="text-xs text-zinc-500">
-          Your address is <span className="break-anywhere text-zinc-300">{me.email}</span>. To change it, we email a confirmation link to
-          the new address; your account keeps this one until the link is used.
+          Your address is currently <span className="break-anywhere text-zinc-300">{me.email}</span>. Changing it requires accepting an
+          activation email sent to your new address, your account will still use your old address until then.
         </p>
       </div>
       {pending && (
         <div role="status" className="space-y-2 rounded-lg border border-indigo-900 bg-indigo-950/40 p-3">
           <p className="text-indigo-200">
-            Waiting for you to confirm <span className="break-anywhere font-medium">{pending.newEmail}</span>. Open the link we emailed
-            there before {new Date(pending.expiresAt).toLocaleString()}. Until then your address stays {me.email}.
+            Waiting for <span className="break-anywhere font-medium">{pending.newEmail}</span> to be confirmed. The link expires{" "}
+            {new Date(pending.expiresAt).toLocaleString()}; until then your address remains {me.email}.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -362,7 +362,7 @@ export function EmailSection() {
           </div>
         </div>
       )}
-      {disabled && <p className="text-xs text-zinc-500">Email isn't set up for this workspace (mail is not configured), so a new address can't be verified. An admin can correct your address.</p>}
+      {disabled && <p className="text-xs text-zinc-500">Email isn't set up for this workspace, so a new address can't be verified.</p>}
       <form onSubmit={submit} className="space-y-4">
         <Field label="New email address">
           <input

@@ -97,10 +97,10 @@ function LinkBody({ task, onClose, onLinked }: { task: TaskDTO; onClose: () => v
         </p>
         <ul className="list-disc space-y-1 pl-5 text-zinc-400">
           <li>
-            <strong className="font-medium text-zinc-200">Merge</strong> keeps all of them in one shared list: this task's sub-tasks first, then those of “{target.title}”.
+            <strong className="font-medium text-zinc-200">Merge</strong>: combines both lists, this task's sub-tasks first.
           </li>
           <li>
-            <strong className="font-medium text-zinc-200">Overwrite</strong> deletes the sub-tasks “{target.title}” has now and replaces them with this task's.
+            <strong className="font-medium text-zinc-200">Overwrite</strong>: replaces the sub-tasks of “{target.title}” with this task's.
           </li>
           <li>
             <strong className="font-medium text-zinc-200">Cancel</strong> changes nothing.

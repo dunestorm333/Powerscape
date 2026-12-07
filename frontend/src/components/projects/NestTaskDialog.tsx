@@ -106,7 +106,7 @@ function NestBody({
     <div className="space-y-3">
       {losses.length > 0 && (
         <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-          As a sub-task, {losses.join("; ")}. You'll be asked to confirm.
+          As a sub-task, {losses.join("; ")}.
         </p>
       )}
       <div className="relative">

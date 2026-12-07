@@ -175,8 +175,8 @@ function PreferencesList({
           <h2 className="font-semibold">Notifications</h2>
           <p className="text-xs text-zinc-500">
             {isUser
-              ? "Saved to your account. Each notification can reach you in the app (the header tray and a browser notification) and by email. A setting shows the workspace default until you change it. Tasks notify their owner and subscribers once their reminder is set; a task without a reminder never does."
-              : "The default for the whole workspace. New users start with these, and so does anyone who hasn't changed a setting themselves; settings people changed for themselves are never rewritten."}
+              ? "Choose how each notification reaches you: in the app, by email, or both. Settings you haven't changed follow the workspace default."
+              : "Defaults for everyone in this workspace. They don't override settings people have changed themselves."}
           </p>
         </div>
         <Button
@@ -337,17 +337,17 @@ function BrowserPermissionNote({
     "rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-400";
   const message =
     permission === "granted"
-      ? "Browser notifications are allowed: a notification that reaches you in the app also appears as a system notification, while Powerscape is open in a tab."
+      ? "Browser notifications are on. They appear while Powerscape is open in a tab."
       : permission === "denied"
-        ? "Notifications are blocked in this browser, so they only appear in the header tray. Allow them for this site in your browser's settings."
+        ? "Notifications are blocked in this browser, so they only appear in the app."
         : permission === "unsupported"
-          ? "This browser can't show notifications, so they only appear in the header tray."
-          : "Allow this browser to show notifications. A notification that reaches you in the app then also appears as a system notification, while Powerscape is open in a tab.";
+          ? "This browser can't show notifications, so they only appear in the app."
+          : "Show notifications from Powerscape as system notifications while it's open in a tab.";
   const feedback =
     result === "sent"
       ? "Test notification sent."
       : result === "denied"
-        ? "Notifications are blocked in this browser. Allow them for this site in your browser's settings."
+        ? "Notifications are blocked in this browser."
         : result === "unsupported"
           ? "This browser can't show notifications."
           : result === "failed"

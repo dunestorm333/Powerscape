@@ -115,8 +115,8 @@ function MoveLockToggle({ locked, onToggle }: { locked: boolean; onToggle: () =>
       data-move-lock={locked ? "locked" : "unlocked"}
       title={
         locked
-          ? "Locked: dragging scrolls the roadmap. Unlock to move projects by dragging"
-          : "Unlocked: drag a project to move it. Lock to scroll by dragging instead"
+          ? "Locked: dragging scrolls the roadmap"
+          : "Unlocked: dragging moves projects"
       }
       onClick={onToggle}
       className={`${PILL_ITEM} ${

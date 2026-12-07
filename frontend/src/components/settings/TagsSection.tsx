@@ -80,13 +80,13 @@ function TagList({ kind, tags, create, update, remove }: TagListProps) {
         <p className="text-xs wrap-anywhere text-zinc-500">
           {kind === "personal" ? (
             <>
-              Your own task tags, used by the tasks on the Personal Board. Only you see them. A task moved onto the Personal Board takes the personal tag of the same
-              name as each of its tags, and one moved into a workspace takes that workspace's tag of the same name.
+              Your private tags for Personal Board tasks. When a task moves between your Personal Board and a workspace, its tags
+              switch to the matching tags of the same name.
             </>
           ) : (
             <>
-              Shared by everyone in {current ? current.name : "the current workspace"}. Only the person who created a tag, or an admin, can change or
-              delete it. Deleting a tag removes it from every {lower}.
+              Shared across {current ? current.name : "the current workspace"}. Only a tag's creator or an admin can change or delete
+              it.
               {kind === "project" && " A project takes its colour from its primary tag."}
             </>
           )}

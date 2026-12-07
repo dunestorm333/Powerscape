@@ -16,7 +16,7 @@ function TeamOverview() {
   return (
     <div className="mx-auto max-w-4xl p-6">
       <h1 className="text-lg font-semibold text-zinc-100">Team overview</h1>
-      <p className="mt-1 text-sm text-zinc-500">Open, done and overdue tasks per person, and where their open tasks sit.</p>
+      <p className="mt-1 text-sm text-zinc-500">Each person's open, done and overdue tasks, and where their open tasks are.</p>
       <div className="mt-5" aria-live="polite">
         {isPending ? (
           <p className="text-sm text-zinc-500">Loading team workload...</p>

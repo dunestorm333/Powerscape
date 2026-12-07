@@ -245,7 +245,7 @@ export function useTaskActions({
     moveToBoard: (task) => moveToMine.mutate({ id: task.id }, { onSuccess: () => sheetTaskId === task.id && closeTask(), onError: fail }),
     moveToTeamBoard: (task) => moveToTeam.mutate({ id: task.id }, { onSuccess: () => sheetTaskId === task.id && closeTask() }),
     deleteTask: (task, opts) => {
-      if (!opts?.confirmed && !window.confirm(`Delete “${task.title}”? You can undo this from the notification.`)) return;
+      if (!opts?.confirmed && !window.confirm(`Delete “${task.title}”? You can undo this afterwards.`)) return;
       deleteTask.mutate(task.id, {
         onSuccess: (result) => {
           writeToast(`Deleted “${task.title}”`, result);

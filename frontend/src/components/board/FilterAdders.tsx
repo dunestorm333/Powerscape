@@ -158,7 +158,7 @@ export function AddMemberButton({ projectId, memberIds }: { projectId: number; m
           }}
         >
           {candidates.length === 0 ? (
-            <p className="text-xs text-zinc-400">Everyone in the workspace is already on this project. New people are invited from Settings.</p>
+            <p className="text-xs text-zinc-400">Everyone in the workspace is already on this project.</p>
           ) : (
             <>
               <select aria-label="Person" className="input block w-full" value={userId} onChange={(e) => setUserId(e.target.value ? Number(e.target.value) : "")}>

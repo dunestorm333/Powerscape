@@ -177,7 +177,7 @@ export function WorkspaceSwitcher() {
           >
             <div className="min-h-0 overflow-y-auto" data-switcher-list>
               {list.length === 0 ? (
-                <p className="px-2.5 py-1.5 text-zinc-400">You aren't in any workspace yet. Ask an admin to add you.</p>
+                <p className="px-2.5 py-1.5 text-zinc-400">You aren't in any workspace yet.</p>
               ) : (
                 list.map((w) => {
                   const isCurrent = w.id === current?.id;

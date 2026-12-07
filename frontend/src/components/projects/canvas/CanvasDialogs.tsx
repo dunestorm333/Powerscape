@@ -140,7 +140,7 @@ export function CanvasDialogs({
       <ConfirmDialog
         open={archiving !== null}
         title={archiving ? `Archive “${archiving.name}”?` : "Archive phase"}
-        message={`The phase${archiveCount > 0 ? ` and its ${archiveCount} task${archiveCount === 1 ? "" : "s"}` : ""} will leave every view, kept as ${archiveCount === 1 ? "it is" : "they are"}. Restore it from Archived, or undo this afterwards.`}
+        message={`The phase${archiveCount > 0 ? ` and its ${archiveCount} task${archiveCount === 1 ? "" : "s"}` : ""} will be archived. You can undo this afterwards.`}
         confirmLabel="Archive phase"
         busy={archiveBusy}
         onCancel={() => dialogs.setArchiving(null)}

@@ -66,7 +66,7 @@ export function PhaseScheduleDialog({
       description={
         readOnly
           ? "Each phase's dates and the project's own dates on the calendar."
-          : "Pin each phase's start and end on the calendar, or the project's own dates. Phases that wait on a phase you change are pushed later if needed; their reminders move with them."
+          : "Set the start and end dates of the project and each phase. Dependent phases move later if needed, along with their reminders."
       }
       fill
     >
@@ -389,8 +389,8 @@ function ScheduleForm({
           )}
           {!readOnly && (
           <p className="shrink-0 text-xs text-zinc-500">
-            Phases can't be pinned before the project starts ({formatDate(projectDraft.startDate)}). Pinning the project's own
-            start moves its phases by the same working days.
+            Phases can't start before the project ({formatDate(projectDraft.startDate)}). Moving the project's start moves its
+            phases too.
             {workingWeekends ? " Weekends are working days." : " Weekends are shaded and can't be a start or an end."}
           </p>
           )}

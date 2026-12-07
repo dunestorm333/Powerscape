@@ -13,7 +13,7 @@ export function MoveToRoadmapDialog({ task, onClose, onMoved }: { task: TaskDTO 
       open={task !== null}
       onOpenChange={(open) => !open && onClose()}
       title="Move to roadmap"
-      description="The task leaves the backlog or your board and moves into the chosen phase, with its sub-tasks and tags. It keeps its owner."
+      description="Moves the task, with its sub-tasks, tags and owner, into the chosen phase."
     >
       {task && <MoveForm key={task.id} task={task} onClose={onClose} onMoved={onMoved} />}
     </Modal>

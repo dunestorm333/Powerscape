@@ -36,7 +36,7 @@ export function ConfirmEmailPage({ token }: { token: string }) {
 
   if (confirm.isSuccess) {
     return (
-      <AuthLayout title="Email address changed" subtitle={`Your account now uses ${confirm.data.email}. Your other devices were signed out.`}>
+      <AuthLayout title="Email address changed" subtitle={`Your email is now ${confirm.data.email}. Your other devices have been signed out.`}>
         <p className="text-sm">{back}</p>
       </AuthLayout>
     );

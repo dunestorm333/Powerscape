@@ -133,16 +133,16 @@ export function moveLosses(to: DockDestination, task: TaskDTO, ctx: LossContext)
     case "archive":
       if (task.parentId !== null) {
         const parent = ctx.tasks.find((t) => t.id === task.parentId);
-        out.push(`Taken out of ${parent ? `${quote(parent.title)}'s` : "its task's"} sub-tasks (restore it from the Archived page)`);
+        out.push(`Removed from ${parent ? `${quote(parent.title)}'s` : "its task's"} sub-tasks and archived`);
         break;
       }
-      out.push("Taken off the board (restore it from the Archived page)");
+      out.push("Taken off the board and archived");
       if (subtasks.length > 0) out.push(`Its ${plural(subtasks.length, "sub-task")} ${subtasks.length === 1 ? "is" : "are"} archived with it`);
       if (task.isPinned && task.status !== "done") out.push("Drops out of the Pinned list");
       if (task.linkedWithId !== null) out.push(...leaving(task, ctx, false).filter((l) => l.startsWith("Its sub-task list")));
       break;
     case "eliminate":
-      out.push("Deleted, with its comments (Undo is offered for a short while)");
+      out.push("Deleted, with its comments");
       if (subtasks.length > 0) out.push(`Its ${plural(subtasks.length, "sub-task")} ${subtasks.length === 1 ? "is" : "are"} deleted too`);
       break;
   }
@@ -154,7 +154,7 @@ export function moveLosses(to: DockDestination, task: TaskDTO, ctx: LossContext)
 export function nestRefusal(task: TaskDTO, tasks: readonly TaskDTO[]): string | null {
   if (task.parentId !== null) return "Sub-tasks can't move to the roadmap on their own";
   if (tasks.some((t) => t.parentId === task.id)) {
-    return `${quote(task.title)} has its own sub-tasks, and sub-tasks are one level deep: drop it on a phase instead`;
+    return `${quote(task.title)} has its own sub-tasks, so it can't become a sub-task`;
   }
   return null;
 }

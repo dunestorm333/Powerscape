@@ -182,7 +182,7 @@ export function TaskComments({ taskId, opener }: { taskId: number; opener: Comme
             )}
             {query.isFetchNextPageError && <ErrorText error={query.error} />}
             {comments.length === 0 ? (
-              <p className="text-sm text-zinc-500">{canComment ? "No comments yet. Start the conversation below." : "No comments."}</p>
+              <p className="text-sm text-zinc-500">{canComment ? "No comments yet." : "No comments."}</p>
             ) : (
               <ol aria-label="Comments" className="space-y-1">
                 {comments.map((c) => (
@@ -211,7 +211,7 @@ export function TaskComments({ taskId, opener }: { taskId: number; opener: Comme
       <ConfirmDialog
         open={deleting !== null}
         title="Delete this comment?"
-        message="Its text is removed for everyone and “Comment deleted” stays in its place. This can't be undone."
+        message="It will show as “Comment deleted” for everyone. This can't be undone."
         confirmLabel="Delete comment"
         danger
         busy={remove.isPending}

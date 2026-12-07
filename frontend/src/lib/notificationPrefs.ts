@@ -31,7 +31,7 @@ export const NOTIFICATION_GROUPS: { heading: string; rows: NotificationRow[] }[]
       {
         key: "overdue",
         label: "Overdue",
-        hint: "When a task is still not done after its reminder time, and when a phase of a project you manage passes its end date with tasks open.",
+        hint: "When a task is still open after its reminder, or a phase you manage passes its end date with open tasks.",
         hours: { key: "overdueAfterHours", label: "Notify me after" },
       },
       { key: "assigned", label: "Assigned to me", hint: "When a task is given to you." },
@@ -45,7 +45,7 @@ export const NOTIFICATION_GROUPS: { heading: string; rows: NotificationRow[] }[]
       { key: "projectStarted", label: "Project started", hint: "When a project you're subscribed to starts." },
       { key: "projectCompleted", label: "Project completed", hint: "When a project you're subscribed to is complete." },
       { key: "projectDelayed", label: "Project delayed", hint: "When auto-shift pushes back a project you're subscribed to." },
-      { key: "phaseUnblocked", label: "Phase can start", hint: "When a phase you have open tasks in can start, because the phases before it are done." },
+      { key: "phaseUnblocked", label: "Phase can start", hint: "When a phase with your open tasks is ready to start." },
       { key: "scheduleConflict", label: "Schedule conflict", hint: "When a project you're subscribed to has a schedule conflict." },
     ],
   },

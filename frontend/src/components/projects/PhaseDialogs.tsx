@@ -61,7 +61,7 @@ export function LinkPhaseDialog({
       open={phase !== null}
       onOpenChange={(open) => !open && onClose()}
       title={phase ? `Link “${phase.name}” to a project` : "Link to a project"}
-      description="The phase and its tasks become the project's last phase. It stays here, unscheduled, until it is scheduled in the project. Its project's owner or an admin can take it out of the project again."
+      description="The phase and its tasks become the project's last phase, unscheduled."
     >
       {phase && <LinkPhaseForm key={phase.id} phase={phase} onClose={onClose} onLink={onLink} />}
     </Modal>
@@ -207,7 +207,7 @@ function DeletePhaseForm({
             />
             <span>
               <span className="font-medium text-rose-300">Archive its tasks instead</span>
-              <span className="block text-xs text-zinc-500">They can be restored from Archived.</span>
+              <span className="block text-xs text-zinc-500">They can be restored later.</span>
             </span>
           </label>
         </>
@@ -248,7 +248,7 @@ export function DelegateDialog({
       open={task !== null}
       onOpenChange={(open) => !open && close()}
       title={task ? `Delegate “${task.title}”` : "Delegate"}
-      description="Choose who takes this task over. It only moves to Delegate once someone else owns it."
+      description="Choose who takes over this task."
     >
       {task && (
         <form
@@ -262,7 +262,7 @@ export function DelegateDialog({
         >
           {candidates.length === 0 ? (
             <p className="rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
-              {c.personal ? "Your Personal Board is private, so there is no one to hand this to." : "There is no one else on this project to hand it to. Add a member first."}
+              {c.personal ? "Your Personal Board is private, so there is no one to hand this to." : "There is no one else on this project to hand it to."}
             </p>
           ) : (
             <Field label="New owner">

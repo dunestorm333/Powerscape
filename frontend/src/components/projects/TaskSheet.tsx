@@ -647,7 +647,7 @@ function TaskSheetBody({
                   hint={
                     task.isBacklog
                       ? BACKLOG_REMINDER_NOTE
-                      : "Date and time in the workspace's time zone. The owner is notified once when it is reached."
+                      : "In the workspace's time zone. The owner is notified when it's reached."
                   }
                 >
                   <div className="flex items-center gap-2">
@@ -693,7 +693,7 @@ function TaskSheetBody({
                   </li>
                 ))}
               </ul>
-              <p className="mt-1 text-xs text-zinc-500">Kept from when this was a task. They don't count in filters or search, and apply again if it's made a task.</p>
+              <p className="mt-1 text-xs text-zinc-500">Kept from when this was a task. They're inactive until it's a task again.</p>
             </div>
           )}
         </fieldset>

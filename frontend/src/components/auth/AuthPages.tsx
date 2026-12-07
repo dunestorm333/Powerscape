@@ -79,7 +79,7 @@ export function LoginPage({ justReset, next }: { justReset?: boolean; next?: str
             </Link>
           </p>
         )}
-        <p className="text-center text-xs text-zinc-500">Powerscape is invite-only. Ask an admin for an invitation.</p>
+        <p className="text-center text-xs text-zinc-500">Powerscape is invite-only.</p>
       </form>
     </AuthLayout>
   );
@@ -99,8 +99,7 @@ export function ForgotPasswordPage() {
     return (
       <AuthLayout title="Check your email" subtitle="We've sent a link if that address has an account.">
         <p className="mb-4 text-sm text-zinc-400">
-          The link lets you choose a new password and stops working after an hour, or as soon as it is used. If you didn't ask for
-          this, you can ignore the email.
+          The link expires after one hour or once it's used. If you didn't request it, ignore the email.
         </p>
         <Link to="/login" className="block w-full rounded-lg bg-indigo-500 py-2 text-center font-medium text-white hover:bg-indigo-400">
           Back to sign in
@@ -143,7 +142,7 @@ export function ResetPasswordPage({ token }: { token: string }) {
 
   if (reset.isSuccess) {
     // Redirected already; this only shows for a frame.
-    return <AuthLayout title="Password reset" subtitle="Signing you back to the login page…">{null}</AuthLayout>;
+    return <AuthLayout title="Password reset" subtitle="Returning to sign in…">{null}</AuthLayout>;
   }
 
   return (

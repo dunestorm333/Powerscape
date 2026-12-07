@@ -31,7 +31,7 @@ describe("a move the user can't make", () => {
   });
 
   it("says who can move it", () => {
-    expect(moveRefusedMessage("Bea")).toBe("You don't have access to move this project. Only the project owner (Bea) or an admin can reschedule it.");
-    expect(moveRefusedMessage(null)).toBe("You don't have access to move this project. Only the project owner or an admin can reschedule it.");
+    expect(moveRefusedMessage("Bea")).toBe("Only the project owner (Bea) or an admin can reschedule this project.");
+    expect(moveRefusedMessage(null)).toBe("Only the project owner or an admin can reschedule this project.");
   });
 });

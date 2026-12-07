@@ -392,8 +392,8 @@ describe("the Team Board's columns from projects", () => {
     fireEvent.click(screen.getByRole("button", { name: "Actions for phase Ideas" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: /Archive phase/ }));
     const dialog = await screen.findByRole("dialog", { name: /Archive “Ideas”/ });
-    expect(dialog.textContent).toContain("its 1 task will leave every view");
-    expect(dialog.textContent).toContain("Restore it from Archived");
+    expect(dialog.textContent).toContain("its 1 task will be archived");
+    expect(dialog.textContent).toContain("will be archived. You can undo this afterwards.");
     // Cancelling changes nothing.
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

@@ -94,7 +94,7 @@ describe("Profile > Email", () => {
 
   it("is disabled with the mail note when mail isn't configured", async () => {
     await show(EmailSection, { mailConfigured: false });
-    expect(screen.getByText(/mail is not configured/)).toBeTruthy();
+    expect(screen.getByText(/a new address can't be verified/)).toBeTruthy();
     expect((screen.getByLabelText("New email address") as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Change email" }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -115,7 +115,7 @@ describe("Confirm email page", () => {
   it("redeems the link once and confirms the new address", async () => {
     const confirm = vi.spyOn(endpoints, "confirmEmailChange").mockResolvedValue({ ...base, email: "new@example.com" });
     await show(() => <ConfirmEmailPage token="tok" />);
-    expect(await screen.findByText(/Your account now uses new@example\.com/)).toBeTruthy();
+    expect(await screen.findByText(/Your email is now new@example\.com/)).toBeTruthy();
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(confirm).toHaveBeenCalledWith("tok");
   });

@@ -1,7 +1,6 @@
 import { ArrowRight, CalendarPlus, TriangleAlert } from "lucide-react";
 import { confirmLabel, type ShiftConfirmation, type ShiftKind } from "../../lib/shiftConfirm";
 import { shortDate } from "../../lib/timelineScale";
-import { RESCHEDULE_NOTE } from "../../lib/reschedule";
 import { Button, ErrorText, formatDate, Modal } from "../shared/ui";
 
 function range(start: string, end: string | null): string {
@@ -95,7 +94,7 @@ export function ShiftConfirmDialog({
 
           {confirmation.extension && !canExtend && (
             <p role="note" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-200">
-              A phase will end after the project ({formatDate(confirmation.extension.from)}). {RESCHEDULE_NOTE}, so ask one to extend it.
+              A phase will end after the project ({formatDate(confirmation.extension.from)}). Only the project owner or an admin can extend the project.
             </p>
           )}
           {confirmation.extension && canExtend && (
@@ -111,8 +110,7 @@ export function ShiftConfirmDialog({
                   <CalendarPlus size={14} aria-hidden /> Extend the project to end {formatDate(confirmation.extension.to)}
                 </span>
                 <span className="mt-0.5 block text-xs text-amber-300/90">
-                  It ends {formatDate(confirmation.extension.from)} now. Extending it is a project move: you'll see first if it
-                  shifts other projects.
+                  It currently ends {formatDate(confirmation.extension.from)}; any projects this shifts are shown first.
                 </span>
               </span>
             </label>

@@ -99,7 +99,7 @@ export function useMoveProject() {
       description={
         pending
           ? pending.preview.conflicts.length
-            ? "Moving this project would push a pinned or completed project. Unpin it or choose different dates."
+            ? "Moving this project would push a pinned or completed project."
             : `This will move ${pending.preview.changes.length} projects.`
           : undefined
       }

@@ -114,7 +114,7 @@ export function ArchivedPage() {
     <div className="mx-auto max-w-4xl p-6">
       <h1 className="text-lg font-semibold text-zinc-100">Archived</h1>
       <p className="mt-1 text-sm text-zinc-500">
-        Archived projects, phases and tasks are kept out of the way. Restore them, or delete them permanently.
+        Restore or permanently delete archived projects, phases and tasks.
       </p>
       <div aria-live="polite">
         {isPending ? (
@@ -124,7 +124,7 @@ export function ArchivedPage() {
             <ErrorText error={error} />
           </div>
         ) : data.projects.length === 0 && data.phases.length === 0 && data.tasks.length === 0 ? (
-          <p className="mt-5 text-sm text-zinc-500">Nothing is archived. Archive a project from its Details, or a phase or a task from its menu.</p>
+          <p className="mt-5 text-sm text-zinc-500">Nothing is archived.</p>
         ) : (
           <>
             {data.projects.length > 0 && (
