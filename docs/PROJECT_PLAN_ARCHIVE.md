@@ -3045,3 +3045,330 @@ than caught by a lookup.
 
 **Deliverable**: An MCP client creates a task with its sub-tasks and tags, tags or re-sorts many
 tasks, and loads a project's phases and tasks or a task's comments, each in one call.
+
+### Phase 6.35: Tag settings, workspace visibility and roadmap members (bug-fix 0.10.8.1, between Phases 6.34 and 7)
+
+- [x] All tag management moved from the user's Profile page to Settings.
+- [x] The tag colour picker lines up with its field.
+- [x] Every workspace member can see every project in the workspace.
+- [x] Roadmap project rows show the project's members again: the ones with explicit editing
+      rights.
+- [x] Version 0.10.8.1.
+
+**Deliverable**: Tags are managed in Settings, and every member sees the workspace's projects
+and who can edit them.
+
+### Phase 6.36: Quality of life: task panel, tags, dock and the roadmap column (0.11.0.0, between Phases 6.35 and 7)
+
+Planned as 0.10.9.0 and grown into 0.11.0.0.
+
+- [x] Task panel: the duplicate action buttons are gone (among them Make this a task, Move to
+      another task…, Unlink sub-tasks and Move to roadmap, all still in the card's "…" menu). It
+      keeps Save, with an Archive button to its left.
+- [x] The pin button on cards is an indicator only: shown when the task is pinned, not clickable.
+- [x] Tags wear vivid left-to-right gradients through neighbouring hues with an outline, with
+      light text on all but clearly light tags.
+- [x] Right-clicking anywhere on a task card opens its "…" menu at the cursor. Both share one
+      menu, only as tall as its items, scrolling only when the window is too short.
+- [x] The Team board's default colour is green (migration `025_team_board_green.sql`); the
+      dock's colours are unchanged.
+- [x] Phase views: the Horizontal and Vertical icons were swapped round. Horizontal now means
+      phases as wide rows and Vertical means columns. Auto is the default: Horizontal in a
+      landscape window, Vertical in a portrait one.
+- [x] Dock: every view (focus view, My board, backlog, Team board) shows the same targets in the
+      same order. The current view's target is greyed out, marked "you are here" and ignores drops.
+- [x] Dock: Backlog, My board, Team board and Roadmap sit in one bordered group labelled **MOVE**,
+      always shown. Order: Pin · Delegate · [MOVE → Backlog · My board · Team board · Roadmap] ·
+      Archive.
+- [x] Tag chips in the filter bars wear their tag's gradient, full when selected and faded when
+      not; every colour swatch (new tag, tag picker, Settings > Tags, profile colour) is a gradient.
+- [x] Member chips in the filter bars use the member's profile colour in the same gradient style.
+      Owner avatars on cards, sub-task rows, the task sheet and the roadmap are filled with the
+      person's profile colour (grey for nobody).
+- [x] Roadmap project column: drag its right edge to resize (200px to 560px, double-click resets to
+      240px), arrows step 16px, Home/End jump to the limits, Enter collapses or opens. A button by
+      the **PROJECT** heading collapses it to a strip of project dots. Width and collapsed state are
+      saved per user.
+- [x] MCP: the server asks for Markdown in descriptions (headings, lists, code blocks) except for
+      one-line items; `create_project` and `update_project` take project tags by name; `get_task`
+      returns each sub-task's description so a summary never skips them.
+- [x] Version 0.11.0.0.
+
+**Deliverable**: A lighter task panel, colourful tags and members, the same dock everywhere and a
+resizable roadmap column.
+
+### Phase 6.37: Roadmap lock, search completion filter and comment references (QoL 0.11.1.0, between Phases 6.36 and 7)
+
+- [x] The roadmap always opens **locked**. While locked, dragging a project pans the view; a
+      project can't be moved, resized or re-dated. The lock shows in the header's pill and animates
+      when toggled.
+- [x] Unlocked, dragging a project moves it (with the preview of what shifts); dragging empty
+      timeline still scrolls. Re-locking or reloading returns to scroll-on-drag.
+- [x] Unscheduled phases are left off the roadmap timeline completely (no bar, row, label or
+      placeholder) and stay editable everywhere else. Scheduling one makes it appear.
+- [x] Auto phase layout picks Horizontal only at a much wider window; explicit Horizontal and
+      Vertical choices are unaffected.
+- [x] Markdown indentation in descriptions.
+- [x] Search filter for completion: `,` for open (anything not marked complete), `.` for complete
+      (done tasks and completed projects).
+- [x] Comment composer: mentions and task references are highlighted while editing, as they are
+      once posted. Tasks and sub-tasks are referenced with `!` instead of `!!`.
+- [x] Task panel **Back** arrow after following a `!` reference: steps back one task per press
+      through the whole chain, names the task it returns to, and is cleared by closing the sheet,
+      switching page or opening a task any other way.
+- [x] Version 0.11.1.0.
+
+**Deliverable**: The roadmap can't be moved by accident, and comment references can be followed
+and retraced.
+
+### Phase 6.38: Priorities, markdown controls and smarter dock moves (0.12.0.0, between Phases 6.37 and 7)
+
+- [x] The add-task button sits at the top of each phase, left of the link icon, in a circle, in
+      every Kanban view (focus view columns, backlog, My board). The new-task form animates open
+      and closed.
+- [x] Task priorities (top-level tasks only): Low, Medium, High or none (the default; a nullable
+      column in a new migration). A dropdown in the status toggle's style, on its row and anchored
+      right, on the card and in the task panel. Nesting a task clears its priority and a promoted
+      sub-task starts with none. Low grey, Medium amber, High red.
+- [x] Priority filters: a Priority section in the header filters of all three Kanban views, chips
+      that can be dragged onto cards like tags, and `$` in search (`$h` for High, also after a kind
+      prefix such as `!$h`).
+- [x] MCP reads, sets and filters by priority.
+- [x] Enabled inputs in the task panel get a lighter zinc surface than the panel.
+- [x] Unsaved changes: closing the task sheet or switching task asks Save / Discard / Cancel, and
+      closing or reloading the browser warns (`beforeunload`).
+- [x] The description toolbar gains headings (H1 to H3), bullet, numbered and checkbox lists,
+      inline code, code block, blockquote, link, strikethrough and horizontal rule.
+- [x] Dock moves: nearing a MOVE target pops up what the move would remove (such as the reminder
+      or the owner). Holding **Shift** on My board, Team board or Roadmap opens a draggable picker
+      of their phases (on the Roadmap, a project → phase → task tree, where dropping on a task nests
+      the card as its sub-task). On touch, hovering a target for about 600 ms opens it.
+- [x] The search box animates to the centre of the header when focused (growing wider) if there's
+      room, otherwise it stays anchored right.
+- [x] Version 0.12.0.0.
+
+Cards were first sorted High → Low within each column; Phase 6.41 dropped that.
+
+**Deliverable**: Tasks carry a priority you can filter and search on, and the dock shows what a move
+costs and lets you pick the phase.
+
+### Phase 6.39: Blocker tasks, multiple project chains and saved filters (0.12.1.0, between Phases 6.38 and 7)
+
+- [x] Cards shrink while dragged in Firefox as they do in Chrome.
+- [x] Pasting several lines into a sub-task title creates one sub-task per non-empty line, in order,
+      without list markers (`-`, `*`, `1.`, `- [ ]`). A single line pastes as before.
+- [x] Multiple project chains: a roadmap project can lead on to several projects and wait on
+      several (fan-out and fan-in). The chain handle stays draggable after the first link,
+      auto-shift waits for the latest predecessor, cycle and self-link checks stay, and a pinned
+      project still can't be chained. Phase chains stay single lines.
+- [x] Blocker tasks: one task blocks another, across projects and boards. A Blockers section in the
+      task sheet with a search picker, and a chain handle in each card's header using the roadmap's
+      chain system (snapping, outlines, amber while open and grey once done, Remove link on hover).
+      The blocked task shows a "Blocked" badge until every blocker is done; moving it to In progress
+      or Done warns first. Cycles are refused.
+- [x] Filters are saved on the server per user and per view (each project's focus view, the
+      backlog, My board, the Team board and the roadmap), covering Completion, Tags, Members,
+      Priority and the roadmap's filters.
+- [x] Sub-tasks drag straight onto the dock. Board targets make the sub-task a top-level task there;
+      Pin, Delegate and Archive/Eliminate act on it in place. A sub-task archived alone shows on the
+      Archived page as "Sub-task of …" and restores under its parent (or on its own while the parent
+      is archived). A sub-task shared with a linked task stays until unlinked. Its menu offers the
+      same actions.
+- [x] **Shift** (not Alt/Option) turns the dock's Archive slot into Eliminate while dragging:
+      Option made drags glitchy on macOS and Ctrl opens the context menu there.
+- [x] A **Chains** toggle on the roadmap hides the chains between projects (and their glyphs and
+      handles) without changing what they do. It is saved with the roadmap filters and isn't an
+      active filter, so Clear filters leaves it.
+- [x] The roadmap filter bar stays on one row: project tags and Members fold into their **+n**
+      lists.
+- [x] Comments render as full Markdown with the description renderer, including inline code and
+      fenced blocks; mentions and task references keep working.
+- [x] MCP: `set_task_blocker`, blockers in `get_task` and the task lists, new `move_to_backlog`,
+      `move_to_my_board` and `move_to_roadmap` (another user's task needs approval), and
+      `add_task_comment` says its body is Markdown. The instructions prefer real sub-tasks over
+      `- [ ]` checklists for separate pieces of work.
+- [x] The `plan-phase` skill adds an **MCP:** item for every new data-changing action, with tests;
+      view-only changes are left out.
+- [x] Version 0.12.1.0.
+
+**Deliverable**: Tasks can block each other, projects can chain to several others, and each view
+remembers its filters on every device.
+
+### Phase 6.41: Task card and roadmap editing UX (0.12.2.0, between Phases 6.39 and 7)
+
+- [x] The new-task button opens a pop-out dialog with the blurred background of other dialogs, in
+      both phase layouts; `n` adds a task to the active view or phase.
+- [x] Cards are no longer reordered by priority.
+- [x] Unlocked roadmap: start and end handles on each project bar change its start or end date.
+- [x] The priority flag is anchored right of the status toggles on the card, as in the task panel,
+      and shows only its colour. Low is now green.
+- [x] Card layout: the owner sits on the right of the status row with the priority flag; tags move
+      into the coloured header between the title and controls; the description moves below the
+      header where members used to be.
+- [x] Sub-tasks move only when dragged by their handle.
+- [x] Sub-task titles take a second row for more room.
+- [x] Version 0.12.2.0.
+
+**Deliverable**: A tidier card, and roadmap projects resized by their ends.
+
+### Phase 6.42: Phase blockers and chain improvements (0.12.3.0, between Phases 6.41 and 7)
+
+- [x] A task can wait on a phase (migration `029_task_phase_blockers.sql`): blocked until every
+      task in the phase is done; an empty phase never blocks. A task can't wait on its own phase or
+      loop through the phase's tasks. The Blockers picker finds phases, the badge and "move it
+      anyway?" warning count them, and a chain runs from the phase header to the card. API:
+      `POST /api/tasks/:id/blockers { phaseId }`, `DELETE /api/tasks/:id/phase-blockers/:phaseId`.
+- [x] Dropping a phase's chain handle on a card makes that task wait on the phase. Cards are
+      outlined, or dimmed with the reason, while dragging; a phase that can't take the chain dims
+      only its header.
+- [x] An unscheduled phase can wait on a scheduled one, but can't block any phase. Scheduling a
+      waiting phase before its predecessor ends is refused with the earliest start.
+- [x] One shared `ChainsToggle` in every view (roadmap, project, My board, Team board, backlog),
+      remembered as `hideChains` in each view's saved filters. It sits first in each view's
+      right-hand actions pill, and in the "…" menu on narrow canvases.
+- [x] Every chain has a 14px hover strip and keeps its break button for 0.7 s after the pointer
+      leaves (`useLingeringHover`), with one unlink icon everywhere; a hovered phase chain's button
+      grows and turns rose.
+- [x] Task, phase and roadmap chains follow right-angle routes (`orthogonalRoute` in
+      `phaseChain.ts`) with the break button halfway along; the curve helpers are gone.
+- [x] MCP: `set_task_blocker` takes `phaseId` and `get_task` lists `blockedByPhases`.
+- [x] Version 0.12.3.0.
+
+**Deliverable**: Tasks can wait on whole phases, and every chain is easy to hide, hover and break.
+
+### Phase 6.43: Unscheduled board, phase scheduling and project links (0.13.0.0, between Phases 6.42 and 7)
+
+- [x] The Team board shows the workspace's unscheduled phases, whole: first the phases with no
+      project, then each project's unscheduled phases in roadmap order, in a box named after the
+      project that fades out further down. A project's phase follows that project's rules
+      (read-only where the viewer can't edit) and leaves once scheduled.
+- [x] Cards drag between any columns, across projects too (sub-tasks go along, access checked on
+      both sides). Phases reorder within their box (and in the project around its scheduled
+      phases) and among the no-project phases.
+- [x] Linking: drop a no-project phase into a project's box, or Link to project…, to add it there.
+      Unlinking: drag it out of the box or Remove from project; it keeps its tasks and drops its
+      phase links. Both are the project owner's or an admin's call, and undoable.
+- [x] New phases can be added with no project or straight to a project; a Projects filter section
+      (No project plus each project).
+- [x] Deleting a phase, in every view, moves its tasks to another phase of the project by default;
+      "Archive its tasks instead" archives them (ticked and locked when there's no other phase).
+      One undoable step. Project columns on the board can be deleted too.
+- [x] The Schedule dialog can remove a phase's schedule; phases waiting on it stop waiting.
+- [x] Projects may have no phases (My board keeps one column).
+- [x] Blocker chains route around cards, phases and project boxes, beneath chain controls.
+- [x] Renamed: Team board to **Unscheduled** (`/unscheduled`, `/team-board` redirects) and Shared
+      Backlog to **Backlog**; Unscheduled comes before Backlog in the sidebar.
+- [x] MCP: `get_team_board` names each column's project; new `move_on_team_board`,
+      `link_team_board_phase` and `unlink_team_board_phase`.
+- [x] Version 0.13.0.0.
+
+Phase 6.49 put the Team Board name back.
+
+**Deliverable**: Every unscheduled phase in the workspace on one board, where phases join and leave
+projects by dragging.
+
+### Phase 6.44: Horizontal phase layout that wraps (0.14.0.0, between Phases 6.43 and 7)
+
+- [x] Horizontal view packs phases side by side and wraps them like text. Each is as wide as its
+      cards (at least about one card, up to the full line; past that its cards scroll sideways) and
+      only as tall as its content. Phase drag-and-drop goes by left/right with a vertical marker;
+      the menu says Move left / Move right in both layouts. Chains run straight across a line, and
+      through the gaps and left margin between lines, never across cards.
+- [x] Scheduled phases are numbered in order (1/3, 2/3, 3/3) in both views; unscheduled phases
+      aren't; My board's columns keep their numbers.
+- [x] A dashed arrow runs from the last phase on a line to the first on the next, left out where a
+      chain already joins them, never into an unscheduled phase, faded while dragging a phase.
+- [x] On the Team board, project boxes are only as wide as their phases, so boxes and loose phases
+      pack and wrap too.
+- [x] An empty phase stretches to the tallest phase on its line, at least one card tall.
+- [x] A fading divider sits wherever the order passes between scheduled and unscheduled phases:
+      vertical on a line, horizontal between lines when the unscheduled phase really starts a new
+      one. Unscheduled phases continue on the line above when there's room.
+- [x] Version 0.14.0.0.
+
+**Deliverable**: Horizontal view fills the width with numbered, wrapping phases.
+
+### Phase 6.46: Pinned task fly-in (0.14.1.0, between Phases 6.44 and 7)
+
+- [x] A click on a Pinned task (sidebar or the collapsed rail's pop-up) slides its task panel in
+      from the sidebar's edge over the dimmed content; the page, its scroll and the URL stay, and a
+      reload closes it. Clicking another Pinned item shows that task instead.
+- [x] It closes on a click outside, Esc or the close button, returning focus to the Pinned item,
+      and when leaving the page or switching workspace.
+- [x] The full task panel with every action of the task's own board; the unsaved-changes prompt
+      covers closes that don't change the URL.
+- [x] A ↗ **Go to task** button opens the task on its own board; Cmd-click or middle-click still
+      opens a new tab.
+- [x] Resizable by its right edge (width remembered apart from the right-hand panel), full screen
+      below 900px. Its shadow falls right only, and the docked panel gets a matching shadow.
+- [x] Fixes: the slide was cut off half way (now clipped to the content area); a Pinned click from
+      the collapsed rail closed the project view (clicks on removed elements no longer count as
+      outside).
+- [x] Tasks in other workspaces still switch workspace first.
+- [x] Version 0.14.1.0.
+- [x] Tests: `TaskSheetFlyout` (closing, unsaved edits, Go to task) and the Pinned link.
+
+**Deliverable**: A pinned task opens over whatever page you're on.
+
+### Phase 6.47: Jump to a task by id (0.14.2.0, between Phases 6.46 and 7)
+
+- [x] A search for `#` and digits looks that task up (sub-tasks too, visible ones only, archived
+      ones not) and puts it first, above the text matches.
+- [x] It is highlighted at once, and Enter opens it like a clicked result, switching workspace if
+      needed; Enter pressed before the results arrive waits for them.
+- [x] MCP: `search` returns the task for a `#<id>` query as `taskById`.
+- [x] Search scope shortcuts moved from Alt+0–4 to Ctrl+0–4: on a Mac UK keyboard `#` is
+      Option+3, which the box took as the Backlog scope.
+- [x] Version 0.14.2.0.
+
+**Deliverable**: Typing `#116` and Enter opens task 116.
+
+### Phase 6.48: Stability, performance and reliability (0.14.5.0, between Phases 6.47 and 7)
+
+- [x] Playwright E2E suite against the Docker image: sign-in and invitations, switching
+      workspaces, projects and phases on the roadmap, tasks and sub-tasks on the canvas, the
+      backlog, My board and the Team board, tag and member chips dragged onto tasks, comments and
+      mentions, and a second tab receiving live updates.
+- [x] Performance audit: Lighthouse on the roadmap and a large canvas, and an auto-shift benchmark
+      with 100+ chained projects (working weekends, unscheduled phases, under the move lock).
+      Auto-shift writes are batched (archived phases refused), responses are compressed and hashed
+      assets cached.
+- [x] Accessibility audit with an axe suite over every go-to page, dialogs and portalled popovers,
+      and the keyboard fallbacks for drag and drop; its findings fixed.
+- [x] Backup/restore drill: app-made database and attachment backups restored into a fresh Compose
+      stack by the README's steps (corrected), with a per-run password.
+- [x] Compose runs the whole stack: the app (published on 8080, waiting for a healthy Postgres) and
+      Postgres on a named volume; `docker-compose.prod.yml` adds limits, log rotation, a required
+      password and secret, and keeps Postgres off the host. `TRUST_PROXY`, `TZ` and
+      `WORKSPACE_TIMEZONE` are passed to the app.
+- [x] Tests: the app stops with a clear message when `SESSION_SECRET` is missing or short, and the
+      prod override publishes no Postgres port.
+- [x] Header chips stay on one row and overflow; filters and buttons never split into rows.
+- [x] Whole phases can be archived, keeping the state of their tasks and sub-tasks.
+- [x] Tasks are renamed in place from the right-click menu, as phases are.
+- [x] The task panel lies over the board instead of beside it.
+- [x] REST API docs and a user guide; the README reviewed for accuracy.
+- [x] Version 0.14.5.0.
+
+**Deliverable**: A tested, audited, documented stack that `docker compose up` runs.
+
+### Phase 6.49: Release candidate (0.15.0.0, between Phases 6.48 and 7)
+
+- [x] Decided which features to discard.
+- [x] Database: unused fields and tables removed (`workspace_members.added_at` dropped).
+- [x] Every feature checked for MCP support.
+- [x] Role scopes reviewed and tightened: viewers only read (comments need editor); creating a
+      project is for workspace admins and the Global Admin; deleting archived items for good is for
+      workspace admins and the Global Admin (My board's owner keeps it for their own); a workspace
+      admin can add only active members of workspaces they administer; adding, removing or undoing
+      a phase dependency needs reschedule rights; workspace admins are admins on the backlog.
+- [x] Unscheduled is the **Team Board** again (`/team-board`, `/unscheduled` redirects) and My
+      board is the **Personal Board**. Go-to keys: `g t` Team Board, `g p` Personal Board, `g m`
+      Team page. A migration renames each workspace's hidden board project.
+- [x] Horizontal and Auto phase layouts leave experimental features. The Profile page keeps the
+      Experimental features switch, disabled while there are none.
+- [x] A **Share** button, first in the task panel header's group, copies a link that opens the task
+      on its own board.
+- [x] Version 0.15.0.0.
+
+**Deliverable**: A release candidate with reviewed permissions and its final names.

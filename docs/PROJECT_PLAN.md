@@ -1252,7 +1252,7 @@ fixed schedule.
 
 ### Completed phases
 
-Phases 2 to 6.34 are built, with every item ticked. Their full criteria, tests, deliverables and
+Phases 2 to 6.49 are built, with every item ticked. Their full criteria, tests, deliverables and
 the decisions recorded while building them are in
 [PROJECT_PLAN_ARCHIVE.md](PROJECT_PLAN_ARCHIVE.md), under the same `### Phase N` headings. Read a
 phase there only when its detail is needed; the feature sections (§2 to §8) describe the app as
@@ -1309,6 +1309,19 @@ list are taken, so a new intermediate phase uses the next free decimal.
 - Phase 6.32: Team board, task ID and unscheduled styling
 - Phase 6.33: Per-tab live updates and sub-task pins and tags
 - Phase 6.34: Fewer MCP round trips
+- Phase 6.35: Tag settings, workspace visibility and roadmap members (0.10.8.1)
+- Phase 6.36: Quality of life: task panel, tags, dock and the roadmap column (0.11.0.0)
+- Phase 6.37: Roadmap lock, search completion filter and comment references (0.11.1.0)
+- Phase 6.38: Priorities, markdown controls and smarter dock moves (0.12.0.0)
+- Phase 6.39: Blocker tasks, multiple project chains and saved filters (0.12.1.0)
+- Phase 6.41: Task card and roadmap editing UX (0.12.2.0)
+- Phase 6.42: Phase blockers and chain improvements (0.12.3.0)
+- Phase 6.43: Unscheduled board, phase scheduling and project links (0.13.0.0)
+- Phase 6.44: Horizontal phase layout that wraps (0.14.0.0)
+- Phase 6.46: Pinned task fly-in (0.14.1.0)
+- Phase 6.47: Jump to a task by id (0.14.2.0)
+- Phase 6.48: Stability, performance and reliability (0.14.5.0)
+- Phase 6.49: Release candidate (0.15.0.0)
 
 ### Phase 7: Launch Prep
 
