@@ -1,4 +1,11 @@
-# Powerscape
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="frontend/public/app-icon.png">
+    <img src="frontend/public/app-icon-light.png" alt="Powerscape app icon" width="128" height="128">
+  </picture>
+</p>
+
+<h1 align="center">Powerscape</h1>
 
 A roadmap-first project management app for teams who think in timelines and dependencies.
 Projects sit on a timeline and are linked to each other, so moving one shows you everything
@@ -7,6 +14,19 @@ organised into dated phases of tasks on a Kanban-style canvas.
 
 Powerscape is self-hosted: one app container, whose only state on disk is the uploaded images,
 and one Postgres database.
+
+![The roadmap: projects on a timeline with their phases, members, tags and a dependency chain](docs/showcase_screenshots/roadmap.png)
+
+## Screenshots
+
+| | |
+| --- | --- |
+| ![A project's phases as columns, with dependencies, progress and sub-tasks](docs/showcase_screenshots/project-phases.png) | ![The task panel open beside a project's phases](docs/showcase_screenshots/task-panel.png) |
+| **Project focus view**: phases side by side, each with its dates, progress and the phases it waits on or unlocks | **Task panel**: edit a task over the canvas without losing your place |
+| ![The Schedule calendar for a project and its phases](docs/showcase_screenshots/schedule-calendar.png) | ![A pinned, overdue task opened from the sidebar](docs/showcase_screenshots/pinned-task.png) |
+| **Schedule**: set a project's dates and every phase's in one calendar, in working days | **Pinned tasks**: pin a task to the sidebar and open it over any page; reminders flag it overdue |
+| ![The Team overview of each person's workload](docs/showcase_screenshots/team-overview.png) | ![The sign-in page](docs/showcase_screenshots/sign-in.png) |
+| **Team**: each person's open, done and overdue tasks, by project | **Invite-only sign-in** to your own self-hosted instance |
 
 ## Documentation
 
@@ -56,8 +76,7 @@ and one Postgres database.
 - Projects with an owner, members (viewer, editor or admin), project tags (the primary one sets
   its colour), a status (planning, active, completed or archived) and date pinning
 - A project focus view that opens over the roadmap and shows the project's phases side by side as
-  columns (Vertical); with Experimental features on, also as rows (Horizontal) or whichever fits
-  the window (Auto)
+  columns (Vertical), as rows (Horizontal), or whichever fits the window (Auto)
 - Phases with their own dates and progress bars that roll up to the project; new phases start
   unscheduled until an owner or admin dates them
 - Phase dependencies: a phase stays locked, and its tasks can't leave To do, until the whole
@@ -83,7 +102,8 @@ and one Postgres database.
 - A floating action dock: Pin (take the task and pin it in your sidebar), Backlog, Delegate,
   Personal Board, Team Board, Roadmap, Archive and (with Shift) Eliminate
 - A task panel that opens over the canvas, with every action from the card's menu; rename a task
-  in place from its right-click menu; duplicate it
+  in place from its right-click menu; duplicate it; Share copies a link that opens the task on its
+  own board
 - Undo for moves, dependency changes, archiving, and phase and task edits
 - Activity logs: who changed what and when, at the bottom of each task panel and of a project's
   details, with undone actions and changes made through MCP marked
@@ -96,7 +116,8 @@ and one Postgres database.
   columns first, then each project's undated phases; a column can be linked to a project
 - **Backlog**: a workspace-wide grid of unscheduled tasks with its own order
 - **Team**: an overview of each person's workload
-- **Archived**: archived projects, phases and tasks, which can be restored or deleted for good
+- **Archived**: archived projects, phases and tasks, which can be restored, or deleted for good by
+  workspace admins and the Global Admin (and by each person on their own Personal Board)
 - The same Completion, Priority, Tags and Members filters on every board, remembered per person
 
 ### Search and navigation
@@ -127,8 +148,9 @@ and one Postgres database.
 - Workspaces: separate sets of projects, tags, backlog and Team Board, each with its own
   members; one person can belong to several
 - Roles: one Global Admin (the Global settings, every workspace and project, users and
-  invitations), workspace admins (their workspace's settings, members, invitations and every
-  project in it), and members, whose access to a project follows their project role
+  invitations), workspace admins (their workspace's settings, members, invitations, new projects
+  and every project in it), and members, whose access to a project follows their project role
+  (viewers read, editors change tasks and comment, owners and project admins reschedule)
 - A Profile page for your name, accent colour, email address, password, notification preferences,
   Experimental features and personal API keys; the light, dark or device theme is in the header
 - Full editing on desktop and tablet; read-only views on mobile
