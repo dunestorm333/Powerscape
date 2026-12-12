@@ -29,7 +29,7 @@ export function PersonalBoardPage() {
               <ErrorText error={project.error} />
             </div>
           ) : (
-            <p className="p-6 text-zinc-400">Loading…</p>
+            <p className="p-6 text-zinc-400"><span data-bg-label>Loading…</span></p>
           )}
         </div>
       </div>

@@ -19,6 +19,7 @@ import { commentRoutes } from "./routes/comments.js";
 import { backlogRoutes } from "./routes/backlog.js";
 import { teamBoardRoutes } from "./routes/teamBoard.js";
 import { backupRoutes } from "./routes/backups.js";
+import { backgroundRoutes } from "./routes/backgrounds.js";
 import { brandingRoutes } from "./routes/branding.js";
 import { imageRoutes } from "./routes/images.js";
 import { mailRoutes } from "./routes/mail.js";
@@ -141,6 +142,7 @@ export async function buildApp(
   authRoutes(app, { config, db, mail, resetThrottle });
   imageRoutes(app, { config, db });
   brandingRoutes(app, { config, db });
+  backgroundRoutes(app, { config, db, mail });
   teamRoutes(app, { config, db, mail, resetThrottle });
   mailRoutes(app, { mail });
   projectRoutes(app, { db });

@@ -1,4 +1,5 @@
 import type { TeamOverviewUserDTO } from "@powerscape/shared";
+import { PageIsland } from "../shared/PageIsland";
 import { projectColor } from "../../lib/projectColor";
 import { useTeamOverview } from "../../queries/useOverview";
 import { useHasNoWorkspace } from "../../queries/useWorkspaces";
@@ -14,27 +15,29 @@ export function TeamOverviewPage() {
 function TeamOverview() {
   const { data, isPending, error } = useTeamOverview();
   return (
-    <div className="mx-auto max-w-4xl p-6">
-      <h1 className="text-lg font-semibold text-zinc-100">Team overview</h1>
-      <p className="mt-1 text-sm text-zinc-500">Each person's open, done and overdue tasks, and where their open tasks are.</p>
-      <div className="mt-5" aria-live="polite">
-        {isPending ? (
-          <p className="text-sm text-zinc-500">Loading team workload...</p>
-        ) : error ? (
-          <ErrorText error={error} />
-        ) : data.users.length === 0 ? (
-          <p className="text-sm text-zinc-500">No team members to show yet.</p>
-        ) : (
-          <ul className="grid gap-3 sm:grid-cols-2">
-            {data.users.map((u) => (
-              <li key={u.userId}>
-                <UserCard user={u} />
-              </li>
-            ))}
-          </ul>
-        )}
+    <PageIsland>
+      <div className="mx-auto max-w-4xl p-6">
+        <h1 className="text-lg font-semibold text-zinc-100">Team overview</h1>
+        <p className="mt-1 text-sm text-zinc-500">Each person's open, done and overdue tasks, and where their open tasks are.</p>
+        <div className="mt-5" aria-live="polite">
+          {isPending ? (
+            <p className="text-sm text-zinc-500">Loading team workload...</p>
+          ) : error ? (
+            <ErrorText error={error} />
+          ) : data.users.length === 0 ? (
+            <p className="text-sm text-zinc-500">No team members to show yet.</p>
+          ) : (
+            <ul className="grid gap-3 sm:grid-cols-2">
+              {data.users.map((u) => (
+                <li key={u.userId}>
+                  <UserCard user={u} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
-    </div>
+    </PageIsland>
   );
 }
 

@@ -150,6 +150,7 @@ export function TaskSheet({
       <motion.div
         ref={ref}
         role="dialog"
+        data-task-sheet
         aria-labelledby={`task-sheet-${taskId}-title`}
         tabIndex={-1}
         {...ESC_LOCAL}
@@ -168,7 +169,8 @@ export function TaskSheet({
             ? "h-full"
             : fullscreen
               ? "absolute inset-0 z-20 rounded-none border-l border-zinc-800"
-              : `${SHEET_STACK_CELL} z-20 justify-self-end rounded-l-2xl border-l border-zinc-800 shadow-[-32px_0_48px_-16px_rgb(0_0_0/0.5)]`
+              : /* Floats inset from the board's edges like the Pinned fly-in (the gap is SHEET_GAP). */
+                `${SHEET_STACK_CELL} z-20 m-2 justify-self-end rounded-2xl border border-zinc-800 shadow-[-32px_0_48px_-16px_rgb(0_0_0/0.5)]`
         }`}
         // The fly-in's frame does the sliding.
         initial={flyout ? false : reduced ? { opacity: 0 } : { opacity: 0, x: 32, scale: 0.98 }}

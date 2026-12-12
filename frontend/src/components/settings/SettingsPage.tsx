@@ -1,4 +1,5 @@
 import { DEFAULT_TEAM_BOARD_COLOR, SYSTEM_ROLE_LABELS, type TeamUserDTO, type WorkspaceDTO } from "@powerscape/shared";
+import { PageIsland } from "../shared/PageIsland";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { Crown, KeyRound, Pencil, RotateCw, Send, Trash2 } from "lucide-react";
@@ -108,65 +109,67 @@ export function SettingsPage() {
   const choose = (next: SettingsTab) =>
     void navigate({ to: ".", search: next === tabs[0] ? {} : { tab: next }, replace: true } as never);
   return (
-    // overflow-x-clip: a panel sliding in from the side never shows a horizontal scrollbar.
-    <div className="mx-auto max-w-3xl space-y-6 overflow-x-clip p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold">Settings</h1>
-        {tabs.length > 1 && (
-          <div role="tablist" aria-label="Settings" className={`${PILL_GROUP} inline-flex`}>
-            {SETTINGS_TABS.filter((t) => tabs.includes(t.value)).map(({ value, label }) => (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                id={`settings-tab-${value}`}
-                aria-selected={tab === value}
-                aria-controls="settings-panel"
-                tabIndex={tab === value ? 0 : -1}
-                title={value === "workspace" && current ? `Settings for ${current.name}` : undefined}
-                onClick={() => choose(value)}
-                onKeyDown={(e) => {
-                  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-                  e.preventDefault();
-                  const step = e.key === "ArrowRight" ? 1 : -1;
-                  const other = tabs[(tabs.indexOf(value) + step + tabs.length) % tabs.length]!;
-                  choose(other);
-                  document.getElementById(`settings-tab-${other}`)?.focus();
-                }}
-                className={`${PILL_ITEM} relative ${tab === value ? "text-zinc-100" : "text-zinc-400 hover:text-zinc-200"}`}
-              >
-                {/* One highlight that slides between the tabs. */}
-                {tab === value && (
-                  <motion.span
-                    layoutId="settings-tab-pill"
-                    aria-hidden
-                    className="absolute inset-0 rounded-full bg-zinc-800"
-                    transition={reduced ? instant : barSpring}
-                  />
-                )}
-                <span className="relative">{label}</span>
-              </button>
-            ))}
-          </div>
-        )}
+    <PageIsland>
+      {/* overflow-x-clip: a panel sliding in from the side never shows a horizontal scrollbar. */}
+      <div className="mx-auto max-w-3xl space-y-6 overflow-x-clip p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-lg font-semibold">Settings</h1>
+          {tabs.length > 1 && (
+            <div role="tablist" aria-label="Settings" className={`${PILL_GROUP} inline-flex`}>
+              {SETTINGS_TABS.filter((t) => tabs.includes(t.value)).map(({ value, label }) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  id={`settings-tab-${value}`}
+                  aria-selected={tab === value}
+                  aria-controls="settings-panel"
+                  tabIndex={tab === value ? 0 : -1}
+                  title={value === "workspace" && current ? `Settings for ${current.name}` : undefined}
+                  onClick={() => choose(value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                    e.preventDefault();
+                    const step = e.key === "ArrowRight" ? 1 : -1;
+                    const other = tabs[(tabs.indexOf(value) + step + tabs.length) % tabs.length]!;
+                    choose(other);
+                    document.getElementById(`settings-tab-${other}`)?.focus();
+                  }}
+                  className={`${PILL_ITEM} relative ${tab === value ? "text-zinc-100" : "text-zinc-400 hover:text-zinc-200"}`}
+                >
+                  {/* One highlight that slides between the tabs. */}
+                  {tab === value && (
+                    <motion.span
+                      layoutId="settings-tab-pill"
+                      aria-hidden
+                      className="absolute inset-0 rounded-full bg-zinc-800"
+                      transition={reduced ? instant : barSpring}
+                    />
+                  )}
+                  <span className="relative">{label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <AnimatePresence mode="wait" initial={false} custom={dir}>
+          <motion.div
+            key={tab}
+            id="settings-panel"
+            role={tabs.length > 1 ? "tabpanel" : undefined}
+            aria-labelledby={tabs.length > 1 ? `settings-tab-${tab}` : undefined}
+            className="space-y-6"
+            custom={dir}
+            variants={reduced ? fadeVariants : panelVariants}
+            initial="enter"
+            animate="shown"
+            exit="leave"
+          >
+            {tab === "global" ? <GlobalSettings /> : tab === "workspace" ? <GeneralSection /> : <TagSettings />}
+          </motion.div>
+        </AnimatePresence>
       </div>
-      <AnimatePresence mode="wait" initial={false} custom={dir}>
-        <motion.div
-          key={tab}
-          id="settings-panel"
-          role={tabs.length > 1 ? "tabpanel" : undefined}
-          aria-labelledby={tabs.length > 1 ? `settings-tab-${tab}` : undefined}
-          className="space-y-6"
-          custom={dir}
-          variants={reduced ? fadeVariants : panelVariants}
-          initial="enter"
-          animate="shown"
-          exit="leave"
-        >
-          {tab === "global" ? <GlobalSettings /> : tab === "workspace" ? <GeneralSection /> : <TagSettings />}
-        </motion.div>
-      </AnimatePresence>
-    </div>
+    </PageIsland>
   );
 }
 

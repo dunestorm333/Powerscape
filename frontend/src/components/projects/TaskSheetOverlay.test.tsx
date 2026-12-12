@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { endpoints } from "../../api/endpoints";
 import { NO_FILTERS } from "../../lib/kanbanFilters";
 import { LAYOUT_KEY } from "../../lib/phaseLayout";
-import { DEFAULT_SHEET_WIDTH } from "../../lib/sheetWidth";
+import { DEFAULT_SHEET_WIDTH, SHEET_GAP } from "../../lib/sheetWidth";
 import { PhaseCanvas } from "./PhaseCanvas";
 
 /** The task the URL opens in the sheet (/projects/:id/tasks/:taskId), or none. */
@@ -94,6 +94,8 @@ const me: MeDTO = {
   notificationOverrides: {},
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
   pendingEmailChange: null,
+  backgroundUrl: null,
+  backgroundEnabled: true,
   mailConfigured: false,
   // Horizontal (rows) is an experimental layout.
   experimentalFeatures: true,
@@ -221,10 +223,10 @@ describe("the docked task panel", () => {
     const clearance = scroller().querySelector<HTMLElement>(":scope > [data-sheet-clearance]")!;
     expect(clearance.className).toContain("absolute");
     expect(clearance.className).toContain("left-full");
-    expect(clearance.style.width).toBe(`${DEFAULT_SHEET_WIDTH}px`);
-    expect(scroller().style.scrollPaddingRight).toBe(`${DEFAULT_SHEET_WIDTH}px`);
+    expect(clearance.style.width).toBe(`${DEFAULT_SHEET_WIDTH + SHEET_GAP}px`);
+    expect(scroller().style.scrollPaddingRight).toBe(`${DEFAULT_SHEET_WIDTH + SHEET_GAP}px`);
     // The floating dock centres itself in the part the panel leaves uncovered.
-    expect(frame().style.getPropertyValue("--sheet-inset")).toBe(`${DEFAULT_SHEET_WIDTH}px`);
+    expect(frame().style.getPropertyValue("--sheet-inset")).toBe(`${DEFAULT_SHEET_WIDTH + SHEET_GAP}px`);
 
     openTaskId = undefined;
     view.rerender();
@@ -242,7 +244,7 @@ describe("the docked task panel", () => {
     const clearance = scroller().querySelector<HTMLElement>(":scope > [data-sheet-clearance]")!;
     // In the flow after the last column, less the gap before it: the canvas's own padding is untouched.
     expect(clearance.className).not.toContain("absolute");
-    expect(clearance.style.width).toBe(`${DEFAULT_SHEET_WIDTH - 24}px`);
+    expect(clearance.style.width).toBe(`${DEFAULT_SHEET_WIDTH + SHEET_GAP - 20}px`);
     expect(scroller().style.paddingRight).toBe("");
     expect(sheet().className).toContain("justify-self-end");
   });

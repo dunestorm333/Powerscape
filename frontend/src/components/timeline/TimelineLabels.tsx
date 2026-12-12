@@ -35,6 +35,7 @@ export function TimelineLabels({
   return (
     <div
       data-roadmap-labels
+      data-timeline-sticky
       className={`sticky left-0 z-10 border-r border-zinc-800 bg-zinc-950 ${labelSlide} ${collapsed ? "overflow-hidden" : ""}`}
       style={{ width: labelW, minWidth: labelW }}
     >

@@ -149,18 +149,17 @@ export function PinnedTaskFlyout() {
           style={rect}
           onKeyDown={onKeyDown}
         >
+          {/* A click beside the panel closes it. Clear, not dimmed: the frosted panel stands out on its own. */}
+          <div aria-hidden data-pinned-flyout-backdrop className="absolute inset-0" onClick={close} />
+          {/* The panel floats (inset, rounded, frosted over the page: [data-pinned-sheet] in index.css),
+              except on a narrow window, where it fills the content area. */}
           <motion.div
-            aria-hidden
-            data-pinned-flyout-backdrop
-            className="absolute inset-0 bg-black/50"
-            onClick={close}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: reduced ? 0.1 : 0.2 }}
-          />
-          <motion.div
-            className={`absolute inset-y-0 left-0 overflow-hidden bg-zinc-900 ${fullscreen ? "right-0" : "rounded-r-2xl border-r border-zinc-800 shadow-[32px_0_48px_-16px_rgb(0_0_0/0.5)]"}`}
+            data-pinned-sheet
+            className={`absolute left-0 overflow-hidden ${
+              fullscreen
+                ? "inset-y-0 right-0"
+                : "top-2 bottom-2 rounded-2xl border border-zinc-800 shadow-[32px_0_48px_-16px_rgb(0_0_0/0.5)]"
+            }`}
             style={fullscreen ? undefined : { width: Math.min(width, rect.width) }}
             initial={reduced ? { opacity: 0 } : { x: "-100%" }}
             animate={reduced ? { opacity: 1 } : { x: 0 }}

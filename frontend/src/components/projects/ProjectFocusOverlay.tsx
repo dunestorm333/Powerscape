@@ -2,7 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { Pin, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion, type Transition, type Variants } from "motion/react";
-import { useEffect, useLayoutEffect, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { contrastText } from "../../lib/color";
 import { barSpring, crossFade, instant, pageIn, pageOut } from "../../lib/animations";
 import { viewFilterKey } from "@powerscape/shared";
@@ -12,6 +12,8 @@ import { usePersonalProject } from "../../queries/usePersonalBoard";
 import { useTeamBoard } from "../../queries/useTeamBoard";
 import { usePhaseList } from "../../queries/usePhases";
 import { useProject, useProjects } from "../../queries/useProjects";
+import { shownBackground } from "../../lib/background";
+import { useMe } from "../../queries/useAuth";
 import { useFollowWorkspace } from "../../queries/useWorkspaces";
 import { useUsers } from "../../queries/useTeam";
 import { useViewFilters } from "../../queries/useViewFilters";
@@ -112,6 +114,9 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
   useFollowWorkspace(detail?.project.workspaceId);
   const { data: users = [] } = useUsers();
   const { data: phaseList } = usePhaseList(projectId);
+  // With a background, the view has no surface of its own: the app's background (AppShell) shows
+  // through it, and the roadmap behind fades out instead (index.css, [data-project-open]).
+  const seeThrough = shownBackground(useMe()) !== null;
   const [view, setView] = useState<"phases" | "details">("phases");
   // Filters live here, not in the canvas, so they survive a visit to the Details tab; they are
   // remembered for the user per project.
@@ -177,6 +182,103 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
   const close = () => void navigate({ to: "/" });
   const zoom: ZoomContext = { projectId, reduced };
 
+  // The project's title bar: status, dates, owner, role, progress, the Phases/Details switch, Archive
+  // and close. One slim row; as the room narrows the details drop out: role, owner, dates, then
+  // progress. It floats: on the Phases tab at the top of the canvas's filter card (above a divider),
+  // elsewhere in a card of its own.
+  const titleBar = (
+    <div data-focus-titlebar className="@container flex items-center">
+      <div className="flex min-w-0 flex-1 items-center gap-x-3">
+        {/* The name is in the breadcrumb in the app header, so it is only read out here. */}
+        <Dialog.Title className="sr-only">{project?.name ?? "Loading…"}</Dialog.Title>
+        {project && (
+          <>
+            <span className="shrink-0 rounded-full bg-zinc-800 px-2 py-0.5 text-xs font-semibold whitespace-nowrap">
+              {STATUS_LABEL[project.status]}
+            </span>
+            {project.isPinned && (
+              <span className="inline-flex shrink-0 items-center gap-1 text-xs opacity-85" title="Pinned">
+                <Pin size={13} aria-label="Pinned" />
+              </span>
+            )}
+            <span className="hidden shrink-0 text-xs whitespace-nowrap opacity-85 @min-[900px]:inline">
+              {formatDate(project.startDate)} – {formatDate(project.predictedEndDate)}
+            </span>
+            {owner && <span className="hidden shrink-0 text-xs whitespace-nowrap opacity-85 @min-[1040px]:inline">Owner: {owner.displayName}</span>}
+            <span className="hidden shrink-0 text-xs whitespace-nowrap opacity-85 @min-[1160px]:inline">Your role: {project.myRole}</span>
+          </>
+        )}
+        {phaseList && (
+          <div className="hidden shrink-0 items-center gap-2 text-xs @min-[660px]:flex">
+            <div
+              className="h-1.5 w-24 overflow-hidden rounded-full bg-zinc-800"
+              role="progressbar"
+              aria-label="Project progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={phaseList.progress.percent ?? undefined}
+              aria-valuetext={progressLabel(phaseList.progress)}
+            >
+              <motion.div
+                className="h-full rounded-full"
+                style={{ background: color }}
+                initial={false}
+                animate={{ width: `${phaseList.progress.percent ?? 0}%` }}
+                transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 200, damping: 30 }}
+              />
+            </div>
+            <span className="font-semibold whitespace-nowrap tabular-nums">
+              {phaseList.progress.percent === null ? "No tasks" : `${phaseList.progress.percent}%`}
+            </span>
+          </div>
+        )}
+      </div>
+      <div role="tablist" aria-label="Project view" className="ml-3 flex shrink-0 gap-0.5">
+        {(["phases", "details"] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            role="tab"
+            id={`focus-tab-${v}`}
+            aria-selected={view === v}
+            aria-controls={`focus-panel-${v}`}
+            onClick={() => {
+              setView(v);
+              // The task sheet lives on the phase canvas: leaving it closes the task, so
+              // the URL doesn't name a task that isn't shown (and Back/Esc stay right).
+              if (v !== "phases" && taskId) {
+                void navigate({ to: "/projects/$projectId", params: { projectId: String(projectId) } });
+              }
+            }}
+            className={`relative rounded-md px-2.5 py-1 text-sm font-medium transition-opacity ${
+              view === v ? "opacity-100" : "opacity-70 hover:opacity-100"
+            }`}
+          >
+            {/* One pill that slides between the tabs, like the zoom switch on the roadmap. */}
+            {view === v && (
+              <motion.span
+                layoutId="focus-view-pill"
+                aria-hidden
+                className="absolute inset-0 rounded-md bg-zinc-800"
+                transition={motionReduced ? instant : barSpring}
+              />
+            )}
+            <span className="relative">{v === "phases" ? "Phases" : "Details"}</span>
+          </button>
+        ))}
+      </div>
+      <div className="ml-3 flex shrink-0 items-center gap-1.5">
+        {project?.myRole === "admin" && project.status !== "archived" && <ArchiveButton project={project} />}
+        <Dialog.Close
+          className="rounded-md p-1 opacity-80 transition hover:bg-zinc-800 hover:opacity-100"
+          aria-label="Close project"
+        >
+          <X size={18} />
+        </Dialog.Close>
+      </div>
+    </div>
+  );
+
   // Not modal, so the search box in the header above it keeps working (a modal dialog traps focus and
   // blocks clicks outside it).
   return (
@@ -229,12 +331,15 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
             animate="open"
             exit="bar"
           >
-            {/* The block: starts as the bar's solid colour, then settles into a tinted surface. */}
-            <div className="absolute inset-0 overflow-hidden bg-zinc-950">
-              <div
-                className="absolute inset-0"
-                style={{ background: "color-mix(in oklab, var(--project-color) 9%, var(--color-zinc-950))" }}
-              />
+            {/* The block: starts as the bar's solid colour, then settles into a tinted surface (or, over the
+                app's background, into nothing, leaving the background showing). */}
+            <div className={`absolute inset-0 overflow-hidden ${seeThrough ? "" : "bg-zinc-950"}`}>
+              {!seeThrough && (
+                <div
+                  className="absolute inset-0"
+                  style={{ background: "color-mix(in oklab, var(--project-color) 9%, var(--color-zinc-950))" }}
+                />
+              )}
               <motion.div
                 className="absolute inset-0"
                 style={{ background: color }}
@@ -251,99 +356,6 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
               animate={{ opacity: 1, y: 0, transition: { delay: reduced ? 0 : 0.28, duration: 0.3 } }}
               exit={{ opacity: 0, transition: { duration: 0.1 } }}
             >
-              {/* One slim row. As the window narrows the details drop out: role, owner, dates, then progress. */}
-              <header
-                className="@container flex shrink-0 items-center border-b border-zinc-800 px-4 py-1.5"
-              >
-                <div className="flex min-w-0 flex-1 items-center gap-x-3">
-                  {/* The name is in the breadcrumb in the app header, so it is only read out here. */}
-                  <Dialog.Title className="sr-only">{project?.name ?? "Loading…"}</Dialog.Title>
-                  {project && (
-                    <>
-                      <span className="shrink-0 rounded-full bg-black/15 px-2 py-0.5 text-xs font-semibold whitespace-nowrap">
-                        {STATUS_LABEL[project.status]}
-                      </span>
-                      {project.isPinned && (
-                        <span className="inline-flex shrink-0 items-center gap-1 text-xs opacity-85" title="Pinned">
-                          <Pin size={13} aria-label="Pinned" />
-                        </span>
-                      )}
-                      <span className="hidden shrink-0 text-xs whitespace-nowrap opacity-85 @min-[900px]:inline">
-                        {formatDate(project.startDate)} – {formatDate(project.predictedEndDate)}
-                      </span>
-                      {owner && <span className="hidden shrink-0 text-xs whitespace-nowrap opacity-85 @min-[1040px]:inline">Owner: {owner.displayName}</span>}
-                      <span className="hidden shrink-0 text-xs whitespace-nowrap opacity-85 @min-[1160px]:inline">Your role: {project.myRole}</span>
-                    </>
-                  )}
-                  {phaseList && (
-                    <div className="hidden shrink-0 items-center gap-2 text-xs @min-[660px]:flex">
-                      <div
-                        className="h-1.5 w-24 overflow-hidden rounded-full bg-black/20"
-                        role="progressbar"
-                        aria-label="Project progress"
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-valuenow={phaseList.progress.percent ?? undefined}
-                        aria-valuetext={progressLabel(phaseList.progress)}
-                      >
-                        <motion.div
-                          className="h-full rounded-full"
-                          style={{ background: color }}
-                          initial={false}
-                          animate={{ width: `${phaseList.progress.percent ?? 0}%` }}
-                          transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 200, damping: 30 }}
-                        />
-                      </div>
-                      <span className="font-semibold whitespace-nowrap tabular-nums">
-                        {phaseList.progress.percent === null ? "No tasks" : `${phaseList.progress.percent}%`}
-                      </span>
-                    </div>
-                  )}
-                </div>
-                <div role="tablist" aria-label="Project view" className="ml-3 flex shrink-0 gap-0.5">
-                  {(["phases", "details"] as const).map((v) => (
-                    <button
-                      key={v}
-                      type="button"
-                      role="tab"
-                      id={`focus-tab-${v}`}
-                      aria-selected={view === v}
-                      aria-controls={`focus-panel-${v}`}
-                      onClick={() => {
-                        setView(v);
-                        // The task sheet lives on the phase canvas: leaving it closes the task, so
-                        // the URL doesn't name a task that isn't shown (and Back/Esc stay right).
-                        if (v !== "phases" && taskId) {
-                          void navigate({ to: "/projects/$projectId", params: { projectId: String(projectId) } });
-                        }
-                      }}
-                      className={`relative rounded-md px-2.5 py-1 text-sm font-medium transition-opacity ${
-                        view === v ? "opacity-100" : "opacity-70 hover:opacity-100"
-                      }`}
-                    >
-                      {/* One pill that slides between the tabs, like the zoom switch on the roadmap. */}
-                      {view === v && (
-                        <motion.span
-                          layoutId="focus-view-pill"
-                          aria-hidden
-                          className="absolute inset-0 rounded-md bg-black/15"
-                          transition={motionReduced ? instant : barSpring}
-                        />
-                      )}
-                      <span className="relative">{v === "phases" ? "Phases" : "Details"}</span>
-                    </button>
-                  ))}
-                </div>
-                <div className="ml-3 flex shrink-0 items-center gap-1.5">
-                  {project?.myRole === "admin" && project.status !== "archived" && <ArchiveButton project={project} />}
-                  <Dialog.Close
-                    className="rounded-md p-1 opacity-80 transition hover:bg-black/15 hover:opacity-100"
-                    aria-label="Close project"
-                  >
-                    <X size={18} />
-                  </Dialog.Close>
-                </div>
-              </header>
 
               <div
                 ref={setPortal}
@@ -354,8 +366,11 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
               >
                 <MenuPortal container={portal}>
                   {!detail ? (
-                    <div className="p-6">
-                      {isLoading ? <p className="text-zinc-400">Loading…</p> : <ErrorText error={error ?? new Error("Project not found")} />}
+                    <div className="flex h-full flex-col">
+                      <FloatingTitleBar>{titleBar}</FloatingTitleBar>
+                      <div className="p-6">
+                        {isLoading ? <p className="text-zinc-400">Loading…</p> : <ErrorText error={error ?? new Error("Project not found")} />}
+                      </div>
                     </div>
                   ) : (
                     /* Crossfade between the Phases canvas and Details, like the tab pages (AppShell.tsx):
@@ -376,11 +391,14 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
                         transition={motionReduced ? crossFade : pageIn}
                       >
                         {view === "phases" ? (
-                          <PhaseCanvas detail={detail} filters={filters} onFiltersChange={setFilters} />
+                          <PhaseCanvas detail={detail} filters={filters} onFiltersChange={setFilters} heading={titleBar} />
                         ) : (
-                          <div className="h-full overflow-y-auto p-6">
-                            <div className="mx-auto max-w-6xl">
-                              <ProjectSections detail={detail} />
+                          <div className="flex h-full flex-col">
+                            <FloatingTitleBar>{titleBar}</FloatingTitleBar>
+                            <div className="min-h-0 flex-1 overflow-y-auto p-6">
+                              <div className="mx-auto max-w-6xl">
+                                <ProjectSections detail={detail} />
+                              </div>
                             </div>
                           </div>
                         )}
@@ -397,5 +415,14 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+/** The title bar in a floating card of its own (the Details tab, and while the project loads), like the canvas's filter card, with the project's colour wash. */
+function FloatingTitleBar({ children }: { children: ReactNode }) {
+  return (
+    <div data-filter-bounds data-project-card className="relative mt-2 mr-2 shrink-0 rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-1.5 shadow-lg shadow-black/20">
+      {children}
+    </div>
   );
 }

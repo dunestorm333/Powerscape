@@ -82,11 +82,11 @@ export function TimelineView() {
     if (hasData && scrollRef.current) scrollRef.current.scrollLeft = Math.max(0, scale.x(today) - 160);
   }, [hasData, scale, today]);
 
-  if (isLoading) return <div className="p-8 text-zinc-400">Loading roadmap…</div>;
+  if (isLoading) return <div className="p-8 text-zinc-400"><span data-bg-label>Loading roadmap…</span></div>;
   if (error) return <div className="p-8"><ErrorText error={error} /></div>;
 
   return (
-    <div className="flex h-full flex-col">
+    <div data-roadmap-page className="flex h-full flex-col">
       <TimelineControls
         onToday={() => scrollRef.current?.scrollTo({ left: Math.max(0, scale.x(today) - 160), behavior: "smooth" })}
         onCreate={canCreate ? () => setCreateOpen(true) : undefined}
@@ -125,19 +125,23 @@ export function TimelineView() {
           </div>
         </div>
       ) : (
-        <TimelineCanvas
-          scrollRef={scrollRef}
-          projects={shown}
-          allProjects={projects}
-          chipDrag={chipDrag}
-          onChipDrag={setChipDrag}
-          dependencies={dependencies}
-          hideChains={filters.hideChains === true}
-          scale={scale}
-          zoom={zoom}
-          today={today}
-          move={move}
-        />
+        // The timeline floats like the other panels: an island an 8px gap clear of the toolbar card and the
+        // window's edges, frosted over the board background (index.css).
+        <div data-roadmap-island className="relative mr-2 mb-2 flex min-h-0 flex-1 flex-col rounded-xl border border-zinc-800 bg-zinc-950 shadow-lg shadow-black/20">
+          <TimelineCanvas
+            scrollRef={scrollRef}
+            projects={shown}
+            allProjects={projects}
+            chipDrag={chipDrag}
+            onChipDrag={setChipDrag}
+            dependencies={dependencies}
+            hideChains={filters.hideChains === true}
+            scale={scale}
+            zoom={zoom}
+            today={today}
+            move={move}
+          />
+        </div>
       )}
       {move.dialog}
     </div>
@@ -309,7 +313,7 @@ function TimelineCanvas({
       onPointerCancel={endPan}
       onClickCapture={swallowPanClick}
       data-panning={panning || undefined}
-      className={`h-scroll relative flex-1 overflow-auto pb-3 ${drag?.moved || panning ? "cursor-grabbing select-none [&_*]:cursor-grabbing" : ""}`}
+      className={`h-scroll relative flex-1 overflow-auto rounded-[inherit] pb-3 ${drag?.moved || panning ? "cursor-grabbing select-none [&_*]:cursor-grabbing" : ""}`}
     >
       <div className="relative" style={{ width: labelW + scale.width, minHeight: "100%" }}>
         {/* Header */}

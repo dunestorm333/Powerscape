@@ -99,6 +99,8 @@ const me: MeDTO = {
   notificationOverrides: {},
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
   pendingEmailChange: null,
+  backgroundUrl: null,
+  backgroundEnabled: true,
   mailConfigured: false,
   experimentalFeatures: false,
 };
@@ -182,6 +184,38 @@ describe("the Team Board canvas", () => {
     await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
     expect(document.querySelector('[data-chain-handle="1"]')).not.toBeNull();
     expect(screen.getByRole("button", { name: "Schedule" })).toBeTruthy();
+  });
+});
+
+describe("the user's board background", () => {
+  const BACKGROUND = "/api/backgrounds/00000000-0000-0000-0000-000000000000.png";
+
+  it("frosts the phases over it and keeps the board's accent", async () => {
+    mockApi([phase(1, "General", "2000-01-01", null)]);
+    renderCanvas(true, NO_FILTERS, { ...me, backgroundUrl: BACKGROUND });
+    await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
+    const frame = document.querySelector("[data-canvas-frame]")!;
+    // Set above the frame, so the task panel beside it is frosted too.
+    expect(frame.parentElement!.hasAttribute("data-board-bg")).toBe(true);
+    // The Team Board shows the app shell's background through; it draws none of its own.
+    expect(frame.querySelector("[data-board-background]")).toBeNull();
+    expect(frame.closest(".project-accent")).not.toBeNull();
+  });
+
+  it("is never drawn again by a project's canvas: the view is see-through over the app's background", async () => {
+    mockApi([phase(1, "Design", "2030-01-07", "2030-01-18")]);
+    renderCanvas(false, NO_FILTERS, { ...me, backgroundUrl: BACKGROUND });
+    await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
+    expect(document.querySelector("[data-board-background]")).toBeNull();
+    expect(document.querySelector("[data-board-bg]")).not.toBeNull();
+  });
+
+  it("is absent without one", async () => {
+    mockApi([phase(1, "General", "2000-01-01", null)]);
+    renderCanvas(true);
+    await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
+    expect(document.querySelector("[data-board-bg]")).toBeNull();
+    expect(document.querySelector("[data-board-background]")).toBeNull();
   });
 });
 
@@ -405,5 +439,33 @@ describe("the Team Board's columns from projects", () => {
     fireEvent.click(within(again).getByRole("button", { name: "Archive phase" }));
     await waitFor(() => expect(archive).toHaveBeenCalledWith(3));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+describe("the floating filter card's heading", () => {
+  it("sits at the top of the card, above a divider and the filters (the project focus view's title bar)", async () => {
+    mockApi([phase(1, "Design", "2030-01-07", "2030-01-18")]);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } });
+    qc.setQueryData(["me"], me);
+    render(
+      <QueryClientProvider client={qc}>
+        <PhaseCanvas detail={detail()} filters={NO_FILTERS} onFiltersChange={() => {}} heading={<span>Title bar</span>} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
+    const card = document.querySelector("[data-filter-bounds]")!;
+    const row = screen.getByText("Title bar").parentElement!;
+    expect(row.parentElement).toBe(card);
+    expect(card.firstElementChild).toBe(row);
+    expect(row.className).toContain("border-b");
+    // With the project's title bar in it, the card wears the project's colour wash (index.css).
+    expect(card.hasAttribute("data-project-card")).toBe(true);
+  });
+
+  it("is a plain filter card, without the project's colour, when there is no heading", async () => {
+    mockApi([phase(1, "General", "2000-01-01", null)]);
+    renderCanvas(true);
+    await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
+    expect(document.querySelector("[data-filter-bounds]")!.hasAttribute("data-project-card")).toBe(false);
   });
 });

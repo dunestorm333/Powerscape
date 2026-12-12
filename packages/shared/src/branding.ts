@@ -21,7 +21,7 @@ export interface BrandingDTO {
   appName: string | null;
   /** Shown on dark headers, and on light ones when there is no light version; also the favicon. */
   logoUrl: string | null;
-  /** Shown on light headers (light theme, or a light project colour). */
+  /** Shown on light headers (the light theme). */
   logoLightUrl: string | null;
 }
 

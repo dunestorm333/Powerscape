@@ -47,7 +47,8 @@ export function TimelineControls({
     setExpandedProjects(anyExpanded ? rest : [...rest, ...projectIds]);
   };
   return (
-    <div className="flex items-center gap-3 border-b border-zinc-800 px-6 py-3">
+    // Floats: a card like the boards' filter bar, an 8px gap clear of the sidebar, the header and the timeline.
+    <div data-roadmap-controls className="relative mt-2 mr-2 mb-2 flex shrink-0 items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-950 shadow-lg shadow-black/20 px-4 py-3">
       {/* One row at every width: the zoom pill on the left, the filter bar beside it and the actions
           pill on the right. The zoom and actions pills keep their size; the filter bar takes what is
           left and scrolls sideways when its chips don't fit, so nothing wraps onto a row of its own. */}

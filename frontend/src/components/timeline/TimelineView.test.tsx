@@ -46,6 +46,8 @@ const me: MeDTO = {
   notificationOverrides: {},
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
   pendingEmailChange: null,
+  backgroundUrl: null,
+  backgroundEnabled: true,
   mailConfigured: false,
   experimentalFeatures: false,
 };
@@ -163,8 +165,9 @@ async function ready() {
 describe("roadmap filter bar", () => {
   it("sits in the header band beside the zoom pill, with Project tags and Members and no Completion toggle", async () => {
     await ready();
-    const bandEl = screen.getByRole("search", { name: "Filter projects" }).closest("div.border-b");
-    expect(bandEl?.className).toContain("border-zinc-800");
+    // The header band is a floating card, like the boards' filter bar.
+    const bandEl = screen.getByRole("search", { name: "Filter projects" }).closest("[data-roadmap-controls]");
+    expect(bandEl?.className).toContain("rounded-xl");
     expect(within(bandEl as HTMLElement).getByRole("radiogroup")).toBeTruthy(); // the zoom pill
     expect(screen.getByRole("group", { name: "Project tags" })).toBeTruthy();
     expect(screen.getByRole("group", { name: "Members" })).toBeTruthy();

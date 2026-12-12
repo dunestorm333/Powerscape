@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import type { PhaseDTO, ProjectDetailDTO } from "@powerscape/shared";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
 import { crossFade, pageIn, pageOut } from "../../lib/animations";
 import { contrastText } from "../../lib/color";
@@ -43,6 +43,7 @@ import { useWorkingCalendar } from "../../queries/useWorkspaceSettings";
 import { BlockerChains } from "./BlockerChains";
 import { useBlockerLinks } from "./SheetBlockers";
 import { projectColor } from "../../lib/projectColor";
+import { shownBackground } from "../../lib/background";
 
 /**
  * The focus view's main area: a date ruler, then the project's phases in order as columns,
@@ -59,8 +60,11 @@ export function PhaseCanvas({
   filters,
   onFiltersChange,
   flyout,
+  heading,
 }: {
   detail: ProjectDetailDTO;
+  /** A row at the top of the floating filter card, above a divider (the project focus view's title bar). */
+  heading?: ReactNode;
   /**
    * The sidebar's Pinned fly-in: draw only this board's task panel (as the fly-in) and its dialogs,
    * not the board, with the panel following `flyout` instead of the URL.
@@ -310,7 +314,7 @@ export function PhaseCanvas({
   );
 
   if (flyout) {
-    if (!list) return isLoading ? <p className="p-6 text-zinc-400">Loading…</p> : <div className="p-6"><ErrorText error={error} /></div>;
+    if (!list) return isLoading ? <p className="p-6 text-zinc-400"><span data-bg-label>Loading…</span></p> : <div className="p-6"><ErrorText error={error} /></div>;
     return (
       <CanvasContext.Provider value={api}>
         <div className={`h-full ${accentScope.className}`} style={accentScope.style}>
@@ -331,7 +335,7 @@ export function PhaseCanvas({
   }
 
   if (!list) {
-    return isLoading ? <p className="p-6 text-zinc-400">Loading phases…</p> : <div className="p-6"><ErrorText error={error} /></div>;
+    return isLoading ? <p className="p-6 text-zinc-400"><span data-bg-label>Loading phases…</span></p> : <div className="p-6"><ErrorText error={error} /></div>;
   }
 
   // Columns sit far enough apart to show the chain between neighbours. Links that skip columns
@@ -349,18 +353,31 @@ export function PhaseCanvas({
           Personal Board wears the user's profile colour the way a focus view wears its project's: this scope remaps the indigo scale, so everything accent-styled inside it — the
           selected card's glow, the sheet's divider, primary buttons like Save, focus rings and form
           ticks — reads in the accent. Portals (dialogs, popovers) sit outside, as in the focus view. */}
-      <div className={`${SHEET_STACK} h-full min-h-0 ${accentScope.className}`} style={accentScope.style}>
+      <div
+        className={`${SHEET_STACK} h-full min-h-0 ${accentScope.className}`}
+        style={accentScope.style}
+        // Frosts the phases, the filter bar and the open task panel over the user's background (index.css).
+        data-board-bg={shownBackground(me) ? "" : undefined}
+        // A project's own canvas (not Personal Board or the Team Board): its phases wear the project's colour.
+        data-project-canvas={personal || teamBoard ? undefined : ""}
+      >
       <div
         data-canvas-frame
         className={`${SHEET_STACK_CELL} relative isolate flex h-full min-h-0 min-w-0 flex-col`}
         style={sheetInsetStyle(sheetInset)}
       >
+        {/* The filter bar floats: a card lined up with the phases below it. The page already starts a gap
+            (8px) clear of the sidebar, so the card and the phases add none on the left; every other
+            outer gap is 8px too. */}
         <div
           data-filter-bounds
-          className="shrink-0 space-y-3 border-b border-zinc-800 px-6 pt-4 pb-3"
-          // The panel runs the full height, over the header too: its filters and actions stay clear of it.
-          style={sheetInset ? { paddingRight: 24 + sheetInset } : undefined}
+          // With the project's title bar in it (the focus view), the card wears the project's colour.
+          data-project-card={heading ? "" : undefined}
+          className="relative mt-2 mr-2 shrink-0 space-y-3 rounded-xl border border-zinc-800 bg-zinc-950 px-4 pt-3 pb-3 shadow-lg shadow-black/20"
+          // The panel runs the full height, over the header too: the bar ends clear of it.
+          style={sheetInset ? { marginRight: 8 + sheetInset } : undefined}
         >
+          {heading && <div className="-mx-4 -mt-3 border-b border-zinc-800 px-4 py-1.5">{heading}</div>}
           {/* One row: the filters get priority for the width (chips overflow into lists, then the filter row
               scrolls sideways; it never wraps under the actions); the canvas actions
               sit at the right, and when the row is too tight for them they collapse into one "…" menu. */}
@@ -447,16 +464,16 @@ export function PhaseCanvas({
                       dropOutside();
                     }}
                     // A selected row is scrolled into view left of the task panel lying over the canvas.
-                    style={sheetInset ? { scrollPaddingRight: sheetInset + (asRows ? 0 : 24) } : undefined}
-                    className={`relative flex h-full gap-6 ${
+                    style={sheetInset ? { scrollPaddingRight: sheetInset + (asRows ? 0 : 20) } : undefined}
+                    className={`relative flex h-full gap-5 ${
                       asRows
                         ? /* Phases pack left to right and wrap onto further lines, each as tall as its own content.
                              pb keeps the last element one row gap (24px) above the floating dock (it sits 16px up and is ~44px tall).
                              The lines never run sideways, but with the task panel open the canvas scrolls sideways
                              by the panel's width (SheetClearance), so the phases under it can be brought clear. */
-                          `flex-wrap content-start items-start ${sheetInset ? "overflow-x-auto" : "overflow-x-hidden"} overflow-y-auto scroll-py-6 pr-6 pt-6 pb-21 ${skipsColumns ? "pl-12" : "pl-6"}`
+                          `flex-wrap content-start items-start ${sheetInset ? "overflow-x-auto" : "overflow-x-hidden"} overflow-y-auto scroll-py-6 pr-2 pb-21 ${skipsColumns ? "pt-6 pl-12" : "pt-2"}`
                         : /* h-scroll keeps a grabbable sideways bar in the pb-3 */
-                          `h-scroll items-stretch overflow-x-auto overflow-y-hidden scroll-px-6 px-6 pt-6 pb-3 ${skipsColumns ? "pt-8" : ""}`
+                          `h-scroll items-stretch overflow-x-auto overflow-y-hidden scroll-px-2 pr-2 pb-2 ${skipsColumns ? "pt-8" : "pt-2"}`
                     }`}
                   >
                     {boardGroups.map((group) => {
@@ -576,6 +593,6 @@ function SheetClearance({ inset, rows }: { inset: number; rows: boolean }) {
   return rows ? (
     <div aria-hidden data-sheet-clearance className="pointer-events-none absolute top-0 left-full h-px" style={{ width: inset }} />
   ) : (
-    <div aria-hidden data-sheet-clearance className="pointer-events-none shrink-0" style={{ width: inset - 24 }} />
+    <div aria-hidden data-sheet-clearance className="pointer-events-none shrink-0" style={{ width: inset - 20 }} />
   );
 }

@@ -1,10 +1,13 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
+/** The divider's thickness, in px. */
+const DIVIDER_WIDTH = 3;
+
 /**
- * Room the vertical divider takes between two phases on one line: the two canvas gaps (gap-6) less
- * its negative margins, plus its own 1px.
+ * Room the vertical divider takes between two phases on one line: the two canvas gaps (gap-5) less
+ * its negative margins, plus its own width.
  */
-const DIVIDER_SPAN = 24 + (1 - 24) + 24;
+const DIVIDER_SPAN = 20 + (DIVIDER_WIDTH - 20) + 20;
 
 /**
  * True when the phase after the divider can't share the line with the one before it, judged from
@@ -20,7 +23,8 @@ function startsNewLine(el: HTMLElement): boolean {
 }
 
 /**
- * The line between scheduled and unscheduled phases on the canvas: a thin vertical rule in the gap
+ * The line between scheduled and unscheduled phases on the canvas: a 3px rule in the theme's ink
+ * (contrasting with the page and any background) in the gap
  * between them, as tall as the phases beside it, fading out at its top and bottom. Its negative
  * margins take it out of the spacing, so the two phases sit one ordinary gap apart.
  *
@@ -55,8 +59,8 @@ export function ScheduleDivider({ rows }: { rows: boolean }) {
       data-schedule-divider={across ? "horizontal" : "vertical"}
       className={
         across
-          ? "h-px w-full shrink-0 basis-full bg-linear-to-r from-transparent via-zinc-600 to-transparent"
-          : "-mx-3 min-h-24 w-px shrink-0 self-stretch bg-linear-to-b from-transparent via-zinc-600 to-transparent"
+          ? "h-[3px] w-full shrink-0 basis-full rounded-full bg-linear-to-r from-transparent via-zinc-100 to-transparent"
+          : "-mx-2.5 min-h-24 w-[3px] shrink-0 self-stretch rounded-full bg-linear-to-b from-transparent via-zinc-100 to-transparent"
       }
     />
   );

@@ -13,7 +13,7 @@ const LOGO_TYPES = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml";
 /**
  * Settings > Global > Branding (the Global Admin only): a custom name in place of Powerscape, and
  * a logo in place of the icon. The logo is shown on dark headers and as the favicon; an optional
- * second one is shown on light headers (the light theme, or a light project colour).
+ * second one is shown on light headers (the light theme).
  */
 export function BrandingSection() {
   const branding = useBranding();

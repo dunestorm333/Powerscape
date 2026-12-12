@@ -1,4 +1,5 @@
 import type { ArchivedPhaseDTO, ArchivedProjectDTO, ArchivedTaskDTO } from "@powerscape/shared";
+import { PageIsland } from "../shared/PageIsland";
 import { projectColor } from "../../lib/projectColor";
 import { ArchiveRestore, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -111,143 +112,145 @@ export function ArchivedPage() {
   })();
 
   return (
-    <div className="mx-auto max-w-4xl p-6">
-      <h1 className="text-lg font-semibold text-zinc-100">Archived</h1>
-      <p className="mt-1 text-sm text-zinc-500">
-        Restore or permanently delete archived projects, phases and tasks.
-      </p>
-      <div aria-live="polite">
-        {isPending ? (
-          <p className="mt-5 text-sm text-zinc-500">Loading archive…</p>
-        ) : error ? (
-          <div className="mt-5">
-            <ErrorText error={error} />
-          </div>
-        ) : data.projects.length === 0 && data.phases.length === 0 && data.tasks.length === 0 ? (
-          <p className="mt-5 text-sm text-zinc-500">Nothing is archived.</p>
-        ) : (
-          <>
-            {data.projects.length > 0 && (
-              <Section title="Projects" count={data.projects.length}>
-                <ul className="space-y-2">
-                  {data.projects.map((p) => (
-                    <Row
-                      key={p.id}
-                      actions={
-                        p.canManage ? (
-                          <>
-                            <Button onClick={() => restoreP(p)} disabled={restoreProject.isPending}>
-                              <ArchiveRestore size={14} aria-hidden /> Restore
-                            </Button>
-                            {p.canDelete && (
-                              <Button variant="danger" onClick={() => setPending({ project: p })}>
-                                <Trash2 size={14} aria-hidden /> Delete permanently
+    <PageIsland>
+      <div className="mx-auto max-w-4xl p-6">
+        <h1 className="text-lg font-semibold text-zinc-100">Archived</h1>
+        <p className="mt-1 text-sm text-zinc-500">
+          Restore or permanently delete archived projects, phases and tasks.
+        </p>
+        <div aria-live="polite">
+          {isPending ? (
+            <p className="mt-5 text-sm text-zinc-500">Loading archive…</p>
+          ) : error ? (
+            <div className="mt-5">
+              <ErrorText error={error} />
+            </div>
+          ) : data.projects.length === 0 && data.phases.length === 0 && data.tasks.length === 0 ? (
+            <p className="mt-5 text-sm text-zinc-500">Nothing is archived.</p>
+          ) : (
+            <>
+              {data.projects.length > 0 && (
+                <Section title="Projects" count={data.projects.length}>
+                  <ul className="space-y-2">
+                    {data.projects.map((p) => (
+                      <Row
+                        key={p.id}
+                        actions={
+                          p.canManage ? (
+                            <>
+                              <Button onClick={() => restoreP(p)} disabled={restoreProject.isPending}>
+                                <ArchiveRestore size={14} aria-hidden /> Restore
                               </Button>
-                            )}
-                          </>
-                        ) : (
-                          <span className="text-xs text-zinc-500">Only a project admin can restore it</span>
-                        )
-                      }
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="size-2.5 shrink-0 rounded-full" style={{ background: projectColor(p) }} aria-hidden />
-                        <span className="truncate font-medium text-zinc-100">{p.name}</span>
-                      </div>
-                      <div className="mt-0.5 text-xs text-zinc-500">
-                        {archivedOn(p.archivedAt)} · {p.taskCount} task{p.taskCount === 1 ? "" : "s"}
-                      </div>
-                    </Row>
-                  ))}
-                </ul>
-              </Section>
-            )}
-            {data.phases.length > 0 && (
-              <Section title="Phases" count={data.phases.length}>
-                <ul className="space-y-2">
-                  {data.phases.map((p) => (
-                    <Row
-                      key={p.id}
-                      actions={
-                        p.canRestore ? (
-                          <>
-                            <Button onClick={() => restorePh(p)} disabled={restorePhase.isPending}>
-                              <ArchiveRestore size={14} aria-hidden /> Restore
-                            </Button>
-                            {p.canDelete && (
-                              <Button variant="danger" onClick={() => setPending({ phase: p })}>
-                                <Trash2 size={14} aria-hidden /> Delete permanently
-                              </Button>
-                            )}
-                          </>
-                        ) : (
-                          <span className="text-xs text-zinc-500">Only an editor of the project can restore it</span>
-                        )
-                      }
-                    >
-                      <div className="truncate font-medium text-zinc-100">{p.name}</div>
-                      <div className="mt-0.5 truncate text-xs text-zinc-500">
-                        {phasePlace(p)} · {p.taskCount} task{p.taskCount === 1 ? "" : "s"} · {archivedOn(p.archivedAt)}
-                      </div>
-                    </Row>
-                  ))}
-                </ul>
-              </Section>
-            )}
-            {data.tasks.length > 0 && (
-              <Section title="Tasks" count={data.tasks.length}>
-                <ul className="space-y-2">
-                  {data.tasks.map((t) => (
-                    <Row
-                      key={t.id}
-                      actions={
-                        <>
-                          {t.phaseArchived ? (
-                            // Its phase was archived after it: the task has nowhere to go back to yet.
-                            <span className="text-xs text-zinc-500">Restore its phase first</span>
+                              {p.canDelete && (
+                                <Button variant="danger" onClick={() => setPending({ project: p })}>
+                                  <Trash2 size={14} aria-hidden /> Delete permanently
+                                </Button>
+                              )}
+                            </>
                           ) : (
-                            <Button onClick={() => restoreT(t)} disabled={restoreTask.isPending}>
-                              <ArchiveRestore size={14} aria-hidden /> Restore
-                            </Button>
-                          )}
-                          {t.canDelete && (
-                            <Button variant="danger" onClick={() => setPending({ task: t })}>
-                              <Trash2 size={14} aria-hidden /> Delete permanently
-                            </Button>
-                          )}
-                        </>
-                      }
-                    >
-                      <div className="truncate font-medium text-zinc-100">{t.title}</div>
-                      <div className="mt-0.5 truncate text-xs text-zinc-500">
-                        {taskPlace(t)}
-                        {t.parentTitle !== null && ` · Sub-task of “${t.parentTitle}”`} · {TASK_STATUS_LABEL[t.status]}
-                        {t.subtaskCount > 0 && ` · ${t.subtaskCount} sub-task${t.subtaskCount === 1 ? "" : "s"}`}
-                        {t.ownerName && ` · ${t.ownerName}`} · {archivedOn(t.archivedAt)}
-                      </div>
-                    </Row>
-                  ))}
-                </ul>
-              </Section>
-            )}
-          </>
-        )}
+                            <span className="text-xs text-zinc-500">Only a project admin can restore it</span>
+                          )
+                        }
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="size-2.5 shrink-0 rounded-full" style={{ background: projectColor(p) }} aria-hidden />
+                          <span className="truncate font-medium text-zinc-100">{p.name}</span>
+                        </div>
+                        <div className="mt-0.5 text-xs text-zinc-500">
+                          {archivedOn(p.archivedAt)} · {p.taskCount} task{p.taskCount === 1 ? "" : "s"}
+                        </div>
+                      </Row>
+                    ))}
+                  </ul>
+                </Section>
+              )}
+              {data.phases.length > 0 && (
+                <Section title="Phases" count={data.phases.length}>
+                  <ul className="space-y-2">
+                    {data.phases.map((p) => (
+                      <Row
+                        key={p.id}
+                        actions={
+                          p.canRestore ? (
+                            <>
+                              <Button onClick={() => restorePh(p)} disabled={restorePhase.isPending}>
+                                <ArchiveRestore size={14} aria-hidden /> Restore
+                              </Button>
+                              {p.canDelete && (
+                                <Button variant="danger" onClick={() => setPending({ phase: p })}>
+                                  <Trash2 size={14} aria-hidden /> Delete permanently
+                                </Button>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-xs text-zinc-500">Only an editor of the project can restore it</span>
+                          )
+                        }
+                      >
+                        <div className="truncate font-medium text-zinc-100">{p.name}</div>
+                        <div className="mt-0.5 truncate text-xs text-zinc-500">
+                          {phasePlace(p)} · {p.taskCount} task{p.taskCount === 1 ? "" : "s"} · {archivedOn(p.archivedAt)}
+                        </div>
+                      </Row>
+                    ))}
+                  </ul>
+                </Section>
+              )}
+              {data.tasks.length > 0 && (
+                <Section title="Tasks" count={data.tasks.length}>
+                  <ul className="space-y-2">
+                    {data.tasks.map((t) => (
+                      <Row
+                        key={t.id}
+                        actions={
+                          <>
+                            {t.phaseArchived ? (
+                              // Its phase was archived after it: the task has nowhere to go back to yet.
+                              <span className="text-xs text-zinc-500">Restore its phase first</span>
+                            ) : (
+                              <Button onClick={() => restoreT(t)} disabled={restoreTask.isPending}>
+                                <ArchiveRestore size={14} aria-hidden /> Restore
+                              </Button>
+                            )}
+                            {t.canDelete && (
+                              <Button variant="danger" onClick={() => setPending({ task: t })}>
+                                <Trash2 size={14} aria-hidden /> Delete permanently
+                              </Button>
+                            )}
+                          </>
+                        }
+                      >
+                        <div className="truncate font-medium text-zinc-100">{t.title}</div>
+                        <div className="mt-0.5 truncate text-xs text-zinc-500">
+                          {taskPlace(t)}
+                          {t.parentTitle !== null && ` · Sub-task of “${t.parentTitle}”`} · {TASK_STATUS_LABEL[t.status]}
+                          {t.subtaskCount > 0 && ` · ${t.subtaskCount} sub-task${t.subtaskCount === 1 ? "" : "s"}`}
+                          {t.ownerName && ` · ${t.ownerName}`} · {archivedOn(t.archivedAt)}
+                        </div>
+                      </Row>
+                    ))}
+                  </ul>
+                </Section>
+              )}
+            </>
+          )}
+        </div>
+        <ConfirmDialog
+          open={pending !== null}
+          title={pendingText.title}
+          message={pendingText.message}
+          confirmLabel="Delete permanently"
+          danger
+          busy={deleteProject.isPending || deletePhase.isPending || deleteTask.isPending}
+          onConfirm={() => {
+            if (!pending) return;
+            if ("project" in pending) deleteP(pending.project);
+            else if ("phase" in pending) deletePh(pending.phase);
+            else deleteT(pending.task);
+          }}
+          onCancel={() => setPending(null)}
+        />
       </div>
-      <ConfirmDialog
-        open={pending !== null}
-        title={pendingText.title}
-        message={pendingText.message}
-        confirmLabel="Delete permanently"
-        danger
-        busy={deleteProject.isPending || deletePhase.isPending || deleteTask.isPending}
-        onConfirm={() => {
-          if (!pending) return;
-          if ("project" in pending) deleteP(pending.project);
-          else if ("phase" in pending) deletePh(pending.phase);
-          else deleteT(pending.task);
-        }}
-        onCancel={() => setPending(null)}
-      />
-    </div>
+    </PageIsland>
   );
 }

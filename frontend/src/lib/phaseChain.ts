@@ -324,8 +324,8 @@ export interface RowBox {
 
 /** How far in from a phase's left edge the link down to the next line runs, in px. */
 const ROW_ANCHOR_X = 28;
-/** Half the gap between phases (gap-6 on the canvas), where links run between them, in px. */
-const HALF_GAP = 12;
+/** Half the gap between phases (gap-5 on the canvas), where links run between them, in px. */
+const HALF_GAP = 10;
 
 /** True when two boxes sit on the same line of the wrapped rows layout. */
 function sameLine(a: RowBox, b: RowBox): boolean {

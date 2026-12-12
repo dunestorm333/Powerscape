@@ -346,6 +346,10 @@ export interface MeDTO extends UserDTO {
   notificationTemplate: NotificationSettings;
   /** A requested email change that has not been confirmed yet. */
   pendingEmailChange: EmailChangePendingDTO | null;
+  /** The user's background (the Profile page), shown behind the whole app; null for none. */
+  backgroundUrl: string | null;
+  /** False while the user has switched the background off; the image is kept (backgroundUrl). */
+  backgroundEnabled: boolean;
 }
 
 /** An email change waiting for its link to be opened (POST /api/auth/me/email and friends). */

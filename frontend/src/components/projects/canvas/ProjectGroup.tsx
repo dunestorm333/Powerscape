@@ -26,7 +26,7 @@ export function ProjectGroup({
     <section
       data-phase-group={project.id}
       aria-label={`Project ${project.name}`}
-      className={`relative flex shrink-0 gap-6 px-4 pt-11 pb-4 ${rows ? "max-w-full flex-wrap content-start items-start" : "min-h-0"}`}
+      className={`relative flex shrink-0 gap-5 px-4 pt-11 pb-4 ${rows ? "max-w-full flex-wrap content-start items-start" : "min-h-0"}`}
     >
       {/* The box is drawn at the top only: its outline and tint fade to nothing further down, so the
           groups frame their columns without boxing the board in. */}
@@ -40,6 +40,7 @@ export function ProjectGroup({
           type="button"
           onClick={onOpen}
           title={`Open ${project.name}`}
+          data-bg-solid
           className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-950/60 px-2.5 py-0.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:text-white"
         >
           <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: projectColor({ color: project.color }) }} />

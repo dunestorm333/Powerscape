@@ -9,7 +9,7 @@ import type {
   RegisterInput,
 } from "@powerscape/shared";
 import { ApiError } from "../api/client";
-import { endpoints } from "../api/endpoints";
+import { endpoints, uploadBackground } from "../api/endpoints";
 
 /** The signed-in user, or null when signed out. */
 export const meQuery = queryOptions({
@@ -162,5 +162,23 @@ export function useConfirmEmailChange() {
   return useMutation({
     mutationFn: (token: string) => endpoints.confirmEmailChange(token),
     onSuccess: (me) => qc.setQueryData(meQuery.queryKey, me),
+  });
+}
+
+/** Uploads the user's board background (the Profile page), replacing any they had. */
+export function useUploadBackground() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => uploadBackground(file),
+    onSuccess: (user) => qc.setQueryData(meQuery.queryKey, user),
+  });
+}
+
+/** Removes the user's board background. */
+export function useRemoveBackground() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => endpoints.removeBackground(),
+    onSuccess: (user) => qc.setQueryData(meQuery.queryKey, user),
   });
 }

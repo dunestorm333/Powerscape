@@ -48,6 +48,8 @@ const me: MeDTO = {
   notificationOverrides: {},
   notificationTemplate: { ...NOTIFICATION_SETTING_DEFAULTS },
   pendingEmailChange: null,
+  backgroundUrl: null,
+  backgroundEnabled: true,
   mailConfigured: true,
   experimentalFeatures: false,
 };

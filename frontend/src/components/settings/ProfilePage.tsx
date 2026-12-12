@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { PageIsland } from "../shared/PageIsland";
 import { DEFAULT_ACCENT_COLOR, PASSWORD_MIN_LENGTH } from "@powerscape/shared";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { X } from "lucide-react";
@@ -15,13 +16,14 @@ import { useUiStore } from "../../stores/uiStore";
 import { ESC_LOCAL } from "../shared/Menu";
 import { SwatchPicker } from "../tags/TagPicker";
 import { ApiKeysSection } from "./ApiKeysSection";
+import { BackgroundSection } from "./BackgroundSection";
 import { NotificationPreferences } from "./NotificationPreferences";
 import { Button, ErrorText, Field, Switch } from "../shared/ui";
 
 /**
  * The personal settings page opened by clicking the user's
  * badge in the header: the display name, the profile accent colour, which tints the user's avatar
- * here and in the header, the email address, the master switch for notification emails and the
+ * here and in the header, the board background, the email address, the master switch for notification emails and the
  * user's notification preferences. Changes save straight to the account, like the theme (the
  * header's theme button). Below them, the user's API keys for the MCP server. Tags are managed
  * on Settings' Tags tab.
@@ -56,53 +58,56 @@ export function ProfilePage() {
   }, [close]);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-6">
-      <div className="flex items-center justify-between gap-4">
-        <h1 className="text-lg font-semibold">Profile</h1>
-        <button
-          type="button"
-          onClick={close}
-          aria-label="Close profile"
-          title="Close"
-          className="shrink-0 rounded-md p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
-        >
-          <X size={18} />
-        </button>
-      </div>
-      <NameSection />
-      <section className="card space-y-4">
-        <div>
-          <h2 className="font-semibold">Profile colour</h2>
-          <p className="text-xs text-zinc-500">
-            The colour of your avatar.
-          </p>
-        </div>
-        <div className="flex items-start gap-4">
-          {/* The preview mirrors the header badge: same wash and initial, just larger. */}
-          <span
-            data-accent-avatar
-            style={{ "--avatar-accent": me.accentColor } as CSSProperties}
-            className="flex size-14 shrink-0 items-center justify-center rounded-full border border-current/50 text-2xl font-semibold"
-            aria-hidden
+    <PageIsland>
+      <div className="mx-auto max-w-3xl space-y-6 p-6">
+        <div className="flex items-center justify-between gap-4">
+          <h1 className="text-lg font-semibold">Profile</h1>
+          <button
+            type="button"
+            onClick={close}
+            aria-label="Close profile"
+            title="Close"
+            className="shrink-0 rounded-md p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
           >
-            {me.displayName.slice(0, 1).toUpperCase()}
-          </span>
-          <div className="space-y-3">
-            <SwatchPicker value={me.accentColor.toLowerCase()} onChange={setAccent} label="Profile colour" />
-            {me.accentColor.toLowerCase() !== DEFAULT_ACCENT_COLOR && (
-              <Button variant="ghost" disabled={update.isPending} onClick={() => setAccent(DEFAULT_ACCENT_COLOR)}>
-                Reset to default
-              </Button>
-            )}
-          </div>
+            <X size={18} />
+          </button>
         </div>
-      </section>
-      <EmailSection />
-      <NotificationPreferences mode="user" />
-      {me.hasPassword && <ChangePasswordSection />}
-      <ApiKeysSection />
-      <ExperimentalFeaturesSection />
-    </div>
+        <NameSection />
+        <section className="card space-y-4">
+          <div>
+            <h2 className="font-semibold">Profile colour</h2>
+            <p className="text-xs text-zinc-500">
+              The colour of your avatar.
+            </p>
+          </div>
+          <div className="flex items-start gap-4">
+            {/* The preview mirrors the header badge: same wash and initial, just larger. */}
+            <span
+              data-accent-avatar
+              style={{ "--avatar-accent": me.accentColor } as CSSProperties}
+              className="flex size-14 shrink-0 items-center justify-center rounded-full border border-current/50 text-2xl font-semibold"
+              aria-hidden
+            >
+              {me.displayName.slice(0, 1).toUpperCase()}
+            </span>
+            <div className="space-y-3">
+              <SwatchPicker value={me.accentColor.toLowerCase()} onChange={setAccent} label="Profile colour" />
+              {me.accentColor.toLowerCase() !== DEFAULT_ACCENT_COLOR && (
+                <Button variant="ghost" disabled={update.isPending} onClick={() => setAccent(DEFAULT_ACCENT_COLOR)}>
+                  Reset to default
+                </Button>
+              )}
+            </div>
+          </div>
+        </section>
+        <BackgroundSection />
+        <EmailSection />
+        <NotificationPreferences mode="user" />
+        {me.hasPassword && <ChangePasswordSection />}
+        <ApiKeysSection />
+        <ExperimentalFeaturesSection />
+      </div>
+    </PageIsland>
   );
 }
 

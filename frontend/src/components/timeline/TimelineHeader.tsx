@@ -41,6 +41,7 @@ export function TimelineHeader({
   return (
     <div className="sticky top-0 z-20 flex" style={{ height: HEADER_H }}>
       <div
+        data-timeline-sticky
         className={`sticky left-0 z-30 flex items-end border-r border-b border-zinc-700 bg-zinc-950 pb-2 text-xs font-medium tracking-wide text-zinc-400 uppercase ${labelSlide} ${
           labelColumn.collapsed ? "justify-center px-1" : "justify-between pr-2 pl-4"
         }`}
@@ -59,7 +60,7 @@ export function TimelineHeader({
         </button>
         <LabelColumnHandle {...labelHandle} />
       </div>
-      <svg data-timeline-pan width={scale.width} height={HEADER_H} className="shrink-0 cursor-grab border-b border-zinc-700 bg-zinc-950" aria-hidden>
+      <svg data-timeline-pan data-timeline-sticky width={scale.width} height={HEADER_H} className="shrink-0 cursor-grab border-b border-zinc-700 bg-zinc-950" aria-hidden>
         {periodBands.map((b) =>
           b.shaded ? <rect key={b.x} x={b.x} y={0} width={b.width} height={HEADER_H} className={GRID.band} /> : null,
         )}

@@ -384,9 +384,9 @@ function Backlog({ flyout }: { flyout?: FlyoutControl }) {
             flyout={flyout}
           />
         ) : isLoading ? (
-          <p className="p-6 text-zinc-400">Loading…</p>
+          <p className="p-3 text-zinc-400"><span data-bg-label>Loading…</span></p>
         ) : (
-          <div className="p-6">
+          <div className="p-3">
             <ErrorText error={error} />
           </div>
         )}
@@ -441,7 +441,7 @@ function Backlog({ flyout }: { flyout?: FlyoutControl }) {
         {/* The filter row stays above the scrolling grid so it is anchored to the top of the view
             while tasks scroll (the header rule in AGENTS.md). The filters get priority for the width;
             the view's CTA sits at the right as the pill's filled item, like the canvas actions pill. */}
-        <div className="shrink-0 border-b border-zinc-800 px-6 pt-4 pb-3">
+        <div data-page-card className="relative mt-2 mr-2 shrink-0 rounded-xl border border-zinc-800 bg-zinc-950 shadow-lg shadow-black/20 px-4 pt-3 pb-3">
           <div className="flex items-start gap-3">
             <KanbanFilters value={filters} onChange={setFilters} members={owners} />
             <div className="flex h-[34px] shrink-0 items-center">
@@ -472,7 +472,7 @@ function Backlog({ flyout }: { flyout?: FlyoutControl }) {
                 past its right edge), so the cards under the panel can be brought clear of it. */}
             <div
               ref={gridRef}
-              className="h-scroll relative min-h-0 flex-1 overflow-y-auto px-6 pt-6 pb-28"
+              className="h-scroll relative min-h-0 flex-1 overflow-y-auto pt-2 pr-2 pb-28"
               style={sheetInset ? { scrollPaddingRight: sheetInset } : undefined}
             >
               {sheetInset > 0 && (
@@ -481,10 +481,10 @@ function Backlog({ flyout }: { flyout?: FlyoutControl }) {
               {error ? (
                 <ErrorText error={error} />
               ) : isLoading ? (
-                <p className="text-zinc-400">Loading…</p>
+                <p className="text-zinc-400"><span data-bg-label>Loading…</span></p>
               ) : shown.length === 0 && !adding ? (
                 <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-center text-sm text-zinc-500">
-                  The backlog is empty.
+                  <span data-bg-label>The backlog is empty.</span>
                 </p>
               ) : (
                 <ul

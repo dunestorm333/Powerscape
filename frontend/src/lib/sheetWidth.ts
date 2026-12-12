@@ -43,8 +43,8 @@ export function writeSheetWidth(storage: Store | undefined, width: number, key =
 }
 
 /**
- * How much of the board's right side the docked task panel covers, in px: its width while it is open
- * beside the board, and 0 when it is closed or covers the whole view (a narrow window), where there is
+ * How much of the board's right side the docked task panel covers, in px: its width and the gap
+ * beside it (SHEET_GAP) while it is open beside the board, and 0 when it is closed or covers the whole view (a narrow window), where there is
  * nothing beside it to keep clear.
  *
  * The panel lies over the board rather than taking room from it, so opening, switching, resizing or
@@ -56,8 +56,11 @@ export function writeSheetWidth(storage: Store | undefined, width: number, key =
  */
 export function useSheetInset(open: boolean, width: number): number {
   const fullscreen = useWindowShape().width < SHEET_FULLSCREEN_BELOW;
-  return open && !fullscreen ? width : 0;
+  return open && !fullscreen ? width + SHEET_GAP : 0;
 }
+
+/** The gap around the docked panel, which floats inset from the board's edges (m-2 on TaskSheet). */
+export const SHEET_GAP = 8;
 
 /** `--sheet-inset` for the board's elements pinned to its right edge (see useSheetInset). */
 export function sheetInsetStyle(inset: number): CSSProperties {

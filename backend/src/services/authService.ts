@@ -17,6 +17,8 @@ export interface UserRow {
   system_role: SystemRole;
   is_active: boolean;
   avatar_url: string | null;
+  background_key: string | null;
+  background_enabled: boolean;
   theme_preference: ThemePreference;
   accent_color: string;
   notification_settings: unknown;

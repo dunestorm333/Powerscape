@@ -172,8 +172,8 @@ describe("wrapped dependency links", () => {
     const r = routeLinkWrapped(box(800, 1200, 0, 150), box(24, 600, 324, 500), true, 0, 24);
     expect(r.points).toEqual([
       { x: 828, y: 150 },
-      { x: 828, y: 312 },
-      { x: 52, y: 312 },
+      { x: 828, y: 314 },
+      { x: 52, y: 314 },
       { x: 52, y: 324 },
     ]);
   });
@@ -207,8 +207,8 @@ describe("wrap arrows", () => {
     expect(wrapArrowRoute(from, to)).toEqual(routeLinkWrapped(from, to, true, 0, 24).points);
     expect(wrapArrowRoute(from, to)).toEqual([
       { x: 828, y: 150 },
-      { x: 828, y: 312 },
-      { x: 52, y: 312 },
+      { x: 828, y: 314 },
+      { x: 52, y: 314 },
       { x: 52, y: 324 },
     ]);
   });

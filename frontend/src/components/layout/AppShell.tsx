@@ -5,7 +5,6 @@ import { Archive, ChevronRight, GanttChart, Inbox, KanbanSquare, LayoutDashboard
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { crossFade, pageIn, pageOut } from "../../lib/animations";
-import { contrastText } from "../../lib/color";
 import { PAGE_LABEL, pageTab } from "../../lib/pageTab";
 import { useMe, useLogout } from "../../queries/useAuth";
 import { useAppEnv, useAppName } from "../../queries/useAppConfig";
@@ -28,6 +27,7 @@ import { DueBadge } from "../projects/TaskBadges";
 import { SearchHud } from "../search/SearchHud";
 import { RoadmapPage } from "../timeline/RoadmapPage";
 import { AppLogo } from "../shared/AppLogo";
+import { BoardBackground } from "../shared/BoardBackground";
 import { Toaster } from "../shared/ui";
 import { UnreadDot } from "../projects/UnreadDot";
 import { useUiStore } from "../../stores/uiStore";
@@ -36,6 +36,7 @@ import { PinnedTaskFlyout, pinnedTaskRoute } from "./PinnedTaskFlyout";
 import { ThemeButton } from "./ThemeButton";
 import { WorkspaceSwitcher } from "../workspaces/WorkspaceSwitcher";
 import { projectColor } from "../../lib/projectColor";
+import { shownBackground } from "../../lib/background";
 
 const navLinkBase = "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-zinc-400 transition-colors hover:text-zinc-100";
 const navLink = `${navLinkBase} hover:bg-zinc-900`;
@@ -61,30 +62,41 @@ const PAGES: Record<ReturnType<typeof pageTab>, React.ComponentType> = {
 };
 
 /**
- * While the project focus view is open (/projects/:id) the header takes the project's
- * colour, so the titlebar reads as the top edge of the view. Null (no focus URL, project not
- * in the list yet — a personal project can't open here) keeps the header in the theme colour.
+ * The open project's colour (/projects/:id), or null. Null too while the project isn't in the list
+ * yet; a personal project can't open here.
  */
 function useFocusColor(): string | null {
   const { projectId } = useParams({ strict: false }) as { projectId?: string };
   const { data: list } = useProjects();
   if (projectId === undefined) return null;
-  const id = Number(projectId);
-  if (Number.isNaN(id)) return null;
-  // The same source as the focus view: the list entry, kept in step when the colour is edited
-  // while the view is open (useProjects).
-  const project = list?.projects.find((p) => p.id === id);
+  const project = list?.projects.find((p) => p.id === Number(projectId));
   return project ? projectColor(project) : null;
 }
 
-/** Background is the project colour, text is whatever contrasts, the border a darker mix of it. */
-function headerStyle(color: string | null): React.CSSProperties | undefined {
-  if (!color) return undefined;
-  return {
-    background: color,
-    color: contrastText(color),
-    borderColor: `color-mix(in oklab, ${color} 78%, black)`,
-  };
+/**
+ * Without a background, an open project's tint fills the whole window, behind the header and the
+ * sidebar islands and in the gaps around them, not just the focus view: the same mix as the view's
+ * own surface (ProjectFocusOverlay), so the two read as one. It fades in and out with the view.
+ */
+function ProjectTint({ color }: { color: string | null }) {
+  const reduced = useReducedMotion() ?? false;
+  return (
+    <AnimatePresence>
+      {color && (
+        <motion.div
+          key="project-tint"
+          aria-hidden
+          data-project-tint
+          className="pointer-events-none fixed inset-0 -z-10"
+          style={{ background: `color-mix(in oklab, ${color} 9%, var(--color-zinc-950))` }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={reduced ? { duration: 0 } : { duration: 0.3 }}
+        />
+      )}
+    </AnimatePresence>
+  );
 }
 
 /** The label shown under the app's name for each non-production environment. */
@@ -237,18 +249,26 @@ export function Breadcrumb() {
 }
 
 export function AppShell() {
-  const focusColor = useFocusColor();
   const appName = useAppName();
+  // The user's background (the Profile page) lies behind the whole app, on every page.
+  const background = shownBackground(useMe());
+  const { projectId } = useParams({ strict: false }) as { projectId?: string };
+  const focusColor = useFocusColor();
   return (
-    <div className="flex h-full flex-col">
+    // data-shell-bg frosts the header and the sidebar over the background (index.css); with a project's
+    // focus view open (data-project-open), the roadmap fades out so the background shows through the view.
+    <div
+      className="flex h-full flex-col"
+      data-shell-bg={background ? "" : undefined}
+      data-project-open={projectId !== undefined ? "" : undefined}
+    >
+      {background ? <BoardBackground url={background} /> : <ProjectTint color={focusColor} />}
       {/* The titlebar: the app's name on the left, search in the middle, notifications on the right, across the whole
-          window. While a project's focus view is open the header takes the project's colour, so it reads as the
-          top edge of the view; the search box stays usable above it. The colour eases in and out. */}
+          window. It floats like the sidebar: an island inset 8px from the window's edges, frosted over a board
+          background. (An open project's colour is on its own floating card, not here.) */}
       <header
         data-app-header
-        className={`relative z-40 flex shrink-0 items-center gap-4 border-b border-zinc-800 bg-zinc-950 px-4 py-2 transition-colors duration-300 ${focusColor ? "project-colour-header" : ""}`}
-        style={headerStyle(focusColor)}
-        data-ink={focusColor ? (contrastText(focusColor) === "#ffffff" ? "light" : "dark") : undefined}
+        className="relative z-40 mx-2 mt-2 flex shrink-0 items-center gap-4 rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-2 shadow-lg shadow-black/20"
       >
         {/* The app's name and its environment label, before the divider. */}
         <div className="flex shrink-0 items-center gap-2.5">
@@ -535,7 +555,8 @@ function Sidebar() {
     <nav
       aria-label="Main"
       data-app-sidebar
-      className={`relative z-[36] flex shrink-0 flex-col border-r border-zinc-800 bg-zinc-950 transition-[width] duration-200 ${collapsed ? "w-14" : "w-60"}`}
+      // Floats: a card inset from the window's edges, with a gap before the page (contentRect starts past it).
+      className={`relative z-[36] m-2 flex shrink-0 flex-col rounded-xl border border-zinc-800 bg-zinc-950 shadow-lg shadow-black/20 transition-[width] duration-200 ${collapsed ? "w-14" : "w-60"}`}
     >
       <div className="space-y-0.5 px-2 pt-3">
         <div

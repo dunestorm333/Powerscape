@@ -175,6 +175,9 @@ export function authRoutes(
     if (data.accentColor !== undefined) {
       await db`UPDATE users SET accent_color = ${data.accentColor} WHERE id = ${user.id}`;
     }
+    if (data.backgroundEnabled !== undefined) {
+      await db`UPDATE users SET background_enabled = ${data.backgroundEnabled} WHERE id = ${user.id}`;
+    }
     if (data.experimentalFeatures !== undefined) {
       await db`UPDATE users SET experimental_features = ${data.experimentalFeatures} WHERE id = ${user.id}`;
     }

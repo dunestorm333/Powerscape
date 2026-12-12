@@ -197,7 +197,10 @@ export function PhaseLane({
         if (dropIndex !== null || c.drop?.kind === "phase") c.setDrop(null);
       }}
       onDrop={onDrop}
-      className={`relative flex shrink-0 flex-col rounded-xl border bg-zinc-900/70 ${
+      // Styled like the sidebar: an island with a soft shadow, frosted over a background. Its fill (index.css)
+      // wears the project's colour in a project, and is more see-through while unscheduled.
+      data-unscheduled={unscheduled ? "" : undefined}
+      className={`relative flex shrink-0 flex-col rounded-xl border shadow-lg shadow-black/20 ${
         /* Rows: as wide as its cards (at least one card and its header), up to the whole line, past which the cards scroll. */
         asRows
           ? `min-w-[min(20rem,100%)] max-w-full ${emptyRow ? "self-stretch" : ""}`
@@ -205,7 +208,7 @@ export function PhaseLane({
       } ${
         complete
           ? "border-emerald-500/30"
-          : phase.isBlocked || unscheduled
+          : phase.isBlocked && !unscheduled
             ? "border-zinc-700 border-dashed"
             : "border-zinc-800"
       } ${c.drag?.kind === "phase" && c.drag.phaseId === phase.id ? "opacity-40" : ""} ${
@@ -221,8 +224,8 @@ export function PhaseLane({
       }`}
     >
       {phaseDropEdge && (
-        // Centred in the gap beside the phase (gap-6 on the canvas).
-        <div className={`absolute inset-y-0 ${phaseDropEdge === "before" ? "-left-[10px]" : "-right-[10px]"}`}>
+        // Centred in the gap beside the phase (gap-5 on the canvas).
+        <div className={`absolute inset-y-0 ${phaseDropEdge === "before" ? "-left-[8px]" : "-right-[8px]"}`}>
           <DropLine kind="phase" layout={c.layout} />
         </div>
       )}

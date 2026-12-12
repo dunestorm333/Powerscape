@@ -289,6 +289,8 @@ export const profileUpdateSchema = z
     accentColor: colorTag,
     /** Opts in to (or out of) features not yet ready for release (the Profile page). */
     experimentalFeatures: z.boolean(),
+    /** Shows or hides the user's background without removing it (the Profile page). */
+    backgroundEnabled: z.boolean(),
     /** Sets (or with `null` clears) the user's own overrides of the workspace template. */
     notificationSettings: notificationSettingsEditSchema,
     /** Clears every override: the user follows the template again. */

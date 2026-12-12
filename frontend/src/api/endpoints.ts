@@ -181,6 +181,25 @@ export async function uploadLogo(variant: LogoVariant, file: File): Promise<Bran
   return data as BrandingDTO;
 }
 
+/**
+ * PUT /api/auth/me/background: uploads the user's board background (the Profile page).
+ * Not `api()`, which JSON-encodes the body.
+ */
+export async function uploadBackground(file: File): Promise<MeDTO> {
+  const res = await fetch("/api/auth/me/background", {
+    method: "PUT",
+    headers: { "Content-Type": "application/octet-stream", [CLIENT_ID_HEADER]: CLIENT_ID },
+    body: file,
+    credentials: "same-origin",
+  });
+  const data = (await res.json().catch(() => null)) as MeDTO | ApiErrorDTO | null;
+  if (!res.ok) {
+    const err = data as ApiErrorDTO | null;
+    throw new ApiError(res.status, err?.error ?? res.statusText);
+  }
+  return data as MeDTO;
+}
+
 /** A project's tag set after a change. */
 export interface ProjectTagsResult {
   tagIds: number[];
@@ -211,6 +230,7 @@ export const endpoints = {
   // Auth
   me: () => api<MeDTO>("/api/auth/me"),
   updateMe: (body: ProfileUpdateInput) => api<MeDTO>("/api/auth/me", { method: "PATCH", body }),
+  removeBackground: () => api<MeDTO>("/api/auth/me/background", { method: "DELETE" }),
   login: (body: LoginInput) => api<MeDTO>("/api/auth/local/login", { method: "POST", body }),
   logout: () => api<void>("/api/auth/logout", { method: "POST" }),
   lookupInvitation: (token: string) => api<InvitationLookupDTO>(`/api/auth/invitations/${encodeURIComponent(token)}`),

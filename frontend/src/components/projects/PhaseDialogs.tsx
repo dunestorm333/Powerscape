@@ -385,7 +385,9 @@ export function AddPhaseColumn({
             c.layout === "rows" ? "h-12 shrink-0" : "h-24"
           }`}
         >
-          <Plus size={16} /> Add phase
+          <span data-bg-label className="inline-flex items-center gap-1.5">
+            <Plus size={16} /> Add phase
+          </span>
         </button>
       )}
     </div>

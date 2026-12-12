@@ -1,5 +1,6 @@
 import { validNotificationOverrides, type MeDTO } from "@powerscape/shared";
 import type { DB } from "../db/postgres.js";
+import { backgroundUrl } from "./backgroundService.js";
 import { toUserDTO, type UserRow } from "./authService.js";
 import { pendingEmailChange } from "./emailChangeService.js";
 import { effectiveSettings, loadTemplate } from "./notificationPreferences.js";
@@ -18,5 +19,7 @@ export async function buildMe(db: DB, row: UserRow, mailConfigured: boolean): Pr
     notificationOverrides: validNotificationOverrides(row.notification_settings),
     notificationTemplate: template,
     pendingEmailChange: await pendingEmailChange(db, row.id),
+    backgroundUrl: backgroundUrl(row.background_key),
+    backgroundEnabled: row.background_enabled,
   };
 }
