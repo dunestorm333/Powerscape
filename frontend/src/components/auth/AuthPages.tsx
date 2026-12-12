@@ -9,7 +9,7 @@ import { useLogin, useRegister, useRequestPasswordReset, useResetPassword } from
 import { useMailEnabled } from "../../queries/useAppConfig";
 import { Button, ErrorText, Field } from "../shared/ui";
 
-export function AuthLayout({ title, subtitle, children }: { title: string; subtitle: ReactNode; children: ReactNode }) {
+export function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex min-h-full items-center justify-center bg-[radial-gradient(ellipse_at_top,_var(--color-indigo-900)_0%,_transparent_55%)] p-4">
       <motion.div
@@ -18,15 +18,15 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
         transition={{ type: "spring", stiffness: 260, damping: 26 }}
         className="w-full max-w-sm"
       >
-        <div data-auth-logo className="mb-6 flex items-center justify-center gap-2.5">
-          {/* White outlines in the dark theme, black ones in the light theme (see index.css). */}
-          <img src="/app-icon.png" alt="" data-app-icon="on-dark" className="size-8" />
-          <img src="/app-icon-light.png" alt="" data-app-icon="on-light" className="size-8" />
-          <span className="text-xl font-semibold tracking-tight">Powerscape</span>
-        </div>
         <div className="card bg-zinc-900/80 shadow-2xl backdrop-blur">
-          <h1 className="text-lg font-semibold">{title}</h1>
-          <p className="mt-1 mb-5 text-zinc-400">{subtitle}</p>
+          <div data-auth-logo className="mb-6 flex items-center justify-center gap-3 border-b border-zinc-800 pb-6">
+            {/* White outlines in the dark theme, black ones in the light theme (see index.css). */}
+            <img src="/app-icon.png" alt="" data-app-icon="on-dark" className="size-18" />
+            <img src="/app-icon-light.png" alt="" data-app-icon="on-light" className="size-18" />
+            <span className="text-3xl font-semibold tracking-tight">Powerscape</span>
+          </div>
+          <h1 className={subtitle ? "text-lg font-semibold" : "mb-5 text-lg font-semibold"}>{title}</h1>
+          {subtitle && <p className="mt-1 mb-5 text-zinc-400">{subtitle}</p>}
           {children}
         </div>
       </motion.div>
@@ -48,7 +48,7 @@ export function LoginPage({ justReset, next }: { justReset?: boolean; next?: str
   }
 
   return (
-    <AuthLayout title="Sign in" subtitle={justReset ? "Your password was reset. Sign in with the new one." : "Welcome back."}>
+    <AuthLayout title="Sign in" subtitle={justReset ? "Your password was reset. Sign in with the new one." : undefined}>
       <form onSubmit={submit} className="space-y-4">
         {justReset && (
           <p className="rounded-lg border border-emerald-900 bg-emerald-950/40 px-3 py-2 text-sm text-emerald-200">
