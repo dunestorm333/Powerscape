@@ -197,7 +197,7 @@ export function PhaseLane({
         if (dropIndex !== null || c.drop?.kind === "phase") c.setDrop(null);
       }}
       onDrop={onDrop}
-      // Styled like the sidebar: an island with a soft shadow, frosted over a background. Its fill (index.css)
+      // Styled like the sidebar: an island with a crisp outline, frosted over a background. Its fill (index.css)
       // wears the project's colour in a project, and is more see-through while unscheduled.
       data-unscheduled={unscheduled ? "" : undefined}
       className={`relative flex shrink-0 flex-col rounded-xl border ${
@@ -210,7 +210,7 @@ export function PhaseLane({
           ? "border-emerald-500/30"
           : phase.isBlocked && !unscheduled
             ? "border-zinc-700 border-dashed"
-            : "border-zinc-800"
+            : "border-(--island-border)"
       } ${c.drag?.kind === "phase" && c.drag.phaseId === phase.id ? "opacity-40" : ""} ${
         chainState === "over"
             ? "ring-2 ring-indigo-400 shadow-lg shadow-indigo-500/20"

@@ -379,7 +379,7 @@ export function AddPhaseColumn({
         /* In the rows layout this sits below full-width rows: a compact column-width strip (h-12)
            rather than a slab reserving a whole band of height. */
         // Styled like an unscheduled phase: the same see-through (and, over a background, frosted)
-        // island with a soft shadow (index.css, [data-add-phase] with [data-unscheduled]), but with a
+        // island (index.css, [data-add-phase] with [data-unscheduled]), but with a
         // thick 3px outline in the theme's ink, as thick and as contrasting as the schedule divider, so
         // it reads as something to click.
         <button
