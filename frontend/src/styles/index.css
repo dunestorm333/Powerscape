@@ -199,6 +199,30 @@
 }
 
 /*
+ * The islands cast soft drop shadows only over a background image: on the flat page colour they
+ * read as smudges. The shadow is set here rather than with a shadow utility, so it composes with
+ * Tailwind's rings (which share box-shadow) and with a shadow-colour utility (a phase's indigo
+ * drop-target glow).
+ */
+[data-shell-bg]
+  :is(
+    [data-app-header],
+    [data-app-sidebar],
+    [data-filter-bounds],
+    [data-page-card],
+    [data-page-island],
+    [data-phase-col],
+    [data-add-phase],
+    [data-roadmap-island],
+    [data-roadmap-controls]
+  ) {
+  --tw-shadow: 0 10px 15px -3px var(--tw-shadow-color, rgb(0 0 0 / 0.2)),
+    0 4px 6px -4px var(--tw-shadow-color, rgb(0 0 0 / 0.2));
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow),
+    var(--tw-ring-shadow), var(--tw-shadow);
+}
+
+/*
  * On a board page with a background, the header and the sidebar islands frost over it the same way
  * (the blur on a ::before, as above; each is its own stacking context, so the layer stays inside).
  */

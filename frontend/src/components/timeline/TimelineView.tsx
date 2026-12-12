@@ -127,7 +127,7 @@ export function TimelineView() {
       ) : (
         // The timeline floats like the other panels: an island an 8px gap clear of the toolbar card and the
         // window's edges, frosted over the board background (index.css).
-        <div data-roadmap-island className="relative mr-2 mb-2 flex min-h-0 flex-1 flex-col rounded-xl border border-zinc-800 bg-zinc-950 shadow-lg shadow-black/20">
+        <div data-roadmap-island className="relative mr-2 mb-2 flex min-h-0 flex-1 flex-col rounded-xl border border-zinc-800 bg-zinc-950">
           <TimelineCanvas
             scrollRef={scrollRef}
             projects={shown}

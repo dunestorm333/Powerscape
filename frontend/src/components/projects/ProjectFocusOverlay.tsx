@@ -421,7 +421,7 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
 /** The title bar in a floating card of its own (the Details tab, and while the project loads), like the canvas's filter card, with the project's colour wash. */
 function FloatingTitleBar({ children }: { children: ReactNode }) {
   return (
-    <div data-filter-bounds data-project-card className="relative mt-2 mr-2 shrink-0 rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-1.5 shadow-lg shadow-black/20">
+    <div data-filter-bounds data-project-card className="relative mt-2 mr-2 shrink-0 rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-1.5">
       {children}
     </div>
   );

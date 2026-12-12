@@ -387,7 +387,7 @@ export function AddPhaseColumn({
           onClick={() => onOpenChange(true)}
           data-add-phase
           data-unscheduled
-          className={`relative flex w-full items-center justify-center gap-1.5 rounded-xl border-[3px] border-zinc-100/70 text-zinc-300 shadow-lg shadow-black/20 transition-colors hover:border-zinc-100 hover:text-zinc-100 ${
+          className={`relative flex w-full items-center justify-center gap-1.5 rounded-xl border-[3px] border-zinc-100/70 text-zinc-300 transition-colors hover:border-zinc-100 hover:text-zinc-100 ${
             c.layout === "rows" ? "h-12 shrink-0" : "h-24"
           }`}
         >

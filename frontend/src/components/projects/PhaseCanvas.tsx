@@ -373,7 +373,7 @@ export function PhaseCanvas({
           data-filter-bounds
           // With the project's title bar in it (the focus view), the card wears the project's colour.
           data-project-card={heading ? "" : undefined}
-          className="relative mt-2 mr-2 shrink-0 space-y-3 rounded-xl border border-zinc-800 bg-zinc-950 px-4 pt-3 pb-3 shadow-lg shadow-black/20"
+          className="relative mt-2 mr-2 shrink-0 space-y-3 rounded-xl border border-zinc-800 bg-zinc-950 px-4 pt-3 pb-3"
           // The panel runs the full height, over the header too: the bar ends clear of it.
           style={sheetInset ? { marginRight: 8 + sheetInset } : undefined}
         >

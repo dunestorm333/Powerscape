@@ -200,7 +200,7 @@ export function PhaseLane({
       // Styled like the sidebar: an island with a soft shadow, frosted over a background. Its fill (index.css)
       // wears the project's colour in a project, and is more see-through while unscheduled.
       data-unscheduled={unscheduled ? "" : undefined}
-      className={`relative flex shrink-0 flex-col rounded-xl border shadow-lg shadow-black/20 ${
+      className={`relative flex shrink-0 flex-col rounded-xl border ${
         /* Rows: as wide as its cards (at least one card and its header), up to the whole line, past which the cards scroll. */
         asRows
           ? `min-w-[min(20rem,100%)] max-w-full ${emptyRow ? "self-stretch" : ""}`

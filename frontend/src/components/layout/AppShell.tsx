@@ -268,7 +268,7 @@ export function AppShell() {
           background. (An open project's colour is on its own floating card, not here.) */}
       <header
         data-app-header
-        className="relative z-40 mx-2 mt-2 flex shrink-0 items-center gap-4 rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-2 shadow-lg shadow-black/20"
+        className="relative z-40 mx-2 mt-2 flex shrink-0 items-center gap-4 rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-2"
       >
         {/* The app's name and its environment label, before the divider. */}
         <div className="flex shrink-0 items-center gap-2.5">
@@ -556,7 +556,7 @@ function Sidebar() {
       aria-label="Main"
       data-app-sidebar
       // Floats: a card inset from the window's edges, with a gap before the page (contentRect starts past it).
-      className={`relative z-[36] m-2 flex shrink-0 flex-col rounded-xl border border-zinc-800 bg-zinc-950 shadow-lg shadow-black/20 transition-[width] duration-200 ${collapsed ? "w-14" : "w-60"}`}
+      className={`relative z-[36] m-2 flex shrink-0 flex-col rounded-xl border border-zinc-800 bg-zinc-950 transition-[width] duration-200 ${collapsed ? "w-14" : "w-60"}`}
     >
       <div className="space-y-0.5 px-2 pt-3">
         <div

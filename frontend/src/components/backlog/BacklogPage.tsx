@@ -441,7 +441,7 @@ function Backlog({ flyout }: { flyout?: FlyoutControl }) {
         {/* The filter row stays above the scrolling grid so it is anchored to the top of the view
             while tasks scroll (the header rule in AGENTS.md). The filters get priority for the width;
             the view's CTA sits at the right as the pill's filled item, like the canvas actions pill. */}
-        <div data-page-card className="relative mt-2 mr-2 shrink-0 rounded-xl border border-zinc-800 bg-zinc-950 shadow-lg shadow-black/20 px-4 pt-3 pb-3">
+        <div data-page-card className="relative mt-2 mr-2 shrink-0 rounded-xl border border-zinc-800 bg-zinc-950 px-4 pt-3 pb-3">
           <div className="flex items-start gap-3">
             <KanbanFilters value={filters} onChange={setFilters} members={owners} />
             <div className="flex h-[34px] shrink-0 items-center">
