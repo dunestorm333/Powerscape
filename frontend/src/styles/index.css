@@ -122,37 +122,37 @@
  * A phase's fill: the page colour, like the sidebar, or in a project's canvas the project's wash
  * (the same as its floating card). An unscheduled phase is the same fill but more see-through.
  * Over a background the fill moves onto a frosted ::before (as for the filter bar, so popovers
- * opened inside stay placed right), lighter still. --phase-tint is the colour, --phase-alpha how
- * much of it shows.
+ * opened inside stay placed right), lighter still. The Add phase column wears the unscheduled
+ * style. --phase-tint is the colour, --phase-alpha how much of it shows.
  */
-[data-phase-col] {
+:is([data-phase-col], [data-add-phase]) {
   --phase-tint: var(--color-zinc-950);
   --phase-alpha: 100%;
   background-color: color-mix(in oklab, var(--phase-tint) var(--phase-alpha), transparent);
 }
 
-[data-project-canvas] [data-phase-col] {
+[data-project-canvas] :is([data-phase-col], [data-add-phase]) {
   --phase-tint: color-mix(in oklab, var(--project-color) 14%, var(--color-zinc-950));
 }
 
-[data-phase-col][data-unscheduled] {
+:is([data-phase-col], [data-add-phase])[data-unscheduled] {
   --phase-alpha: 45%;
 }
 
-[data-board-bg] [data-phase-col] {
+[data-board-bg] :is([data-phase-col], [data-add-phase]) {
   --phase-alpha: 55%;
   background-color: transparent;
 }
 
-[data-board-bg][data-project-canvas] [data-phase-col] {
+[data-board-bg][data-project-canvas] :is([data-phase-col], [data-add-phase]) {
   --phase-tint: color-mix(in oklab, var(--project-color) 22%, var(--color-zinc-950));
 }
 
-[data-board-bg] [data-phase-col][data-unscheduled] {
+[data-board-bg] :is([data-phase-col], [data-add-phase])[data-unscheduled] {
   --phase-alpha: 25%;
 }
 
-[data-board-bg] [data-phase-col]::before {
+[data-board-bg] :is([data-phase-col], [data-add-phase])::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -164,8 +164,8 @@
 }
 
 /*
- * Text straight on the background sits on a solid label: placeholders ("The backlog is empty",
- * Add phase) and loading messages. Chips that were see-through (the Team Board's project chips) go
+ * Text straight on the background sits on a solid label: placeholders ("The backlog is empty")
+ * and loading messages. Chips that were see-through (the Team Board's project chips) go
  * solid.
  */
 [data-shell-bg] [data-bg-label] {

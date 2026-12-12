@@ -378,16 +378,20 @@ export function AddPhaseColumn({
       ) : (
         /* In the rows layout this sits below full-width rows: a compact column-width strip (h-12)
            rather than a slab reserving a whole band of height. */
+        // Styled like an unscheduled phase: the same see-through (and, over a background, frosted)
+        // island with a soft shadow (index.css, [data-add-phase] with [data-unscheduled]), but with a
+        // thick 3px outline in the theme's ink, as thick and as contrasting as the schedule divider, so
+        // it reads as something to click.
         <button
           type="button"
           onClick={() => onOpenChange(true)}
-          className={`flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-zinc-700 text-zinc-400 transition-colors hover:border-zinc-500 hover:bg-zinc-900/50 hover:text-zinc-100 ${
+          data-add-phase
+          data-unscheduled
+          className={`relative flex w-full items-center justify-center gap-1.5 rounded-xl border-[3px] border-zinc-100/70 text-zinc-300 shadow-lg shadow-black/20 transition-colors hover:border-zinc-100 hover:text-zinc-100 ${
             c.layout === "rows" ? "h-12 shrink-0" : "h-24"
           }`}
         >
-          <span data-bg-label className="inline-flex items-center gap-1.5">
-            <Plus size={16} /> Add phase
-          </span>
+          <Plus size={16} /> Add phase
         </button>
       )}
     </div>
