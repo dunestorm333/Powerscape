@@ -36,6 +36,7 @@ import { useUiStore } from "../../stores/uiStore";
 import { SwatchPicker } from "../tags/TagPicker";
 import { useUpdateWorkspaceSettings, useWorkspaceSettings } from "../../queries/useWorkspaceSettings";
 import { BackupsSection } from "./BackupsSection";
+import { BrandingSection } from "./BrandingSection";
 import { NotificationPreferences } from "./NotificationPreferences";
 import { PersonalTagsSection, ProjectTagsSection, TagsSection } from "./TagsSection";
 import { ActorAvatar } from "../shared/ActivitySection";
@@ -170,7 +171,7 @@ export function SettingsPage() {
 }
 
 /**
- * The Global tab: the admin's account, the workspaces, mail, the notification template, backups,
+ * The Global tab: the admin's account, the branding, the workspaces, mail, the notification template, backups,
  * invitations and users.
  */
 function GlobalSettings() {
@@ -194,6 +195,7 @@ function GlobalSettings() {
           </dd>
         </dl>
       </section>
+      <BrandingSection />
       <WorkspacesSection />
       {mailEnabled && <MailSection />}
       <NotificationPreferences mode="template" />

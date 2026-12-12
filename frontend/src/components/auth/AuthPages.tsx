@@ -6,10 +6,12 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { endpoints } from "../../api/endpoints";
 import { showForgotPassword } from "../../lib/mailForms";
 import { useLogin, useRegister, useRequestPasswordReset, useResetPassword } from "../../queries/useAuth";
-import { useMailEnabled } from "../../queries/useAppConfig";
+import { useAppName, useMailEnabled } from "../../queries/useAppConfig";
+import { AppLogo } from "../shared/AppLogo";
 import { Button, ErrorText, Field } from "../shared/ui";
 
 export function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
+  const appName = useAppName();
   return (
     <div className="flex min-h-full items-center justify-center bg-[radial-gradient(ellipse_at_top,_var(--color-indigo-900)_0%,_transparent_55%)] p-4">
       <motion.div
@@ -20,10 +22,9 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
       >
         <div className="card bg-zinc-900/80 shadow-2xl backdrop-blur">
           <div data-auth-logo className="mb-6 flex items-center justify-center gap-3 border-b border-zinc-800 pb-6">
-            {/* White outlines in the dark theme, black ones in the light theme (see index.css). */}
-            <img src="/app-icon.png" alt="" data-app-icon="on-dark" className="size-18" />
-            <img src="/app-icon-light.png" alt="" data-app-icon="on-light" className="size-18" />
-            <span className="text-3xl font-semibold tracking-tight">Powerscape</span>
+            {/* The dark-theme logo in the dark theme, the light one in the light theme (see index.css). */}
+            <AppLogo size="auth" />
+            <span className="min-w-0 text-3xl font-semibold tracking-tight wrap-anywhere">{appName}</span>
           </div>
           <h1 className={subtitle ? "text-lg font-semibold" : "mb-5 text-lg font-semibold"}>{title}</h1>
           {subtitle && <p className="mt-1 mb-5 text-zinc-400">{subtitle}</p>}
@@ -39,6 +40,7 @@ export function LoginPage({ justReset, next }: { justReset?: boolean; next?: str
   const navigate = useNavigate();
   const router = useRouter();
   const mailEnabled = useMailEnabled();
+  const appName = useAppName();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
@@ -79,7 +81,7 @@ export function LoginPage({ justReset, next }: { justReset?: boolean; next?: str
             </Link>
           </p>
         )}
-        <p className="text-center text-xs text-zinc-500">Powerscape is invite-only.</p>
+        <p className="text-center text-xs wrap-anywhere text-zinc-500">{appName} is invite-only.</p>
       </form>
     </AuthLayout>
   );

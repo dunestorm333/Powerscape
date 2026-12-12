@@ -26,14 +26,14 @@ export async function requestBrowserPermission(): Promise<BrowserPermission> {
 export type TestResult = "sent" | "denied" | "unsupported" | "failed";
 
 /** Shows a local test notification straight through the Notification API, asking for permission first if it hasn't been decided. */
-export async function sendTestBrowserNotification(): Promise<TestResult> {
+export async function sendTestBrowserNotification(appName: string): Promise<TestResult> {
   let permission = browserPermission();
   if (permission === "unsupported") return "unsupported";
   if (permission === "default") permission = await requestBrowserPermission();
   if (permission === "unsupported") return "unsupported";
   if (permission !== "granted") return "denied";
   try {
-    new Notification("Powerscape", {
+    new Notification(appName, {
       body: "Browser notifications are working.",
       tag: "powerscape-test",
     });

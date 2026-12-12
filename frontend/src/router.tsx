@@ -5,22 +5,26 @@ import { Button } from "./components/shared/ui";
 import { AcceptInvitePage, ForgotPasswordPage, LoginPage, ResetPasswordPage } from "./components/auth/AuthPages";
 import { ConfirmEmailPage } from "./components/auth/ConfirmEmailPage";
 import { AppShell } from "./components/layout/AppShell";
+import { useFaviconSync } from "./hooks/useFaviconSync";
 import { usePageTitle } from "./hooks/usePageTitle";
 import { useThemeSync } from "./lib/theme";
+import { useAppName } from "./queries/useAppConfig";
 import { meQuery } from "./queries/useAuth";
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: function Root() {
     useThemeSync();
     usePageTitle();
+    useFaviconSync();
     return <Outlet />;
   },
   errorComponent: function RootError({ error, reset }) {
     const router = useRouter();
+    const appName = useAppName();
     return (
       <div className="flex min-h-full items-center justify-center p-4">
         <div className="card max-w-sm text-center">
-          <h1 className="mb-1 text-base font-semibold">Can't load Powerscape</h1>
+          <h1 className="mb-1 text-base font-semibold wrap-anywhere">Can't load {appName}</h1>
           <p className="mb-4 text-zinc-400">
             {error instanceof ApiError && error.status >= 500 ? "The server isn't responding. It may still be starting up." : errorMessage(error)}
           </p>

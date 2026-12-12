@@ -15,6 +15,7 @@ import {
   type TestResult,
 } from "../../lib/browserNotifications";
 import { hoursLabel, NOTIFICATION_GROUPS } from "../../lib/notificationPrefs";
+import { useAppName } from "../../queries/useAppConfig";
 import { useMe, useUpdateProfile } from "../../queries/useAuth";
 import {
   useNotificationTemplate,
@@ -333,16 +334,17 @@ function BrowserPermissionNote({
 }) {
   const [result, setResult] = useState<TestResult | null>(null);
   const [testing, setTesting] = useState(false);
+  const appName = useAppName();
   const box =
     "rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-400";
   const message =
     permission === "granted"
-      ? "Browser notifications are on. They appear while Powerscape is open in a tab."
+      ? `Browser notifications are on. They appear while ${appName} is open in a tab.`
       : permission === "denied"
         ? "Notifications are blocked in this browser, so they only appear in the app."
         : permission === "unsupported"
           ? "This browser can't show notifications, so they only appear in the app."
-          : "Show notifications from Powerscape as system notifications while it's open in a tab.";
+          : `Show notifications from ${appName} as system notifications while it's open in a tab.`;
   const feedback =
     result === "sent"
       ? "Test notification sent."
@@ -356,7 +358,7 @@ function BrowserPermissionNote({
   const test = async () => {
     setTesting(true);
     try {
-      setResult(await sendTestBrowserNotification());
+      setResult(await sendTestBrowserNotification(appName));
       onSync();
     } finally {
       setTesting(false);

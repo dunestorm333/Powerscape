@@ -4,6 +4,7 @@ import { errorMessage } from "../../api/client";
 import { MAX_API_KEYS } from "@powerscape/shared";
 import type { ApiKeyCreatedDTO, ApiKeyDTO, CreateApiKeyInput } from "../../api/endpoints";
 import { useApiKeys, useCreateApiKey, useRevokeApiKey } from "../../queries/useApiKeys";
+import { useAppName } from "../../queries/useAppConfig";
 import { useUiStore } from "../../stores/uiStore";
 import { Badge, Button, ConfirmDialog, ErrorText, Field, Modal, Switch } from "../shared/ui";
 
@@ -75,6 +76,7 @@ function CopyField({ label, value, copyLabel }: { label: string; value: string; 
  * A new key's full token is shown once, in the create dialog, and is gone when the dialog closes.
  */
 export function ApiKeysSection() {
+  const appName = useAppName();
   const { data: keys = [], isLoading, error } = useApiKeys();
   const revoke = useRevokeApiKey();
   const toast = useUiStore((s) => s.toast);
@@ -106,7 +108,7 @@ export function ApiKeysSection() {
             API keys
           </h2>
           <p className="text-xs text-zinc-500">
-            Let an AI assistant or other MCP client use Powerscape as you. A key can do anything you can except admin
+            Let an AI assistant or other MCP client use {appName} as you. A key can do anything you can except admin
             actions and deleting; a read-only key can only view.
           </p>
         </div>
@@ -165,6 +167,7 @@ export function ApiKeysSection() {
 
 /** How to connect an MCP client: the endpoint and a config snippet to paste. */
 function McpSetup({ url }: { url: string }) {
+  const appName = useAppName();
   const snippet = mcpConfigSnippet(url);
   const proxied = url.startsWith("https:");
   return (
@@ -173,7 +176,7 @@ function McpSetup({ url }: { url: string }) {
       <p className="text-xs text-zinc-500">
         {proxied
           ? "This instance is routed through a proxy (HTTPS), so the snippet connects through the mcp-remote bridge, which needs Node.js. "
-          : "Add Powerscape as an HTTP MCP server at this endpoint, sending your key as a bearer token. "}
+          : `Add ${appName} as an HTTP MCP server at this endpoint, sending your key as a bearer token. `}
         In clients that read an <code className="font-mono">mcpServers</code> config, paste the snippet and replace{" "}
         <code className="font-mono">&lt;your key&gt;</code>.
       </p>

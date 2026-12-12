@@ -80,7 +80,7 @@ afterEach(() => {
 async function show(who: MeDTO = me, ready: "People" | "General" | "Personal Board tags" | null = "People") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   qc.setQueryData(meQuery.queryKey, who);
-  qc.setQueryData(appConfigQuery.queryKey, { env: "development", mailEnabled: false });
+  qc.setQueryData(appConfigQuery.queryKey, { env: "development", mailEnabled: false, branding: { appName: null, logoUrl: null, logoLightUrl: null } });
   const root = createRootRoute({ component: Outlet });
   const settings = createRoute({ getParentRoute: () => root, path: "/settings", component: SettingsPage });
   const home = createRoute({ getParentRoute: () => root, path: "/", component: () => <p>Roadmap home</p> });

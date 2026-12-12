@@ -1,6 +1,8 @@
+import { DEFAULT_APP_NAME } from "@powerscape/shared";
 import { PAGE_LABEL, pageTab } from "./pageTab";
 
-export const APP_TITLE = "Powerscape";
+/** The app's name when no custom one is set; the custom one comes in through buildTitle's names. */
+export const APP_TITLE = DEFAULT_APP_NAME;
 
 /** Titles of the pages outside the app shell, by the first path segment. */
 const AUTH_TITLES: Record<string, string> = {
@@ -57,11 +59,12 @@ export interface TitleTask {
  */
 export function buildTitle(
   target: TitleTarget,
-  names: { projectName?: string; tasks?: readonly TitleTask[]; workspaceName?: string },
+  names: { projectName?: string; tasks?: readonly TitleTask[]; workspaceName?: string; appName?: string },
 ): string {
-  if (target.auth) return joinTitle([target.auth]);
+  const appName = names.appName || APP_TITLE;
+  if (target.auth) return joinTitle([target.auth], appName);
   // Inside the app the current workspace's name takes the place of the app's.
-  const suffix = names.workspaceName || APP_TITLE;
+  const suffix = names.workspaceName || appName;
   const page = PAGE_LABEL[target.tab];
   const projectName = target.projectId === null ? undefined : names.projectName;
   const view = projectName ? [projectName, page] : [page];

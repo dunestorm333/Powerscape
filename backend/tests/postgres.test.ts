@@ -129,6 +129,7 @@ describe("the 1.0 schema", () => {
       "000_baseline.sql",
       "033_team_board_name.sql",
       "034_drop_unused_columns.sql",
+      "035_branding.sql",
     ]);
   });
 
@@ -169,12 +170,12 @@ describe("the 1.0 schema", () => {
     await migrate(ctx.db);
 
     // The old rows stay, so the database can still go back to 0.15.0.0.
-    expect(await recorded()).toEqual([BASELINE_MIGRATION, ...SQUASHED_MIGRATIONS, "033_team_board_name.sql", "034_drop_unused_columns.sql"]);
+    expect(await recorded()).toEqual([BASELINE_MIGRATION, ...SQUASHED_MIGRATIONS, "033_team_board_name.sql", "034_drop_unused_columns.sql", "035_branding.sql"]);
     expect(await column(ctx.db`SELECT title FROM tasks WHERE title = 'Kept'`)).toEqual(["Kept"]);
     expect((await req("GET", `/api/projects/${pid}/phases`)).statusCode).toBe(200);
     // Later starts change nothing.
     await migrate(ctx.db);
-    expect(await recorded()).toHaveLength(SQUASHED_MIGRATIONS.length + 3);
+    expect(await recorded()).toHaveLength(SQUASHED_MIGRATIONS.length + 4);
   });
 
   it("upgrades a 0.14.5.0 database, running only the migrations that came after it", async () => {
@@ -182,7 +183,7 @@ describe("the 1.0 schema", () => {
 
     await migrate(ctx.db);
 
-    expect(await recorded()).toEqual([BASELINE_MIGRATION, ...SQUASHED_MIGRATIONS, "033_team_board_name.sql", "034_drop_unused_columns.sql"]);
+    expect(await recorded()).toEqual([BASELINE_MIGRATION, ...SQUASHED_MIGRATIONS, "033_team_board_name.sql", "034_drop_unused_columns.sql", "035_branding.sql"]);
     expect((await req("GET", `/api/projects/${pid}/phases`)).statusCode).toBe(200);
   });
 
@@ -194,7 +195,7 @@ describe("the 1.0 schema", () => {
     );
     expect(await recorded()).toEqual(SQUASHED_MIGRATIONS.slice(0, 20));
     // Put the record back, so the later tests' pools on this database can migrate.
-    await recordAs([BASELINE_MIGRATION, "033_team_board_name.sql", "034_drop_unused_columns.sql"]);
+    await recordAs([BASELINE_MIGRATION, "033_team_board_name.sql", "034_drop_unused_columns.sql", "035_branding.sql"]);
   });
 
   it("uses native types", async () => {

@@ -136,7 +136,7 @@ describe("mail disabled", () => {
     const plain = await setupWithoutMail();
     try {
       const cfg = await plain.app.inject({ method: "GET", url: "/api/config" });
-      expect(cfg.json()).toEqual({ env: "development", mailEnabled: false });
+      expect(cfg.json()).toEqual({ env: "development", mailEnabled: false, branding: { appName: null, logoUrl: null, logoLightUrl: null } });
 
       const res = await as(plain, plain.admin, { method: "POST", url: "/api/invitations", payload: { email: "new@example.com", workspaces: await memberOf(plain) } });
       expect(res.statusCode).toBe(201);

@@ -1,4 +1,5 @@
 import { createTransport } from "nodemailer";
+import { DEFAULT_APP_NAME } from "@powerscape/shared";
 import type { Config, MailSettings } from "../config.js";
 import { isAuthRejection, MailOAuthTokens } from "./mailOAuth.js";
 
@@ -89,7 +90,28 @@ export interface MailService {
   sendTest(mail: { to: string }): Promise<SendOutcome>;
 }
 
-const APP_NAME = "Powerscape";
+/** Where the app's name comes from: the branding, once the app is built; Powerscape until then. */
+let appNameSource: () => Promise<string> = async () => DEFAULT_APP_NAME;
+
+/**
+ * Makes every email name the app through `source` (the custom branding), read at each send so a
+ * rename reaches the next email. Returns the function that puts the default back.
+ */
+export function setMailAppName(source: () => Promise<string>): () => void {
+  appNameSource = source;
+  return () => {
+    if (appNameSource === source) appNameSource = async () => DEFAULT_APP_NAME;
+  };
+}
+
+/** The app's name for one message; the default if the branding can't be read. */
+async function currentAppName(): Promise<string> {
+  try {
+    return (await appNameSource()) || DEFAULT_APP_NAME;
+  } catch {
+    return DEFAULT_APP_NAME;
+  }
+}
 
 /** The one HTML wrapper both mails share: plain enough for every client, no tracking of any kind. */
 function htmlBody(paragraphs: string[], action: { label: string; url: string }): string {
@@ -114,14 +136,14 @@ function expiresOn(iso: string): string {
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
-function invitationBodies(mail: InvitationMail): { subject: string; text: string; html: string } {
+function invitationBodies(mail: InvitationMail, appName: string): { subject: string; text: string; html: string } {
   const who = mail.invitedBy ? `${escapeHtml(mail.invitedBy)} has invited you` : `You've been invited`;
-  const subject = `${APP_NAME} — you're invited`;
+  const subject = `${appName} — you're invited`;
   const access = mail.workspaces.length
     ? `You'll join ${mail.workspaces.map(escapeHtml).join(", ")}.`
     : `Your account will be the <strong>Global Admin</strong>.`;
   const text = [
-    mail.invitedBy ? `${mail.invitedBy} has invited you to ${APP_NAME}.` : `You've been invited to ${APP_NAME}.`,
+    mail.invitedBy ? `${mail.invitedBy} has invited you to ${appName}.` : `You've been invited to ${appName}.`,
     mail.workspaces.length ? `You'll join ${mail.workspaces.join(", ")}.` : `Your account will be the Global Admin.`,
     `Accept the invitation: ${mail.inviteUrl}`,
     `The link expires on ${expiresOn(mail.expiresAt)}.`,
@@ -129,7 +151,7 @@ function invitationBodies(mail: InvitationMail): { subject: string; text: string
   ].join("\n\n");
   const html = htmlBody(
     [
-      `${who} to <strong>${APP_NAME}</strong>.`,
+      `${who} to <strong>${escapeHtml(appName)}</strong>.`,
       access,
       `The link expires on ${expiresOn(mail.expiresAt)}.`,
     ],
@@ -138,17 +160,17 @@ function invitationBodies(mail: InvitationMail): { subject: string; text: string
   return { subject, text, html };
 }
 
-function resetBodies(mail: PasswordResetMail): { subject: string; text: string; html: string } {
-  const subject = `${APP_NAME} — reset your password`;
+function resetBodies(mail: PasswordResetMail, appName: string): { subject: string; text: string; html: string } {
+  const subject = `${appName} — reset your password`;
   const text = [
-    `Someone has asked to reset the ${APP_NAME} password for ${mail.to}.`,
+    `Someone has asked to reset the ${appName} password for ${mail.to}.`,
     `Choose a new password: ${mail.resetUrl}`,
     "The link works once and expires in one hour.",
     "If you didn't ask for a password reset, you can ignore this message.",
   ].join("\n\n");
   const html = htmlBody(
     [
-      `Someone has asked to reset the <strong>${APP_NAME}</strong> password for ${escapeHtml(mail.to)}.`,
+      `Someone has asked to reset the <strong>${escapeHtml(appName)}</strong> password for ${escapeHtml(mail.to)}.`,
       "The link works once and expires in one hour.",
     ],
     { label: "Choose a new password", url: mail.resetUrl },
@@ -156,17 +178,17 @@ function resetBodies(mail: PasswordResetMail): { subject: string; text: string; 
   return { subject, text, html };
 }
 
-function emailChangeBodies(mail: EmailChangeMail): { subject: string; text: string; html: string } {
-  const subject = `${APP_NAME} — confirm your new email address`;
+function emailChangeBodies(mail: EmailChangeMail, appName: string): { subject: string; text: string; html: string } {
+  const subject = `${appName} — confirm your new email address`;
   const text = [
-    `Someone asked to change the email address of the ${APP_NAME} account ${mail.currentEmail} to ${mail.to}.`,
-    `Confirm the new address (sign in to ${APP_NAME} first, as the same user): ${mail.confirmUrl}`,
+    `Someone asked to change the email address of the ${appName} account ${mail.currentEmail} to ${mail.to}.`,
+    `Confirm the new address (sign in to ${appName} first, as the same user): ${mail.confirmUrl}`,
     "The link works once and expires in 24 hours. Until you use it, the account keeps its current address.",
     "If you didn't ask for this, you can ignore this message.",
   ].join("\n\n");
   const html = htmlBody(
     [
-      `Someone asked to change the email address of the <strong>${APP_NAME}</strong> account ${escapeHtml(mail.currentEmail)} to ${escapeHtml(mail.to)}.`,
+      `Someone asked to change the email address of the <strong>${escapeHtml(appName)}</strong> account ${escapeHtml(mail.currentEmail)} to ${escapeHtml(mail.to)}.`,
       "Sign in as the same user, then open the link. It works once and expires in 24 hours. Until you use it, the account keeps its current address.",
     ],
     { label: "Confirm the new address", url: mail.confirmUrl },
@@ -174,39 +196,39 @@ function emailChangeBodies(mail: EmailChangeMail): { subject: string; text: stri
   return { subject, text, html };
 }
 
-function emailChangedBodies(mail: EmailChangedMail): { subject: string; text: string; html: string } {
-  const subject = `${APP_NAME} — your email address was changed`;
+function emailChangedBodies(mail: EmailChangedMail, appName: string): { subject: string; text: string; html: string } {
+  const subject = `${appName} — your email address was changed`;
   const text = [
-    `The email address of your ${APP_NAME} account was changed from ${mail.to} to ${mail.newEmail}.`,
+    `The email address of your ${appName} account was changed from ${mail.to} to ${mail.newEmail}.`,
     "This address no longer receives mail for the account. If this wasn't you, contact your workspace admin.",
   ].join("\n\n");
   const html = `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:16px;line-height:1.5">
-<p>The email address of your <strong>${APP_NAME}</strong> account was changed from ${escapeHtml(mail.to)} to ${escapeHtml(mail.newEmail)}.</p>
+<p>The email address of your <strong>${escapeHtml(appName)}</strong> account was changed from ${escapeHtml(mail.to)} to ${escapeHtml(mail.newEmail)}.</p>
 <p>This address no longer receives mail for the account. If this wasn't you, contact your workspace admin.</p>
 </div>`;
   return { subject, text, html };
 }
 
-function notificationBodies(mail: NotificationMail): { subject: string; text: string; html: string } {
+function notificationBodies(mail: NotificationMail, appName: string): { subject: string; text: string; html: string } {
   const footer = `You get this because email is on for this notification. Change what is emailed in your Profile: ${mail.settingsUrl}`;
-  const text = [mail.detail, mail.url ? `Open in ${APP_NAME}: ${mail.url}` : null, footer].filter(Boolean).join("\n\n");
+  const text = [mail.detail, mail.url ? `Open in ${appName}: ${mail.url}` : null, footer].filter(Boolean).join("\n\n");
   const settings = escapeHtml(mail.settingsUrl);
   const html = `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:16px;line-height:1.5">
 <p><strong>${escapeHtml(mail.title)}</strong></p>
 ${mail.detail ? `<p>${escapeHtml(mail.detail)}</p>\n` : ""}${
     mail.url
-      ? `<p><a href="${escapeHtml(mail.url)}" style="display:inline-block;padding:10px 16px;background:#6366f1;color:#fff;text-decoration:none;border-radius:8px">Open in ${APP_NAME}</a></p>\n`
+      ? `<p><a href="${escapeHtml(mail.url)}" style="display:inline-block;padding:10px 16px;background:#6366f1;color:#fff;text-decoration:none;border-radius:8px">Open in ${escapeHtml(appName)}</a></p>\n`
       : ""
   }<p style="font-size:12px;color:#666">You get this because email is on for this notification. <a href="${settings}">Change what is emailed in your Profile</a>.</p>
 </div>`;
   return { subject: mail.title, text, html };
 }
 
-function testBodies(): { subject: string; text: string; html: string } {
-  const subject = `${APP_NAME} — test email`;
-  const text = `This is a test email from ${APP_NAME}. If it reached you, the workspace's mail setup works.`;
+function testBodies(appName: string): { subject: string; text: string; html: string } {
+  const subject = `${appName} — test email`;
+  const text = `This is a test email from ${appName}. If it reached you, the workspace's mail setup works.`;
   const html = `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:16px;line-height:1.5">
-<p>This is a test email from <strong>${APP_NAME}</strong>.</p>
+<p>This is a test email from <strong>${escapeHtml(appName)}</strong>.</p>
 <p>If it reached you, the workspace's mail setup works.</p>
 </div>`;
   return { subject, text, html };
@@ -267,10 +289,10 @@ export function smtpTransport(settings: MailSettings, deps: { tokens?: MailOAuth
 
 /** The shared body of both services: which transport (if any) sends, and how failures are reported. */
 function mailServiceFrom(enabled: boolean, transport: MailTransport | null): MailService {
-  const send = async (build: { subject: string; text: string; html: string }, to: string): Promise<SendOutcome> => {
+  const send = async (build: (appName: string) => { subject: string; text: string; html: string }, to: string): Promise<SendOutcome> => {
     if (!enabled || !transport) return { sent: false };
     try {
-      await transport.send({ to, ...build });
+      await transport.send({ to, ...build(await currentAppName()) });
       return { sent: true };
     } catch (err) {
       // The failure message reaches the admin's screen; keep it short, and never the message
@@ -281,12 +303,12 @@ function mailServiceFrom(enabled: boolean, transport: MailTransport | null): Mai
   };
   return {
     enabled,
-    sendInvitation: (mail) => send(invitationBodies(mail), mail.to),
-    sendPasswordReset: (mail) => send(resetBodies(mail), mail.to),
-    sendNotification: (mail) => send(notificationBodies(mail), mail.to),
-    sendEmailChange: (mail) => send(emailChangeBodies(mail), mail.to),
-    sendEmailChanged: (mail) => send(emailChangedBodies(mail), mail.to),
-    sendTest: (mail) => send(testBodies(), mail.to),
+    sendInvitation: (mail) => send((name) => invitationBodies(mail, name), mail.to),
+    sendPasswordReset: (mail) => send((name) => resetBodies(mail, name), mail.to),
+    sendNotification: (mail) => send((name) => notificationBodies(mail, name), mail.to),
+    sendEmailChange: (mail) => send((name) => emailChangeBodies(mail, name), mail.to),
+    sendEmailChanged: (mail) => send((name) => emailChangedBodies(mail, name), mail.to),
+    sendTest: (mail) => send(testBodies, mail.to),
   };
 }
 

@@ -87,7 +87,7 @@ const themeButton = () => screen.getByRole("button", { name: /^Theme:/ });
 describe("the environment label", () => {
   function showLabel(env: AppEnv) {
     const qc = client();
-    qc.setQueryData(appConfigQuery.queryKey, { env, mailEnabled: false });
+    qc.setQueryData(appConfigQuery.queryKey, { env, mailEnabled: false, branding: { appName: null, logoUrl: null, logoLightUrl: null } });
     const { container } = render(
       <QueryClientProvider client={qc}>
         <EnvLabel />

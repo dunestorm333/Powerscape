@@ -9,6 +9,8 @@ import type {
   TaskCommentResultDTO,
   ApiErrorDTO,
   AppConfigDTO,
+  BrandingDTO,
+  LogoVariant,
   ArchiveDTO,
   BacklogDTO,
   BacklogTaskCreateInput,
@@ -160,6 +162,25 @@ export async function uploadTaskImage(taskId: number, file: File): Promise<Image
   return data as ImageUploadDTO;
 }
 
+/**
+ * PUT /api/branding/logos/:variant: uploads a logo's raw bytes into one slot (Settings > Global).
+ * Not `api()`, which JSON-encodes the body.
+ */
+export async function uploadLogo(variant: LogoVariant, file: File): Promise<BrandingDTO> {
+  const res = await fetch(`/api/branding/logos/${variant}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/octet-stream", [CLIENT_ID_HEADER]: CLIENT_ID },
+    body: file,
+    credentials: "same-origin",
+  });
+  const data = (await res.json().catch(() => null)) as BrandingDTO | ApiErrorDTO | null;
+  if (!res.ok) {
+    const err = data as ApiErrorDTO | null;
+    throw new ApiError(res.status, err?.error ?? res.statusText);
+  }
+  return data as BrandingDTO;
+}
+
 /** A project's tag set after a change. */
 export interface ProjectTagsResult {
   tagIds: number[];
@@ -175,6 +196,8 @@ export interface PhaseDeleteChoice {
 export const endpoints = {
   // Instance configuration (public)
   appConfig: () => api<AppConfigDTO>("/api/config"),
+  updateBranding: (appName: string | null) => api<BrandingDTO>("/api/branding", { method: "PATCH", body: { appName } }),
+  removeLogo: (variant: LogoVariant) => api<BrandingDTO>(`/api/branding/logos/${variant}`, { method: "DELETE" }),
 
   // Workspace settings (Settings > General)
   workspaceSettings: () => api<WorkspaceSettingsDTO>("/api/workspace/settings"),

@@ -54,7 +54,7 @@ afterEach(() => {
 async function show(ui: () => ReactNode, opts: { me?: Partial<MeDTO>; mailEnabled?: boolean; empty?: boolean } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } });
   qc.setQueryData(meQuery.queryKey, { ...base, ...opts.me });
-  qc.setQueryData(appConfigQuery.queryKey, { env: "development", mailEnabled: opts.mailEnabled ?? true });
+  qc.setQueryData(appConfigQuery.queryKey, { env: "development", mailEnabled: opts.mailEnabled ?? true, branding: { appName: null, logoUrl: null, logoLightUrl: null } });
   const router = createRouter({
     routeTree: createRootRoute({ component: ui }),
     history: createMemoryHistory({ initialEntries: ["/"] }),

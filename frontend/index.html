@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
+    <title>Powerscape</title>
     <script>
       // Paint the cached theme before the app loads (see src/lib/theme.ts).
       (function () {
@@ -16,7 +17,23 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="256x256" href="/app-icon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <title>Powerscape</title>
+    <script>
+      // Paint the custom name and logo this browser saw last before the app loads
+      // (see src/queries/useAppConfig.ts and src/hooks/useFaviconSync.ts).
+      (function () {
+        var b = null;
+        try { b = JSON.parse(localStorage.getItem("powerscape-branding") || "null"); } catch (e) {}
+        if (!b) return;
+        if (b.appName) document.title = b.appName;
+        if (!b.logoUrl) return;
+        document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(function (l) {
+          l.dataset.defaultHref = l.getAttribute("href") || "";
+          l.dataset.defaultType = l.getAttribute("type") || "";
+          l.setAttribute("href", b.logoUrl);
+          l.removeAttribute("type");
+        });
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

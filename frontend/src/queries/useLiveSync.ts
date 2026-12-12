@@ -9,6 +9,7 @@ import { projectKeys } from "./useProjects";
 import { taskSubscriberKeys } from "./useSubscribers";
 import { projectTagKeys } from "./useProjectTags";
 import { tagKeys } from "./useTags";
+import { appConfigQuery } from "./useAppConfig";
 import { workspaceSettingsKey } from "./useWorkspaceSettings";
 import { teamKey, workspaceKeys } from "./useWorkspaces";
 
@@ -80,6 +81,8 @@ const ALL_LIVE: readonly (readonly unknown[])[] = [
   projectTagKeys.all,
   commentsKey,
   workspaceSettingsKey,
+  // The branding (name and logos) rides on the public config.
+  appConfigQuery.queryKey,
 ];
 
 const BY_KIND: Record<ChangeKind, readonly (readonly unknown[])[]> = {

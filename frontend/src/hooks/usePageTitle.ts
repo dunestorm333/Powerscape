@@ -3,6 +3,7 @@ import { useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { endpoints } from "../api/endpoints";
 import { buildTitle, titleTarget } from "../lib/pageTitle";
+import { useAppName } from "../queries/useAppConfig";
 import { meQuery } from "../queries/useAuth";
 import { backlogKey } from "../queries/useBacklog";
 import { personalProjectKey } from "../queries/usePersonalBoard";
@@ -45,7 +46,8 @@ export function usePageTitle() {
   const me = useQuery({ ...meQuery, enabled: inApp });
   const workspaces = useQuery({ ...workspacesQuery, enabled: inApp && !!me.data });
   const workspaceName = workspaces.data?.find((w) => w.id === me.data?.currentWorkspaceId)?.name;
-  const title = buildTitle(target, { projectName, tasks, workspaceName });
+  const appName = useAppName();
+  const title = buildTitle(target, { projectName, tasks, workspaceName, appName });
   useEffect(() => {
     document.title = title;
   }, [title]);

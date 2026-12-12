@@ -19,6 +19,7 @@ import { commentRoutes } from "./routes/comments.js";
 import { backlogRoutes } from "./routes/backlog.js";
 import { teamBoardRoutes } from "./routes/teamBoard.js";
 import { backupRoutes } from "./routes/backups.js";
+import { brandingRoutes } from "./routes/branding.js";
 import { imageRoutes } from "./routes/images.js";
 import { mailRoutes } from "./routes/mail.js";
 import { notificationRoutes } from "./routes/notifications.js";
@@ -34,7 +35,8 @@ import { workspaceRoutes } from "./routes/workspace.js";
 import { viewFilterRoutes } from "./routes/viewFilters.js";
 import { workspaceManagementRoutes } from "./routes/workspaces.js";
 import { createBackupService, type BackupService } from "./services/backupService.js";
-import { createMailService, type MailService } from "./services/mailService.js";
+import { getAppName, getBranding } from "./services/brandingService.js";
+import { createMailService, setMailAppName, type MailService } from "./services/mailService.js";
 import { notificationMailSettled, setNotificationMailer } from "./services/notificationService.js";
 import { ResetMailThrottle } from "./services/resetThrottle.js";
 import { setFallbackTimezone } from "./services/workspaceTime.js";
@@ -81,6 +83,9 @@ export async function buildApp(
     publicUrl: config.publicUrl,
     onFailure: (details) => app.log.warn(details, "Notification email was not sent"),
   });
+  // Emails name the app as its branding does, read at each send.
+  const removeMailAppName = setMailAppName(() => getAppName(db));
+  app.addHook("onClose", async () => removeMailAppName());
   // After the stopOnClose jobs (the reminder job may still be raising some), finish the sends under way.
   app.addHook("onClose", async () => {
     await notificationMailSettled();
@@ -129,11 +134,13 @@ export async function buildApp(
 
   // Public: the frontend reads the environment before (and without) signing in, and shows it in
   // the header while the instance isn't production. `mailEnabled` says whether links are emailed
-  // or copied by hand, which decides if "Forgot password?" exists at all.
-  app.get("/api/config", async () => ({ env: config.appEnv, mailEnabled: mail.enabled }) satisfies AppConfigDTO);
+  // or copied by hand, which decides if "Forgot password?" exists at all. `branding` is the custom
+  // name and logos, which the sign-in pages show too.
+  app.get("/api/config", async () => ({ env: config.appEnv, mailEnabled: mail.enabled, branding: await getBranding(db) }) satisfies AppConfigDTO);
 
   authRoutes(app, { config, db, mail, resetThrottle });
   imageRoutes(app, { config, db });
+  brandingRoutes(app, { config, db });
   teamRoutes(app, { config, db, mail, resetThrottle });
   mailRoutes(app, { mail });
   projectRoutes(app, { db });

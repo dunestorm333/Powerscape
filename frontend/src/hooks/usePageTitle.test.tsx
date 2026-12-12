@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { appConfigQuery } from "../queries/useAppConfig";
 import { backlogKey } from "../queries/useBacklog";
 import { personalProjectKey } from "../queries/usePersonalBoard";
 import { phaseKeys } from "../queries/usePhases";
@@ -23,6 +24,7 @@ vi.mock("../api/endpoints", () => ({
     phases: () => new Promise(() => {}),
     me: () => new Promise(() => {}),
     workspaces: () => new Promise(() => {}),
+    appConfig: () => new Promise(() => {}),
   },
 }));
 
@@ -89,6 +91,19 @@ describe("the page title", () => {
   ])("%s is %s", async (url, title) => {
     await open(url);
     expect(document.title).toBe(title);
+  });
+
+  it("uses the custom app name in place of Powerscape", async () => {
+    qc.setQueryData(appConfigQuery.queryKey, {
+      env: "production",
+      mailEnabled: false,
+      branding: { appName: "Acme Plans", logoUrl: null, logoLightUrl: null },
+    });
+    await open("/login");
+    expect(document.title).toBe("Sign in – Acme Plans");
+    cleanup();
+    await open("/backlog");
+    expect(document.title).toBe("Backlog – Acme Plans");
   });
 
   it("ends with the current workspace's name in place of Powerscape, following a switch", async () => {

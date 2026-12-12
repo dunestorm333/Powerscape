@@ -70,7 +70,7 @@ afterEach(() => {
 async function show(role: MeDTO["systemRole"] = "global_admin") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   qc.setQueryData(meQuery.queryKey, { ...me, systemRole: role } as MeDTO);
-  qc.setQueryData(appConfigQuery.queryKey, { env: "development", mailEnabled: false });
+  qc.setQueryData(appConfigQuery.queryKey, { env: "development", mailEnabled: false, branding: { appName: null, logoUrl: null, logoLightUrl: null } });
   const router = createRouter({ routeTree: createRootRoute({ component: SettingsPage }), history: createMemoryHistory({ initialEntries: ["/"] }) });
   render(
     <QueryClientProvider client={qc}>

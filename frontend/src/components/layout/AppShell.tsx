@@ -8,7 +8,7 @@ import { crossFade, pageIn, pageOut } from "../../lib/animations";
 import { contrastText } from "../../lib/color";
 import { PAGE_LABEL, pageTab } from "../../lib/pageTab";
 import { useMe, useLogout } from "../../queries/useAuth";
-import { useAppEnv } from "../../queries/useAppConfig";
+import { useAppEnv, useAppName } from "../../queries/useAppConfig";
 import { usePinnedTasks } from "../../queries/usePhases";
 import { useProjects } from "../../queries/useProjects";
 import { useCurrentWorkspace, useWorkspaces } from "../../queries/useWorkspaces";
@@ -27,6 +27,7 @@ import { CreateProjectDialog } from "../projects/CreateProjectDialog";
 import { DueBadge } from "../projects/TaskBadges";
 import { SearchHud } from "../search/SearchHud";
 import { RoadmapPage } from "../timeline/RoadmapPage";
+import { AppLogo } from "../shared/AppLogo";
 import { Toaster } from "../shared/ui";
 import { UnreadDot } from "../projects/UnreadDot";
 import { useUiStore } from "../../stores/uiStore";
@@ -109,11 +110,12 @@ const ENV_TEXT: Partial<Record<AppEnv, string>> = {
  */
 export function EnvLabel() {
   const env = useAppEnv();
+  const appName = useAppName();
   const label = env ? ENV_LABELS[env] : undefined;
   if (!label) return null;
   return (
     <span
-      title={`This Powerscape instance runs in ${env} mode`}
+      title={`This ${appName} instance runs in ${env} mode`}
       className={`w-fit rounded-full border border-white/70 bg-white px-2 py-[2px] text-[10px] leading-none font-bold tracking-[0.18em] uppercase ${env ? ENV_TEXT[env] : ""}`}
     >
       {label}
@@ -236,6 +238,7 @@ export function Breadcrumb() {
 
 export function AppShell() {
   const focusColor = useFocusColor();
+  const appName = useAppName();
   return (
     <div className="flex h-full flex-col">
       {/* The titlebar: the app's name on the left, search in the middle, notifications on the right, across the whole
@@ -249,11 +252,12 @@ export function AppShell() {
       >
         {/* The app's name and its environment label, before the divider. */}
         <div className="flex shrink-0 items-center gap-2.5">
-          {/* Two versions of the icon: white outlines on a dark header, black ones on a light header (see index.css). */}
-          <img src="/app-icon.png" alt="" data-app-icon="on-dark" className="size-9 shrink-0" />
-          <img src="/app-icon-light.png" alt="" data-app-icon="on-light" className="size-9 shrink-0" />
-          <span className="flex flex-col items-start justify-center gap-0.5">
-            <span className="text-base leading-none font-semibold tracking-tight">Powerscape</span>
+          {/* Two versions of the logo: one for a dark header, one for a light header (see index.css). */}
+          <AppLogo size="header" />
+          <span className="flex min-w-0 flex-col items-start justify-center gap-0.5">
+            <span title={appName} className="max-w-48 truncate text-base leading-none font-semibold tracking-tight">
+              {appName}
+            </span>
             <EnvLabel />
           </span>
         </div>

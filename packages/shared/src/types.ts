@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { BrandingDTO } from "./branding.js";
 import type { ISODate, LocalDateTime } from "./calendar.js";
 import type { DueStatus } from "./eisenhower.js";
 import type {
@@ -612,6 +613,8 @@ export interface AppConfigDTO {
   env: AppEnv;
   /** True when an SMTP server is configured, so invitations and password resets can be emailed. */
   mailEnabled: boolean;
+  /** The custom name and logos, shown on the sign-in pages too. */
+  branding: BrandingDTO;
 }
 
 /** How two sub-task lists are combined when linking tasks that both have sub-tasks. */

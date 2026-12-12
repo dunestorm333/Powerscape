@@ -21,7 +21,7 @@ describe("health", () => {
 describe("config", () => {
   it("reports the environment publicly, so the UI can warn when it isn't production", async () => {
     const res = await ctx.app.inject({ method: "GET", url: "/api/config" });
-    expect(res.json()).toEqual({ env: "development", mailEnabled: true });
+    expect(res.json()).toEqual({ env: "development", mailEnabled: true, branding: { appName: null, logoUrl: null, logoLightUrl: null } });
   });
 });
 

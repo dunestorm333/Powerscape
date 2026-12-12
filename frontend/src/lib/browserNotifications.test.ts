@@ -90,7 +90,7 @@ describe("browser notifications", () => {
   });
 
   it("sends a local test notification when allowed", async () => {
-    expect(await sendTestBrowserNotification()).toBe("sent");
+    expect(await sendTestBrowserNotification("Powerscape")).toBe("sent");
     expect(shown[0]!.title).toBe("Powerscape");
     expect(shown[0]!.options.body).toBeTruthy();
   });
@@ -103,13 +103,13 @@ describe("browser notifications", () => {
       permission = "denied";
       return "denied";
     };
-    expect(await sendTestBrowserNotification()).toBe("denied");
+    expect(await sendTestBrowserNotification("Powerscape")).toBe("denied");
     expect(shown).toHaveLength(0);
   });
 
   it("reports unsupported browsers on a test", async () => {
     vi.stubGlobal("Notification", undefined);
-    expect(await sendTestBrowserNotification()).toBe("unsupported");
+    expect(await sendTestBrowserNotification("Powerscape")).toBe("unsupported");
   });
 
   it("parses the stream payload and ignores junk", () => {
