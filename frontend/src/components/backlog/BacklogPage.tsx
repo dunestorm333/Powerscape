@@ -483,7 +483,7 @@ function Backlog({ flyout }: { flyout?: FlyoutControl }) {
               ) : isLoading ? (
                 <p className="text-zinc-400"><span data-bg-label>Loading…</span></p>
               ) : shown.length === 0 && !adding ? (
-                <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-center text-sm text-zinc-500">
+                <p className="px-4 py-8 text-center text-sm text-zinc-500">
                   <span data-bg-label>The backlog is empty.</span>
                 </p>
               ) : (

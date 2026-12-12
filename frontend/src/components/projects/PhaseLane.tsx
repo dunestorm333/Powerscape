@@ -488,7 +488,7 @@ export function PhaseLane({
           })}
           {dropIndex !== null && dropIndex >= others.length && <DropLine kind="task" layout={c.layout} />}
           {tasks.length === 0 && dropIndex === null && !(asRows && adding) && (
-            <li className={`rounded-lg border border-dashed border-zinc-800 px-3 py-4 text-center text-xs text-zinc-500 ${asRows ? "flex min-h-24 w-72 shrink-0 items-center justify-center self-stretch" : ""}`}>
+            <li className={`px-3 py-4 text-center text-xs text-zinc-500 ${asRows ? "flex min-h-24 w-72 shrink-0 items-center justify-center self-stretch" : ""}`}>
               {hidden > 0 ? "All tasks hidden by filters" : "No tasks yet"}
             </li>
           )}
