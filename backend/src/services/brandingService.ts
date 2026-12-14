@@ -8,6 +8,7 @@ import { requireSystemAdmin } from "./accessService.js";
 import type { UserRow } from "./authService.js";
 import { announceChange } from "./changeStream.js";
 import { sniffImageMime } from "./imageService.js";
+import type { MailBranding } from "./mailService.js";
 
 /*
  * Custom branding: the app's name and logos, app-wide, kept on the single `workspace_settings`
@@ -52,9 +53,29 @@ export async function getBranding(db: DB): Promise<BrandingDTO> {
   return toDTO(await brandingRow(db));
 }
 
-/** The app's name as emails and other server-made text say it. */
-export async function getAppName(db: DB): Promise<string> {
-  return appNameOf(await getBranding(db));
+/**
+ * The name and logo emails show. Mail sits on a light background, so the light-header version
+ * comes first, then the main one. SVG is skipped: Gmail and Outlook don't display it, so an SVG
+ * logo would arrive as a broken image. A logo file that can't be read is left out rather than
+ * stopping the send.
+ */
+export async function getMailBranding(db: DB, storageDir: string): Promise<MailBranding> {
+  const row = await brandingRow(db);
+  for (const key of [row.logo_light_key, row.logo_key]) {
+    if (!key || !KEY_PATTERN.test(key) || key.endsWith(".svg")) continue;
+    try {
+      return { appName: appNameOf(toDTO(row)), logo: { content: await readFile(join(storageDir, LOGO_DIR, key)), contentType: mimeOf(key) } };
+    } catch {
+      // Missing on disk: try the other version.
+    }
+  }
+  return { appName: appNameOf(toDTO(row)), logo: null };
+}
+
+/** A stored logo's type, from the extension this service gave it. */
+function mimeOf(key: string): string {
+  const ext = key.slice(key.lastIndexOf(".") + 1);
+  return Object.entries(EXTENSION).find(([, e]) => e === ext)![0];
 }
 
 /** Writes some branding columns, creating the settings row if the instance has none yet. */
@@ -148,8 +169,7 @@ export async function readLogo(db: DB, storageDir: string, key: string): Promise
   if (!KEY_PATTERN.test(key)) throw notFound("Logo not found");
   const row = await brandingRow(db);
   if (row.logo_key !== key && row.logo_light_key !== key) throw notFound("Logo not found");
-  const ext = key.slice(key.lastIndexOf(".") + 1);
-  const mime = Object.entries(EXTENSION).find(([, e]) => e === ext)![0];
+  const mime = mimeOf(key);
   try {
     return { bytes: await readFile(join(storageDir, LOGO_DIR, key)), mime };
   } catch {

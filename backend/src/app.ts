@@ -37,8 +37,8 @@ import { workspaceRoutes } from "./routes/workspace.js";
 import { viewFilterRoutes } from "./routes/viewFilters.js";
 import { workspaceManagementRoutes } from "./routes/workspaces.js";
 import { createBackupService, type BackupService } from "./services/backupService.js";
-import { getAppName, getBranding } from "./services/brandingService.js";
-import { createMailService, setMailAppName, type MailService } from "./services/mailService.js";
+import { getBranding, getMailBranding } from "./services/brandingService.js";
+import { createMailService, setMailBranding, type MailService } from "./services/mailService.js";
 import { notificationMailSettled, setNotificationMailer } from "./services/notificationService.js";
 import { ResetMailThrottle } from "./services/resetThrottle.js";
 import { setFallbackTimezone } from "./services/workspaceTime.js";
@@ -85,9 +85,9 @@ export async function buildApp(
     publicUrl: config.publicUrl,
     onFailure: (details) => app.log.warn(details, "Notification email was not sent"),
   });
-  // Emails name the app as its branding does, read at each send.
-  const removeMailAppName = setMailAppName(() => getAppName(db));
-  app.addHook("onClose", async () => removeMailAppName());
+  // Emails name the app and show its logo as its branding does, read at each send.
+  const removeMailBranding = setMailBranding(() => getMailBranding(db, config.storageDir));
+  app.addHook("onClose", async () => removeMailBranding());
   // After the stopOnClose jobs (the reminder job may still be raising some), finish the sends under way.
   app.addHook("onClose", async () => {
     await notificationMailSettled();

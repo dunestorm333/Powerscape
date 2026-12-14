@@ -100,4 +100,44 @@ describe("custom branding", () => {
     expect(mail.html).toContain("Acme &lt;Plans&gt;");
     expect(mail.html).not.toContain("Powerscape");
   });
+
+  describe("the logo in emails", () => {
+    const invite = async (email: string) => {
+      const sent = ctx.mail.sent.length;
+      await as(ctx, ctx.admin, { method: "POST", url: "/api/invitations", payload: { email, workspaces: await memberOf(ctx) } });
+      await waitForMails(ctx.mail, sent + 1);
+      return ctx.mail.sent.at(-1)!;
+    };
+
+    it("shows no logo while the default branding is in use", async () => {
+      const mail = await invite("a@example.com");
+      expect(mail.html).not.toContain("<img");
+      expect(mail.attachments).toBeUndefined();
+    });
+
+    it("carries the custom logo inside the message, named by the app's name", async () => {
+      await rename("Acme");
+      expect((await upload("main", PNG)).statusCode).toBe(200);
+      const mail = await invite("b@example.com");
+      expect(mail.html).toContain(`<img src="cid:app-logo" alt="Acme"`);
+      expect(mail.attachments).toHaveLength(1);
+      expect(mail.attachments![0]).toMatchObject({ cid: "app-logo", contentType: "image/png", filename: "logo.png" });
+      expect(mail.attachments![0].content.equals(PNG)).toBe(true);
+    });
+
+    it("prefers the light-header version, as emails are light", async () => {
+      const light = Buffer.concat([PNG, Buffer.from([1])]);
+      await upload("main", PNG);
+      await upload("light", light);
+      const mail = await invite("c@example.com");
+      expect(mail.attachments![0].content.equals(light)).toBe(true);
+    });
+
+    it("leaves out an SVG logo, which most mail clients can't show, falling back to the other version", async () => {
+      await upload("light", SVG);
+      expect((await invite("d@example.com")).attachments).toBeUndefined();
+      await upload("main", PNG);
+      expect((await invite("e@example.com")).attachments![0].content.equals(PNG)).toBe(true);
+    });
+  });
 });
