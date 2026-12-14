@@ -276,8 +276,8 @@
  * The roadmap's toolbar card and timeline island frost over the background like the sidebar (the blur on a
  * ::before at z-index -1: under the island's content and over the background at -10). The island is
  * not isolated, so the popovers that open from its rows still rise above the header and sidebar;
- * the blur being on the ::before keeps the toolbar's fixed-position filter lists placed right. Its sticky header and
- * label column stay mostly opaque, so bars scrolled under them don't show through.
+ * the blur being on the ::before keeps the toolbar's fixed-position filter lists placed right. Its sticky header is opaque and its
+ * label column stays mostly opaque, so bars scrolled under them don't show through.
  */
 [data-shell-bg] :is([data-roadmap-island], [data-roadmap-controls]) {
   background-color: transparent;
@@ -296,6 +296,12 @@
 
 [data-shell-bg] [data-timeline-sticky] {
   background-color: color-mix(in oklab, var(--color-zinc-950) 85%, transparent);
+}
+
+/* The header row is fully opaque: the timeline scrolls up under it, and its bars and week labels
+   showing through read as a second, garbled header. */
+[data-shell-bg] [data-timeline-header] [data-timeline-sticky] {
+  background-color: var(--color-zinc-950);
 }
 
 /*

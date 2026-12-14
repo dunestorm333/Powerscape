@@ -39,7 +39,7 @@ export function TimelineHeader({
   labelHandle: ComponentProps<typeof LabelColumnHandle>;
 }) {
   return (
-    <div className="sticky top-0 z-20 flex" style={{ height: HEADER_H }}>
+    <div data-timeline-header className="sticky top-0 z-20 flex" style={{ height: HEADER_H }}>
       <div
         data-timeline-sticky
         className={`sticky left-0 z-30 flex items-end border-r border-b border-zinc-700 bg-zinc-950 pb-2 text-xs font-medium tracking-wide text-zinc-400 uppercase ${labelSlide} ${
