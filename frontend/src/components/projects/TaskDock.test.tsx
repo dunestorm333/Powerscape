@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { PhaseDTO, TaskDTO } from "@powerscape/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { endpoints } from "../../api/endpoints";
@@ -308,7 +308,6 @@ function dragOn(el: Element, init: MouseEventInit = {}): boolean {
   fireEvent(el, ev);
   return ev.defaultPrevented;
 }
-const shiftOn = (el: Element) => dragOn(el, { shiftKey: true });
 
 describe("the note of what a drop would change", () => {
   it("lists every loss for the card by the target it is over", () => {
@@ -345,49 +344,37 @@ describe("the note of what a drop would change", () => {
 });
 
 describe("the picker of destinations", () => {
-  it("opens with Shift held over a board target and lists its columns", () => {
+  it("opens over a board target without Shift and lists its columns", () => {
     // From the roadmap, so Personal Board is a target.
     dragCard(card, [card], {});
-    dragOn(target(/^Personal Board:/));
     expect(picker()).toBeNull();
-    shiftOn(target(/^Personal Board:/));
+    dragOn(target(/^Personal Board:/));
     const list = picker()!;
     expect(list.getAttribute("data-dock-picker")).toBe("mine");
     expect([...list.querySelectorAll("[data-picker-item]")].map((li) => li.textContent)).toEqual(["Today", "Later"]);
   });
 
-  it("opens after the card is held over the target for a moment on a touch screen, without Shift", () => {
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("pointer: coarse"), media: query }));
-    try {
-      vi.useFakeTimers();
-      dragCard();
-      dragOn(target(/^Team Board:/));
-      act(() => void vi.advanceTimersByTime(300));
-      expect(picker()).toBeNull();
-      act(() => void vi.advanceTimersByTime(300));
-      expect(picker()!.getAttribute("data-dock-picker")).toBe("team");
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  it("opens as the card comes next to a board target", () => {
+    dragCard();
+    const team = target(/^Team Board:/);
+    team.getBoundingClientRect = () =>
+      ({ left: 400, right: 480, top: 700, bottom: 740, width: 80, height: 40, x: 400, y: 700, toJSON: () => ({}) }) as DOMRect;
+    dragOn(document.body, { clientX: 100, clientY: 100 });
+    expect(picker()).toBeNull();
+    dragOn(document.body, { clientX: 440, clientY: 670 });
+    expect(picker()!.getAttribute("data-dock-picker")).toBe("team");
   });
 
-  it("never opens from holding alone on a desktop: only Shift opens it there", () => {
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query }));
-    try {
-      vi.useFakeTimers();
-      dragCard();
-      dragOn(target(/^Team Board:/));
-      act(() => void vi.advanceTimersByTime(2000));
-      expect(picker()).toBeNull();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  it("doesn't open for a target that isn't a board", () => {
+    dragCard();
+    dragOn(target(/^Backlog:/));
+    expect(picker()).toBeNull();
   });
 
   it("drops into a Team Board column", async () => {
     const move = vi.spyOn(endpoints, "moveTaskToTeamBoard").mockResolvedValue({ ...card, batchId: "b" });
     const c = dragCard();
-    shiftOn(target(/^Team Board:/));
+    dragOn(target(/^Team Board:/));
     const inbox = within(picker()!).getByTitle("Inbox");
     expect(dragOn(inbox)).toBe(true);
     fireEvent.drop(inbox);
@@ -398,7 +385,7 @@ describe("the picker of destinations", () => {
   it("drops on a roadmap phase through the project and phase columns", async () => {
     const move = vi.spyOn(endpoints, "moveTaskToRoadmap").mockResolvedValue({ ...card, batchId: "b" });
     dragCard();
-    shiftOn(target(/^Roadmap:/));
+    dragOn(target(/^Roadmap:/));
     // A project only opens its phases; it takes no drop itself.
     expect(dragOn(within(picker()!).getByTitle("Apollo"))).toBe(false);
     const build = within(picker()!).getByTitle("Build");
@@ -414,7 +401,7 @@ describe("the picker of destinations", () => {
       .spyOn(endpoints, "nestTask")
       .mockResolvedValue({ task: card, batchId: "n1" } as Awaited<ReturnType<typeof endpoints.nestTask>>);
     dragCard();
-    shiftOn(target(/^Roadmap:/));
+    dragOn(target(/^Roadmap:/));
     dragOn(within(picker()!).getByTitle("Apollo"));
     dragOn(within(picker()!).getByTitle("Build"));
     const epicRow = within(picker()!).getByTitle("Epic");
@@ -431,7 +418,7 @@ describe("the picker of destinations", () => {
     const move = vi.spyOn(endpoints, "moveTaskToRoadmap").mockResolvedValue({ ...card, batchId: "b" });
     const kid = { ...card, id: 31, parentId: card.id, title: "Kid" } as TaskDTO;
     dragCard(card, [card, kid]);
-    shiftOn(target(/^Roadmap:/));
+    dragOn(target(/^Roadmap:/));
     dragOn(within(picker()!).getByTitle("Apollo"));
     dragOn(within(picker()!).getByTitle("Build"));
     const epicRow = within(picker()!).getByTitle(/^Epic: /);
@@ -453,7 +440,7 @@ describe("the picker of destinations", () => {
         qc,
       );
     const { rerender } = render(ui(c));
-    shiftOn(target(/^Team Board:/));
+    dragOn(target(/^Team Board:/));
     expect(picker()).not.toBeNull();
     rerender(ui(spyCanvas({ personal: true, drag: null, findTask: () => card, tasks: [card], phases: [] })));
     return waitFor(() => expect(picker()).toBeNull());

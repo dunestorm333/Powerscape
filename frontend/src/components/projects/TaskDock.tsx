@@ -171,16 +171,9 @@ function useHeldKey(key: "shiftKey"): [boolean, (v: boolean) => void] {
   return [held, setHeld];
 }
 
-/** The targets that pop out a picker of destinations (Shift, or holding the card over them on touch screens). */
+/** The targets that pop out a picker of destinations as a dragged card comes over or next to them. */
 const PICKERS: readonly Target[] = ["mine", "team", "roadmap"];
 const isPicker = (t: Target | null): t is PickerTarget => t !== null && PICKERS.includes(t);
-/** How long a card is held over a picker target before its picker opens without Shift (touch screens). */
-export const PICKER_HOLD_MS = 600;
-
-/** Whether this is a touch screen with no mouse: there is no Shift there, so holding opens a picker instead. */
-function touchOnly(): boolean {
-  return typeof window.matchMedia === "function" && window.matchMedia("(hover: none) and (pointer: coarse)").matches;
-}
 /** How far from a dock button (in px) a dragged card shows what dropping there would change. */
 const NEAR_PX = 56;
 
@@ -228,9 +221,9 @@ function useLossesFor(c: CanvasApi, task: TaskDTO | undefined, dragging: boolean
  * CanvasApi flags) is greyed out and takes no drop. Each target's drop behaviour lives in one place
  * (`TARGETS`). The card menu is the keyboard route.
  * A card dragged close to a target shows a note listing everything that drop would change on it.
- * Holding Shift over Personal Board, Team Board or Roadmap (or holding the card there a moment, for
- * touch screens) pops out a picker of destinations: a board's columns, or the roadmap's projects,
- * phases and tasks, where dropping on a task nests the card as its sub-task.
+ * A card dragged over or next to Personal Board, Team Board or Roadmap pops out a picker of
+ * destinations: a board's columns, or the roadmap's projects, phases and tasks, where dropping on a
+ * task nests the card as its sub-task. Dropping on the button itself still works as before.
  * While the `g` chord's go-to hint is up (`uiStore.goMode`) the dock slides off screen
  * to make room for it, and slides back once the hint is gone.
  */
@@ -351,7 +344,7 @@ export function TaskDock() {
   }, [dragging, moreOpen]);
 
   // While dragging, follow the pointer: the nearest target within reach shows its loss note,
-  // Shift over or next to a board target opens its picker, and leaving an open picker closes it.
+  // being over or next to a board target opens its picker, and leaving an open picker closes it.
   useEffect(() => {
     if (!dragging) return;
     let closing: number | undefined;
@@ -370,11 +363,11 @@ export function TaskDock() {
         }
       }
       setNear(best);
-      if (e.shiftKey) openPicker(best);
+      openPicker(best);
       const open = pickerRef.current;
       if (open) {
         const node = e.target instanceof Node ? e.target : null;
-        // Next to its button counts as inside, so Shift held there doesn't close and reopen it.
+        // Next to its button counts as inside, so lingering there doesn't close and reopen it.
         const inside = best === open || (node !== null && (pickerEl.current?.contains(node) || els.current.get(open)?.contains(node)));
         if (inside) {
           window.clearTimeout(closing);
@@ -393,19 +386,6 @@ export function TaskDock() {
       window.clearTimeout(closing);
     };
   }, [dragging, openPicker]);
-
-  // On a touch screen, which has no Shift, holding the card over a board target opens its picker.
-  // On desktop only Shift does, so a slow drop onto the button never pops one open.
-  useEffect(() => {
-    if (!dragging || !isPicker(over) || !touchOnly()) return;
-    const hold = window.setTimeout(() => openPicker(over), PICKER_HOLD_MS);
-    return () => window.clearTimeout(hold);
-  }, [dragging, over, openPicker]);
-
-  // Shift pressed while already over a board target (key events arrive outside a native drag).
-  useEffect(() => {
-    if (dragging && shift) openPicker(over);
-  }, [dragging, shift, over, openPicker]);
 
   const noted = picker ? null : (over ?? near);
   const showNote = dragging && task !== undefined && noted !== null && !refusesFor(noted);
@@ -449,7 +429,7 @@ export function TaskDock() {
           // Shift still has to be tracked here, so the Archive slot can turn into Eliminate.
           if (e.shiftKey !== shift) setShift(e.shiftKey);
           if (refuses) return;
-          if (e.shiftKey) openPicker(entry);
+          openPicker(entry);
           e.preventDefault();
           // A drag narrowed to "copy" by a modifier (Ctrl on Windows, Option on macOS) would refuse a "move" drop.
           e.dataTransfer.dropEffect = e.ctrlKey || e.altKey ? "copy" : "move";

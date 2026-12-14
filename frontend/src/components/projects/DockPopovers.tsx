@@ -260,8 +260,8 @@ interface PickerProps {
 }
 
 /**
- * The stack of destinations a dock button pops out while a card is dragged with Shift held (or
- * held over the button): Personal Board's or the Team Board's columns, or the roadmap's projects, then a
+ * The stack of destinations a dock button pops out while a card is dragged over or next to it:
+ * Personal Board's or the Team Board's columns, or the roadmap's projects, then a
  * project's phases, then a phase's tasks. Each row is a drop target; the footer shows what the
  * hovered one would change. Long lists scroll inside their column and long names are truncated.
  */
