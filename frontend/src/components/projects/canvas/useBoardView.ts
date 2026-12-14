@@ -34,19 +34,22 @@ export function useBoardView({
     });
     return out;
   }, [phases, teamBoard]);
-  // Team Board's Projects filter: "No project" (the board's own phases) and each project on the board.
+  // Team Board's Projects filter: each project with phases on the board.
   const boardProjects = useMemo(() => {
     if (!teamBoard) return undefined;
     const list: { id: number; name: string; color: string | null }[] = [];
-    if (phases.some((p) => !p.board?.project)) list.push({ id: projectId, name: "No project", color: null });
     for (const g of boardGroups) if (g.project && !list.some((p) => p.id === g.project!.id)) list.push(g.project);
     return list;
-  }, [teamBoard, phases, boardGroups, projectId]);
-  // Only the selected projects that are still on the board count; with none, every phase shows.
+  }, [teamBoard, boardGroups]);
+  // The groups that show, by project id (the board's own id for its phases with no project), or
+  // null for all of them. The board's own phases always show: the Projects toggle off hides every
+  // project's phases, and picking projects (those still on the board) hides the others'.
   const shownProjects = useMemo(() => {
+    if (!teamBoard) return null;
+    if (filters.hideProjects === true) return new Set([projectId]);
     const picked = (filters.projectIds ?? []).filter((id) => boardProjects?.some((p) => p.id === id));
-    return picked.length > 0 ? new Set(picked) : null;
-  }, [filters.projectIds, boardProjects]);
+    return picked.length > 0 ? new Set([projectId, ...picked]) : null;
+  }, [teamBoard, filters.hideProjects, filters.projectIds, boardProjects, projectId]);
   const tasks = useMemo(() => list?.tasks ?? [], [list]);
   // Each phase's top-level tasks, one card each (a linked task is still its own card).
   const groups = useMemo(() => tasksByPhase(phases, tasks), [phases, tasks]);

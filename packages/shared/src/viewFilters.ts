@@ -24,8 +24,10 @@ export const kanbanFiltersSchema = z
     completion: z.enum(["all", "open", "done"]),
     memberIds: ids,
     priorities: z.array(z.enum(TASK_PRIORITIES)).max(TASK_PRIORITIES.length),
-    /** Team Board only: the projects whose phases show (the board's own id stands for "No project"). */
+    /** Team Board only: the projects whose phases show (none picked: every project's). */
     projectIds: ids.optional(),
+    /** Team Board only: projects' phases are hidden, leaving the board's own. */
+    hideProjects: z.boolean().optional(),
     hideChains: z.boolean().optional(),
   })
   .strict();

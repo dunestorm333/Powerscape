@@ -147,12 +147,12 @@ function mockApi(phases: PhaseDTO[]) {
   vi.spyOn(endpoints, "phases").mockResolvedValue(list);
 }
 
-function renderCanvas(teamBoard: boolean, filters = NO_FILTERS, user: MeDTO = me) {
+function renderCanvas(teamBoard: boolean, filters = NO_FILTERS, user: MeDTO = me, onFiltersChange: (next: typeof NO_FILTERS) => void = () => {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } });
   qc.setQueryData(["me"], user);
   return render(
     <QueryClientProvider client={qc}>
-      <PhaseCanvas detail={detail()} teamBoard={teamBoard} filters={filters} onFiltersChange={() => {}} />
+      <PhaseCanvas detail={detail()} teamBoard={teamBoard} filters={filters} onFiltersChange={onFiltersChange} />
     </QueryClientProvider>,
   );
 }
@@ -357,25 +357,38 @@ describe("the Team Board's columns from projects", () => {
     await waitFor(() => expect(unlink).toHaveBeenCalledWith(3, {}));
   });
 
-  it("offers each project, and No project, as a filter that shows only those phases", async () => {
+  it("offers each project as a filter that shows only its phases, beside the board's own", async () => {
     const board = [{ ...phase(1, "General", null, null), board: { project: null, canEdit: true } }, fromProject(2, "Later", true)];
     mockApi(board);
     renderCanvas(true);
     await waitFor(() => expect(document.querySelector('[data-phase-col="2"]')).not.toBeNull());
     const projects = screen.getAllByRole("group", { name: "Projects" })[0]!;
-    expect(within(projects).getAllByRole("button").map((b) => b.textContent)).toEqual(["No project", "Apollo"]);
+    expect(within(projects).getByRole("switch", { name: "Show projects" }).getAttribute("aria-checked")).toBe("true");
+    expect(within(projects).getAllByRole("button").map((b) => b.textContent)).toEqual(["Apollo"]);
     cleanup();
 
     mockApi(board);
     renderCanvas(true, { ...NO_FILTERS, projectIds: [9] });
     await waitFor(() => expect(document.querySelector('[data-phase-col="2"]')).not.toBeNull());
-    expect(document.querySelector('[data-phase-col="1"]')).toBeNull();
+    expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull();
+  });
+
+  it("hides every project's phases with the Projects toggle off, keeping the board's own", async () => {
+    const board = [{ ...phase(1, "General", null, null), board: { project: null, canEdit: true } }, fromProject(2, "Later", true)];
+    mockApi(board);
+    const onFiltersChange = vi.fn();
+    renderCanvas(true, NO_FILTERS, me, onFiltersChange);
+    await waitFor(() => expect(document.querySelector('[data-phase-col="2"]')).not.toBeNull());
+    fireEvent.click(screen.getAllByRole("switch", { name: "Show projects" })[0]!);
+    expect(onFiltersChange).toHaveBeenCalledWith(expect.objectContaining({ hideProjects: true }));
     cleanup();
 
     mockApi(board);
-    renderCanvas(true, { ...NO_FILTERS, projectIds: [PROJECT_ID] });
+    renderCanvas(true, { ...NO_FILTERS, hideProjects: true });
     await waitFor(() => expect(document.querySelector('[data-phase-col="1"]')).not.toBeNull());
     expect(document.querySelector('[data-phase-group]')).toBeNull();
+    const projects = screen.getAllByRole("group", { name: "Projects" })[0]!;
+    expect(within(projects).queryByRole("button", { name: "Apollo" })).toBeNull();
   });
 
   it("takes a project's phase out of its project when it is dragged out of the box", async () => {
