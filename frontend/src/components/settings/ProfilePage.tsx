@@ -117,8 +117,13 @@ interface ExperimentalFeature {
   description: string;
 }
 
-/** The features the switch unlocks today; none, so the switch is off and disabled until one is added. */
-export const EXPERIMENTAL_FEATURES: readonly ExperimentalFeature[] = [];
+/** The features the switch unlocks today; with none, the switch is off and disabled. */
+export const EXPERIMENTAL_FEATURES: readonly ExperimentalFeature[] = [
+  {
+    name: "Home dashboard",
+    description: "a Home page (g d) with what needs you, how your projects are doing and what moved",
+  },
+];
 
 /**
  * The opt-in to features that are not yet ready for release, saved straight to the account like the

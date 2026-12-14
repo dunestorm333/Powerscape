@@ -509,6 +509,7 @@ export function AppVersion({ collapsed }: { collapsed: boolean }) {
 function Sidebar() {
   const collapsed = useUiStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
+  const me = useMe();
   const items = [
     { to: "/dashboard", label: "Home", icon: House },
     { to: "/", label: "Roadmap", icon: GanttChart, exact: true },
@@ -519,13 +520,14 @@ function Sidebar() {
     { to: "/archived", label: "Archived", icon: Archive },
     { to: "/settings", label: "Settings", icon: Settings },
   ] as const;
+  // Home is experimental: only users who opted in see it.
+  const pages = items.filter((item) => item.to !== "/dashboard" || me.experimentalFeatures);
   // The workspace's pages sit in a group under its badge; Personal Board is outside it, at the bottom.
   const GROUPED = new Set<string>(["/dashboard", "/", "/team-board", "/backlog", "/team", "/archived"]);
-  const grouped = items.filter((item) => GROUPED.has(item.to));
-  const outside = items.filter((item) => !GROUPED.has(item.to) && item.to !== "/board");
-  const board = items.filter((item) => item.to === "/board");
+  const grouped = pages.filter((item) => GROUPED.has(item.to));
+  const outside = pages.filter((item) => !GROUPED.has(item.to) && item.to !== "/board");
+  const board = pages.filter((item) => item.to === "/board");
   const current = useCurrentWorkspace();
-  const me = useMe();
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
 

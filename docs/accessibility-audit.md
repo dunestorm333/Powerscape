@@ -24,7 +24,7 @@ Pages the `g` chord reaches (`frontend/src/a11y/pages.a11y.test.tsx`):
 
 | Chord | Page | Also covered |
 | --- | --- | --- |
-| g d | Home | |
+| g d | Home (experimental features on) | |
 | g r | Roadmap | a project open in its focus panel (the roadmap's modal) |
 | g p | Personal Board | the new-task form |
 | g t | Team Board | |

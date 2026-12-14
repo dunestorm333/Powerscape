@@ -221,10 +221,16 @@ const oldTeamBoardRoute = createRoute({
   },
 });
 
-/** The Home dashboard: what needs the user, how the portfolio is doing and what changed. */
+/**
+ * The Home dashboard: what needs the user, how the portfolio is doing and what changed. It is
+ * experimental, so without the user's opt-in it goes to the roadmap.
+ */
 const dashboardRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/dashboard",
+  beforeLoad: async ({ context }) => {
+    if (!(await context.queryClient.ensureQueryData(meQuery))?.experimentalFeatures) throw redirect({ to: "/" });
+  },
 });
 
 const teamRoute = createRoute({

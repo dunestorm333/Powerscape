@@ -43,7 +43,7 @@ timeline and task views are read-only.
 
 ## Finding your way around
 
-The **sidebar** lists the pages: **Home**, **Roadmap**, **Team Board**, **Backlog**, **Team**,
+The **sidebar** lists the pages: **Home** (with *Experimental features* on), **Roadmap**, **Team Board**, **Backlog**, **Team**,
 **Archived**, **Settings** and **Personal Board**, and below them your **Pinned** tasks. It can be
 collapsed. The roadmap is still where Powerscape opens.
 
@@ -57,7 +57,8 @@ per project.
 
 ## Home
 
-**Home** (`g` then `d`) sums up your day in the current workspace. The **Mine / Workspace** toggle
+**Home** is experimental: turn on *Experimental features* in your profile to see it in the
+sidebar and reach it with `g` then `d`. It sums up your day in the current workspace. The **Mine / Workspace** toggle
 at the top switches between your own work and everyone's; Home remembers your choice in this
 browser. **Refresh** reloads it, though it also updates by itself as tasks, phases, projects and
 notifications change.
@@ -255,7 +256,7 @@ Press `?` anywhere for this list. Shortcuts don't fire while you type in a field
 | `/` | Search, in All |
 | `Ctrl+0` … `Ctrl+4` | In the search box: switch scope |
 | `n` | On a board: new task in the column under the mouse. Elsewhere: new project |
-| `g` then `d` | Go to Home |
+| `g` then `d` | Go to Home (with *Experimental features* on) |
 | `g` then `r` | Go to Roadmap |
 | `g` then `p` | Go to Personal Board |
 | `g` then `t` | Go to Team Board |
@@ -355,7 +356,7 @@ and switches there.
 Open your Profile from your avatar in the header. It holds your **name**, your **profile
 colour**, your **email address** (a change is confirmed by a link sent to the new address, when the
 server sends email), **Change password**, your **notification preferences**, **Experimental
-features** and your **API keys**. The light, dark or device **theme** is the button in the header.
+features** (which turn on [Home](#home)) and your **API keys**. The light, dark or device **theme** is the button in the header.
 `Esc` or the close button goes back.
 
 ## Settings

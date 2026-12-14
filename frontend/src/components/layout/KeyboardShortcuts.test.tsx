@@ -85,15 +85,15 @@ describe("go-to shortcuts for every role", () => {
     fireEvent.keyDown(document, { key: "g" });
     const hint = await screen.findByRole("status");
     expect(hint.getAttribute("aria-label")).toBe(
-      "Go mode: press d for Home, r for Roadmap, p for Personal Board, t for Team Board, l for Backlog, m for Team, a for Archived, s for Settings",
+      "Go mode: press r for Roadmap, p for Personal Board, t for Team Board, l for Backlog, m for Team, a for Archived, s for Settings",
     );
   });
 });
 
 describe("go to Home", () => {
-  it("opens Home on g then d and lists it first", async () => {
+  async function showWith(experimentalFeatures: boolean) {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-    qc.setQueryData(meQuery.queryKey, me("member"));
+    qc.setQueryData(meQuery.queryKey, { ...me("member"), experimentalFeatures } as MeDTO);
     qc.setQueryData(workspaceKeys.list(), [{ id: 1, name: "Default", myRole: "member" }]);
     const router = createRouter({
       routeTree: createRootRoute({ component: KeyboardShortcuts }),
@@ -105,10 +105,25 @@ describe("go to Home", () => {
       </QueryClientProvider>,
     );
     await act(() => router.load());
+    return router;
+  }
+
+  it("opens Home on g then d and lists it first for users who opted in to experimental features", async () => {
+    const router = await showWith(true);
     fireEvent.keyDown(document, { key: "g" });
     const hint = await screen.findByRole("status");
     expect(hint.getAttribute("aria-label")).toMatch(/^Go mode: press d for Home, /);
     fireEvent.keyDown(document, { key: "d" });
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
+  });
+
+  it("leaves Home out and ignores g then d without the opt-in", async () => {
+    const router = await showWith(false);
+    fireEvent.keyDown(document, { key: "g" });
+    const hint = await screen.findByRole("status");
+    expect(hint.getAttribute("aria-label")).not.toContain("Home");
+    fireEvent.keyDown(document, { key: "d" });
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(router.state.location.pathname).toBe("/");
   });
 });

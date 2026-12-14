@@ -4,6 +4,7 @@ import { Archive, GanttChart, House, Inbox, KanbanSquare, LayoutDashboard, Setti
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { newTaskRequestAtCursor, trackCursor } from "../../lib/newTaskTarget";
 import { CHORD_TIMEOUT_MS, createShortcutMatcher } from "../../lib/shortcuts";
+import { useMe } from "../../queries/useAuth";
 import { useUiStore } from "../../stores/uiStore";
 import { Modal } from "../shared/ui";
 
@@ -45,7 +46,9 @@ const goAriaLabel = (destinations: Destination[]) => `Go mode: press ${destinati
  */
 export function KeyboardShortcuts() {
   const navigate = useNavigate();
-  const destinations = DESTINATIONS;
+  // Home is experimental: without the user's opt-in, g d does nothing and the lists leave it out.
+  const homeEnabled = useMe().experimentalFeatures;
+  const destinations = homeEnabled ? DESTINATIONS : DESTINATIONS.filter((d) => d.k !== "d");
   const setCreateProjectOpen = useUiStore((s) => s.setCreateProjectOpen);
   const requestNewTask = useUiStore((s) => s.requestNewTask);
   useEffect(() => trackCursor(), []);
@@ -83,7 +86,7 @@ export function KeyboardShortcuts() {
       }
       disarmGoMode();
 
-      if (action === null) return;
+      if (action === null || (action === "home" && !homeEnabled)) return;
       // Handled: stop the browser from acting on the key too (e.g. the quick-find on plain keys).
       e.preventDefault();
       switch (action) {

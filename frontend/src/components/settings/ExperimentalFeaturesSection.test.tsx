@@ -57,12 +57,18 @@ async function show(features?: { name: string; description: string }[]) {
 describe("Profile > Experimental features", () => {
   it("is off and disabled while there is nothing experimental, keeping the saved setting", async () => {
     const updateMe = vi.spyOn(endpoints, "updateMe");
-    const toggle = await show();
+    const toggle = await show([]);
     expect(toggle.disabled).toBe(true);
     expect(toggle.checked).toBe(false);
     expect(screen.getByText("There are no experimental features to try right now.")).toBeTruthy();
     fireEvent.click(toggle);
     expect(updateMe).not.toHaveBeenCalled();
+  });
+
+  it("offers the Home dashboard by default", async () => {
+    const toggle = await show();
+    expect(toggle.disabled).toBe(false);
+    expect(screen.getByText("Home dashboard")).toBeTruthy();
   });
 
   it("lists the features and saves the switch when there are some", async () => {
