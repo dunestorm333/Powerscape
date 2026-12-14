@@ -285,6 +285,26 @@ admin in the terminal. After that, invite people from **Settings**.
 `localhost:5432`, and the API uses it unless `DATABASE_URL` says otherwise. Data lives in the
 `postgres-data` volume. The Vite dev server proxies `/api` to the API on port 8080 (`API_PORT`).
 
+To test email (invitations, password resets, notification emails) without sending real mail,
+start the [Mailpit](https://mailpit.axllent.org) mail catcher:
+
+```bash
+npm run mail
+```
+
+Then set these in `.env` and restart `npm run dev`:
+
+```bash
+SMTP_HOST=localhost
+SMTP_PORT=1025
+MAIL_FROM=Powerscape <powerscape@localhost>
+```
+
+Every email the app sends now appears in the inbox at http://localhost:8025, whatever address
+it was sent to. **Settings > Global > Email > Send test email** checks the setup. Messages are
+kept in memory only, so they're gone when the container restarts. Under `docker compose up`,
+the `app` container reaches it at `SMTP_HOST=mailpit` instead of `localhost`.
+
 To fill a database with a realistic sample workspace (eight users, six projects across every
 status, phases and dependencies, tags, linked sub-tasks, personal boards, the backlog,
 invitations and notifications; password `Password123`):

@@ -20,6 +20,24 @@ services:
       retries: 10
       start_period: 10s
 
+  # Development only, not copied into the prod and stg files: a local mail catcher. Every email
+  # the app sends lands here instead of going out (SMTP on localhost:1025, inbox at
+  # http://localhost:8025). Start it with `npm run mail`; see the README's Development section.
+  mailpit:
+    image: axllent/mailpit:v1.28
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    environment:
+      - MP_MAX_MESSAGES=500
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
   app:
     build: .
     ports:
