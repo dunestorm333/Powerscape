@@ -365,6 +365,7 @@ A user's own notification settings are read and changed through `GET`/`PATCH /ap
 | --- | --- | --- | --- |
 | `GET /api/search` | `q`; `scope` = `all` (default), `roadmap`, `board`, `backlog` or `team-board`; `kinds` (comma list of `tasks`, `members`, `tags`, `projects`, `phases`); comma-separated id lists `owners`, `tags`, `projects`, `phases`; `completion` = `open` or `complete`; `priorities` (comma list of `low`, `medium`, `high`); `workspaceId` | `SearchResultsDTO`: `{ tasks, tags, projects, phases, members, taskById }`. A `q` of `#<id>` (for example `#116`) also returns that task as `taskById`, from any of your workspaces whatever the scope and filters | signed in |
 | `GET /api/overview/team` | `?workspaceId=` | `TeamOverviewDTO`: each person's open, done and overdue counts and open tasks per project | members |
+| `GET /api/dashboard` | `scope` = `mine` (default) or `workspace` (anything else is 400); `?workspaceId=` | `DashboardDTO`: the Home dashboard's tiles, Needs you list, portfolio health, upcoming starts and ends, What moved feed, and Team load (null unless you administer the workspace). `mine` covers your own top-level tasks and the projects you own or are a member of; `workspace` covers what the team overview sees. Personal Board work is never included | members |
 
 Activity logs are listed under [Projects](#projects) and [Tasks](#tasks).
 

@@ -3,6 +3,7 @@ import { invalidateActivity } from "./useActivity";
 import { backlogKey } from "./useBacklog";
 import { teamBoardKey } from "./useTeamBoard";
 import { overviewKeys } from "./useOverview";
+import { dashboardKeys } from "./useDashboard";
 import { personalProjectKey } from "./usePersonalBoard";
 import { phaseKeys } from "./usePhases";
 import { projectKeys } from "./useProjects";
@@ -52,7 +53,7 @@ const archiveKey = ["archive"] as const; // the Archived page
 const usersKey = ["users"] as const;
 const invitationsKey = ["invitations"] as const;
 
-/** The views any data change can move: boards, backlogs, the roadmap, Personal Board, search, overview, Archived. */
+/** The views any data change can move: boards, backlogs, the roadmap, Personal Board, search, overview, Home, Archived. */
 const EVERYWHERE: readonly (readonly unknown[])[] = [
   tasksKey,
   personalTasksKey,
@@ -63,6 +64,7 @@ const EVERYWHERE: readonly (readonly unknown[])[] = [
   projectKeys.all,
   searchKey,
   overviewKeys.team,
+  dashboardKeys.all,
   archiveKey,
 ];
 

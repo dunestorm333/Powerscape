@@ -16,6 +16,7 @@ import {
   type TagDTO,
   type TaskDTO,
   type TeamOverviewDTO,
+  type DashboardDTO,
   type UserDTO,
 } from "@powerscape/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -197,6 +198,26 @@ export const OVERVIEW: TeamOverviewDTO = {
   ],
 };
 
+export const DASHBOARD: DashboardDTO = {
+  scope: "mine",
+  now: "2030-01-14T09:00",
+  tiles: { openTasks: 3, overdueTasks: 1, dueTodayTasks: 1, behindPhases: 1, overduePhases: 0, blockedOnTask: 1, blockedOnPhase: 0, unread: 2, unreadMentions: 1 },
+  needsYou: [
+    {
+      id: 1, title: "Task 1", status: "in_progress", priority: "high", reminderAt: "2030-01-13T09:00", dueStatus: "overdue", reason: "overdue", isPinned: true,
+      ownerId: 1, ownerName: "Me", projectId: PROJECT_ID, projectName: "Website", phaseId: 1, phaseName: "Design", phaseLocked: true,
+      blockedBy: [{ kind: "task", id: 2, title: "Task 2" }], tags: [{ id: TAGS[0]!.id, name: TAGS[0]!.name, color: TAGS[0]!.color }],
+    },
+  ],
+  needsYouTotal: 1,
+  projects: [
+    { id: PROJECT_ID, name: "Website", status: "active", color: null, progress: { done: 1, total: 4, percent: 25 }, escalation: "behind", startDate: "2030-01-07", endDate: "2030-02-15", currentPhase: { id: 1, name: "Design", endDate: "2030-01-25" } },
+  ],
+  upcoming: [{ date: "2030-01-25", kind: "phase_end", projectId: PROJECT_ID, projectName: "Website", phaseId: 1, phaseName: "Design" }],
+  moved: [{ kind: "project_delayed", at: "2030-01-13T10:00:00Z", text: "Website slipped 2 working days", projectId: PROJECT_ID, phaseId: null, shifted: [{ projectId: 8, projectName: "App", days: 2 }] }],
+  teamLoad: { averageOpen: 1.5, people: [{ userId: 1, displayName: "Me", openTasks: 3, overdueTasks: 1 }, { userId: 2, displayName: "Bea", openTasks: 0, overdueTasks: 0 }] },
+};
+
 /** jsdom lacks layout and a few browser APIs the pages use; these stand in for them. */
 export function installBrowserStandIns() {
   // What index.html sets on the real page.
@@ -245,6 +266,7 @@ export function mockApi() {
   vi.spyOn(endpoints, "backlog").mockResolvedValue({ projectId: PROJECT_ID, phase: phase(1, "Backlog"), tasks: TASKS.map((t) => ({ ...t, isBacklog: true })) });
   vi.spyOn(endpoints, "archive").mockResolvedValue(ARCHIVE);
   vi.spyOn(endpoints, "teamOverview").mockResolvedValue(OVERVIEW);
+  vi.spyOn(endpoints, "dashboard").mockResolvedValue(DASHBOARD);
   vi.spyOn(endpoints, "pinnedTasks").mockResolvedValue([] as never);
 }
 

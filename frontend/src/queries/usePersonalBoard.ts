@@ -7,6 +7,7 @@ import { useUiStore } from "../stores/uiStore";
 import { phaseKeys, pinnedKey } from "./usePhases";
 import { projectKeys } from "./useProjects";
 import { overviewKeys } from "./useOverview";
+import { dashboardKeys } from "./useDashboard";
 import { backlogKey } from "./useBacklog";
 import { teamBoardKey } from "./useTeamBoard";
 import { invalidateActivity } from "./useActivity";
@@ -28,6 +29,7 @@ export function invalidateMoves(qc: QueryClient) {
     qc.invalidateQueries({ queryKey: pinnedKey }),
     qc.invalidateQueries({ queryKey: personalProjectKey }),
     qc.invalidateQueries({ queryKey: overviewKeys.team }),
+    qc.invalidateQueries({ queryKey: dashboardKeys.all }),
     qc.invalidateQueries({ queryKey: backlogKey }),
     qc.invalidateQueries({ queryKey: teamBoardKey }),
     // A move maps the task's tags into the destination's list, creating missing ones there.

@@ -7,7 +7,7 @@
 import { NOTIFICATION_SETTING_DEFAULTS, type MeDTO } from "@powerscape/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { meQuery } from "../../queries/useAuth";
 import { workspaceKeys } from "../../queries/useWorkspaces";
@@ -85,7 +85,30 @@ describe("go-to shortcuts for every role", () => {
     fireEvent.keyDown(document, { key: "g" });
     const hint = await screen.findByRole("status");
     expect(hint.getAttribute("aria-label")).toBe(
-      "Go mode: press r for Roadmap, p for Personal Board, t for Team Board, l for Backlog, m for Team, a for Archived, s for Settings",
+      "Go mode: press d for Home, r for Roadmap, p for Personal Board, t for Team Board, l for Backlog, m for Team, a for Archived, s for Settings",
     );
+  });
+});
+
+describe("go to Home", () => {
+  it("opens Home on g then d and lists it first", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    qc.setQueryData(meQuery.queryKey, me("member"));
+    qc.setQueryData(workspaceKeys.list(), [{ id: 1, name: "Default", myRole: "member" }]);
+    const router = createRouter({
+      routeTree: createRootRoute({ component: KeyboardShortcuts }),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    render(
+      <QueryClientProvider client={qc}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    await act(() => router.load());
+    fireEvent.keyDown(document, { key: "g" });
+    const hint = await screen.findByRole("status");
+    expect(hint.getAttribute("aria-label")).toMatch(/^Go mode: press d for Home, /);
+    fireEvent.keyDown(document, { key: "d" });
+    await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
   });
 });

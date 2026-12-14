@@ -10,6 +10,7 @@ This guide is for people using Powerscape. Installing and running it is covered 
 
 - [Getting started](#getting-started)
 - [Finding your way around](#finding-your-way-around)
+- [Home](#home)
 - [The roadmap](#the-roadmap)
 - [Projects](#projects)
 - [Phases](#phases)
@@ -42,8 +43,9 @@ timeline and task views are read-only.
 
 ## Finding your way around
 
-The **sidebar** lists the pages: **Roadmap**, **My board**, **Unscheduled**, **Backlog**, **Team**,
-**Archived** and **Settings**, and below them your **Pinned** tasks. It can be collapsed.
+The **sidebar** lists the pages: **Home**, **Roadmap**, **Team Board**, **Backlog**, **Team**,
+**Archived**, **Settings** and **Personal Board**, and below them your **Pinned** tasks. It can be
+collapsed. The roadmap is still where Powerscape opens.
 
 The **header** holds, from the left: the workspace badge (click it to switch workspace), the
 breadcrumb of where you are, the search box, the notification bell, the theme button and your
@@ -52,6 +54,27 @@ environment (for example *staging*) in red under the app name.
 
 The **Team** page shows each person's open, done and overdue task counts and their open tasks
 per project.
+
+## Home
+
+**Home** (`g` then `d`) sums up your day in the current workspace. The **Mine / Workspace** toggle
+at the top switches between your own work and everyone's; Home remembers your choice in this
+browser. **Refresh** reloads it, though it also updates by itself as tasks, phases, projects and
+notifications change.
+
+- **Tiles**: open tasks (with how many are overdue or due today), phases at risk (behind or
+  overdue), blocked tasks (waiting on a task or on a phase) and your unread notifications.
+- **Needs you**: tasks that are overdue, due today, high priority or in review, in that order,
+  with pinned tasks first in each group. Each row shows the task's status, priority, reminder,
+  project and phase, what it waits on, a lock when its phase waits on an earlier one, and its
+  tags. Click a task to open it in a panel over Home; **Show all** lists the rest.
+- **What moved**: delays (with the projects they pushed along, listed under them), unblocked and
+  overdue phases and schedule conflicts from the last 7 days.
+- **Portfolio health**: each active project's progress, whether it is behind or overdue, its
+  current phase and its planned end. **Upcoming** lists phases and projects starting or ending in
+  the next 10 working days. Click either to open the project on the roadmap.
+- **Team load** (workspace admins only): open tasks per person against the team's average, with a
+  link to the Team page.
 
 ## The roadmap
 
@@ -232,11 +255,12 @@ Press `?` anywhere for this list. Shortcuts don't fire while you type in a field
 | `/` | Search, in All |
 | `Ctrl+0` … `Ctrl+4` | In the search box: switch scope |
 | `n` | On a board: new task in the column under the mouse. Elsewhere: new project |
+| `g` then `d` | Go to Home |
 | `g` then `r` | Go to Roadmap |
-| `g` then `b` | Go to My board |
-| `g` then `u` | Go to Unscheduled |
+| `g` then `p` | Go to Personal Board |
+| `g` then `t` | Go to Team Board |
 | `g` then `l` | Go to Backlog |
-| `g` then `t` | Go to Team |
+| `g` then `m` | Go to Team |
 | `g` then `a` | Go to Archived |
 | `g` then `s` | Go to Settings |
 | `?` | Shortcuts help |

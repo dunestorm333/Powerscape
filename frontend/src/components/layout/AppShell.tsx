@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { APP_VERSION, DEFAULT_TEAM_BOARD_COLOR, type AppEnv, type PinnedTaskDTO } from "@powerscape/shared";
 import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
-import { Archive, ChevronRight, GanttChart, Inbox, KanbanSquare, LayoutDashboard, LogOut, PanelLeftClose, PanelLeftOpen, Pin, Settings, Users } from "lucide-react";
+import { Archive, ChevronRight, GanttChart, House, Inbox, KanbanSquare, LayoutDashboard, LogOut, PanelLeftClose, PanelLeftOpen, Pin, Settings, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { crossFade, pageIn, pageOut } from "../../lib/animations";
@@ -20,6 +20,7 @@ import { BacklogPage } from "../backlog/BacklogPage";
 import { TeamBoardPage } from "../board/TeamBoardPage";
 import { ArchivedPage } from "../archive/ArchivedPage";
 import { TeamOverviewPage } from "../overview/TeamOverviewPage";
+import { DashboardPage } from "../dashboard/DashboardPage";
 import { SETTINGS_TABS, SettingsPage, useSettingsTabs } from "../settings/SettingsPage";
 import { ProfilePage } from "../settings/ProfilePage";
 import { CreateProjectDialog } from "../projects/CreateProjectDialog";
@@ -51,6 +52,7 @@ const navAccentHover = "hover:bg-[color-mix(in_oklab,var(--nav-accent)_10%,trans
  * the whole tab so moving from / to a project URL keeps the timeline mounted.
  */
 const PAGES: Record<ReturnType<typeof pageTab>, React.ComponentType> = {
+  home: DashboardPage,
   roadmap: RoadmapPage,
   board: PersonalBoardPage,
   backlog: BacklogPage,
@@ -508,6 +510,7 @@ function Sidebar() {
   const collapsed = useUiStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
   const items = [
+    { to: "/dashboard", label: "Home", icon: House },
     { to: "/", label: "Roadmap", icon: GanttChart, exact: true },
     { to: "/board", label: "Personal Board", icon: KanbanSquare },
     { to: "/team-board", label: "Team Board", icon: LayoutDashboard },
@@ -517,7 +520,7 @@ function Sidebar() {
     { to: "/settings", label: "Settings", icon: Settings },
   ] as const;
   // The workspace's pages sit in a group under its badge; Personal Board is outside it, at the bottom.
-  const GROUPED = new Set<string>(["/", "/team-board", "/backlog", "/team", "/archived"]);
+  const GROUPED = new Set<string>(["/dashboard", "/", "/team-board", "/backlog", "/team", "/archived"]);
   const grouped = items.filter((item) => GROUPED.has(item.to));
   const outside = items.filter((item) => !GROUPED.has(item.to) && item.to !== "/board");
   const board = items.filter((item) => item.to === "/board");

@@ -11,7 +11,7 @@ const SEARCH_LIMIT = 8;
  * Roadmap projects of a workspace the user can see: all of them when they may enter it, none
  * otherwise; archived, personal and backlog ones excluded.
  */
-function accessibleProjects(db: DB, workspaceId: number | null, canEnter: boolean) {
+export function accessibleProjects(db: DB, workspaceId: number | null, canEnter: boolean) {
   return db`
     SELECT p.id FROM projects p
     WHERE ${canEnter}::boolean AND p.status <> 'archived' AND p.workspace_id = ${workspaceId}::int
@@ -19,7 +19,7 @@ function accessibleProjects(db: DB, workspaceId: number | null, canEnter: boolea
 }
 
 /** Projects of a workspace whose tasks the user can see in search and the team overview: roadmap plus its backlog. */
-function taskProjects(db: DB, workspaceId: number | null, canEnter: boolean) {
+export function taskProjects(db: DB, workspaceId: number | null, canEnter: boolean) {
   return db`
     SELECT p.id FROM projects p
     WHERE ${canEnter}::boolean AND p.status <> 'archived' AND p.workspace_id = ${workspaceId}::int AND NOT p.is_team_board`;

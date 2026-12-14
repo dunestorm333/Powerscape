@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Archive, GanttChart, Inbox, KanbanSquare, LayoutDashboard, Settings, Users, type LucideIcon } from "lucide-react";
+import { Archive, GanttChart, House, Inbox, KanbanSquare, LayoutDashboard, Settings, Users, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { newTaskRequestAtCursor, trackCursor } from "../../lib/newTaskTarget";
 import { CHORD_TIMEOUT_MS, createShortcutMatcher } from "../../lib/shortcuts";
@@ -22,6 +22,7 @@ interface Destination {
 
 /** Every page the `g` chord can reach; both the go-mode hint and the help dialog list these. */
 const DESTINATIONS: Destination[] = [
+  { k: "d", label: "Home", icon: House },
   { k: "r", label: "Roadmap", icon: GanttChart },
   { k: "p", label: "Personal Board", icon: KanbanSquare },
   { k: "t", label: "Team Board", icon: LayoutDashboard },
@@ -36,7 +37,7 @@ const goAriaLabel = (destinations: Destination[]) => `Go mode: press ${destinati
 /**
  * Global keyboard shortcuts. One `keydown` listener on the document
  * routes actions from the shared matcher: focus search, open the new-project dialog, jump between
- * the five sections, and toggle this help dialog. While a `g` chord is armed it shows an on-screen
+ * the sidebar pages, and toggle this help dialog. While a `g` chord is armed it shows an on-screen
  * "go mode" hint for five seconds, styled like the task dock and swapping places with it (the dock
  * slides off screen while the hint is up). The matcher already ignores events while typing and any
  * key with a modifier; the search hotkeys (Ctrl+F and "/") are handled by SearchHud itself, since
@@ -95,6 +96,9 @@ export function KeyboardShortcuts() {
         }
         case "help":
           setHelpOpen((open) => !open);
+          break;
+        case "home":
+          void navigate({ to: "/dashboard" });
           break;
         case "roadmap":
           void navigate({ to: "/" });

@@ -24,11 +24,12 @@ Pages the `g` chord reaches (`frontend/src/a11y/pages.a11y.test.tsx`):
 
 | Chord | Page | Also covered |
 | --- | --- | --- |
+| g d | Home | |
 | g r | Roadmap | a project open in its focus panel (the roadmap's modal) |
-| g b | My board | the new-task form |
-| g u | Unscheduled | |
+| g p | Personal Board | the new-task form |
+| g t | Team Board | |
 | g l | Backlog | the new-task form |
-| g t | Team | |
+| g m | Team | |
 | g a | Archived | |
 | g s | Settings | the Global, Workspace and Tags tabs |
 

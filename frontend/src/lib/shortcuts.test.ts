@@ -36,6 +36,8 @@ describe("shortcut matcher", () => {
   it("resolves Gmail-style chords", () => {
     const m = createShortcutMatcher();
     expect(act(m, "g")).toBe(null);
+    expect(act(m, "d")).toBe("home");
+    expect(act(m, "g")).toBe(null);
     expect(act(m, "r")).toBe("roadmap");
     expect(act(m, "g")).toBe(null);
     expect(act(m, "p")).toBe("board");

@@ -1,7 +1,7 @@
 /**
  * Keyboard shortcuts. Global, so they only fire while focus is not
  * in an editable element and no modifier is held. Single keys are `n` (new project) and `?`
- * (shortcuts help); Gmail-style chords are `g` then `r`/`p`/`t`/`l`/`m`/`a`/`s` for the seven sections.
+ * (shortcuts help); Gmail-style chords are `g` then `d`/`r`/`p`/`t`/`l`/`m`/`a`/`s` for the eight sections.
  * The search hotkeys (`/` and Ctrl+F) are not routed here: the SearchHud handles them itself,
  * because which key was pressed decides the scope a search starts in.
  *
@@ -13,6 +13,7 @@
 export type ShortcutAction =
   | "new-project"
   | "help"
+  | "home"
   | "roadmap"
   | "board"
   | "backlog"
@@ -35,6 +36,7 @@ const SINGLE: Record<string, ShortcutAction> = {
 };
 
 const CHORD: Record<string, ShortcutAction> = {
+  d: "home",
   r: "roadmap",
   p: "board",
   l: "backlog",

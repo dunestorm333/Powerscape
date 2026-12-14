@@ -3,6 +3,7 @@ import { pageTab } from "./pageTab";
 
 describe("pageTab", () => {
   it("maps the sidebar tabs", () => {
+    expect(pageTab("/dashboard")).toBe("home");
     expect(pageTab("/")).toBe("roadmap");
     expect(pageTab("/board")).toBe("board");
     expect(pageTab("/backlog")).toBe("backlog");

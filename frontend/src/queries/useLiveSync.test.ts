@@ -36,6 +36,7 @@ describe("applyChangeKinds", () => {
     expect(keys).toContain("backlog");
     expect(keys).toContain("personal-tasks");
     expect(keys).toContain("archive");
+    expect(keys).toContain("dashboard");
     expect(keys).toContain("activity");
     // A board change doesn't touch the settings-side lists.
     expect(keys).not.toContain("users");

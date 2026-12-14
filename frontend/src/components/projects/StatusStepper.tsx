@@ -8,7 +8,8 @@ import { TASK_STATUS_LABEL } from "./TaskForm";
 /** Sub-tasks are only To do or Done. */
 export const SUBTASK_STEPS: readonly TaskStatus[] = ["todo", "done"];
 
-const STEP: Record<TaskStatus, { icon: LucideIcon; active: string }> = {
+/** Each status's icon and the filled colour it shows in, also used as a task's status glyph elsewhere. */
+export const STATUS_STEP: Record<TaskStatus, { icon: LucideIcon; active: string }> = {
   todo: { icon: Circle, active: "bg-zinc-600 text-zinc-50" },
   in_progress: { icon: Play, active: "bg-sky-500 text-white" },
   review: { icon: Eye, active: "bg-amber-500 text-zinc-950" },
@@ -91,11 +92,11 @@ export function StatusStepper({
             initial={reduced ? "rest" : status === "done" ? "pop" : "rest"}
             animate={reduced ? "rest" : status === "done" ? "pop" : "rest"}
             variants={completionPop as unknown as Variants}
-            className={`block h-full w-full rounded-full ${STEP[status].active}`}
+            className={`block h-full w-full rounded-full ${STATUS_STEP[status].active}`}
           />
         </motion.span>
         {steps.map((s, i) => {
-          const { icon: Icon } = STEP[s];
+          const { icon: Icon } = STATUS_STEP[s];
           const isLocked = locked(s);
           return (
             <button

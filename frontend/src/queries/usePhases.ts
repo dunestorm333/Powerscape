@@ -4,6 +4,7 @@ import { errorMessage } from "../api/client";
 import { endpoints, type PhaseDeleteChoice, type PhaseWriteResultDTO } from "../api/endpoints";
 import { moveSubtaskInList, moveTaskInList, patchTask, removeTask, reorderPhasesInList } from "../lib/phaseCanvas";
 import { useUiStore } from "../stores/uiStore";
+import { dashboardKeys } from "./useDashboard";
 import { projectKeys, useApplyDateChanges } from "./useProjects";
 
 /*
@@ -67,6 +68,8 @@ export function invalidateProject(qc: QueryClient, projectId: number) {
     qc.invalidateQueries({ queryKey: projectKeys.all }),
     qc.invalidateQueries({ queryKey: ["tasks"] }),
     qc.invalidateQueries({ queryKey: pinnedKey }),
+    // Home sums up tasks and phases, so an edit (e.g. in the panel opened over it) shows there too.
+    qc.invalidateQueries({ queryKey: dashboardKeys.all }),
   ]);
 }
 

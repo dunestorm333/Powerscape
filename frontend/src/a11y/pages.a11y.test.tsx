@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * axe on every page the `g` go-to chord reaches (KeyboardShortcuts' DESTINATIONS): Roadmap (g r),
+ * axe on every page the `g` go-to chord reaches (KeyboardShortcuts' DESTINATIONS): Home (g d), Roadmap (g r),
  * Personal Board (g p), Team Board (g t), Backlog (g l), Team (g m), Archived (g a) and Settings (g s,
  * each of its tabs). Each page renders with representative data and must have no WCAG A/AA
  * violations axe can find without layout (colour contrast is checked in a real browser).
@@ -8,6 +8,7 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArchivedPage } from "../components/archive/ArchivedPage";
+import { DashboardPage } from "../components/dashboard/DashboardPage";
 import { BacklogPage } from "../components/backlog/BacklogPage";
 import { PersonalBoardPage } from "../components/board/PersonalBoardPage";
 import { TeamBoardPage } from "../components/board/TeamBoardPage";
@@ -51,6 +52,12 @@ afterEach(() => {
 });
 
 describe("pages reached by the g chord have no axe violations", () => {
+  it("Home (g d)", async () => {
+    renderWithQuery(<DashboardPage />);
+    await screen.findByText("Task 1");
+    expect(await axeViolations()).toEqual([]);
+  });
+
   it("Roadmap (g r)", async () => {
     renderWithQuery(<TimelineView />);
     await screen.findAllByText("Website");

@@ -6,6 +6,7 @@ import { CLIENT_ID } from "../api/clientId";
 import { endpoints } from "../api/endpoints";
 import { parseNotificationEvent, showBrowserNotification } from "../lib/browserNotifications";
 import { applyChangeKinds, catchUpLive } from "./useLiveSync";
+import { dashboardKeys } from "./useDashboard";
 
 /*
  * The header bell: the current user's notifications, newest first, a page at a time.
@@ -44,7 +45,8 @@ export function useNotificationStream() {
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
     const source = new EventSource(`/api/notifications/stream?client=${encodeURIComponent(CLIENT_ID)}`);
-    const refresh = () => void qc.invalidateQueries({ queryKey: notificationKeys.all });
+    // The Home dashboard's Unread tile counts notifications, so it refreshes with them.
+    const refresh = () => void invalidateNotifications(qc);
     source.addEventListener("notification", (event) => {
       refresh();
       // The event says whether this user wants it as a system notification; nothing fires without permission.
@@ -77,6 +79,11 @@ export function useNotificationStream() {
   }, [qc, router]);
 }
 
+/** Refetches the bell's lists and the Home dashboard, whose Unread tile counts them. */
+function invalidateNotifications(qc: QueryClient) {
+  return Promise.all([qc.invalidateQueries({ queryKey: notificationKeys.all }), qc.invalidateQueries({ queryKey: dashboardKeys.all })]);
+}
+
 type Pages = InfiniteData<NotificationListDTO, number | undefined>;
 
 /** Edits every cached page (read state and unread count), for instant feedback. */
@@ -101,7 +108,7 @@ export function useMarkNotificationRead() {
         unreadCount: wasUnread ? Math.max(0, list.unreadCount - 1) : list.unreadCount,
       }));
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: notificationKeys.all }),
+    onSettled: () => invalidateNotifications(qc),
   });
 }
 
@@ -118,6 +125,6 @@ export function useMarkAllNotificationsRead() {
         unreadCount: 0,
       }));
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: notificationKeys.all }),
+    onSettled: () => invalidateNotifications(qc),
   });
 }

@@ -221,6 +221,12 @@ const oldTeamBoardRoute = createRoute({
   },
 });
 
+/** The Home dashboard: what needs the user, how the portfolio is doing and what changed. */
+const dashboardRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/dashboard",
+});
+
 const teamRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/team",
@@ -239,6 +245,7 @@ const routeTree = rootRoute.addChildren([
   inviteRoute,
   appRoute.addChildren([
     roadmapRoute.addChildren([timelineRoute, projectRoute, projectTaskRoute]),
+    dashboardRoute,
     boardRoute,
     backlogRoute,
     teamBoardRoute,

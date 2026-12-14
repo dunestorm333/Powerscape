@@ -67,6 +67,8 @@ import type {
   TagDTO,
   TagUpdateInput,
   TeamOverviewDTO,
+  DashboardDTO,
+  DashboardScope,
   SubscriberDTO,
   SubscriberRole,
   TaskCreateInput,
@@ -417,6 +419,12 @@ export const endpoints = {
   moveTaskToRoadmap: (taskId: number, body: TaskMoveToRoadmapInput) =>
     api<TaskDTO & { batchId: string | null }>(`/api/tasks/${taskId}/move-to-roadmap`, { method: "POST", body }),
   teamOverview: () => api<TeamOverviewDTO>("/api/overview/team"),
+  /** The Home dashboard for the current workspace, or `workspaceId` when given. */
+  dashboard: (scope: DashboardScope, workspaceId?: number) => {
+    const params = new URLSearchParams({ scope });
+    if (workspaceId !== undefined) params.set("workspaceId", String(workspaceId));
+    return api<DashboardDTO>(`/api/dashboard?${params}`);
+  },
   search: (p: {
     q: string;
     scope: SearchScope;
