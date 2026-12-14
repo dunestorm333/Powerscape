@@ -119,6 +119,7 @@ function detail(): ProjectDetailDTO {
       status: "active",
       startDate: "2000-01-01",
       predictedEndDate: "2099-12-31",
+      actualStartDate: null,
       actualEndDate: null,
       isPinned: false,
       createdAt: "2030-01-01T00:00:00Z",

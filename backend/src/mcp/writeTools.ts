@@ -179,7 +179,7 @@ const createProjectTool = defineTool({
 const updateProjectTool = defineTool({
   name: "update_project",
   description: describe(
-    "Updates a project's name, description, status, owner (project admins), pin or actual end date, and adds or removes its project tags (project admins), in one call. Start and end dates change through preview_project_move and apply_project_move.",
+    "Updates a project's name, description, status, owner (project admins), pin or actual start and end dates, and adds or removes its project tags (project admins), in one call. Start and end dates change through preview_project_move and apply_project_move.",
     { dates: true },
   ),
   input: z
@@ -202,8 +202,8 @@ const updateProjectTool = defineTool({
         input: { projectId: pid, ownerId, addTagIds, addTags, removeTagIds, removeTags, ...rest },
         change: `Update project ${pid}${tagText ? `:${tagText}` : ""}.`,
         run: async (tx) => {
-          // The actual end date is a project end date too.
-          if (patch.actualEndDate !== undefined) await requireDatePermission(tx, ctx.user, [pid]);
+          // The actual start and end dates are project dates too.
+          if (patch.actualStartDate !== undefined || patch.actualEndDate !== undefined) await requireDatePermission(tx, ctx.user, [pid]);
           const updated = patching || !tagging ? await updateProject(tx, ctx.user, pid, patch) : null;
           if (!tagging) return updated!;
           const r = await resolveProjectTagInputs(tx, ctx, pid, { tagIds: addTagIds, tags: addTags });

@@ -35,6 +35,7 @@ export interface ProjectRow {
   status: ProjectStatus;
   start_date: string;
   predicted_end_date: string;
+  actual_start_date: string | null;
   actual_end_date: string | null;
   personal_owner_id: number | null;
   is_backlog: boolean;
@@ -66,6 +67,7 @@ export function toProjectDTO(row: ProjectRow, myRole: ProjectRole, tags: Project
     status: row.status,
     startDate: row.start_date,
     predictedEndDate: row.predicted_end_date,
+    actualStartDate: row.actual_start_date,
     actualEndDate: row.actual_end_date,
     isPinned: row.is_pinned,
     createdAt: row.created_at,
@@ -245,9 +247,9 @@ export async function createProject(db: DB, user: UserRow, input: ProjectCreateI
     await requireWorkspaceUser(tx, ownerId, workspaceId, "The owner");
     requireWorkingDates(await loadCalendar(tx, workspaceId), "Projects", data.startDate, data.predictedEndDate);
     const [created] = await tx<{ id: number }[]>`
-      INSERT INTO projects (owner_id, name, description, status, start_date, predicted_end_date, is_pinned, workspace_id)
+      INSERT INTO projects (owner_id, name, description, status, start_date, predicted_end_date, actual_start_date, is_pinned, workspace_id)
       VALUES (${ownerId}, ${data.name}, ${data.description}, ${data.status}, ${data.startDate},
-              ${data.predictedEndDate}, ${data.isPinned ?? false}, ${workspaceId})
+              ${data.predictedEndDate}, ${data.status === "active" ? nowISO().slice(0, 10) : null}, ${data.isPinned ?? false}, ${workspaceId})
       RETURNING id`;
     const id = created!.id;
     // The owner is always a project admin; so is the creator, so they can keep managing it.
@@ -265,6 +267,7 @@ const PROJECT_COLUMNS = {
   status: "status",
   ownerId: "owner_id",
   isPinned: "is_pinned",
+  actualStartDate: "actual_start_date",
   actualEndDate: "actual_end_date",
 } as const;
 
@@ -290,8 +293,18 @@ export async function updateProject(db: DB, user: UserRow, projectId: number, in
       await requireWorkspaceUser(tx, data.ownerId, before.workspace_id, "The owner");
       await upsertMemberAudited(tx, user.id, batchId, projectId, data.ownerId, "admin");
     }
-    if (data.status === "completed" && data.actualEndDate === undefined && !before.actual_end_date) {
-      changes.actual_end_date = nowISO().slice(0, 10);
+    // Starting or completing a project records the day it happened; moving it back clears that day,
+    // so the roadmap draws it at its planned dates again. An explicit date in the update wins.
+    const today = nowISO().slice(0, 10);
+    if (data.status !== undefined && data.status !== before.status) {
+      if (data.actualStartDate === undefined) {
+        if (data.status === "active" && before.status === "planning" && !before.actual_start_date) changes.actual_start_date = today;
+        if (data.status === "planning" && before.actual_start_date) changes.actual_start_date = null;
+      }
+      if (data.actualEndDate === undefined) {
+        if (data.status === "completed" && !before.actual_end_date) changes.actual_end_date = today;
+        if ((data.status === "planning" || data.status === "active") && before.actual_end_date) changes.actual_end_date = null;
+      }
     }
     if (Object.keys(changes).length > 0) {
       changes.updated_at = nowISO();

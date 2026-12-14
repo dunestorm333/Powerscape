@@ -64,6 +64,7 @@ export function shapeProject(p: ProjectDTO, names: Names) {
     owner: names.user(p.ownerId),
     startDate: p.startDate,
     predictedEndDate: p.predictedEndDate,
+    actualStartDate: p.actualStartDate,
     actualEndDate: p.actualEndDate,
     color: p.color,
     tags: p.tagIds.map((t) => names.projectTag(t)),

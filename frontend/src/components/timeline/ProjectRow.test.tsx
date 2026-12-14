@@ -26,6 +26,7 @@ function project(color: string | null): ProjectListItemDTO {
     status: "active",
     startDate: "2030-01-07",
     predictedEndDate: "2030-06-28",
+    actualStartDate: null,
     actualEndDate: null,
     isPinned: false,
     createdAt: "2030-01-01T00:00:00Z",
@@ -37,11 +38,13 @@ function project(color: string | null): ProjectListItemDTO {
 
 const handlers = { onPointerDown: vi.fn(), onPointerMove: vi.fn(), onPointerUp: vi.fn(), onPointerCancel: vi.fn(), onKeyDown: vi.fn(), onClick: vi.fn() };
 
-function bar(color: string | null, editable = true) {
+function bar(color: string | null, editable = true, early: { extendLeft?: number; trimRight?: number; project?: Partial<ProjectListItemDTO> } = {}) {
   return render(
     <svg>
       <ProjectBar
-        project={project(color)}
+        project={{ ...project(color), ...early.project }}
+        extendLeft={early.extendLeft}
+        trimRight={early.trimRight}
         y={0}
         x={0}
         width={300}
@@ -310,5 +313,34 @@ describe("expanded label tags", () => {
     fireEvent.click(await screen.findByLabelText(/Leave it assigned to Pat/));
     fireEvent.click(screen.getByRole("button", { name: "Remove from project" }));
     await waitFor(() => expect(remove).toHaveBeenCalledWith(1, 7, undefined));
+  });
+});
+
+const opacity = (el: Element | null) => Number((el as SVGElement | null)?.style.opacity ?? NaN);
+
+describe("project bar started or completed early", () => {
+  it("runs to the day it was completed, with the rest of its plan dotted", () => {
+    const { container } = bar("#22c55e", true, { trimRight: 100, project: { status: "completed", actualEndDate: "2030-05-20" } });
+    expect(parseFloat(container.querySelector("[data-project-bar]")?.getAttribute("width") ?? "")).toBe(200);
+    expect(opacity(container.querySelector("[data-planned-end]"))).toBe(1);
+    expect(opacity(container.querySelector("[data-planned-start]"))).toBe(0);
+    expect(screen.getByRole("listitem").getAttribute("aria-label")).toContain("completed early on 2030-05-20");
+  });
+
+  it("runs from the day it was started, with its planned start dotted", () => {
+    const { container } = bar("#22c55e", true, { extendLeft: 50, project: { actualStartDate: "2029-12-20" } });
+    const solid = container.querySelector("[data-project-bar]");
+    expect(parseFloat(solid?.getAttribute("x") ?? "")).toBe(-50);
+    expect(parseFloat(solid?.getAttribute("width") ?? "")).toBe(350);
+    expect(opacity(container.querySelector("[data-planned-start]"))).toBe(1);
+    expect(opacity(container.querySelector("[data-planned-end]"))).toBe(0);
+    expect(screen.getByRole("listitem").getAttribute("aria-label")).toContain("started early on 2029-12-20");
+  });
+
+  it("draws neither marker on schedule", () => {
+    const { container } = bar("#22c55e");
+    expect(parseFloat(container.querySelector("[data-project-bar]")?.getAttribute("width") ?? "")).toBe(300);
+    expect(opacity(container.querySelector("[data-planned-end]"))).toBe(0);
+    expect(opacity(container.querySelector("[data-planned-start]"))).toBe(0);
   });
 });

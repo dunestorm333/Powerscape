@@ -71,6 +71,7 @@ function project(id: number, name: string, over: Partial<ProjectListItemDTO> = {
     status: "active",
     startDate: "2030-01-07",
     predictedEndDate: "2030-03-29",
+    actualStartDate: null,
     actualEndDate: null,
     isPinned: false,
     createdAt: "2030-01-01T00:00:00Z",

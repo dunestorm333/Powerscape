@@ -368,6 +368,8 @@ export const ProjectBar = memo(function ProjectBar({
   width,
   ghostX,
   ghostWidth,
+  extendLeft = 0,
+  trimRight = 0,
   conflict,
   dragging,
   following,
@@ -387,6 +389,10 @@ export const ProjectBar = memo(function ProjectBar({
   width: number;
   ghostX: number | null;
   ghostWidth: number;
+  /** Pixels the bar reaches left of `x` because the project started early (its planned start stays dotted). */
+  extendLeft?: number;
+  /** Pixels short of `x + width` the bar stops because the project was completed early (the rest of its plan is dotted). */
+  trimRight?: number;
   conflict: boolean;
   /** Being dragged (moved past the click threshold). */
   dragging: boolean;
@@ -406,12 +412,17 @@ export const ProjectBar = memo(function ProjectBar({
   dropState?: DropState;
 }) {
   const transition = following || reduced ? instant : shiftTransition(shiftOrder);
-  const labelInside = width > 90;
+  // `x` and `width` are the planned dates (what a drag moves); the solid bar covers the actual ones.
+  const startedEarly = extendLeft > 0.5;
+  const finishedEarly = trimRight > 0.5;
+  const left = startedEarly ? -extendLeft : 0;
+  const solidW = width - left - (finishedEarly ? trimRight : 0);
+  const labelInside = solidW > 90;
   const color = projectColor(p);
   const neutral = isNeutralProject(p);
-  const filled = fillWidth(width, p.progress);
+  const filled = fillWidth(solidW, p.progress);
   const done = p.status === "completed";
-  const showPercent = p.progress.percent !== null && width > 150;
+  const showPercent = p.progress.percent !== null && solidW > 150;
   const clipId = `bar-clip-${p.id}`;
   const movable = editable && !locked;
   // The handles sit on the edges of a movable bar; a bar too narrow for two keeps only its move.
@@ -419,6 +430,8 @@ export const ProjectBar = memo(function ProjectBar({
   const showEdges = movable && onEdgePointerDown !== undefined && width >= 2 * EDGE_W + 8;
   const label = [
     `${p.name}, ${p.startDate} to ${p.predictedEndDate}`,
+    startedEarly && p.actualStartDate ? `started early on ${p.actualStartDate}` : null,
+    finishedEarly && p.actualEndDate ? `completed early on ${p.actualEndDate}` : null,
     progressText(p.progress),
     status.reason ? `behind: ${status.reason}` : null,
     p.isPinned ? "pinned" : null,
@@ -469,7 +482,7 @@ export const ProjectBar = memo(function ProjectBar({
         >
           <defs>
             <clipPath id={clipId}>
-              <motion.rect initial={false} animate={{ width, height: blockHeight }} transition={transition} rx={7} />
+              <motion.rect initial={false} animate={{ attrX: left, width: solidW, height: blockHeight }} transition={transition} rx={7} />
             </clipPath>
           </defs>
           {/* The whole bar (the focus view zooms out of this rect): the unfilled part. */}
@@ -477,7 +490,7 @@ export const ProjectBar = memo(function ProjectBar({
             data-project-bar={p.id}
             data-neutral={neutral || undefined}
             initial={false}
-            animate={{ width, height: blockHeight }}
+            animate={{ attrX: left, width: solidW, height: blockHeight }}
             transition={transition}
             rx={7}
             fill={color}
@@ -486,7 +499,7 @@ export const ProjectBar = memo(function ProjectBar({
           {/* Done share, solid: on the title strip only, so expanded phases stay readable below it. */}
           <motion.rect
             initial={false}
-            animate={{ width: filled }}
+            animate={{ attrX: left, width: filled }}
             transition={reduced ? instant : transition}
             height={BAR_H}
             clipPath={`url(#${clipId})`}
@@ -496,7 +509,7 @@ export const ProjectBar = memo(function ProjectBar({
           />
           <motion.rect
             initial={false}
-            animate={{ width, height: blockHeight }}
+            animate={{ attrX: left, width: solidW, height: blockHeight }}
             transition={transition}
             rx={7}
             fill="none"
@@ -509,15 +522,44 @@ export const ProjectBar = memo(function ProjectBar({
             strokeDasharray={p.isPinned && !conflict ? "3 2" : neutral && !conflict ? "2 3" : undefined}
             pointerEvents="none"
           />
+          {/* Completed early: the rest of the planned dates, as a dotted outline open on the bar's side. */}
+          <motion.path
+            data-planned-end={p.id}
+            initial={false}
+            animate={{ d: plannedEndPath(left + solidW, width, blockHeight), opacity: finishedEarly ? 1 : 0 }}
+            transition={transition}
+            fill="none"
+            stroke={color}
+            strokeOpacity={0.7}
+            strokeWidth={1.5}
+            strokeDasharray="1 3"
+            strokeLinecap="round"
+            pointerEvents="none"
+          />
+          {/* Started early: a dotted line where it was planned to start. */}
+          <motion.line
+            data-planned-start={p.id}
+            x1={0}
+            x2={0}
+            y1={0}
+            initial={false}
+            animate={{ y2: blockHeight, opacity: startedEarly ? 1 : 0 }}
+            transition={transition}
+            stroke={color}
+            strokeOpacity={0.8}
+            strokeWidth={1.5}
+            strokeDasharray="1 3"
+            strokeLinecap="round"
+            pointerEvents="none"
+          />
         </motion.g>
         {/* The keyboard focus ring, just outside the bar; hidden until the bar has visible focus. */}
         <motion.rect
           aria-hidden
           className="bar-focus-ring stroke-indigo-400 opacity-0"
-          x={-3}
           y={-3}
           initial={false}
-          animate={{ width: width + 6, height: blockHeight + 6 }}
+          animate={{ attrX: left - 3, width: solidW + 6, height: blockHeight + 6 }}
           transition={transition}
           rx={9}
           fill="none"
@@ -527,10 +569,10 @@ export const ProjectBar = memo(function ProjectBar({
         {labelInside ? (
           // The label is drawn twice: white over the solid (done) part and in the theme's text
           // colour over the pale (open) part, each clipped to its side, so it reads in both themes.
-          <foreignObject x={0} y={0} width={width} height={BAR_H} pointerEvents="none">
+          <foreignObject x={left} y={0} width={solidW} height={BAR_H} pointerEvents="none">
             <div className="relative h-full text-xs font-semibold">
               <BarLabel name={p.name} percent={showPercent ? p.progress.percent : null} className="text-zinc-50" clip={`inset(0 0 0 ${filled}px)`} />
-              <BarLabel name={p.name} percent={showPercent ? p.progress.percent : null} className="text-white" clip={`inset(0 ${width - filled}px 0 0)`} />
+              <BarLabel name={p.name} percent={showPercent ? p.progress.percent : null} className="text-white" clip={`inset(0 ${solidW - filled}px 0 0)`} />
             </div>
           </foreignObject>
         ) : (
@@ -547,7 +589,8 @@ export const ProjectBar = memo(function ProjectBar({
         )}
         {dropState !== "none" && (
           <rect
-            width={width}
+            x={left}
+            width={solidW}
             height={blockHeight}
             rx={7}
             fill="none"
@@ -558,11 +601,21 @@ export const ProjectBar = memo(function ProjectBar({
             pointerEvents="none"
           />
         )}
-        {status.behind && <BehindBadge x={width - 4} y={-4} reason={status.reason} />}
+        {status.behind && <BehindBadge x={left + solidW - 4} y={-4} reason={status.reason} />}
       </motion.g>
     </g>
   );
 });
+
+/**
+ * The outline of a bar's planned days after it was completed: top, rounded right end and bottom,
+ * from `from` to `to`, with no left side so it reads as the bar's continuation. Always the same
+ * commands, so it animates as the bar shrinks or grows.
+ */
+function plannedEndPath(from: number, to: number, height: number): string {
+  const r = Math.max(0, Math.min(7, to - from, height / 2));
+  return `M ${from} 0 H ${to - r} A ${r} ${r} 0 0 1 ${to} ${r} V ${height - r} A ${r} ${r} 0 0 1 ${to - r} ${height} H ${from}`;
+}
 
 /** A bar's edge handle: a thin strip on its start or end that drags that date. */
 function EdgeHandle({

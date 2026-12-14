@@ -377,6 +377,9 @@ export interface ProjectDTO {
   status: ProjectStatus;
   startDate: ISODate;
   predictedEndDate: ISODate;
+  /** The day it was started (moved from Planning to Active); null until then. */
+  actualStartDate: ISODate | null;
+  /** The day it was completed; null until then. */
   actualEndDate: ISODate | null;
   isPinned: boolean;
   createdAt: string;

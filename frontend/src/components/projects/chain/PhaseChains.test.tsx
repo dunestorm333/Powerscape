@@ -129,6 +129,7 @@ function detail(myRole: "admin" | "editor" | "viewer" = "editor"): ProjectDetail
       status: "active",
       startDate: "2030-01-07",
       predictedEndDate: "2030-06-28",
+      actualStartDate: null,
       actualEndDate: null,
       isPinned: false,
       createdAt: "2030-01-01T00:00:00Z",

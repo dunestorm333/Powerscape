@@ -25,6 +25,7 @@ import { useIsMobile } from "../../lib/responsive";
 import { Button, ErrorText } from "../shared/ui";
 import { BlockedHatch, PhaseSubBars } from "./PhaseSubBars";
 import { ProjectBar, ProjectLabel } from "./ProjectRow";
+import { earlyDates } from "../../lib/actualDates";
 import { canDropOnProject, type ChipDrag } from "./chipDrag";
 import { TimelineControls } from "./TimelineControls";
 import { TimelineHeader } from "./TimelineHeader";
@@ -71,7 +72,7 @@ export function TimelineView() {
     [projects, filters, memberLists],
   );
   const range = useMemo(
-    () => computeRange(projects.flatMap((p) => [p.startDate, p.predictedEndDate]), today),
+    () => computeRange(projects.flatMap((p) => [p.startDate, p.predictedEndDate, ...(p.actualStartDate ? [p.actualStartDate] : [])]), today),
     [projects, today],
   );
   const scale = useMemo(() => new Scale(range, zoom), [range, zoom]);
@@ -403,6 +404,10 @@ function TimelineCanvas({
               const dates = display(p);
               const geometry = scale.bar(dates.start, dates.end);
               const original = scale.bar(p.startDate, p.predictedEndDate);
+              // Started or finished ahead of plan: the bar runs from or to that day instead.
+              const early = earlyDates(p, dates.start, dates.end);
+              const actualFrom = early.start ? scale.x(early.start) : geometry.x;
+              const actualTo = early.end ? scale.bar(early.end, early.end).x + scale.pxPerDay : geometry.x + geometry.width;
               const isDragging = drag?.projectId === p.id;
               const state = phaseLists.get(p.id);
               return (
@@ -414,6 +419,8 @@ function TimelineCanvas({
                     width={geometry.width}
                     ghostX={dates.shifted ? original.x : null}
                     ghostWidth={original.width}
+                    extendLeft={geometry.x - actualFrom}
+                    trimRight={geometry.x + geometry.width - actualTo}
                     conflict={conflictIds.has(p.id)}
                     dragging={isDragging && drag.moved}
                     following={isDragging}

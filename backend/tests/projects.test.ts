@@ -70,6 +70,32 @@ describe("project CRUD and access", () => {
     expect(ownerRemoval.statusCode).toBe(403);
   });
 
+  it("records the days a project is started and completed, and clears them when it is moved back", async () => {
+    const alice = await createUser(ctx, "alice@example.com");
+    const id = await createProject(ctx, alice.cookie, "Alpha", "2099-01-05", "2099-03-09");
+    const patch = async (payload: Record<string, unknown>) =>
+      (await as(ctx, alice.cookie, { method: "PATCH", url: `/api/projects/${id}`, payload })).json() as ProjectDTO;
+    const today = new Date().toISOString().slice(0, 10);
+
+    expect(await getProject(alice.cookie, id)).toMatchObject({ status: "planning", actualStartDate: null, actualEndDate: null });
+    expect(await patch({ status: "active" })).toMatchObject({ actualStartDate: today, actualEndDate: null });
+    expect(await patch({ status: "completed" })).toMatchObject({ actualStartDate: today, actualEndDate: today });
+    // Reopening clears the finish; going back to planning clears the start.
+    expect(await patch({ status: "active" })).toMatchObject({ actualStartDate: today, actualEndDate: null });
+    expect(await patch({ status: "planning" })).toMatchObject({ actualStartDate: null, actualEndDate: null });
+    // An explicit date wins over today.
+    expect(await patch({ status: "active", actualStartDate: "2098-12-20" })).toMatchObject({ actualStartDate: "2098-12-20" });
+  });
+
+  it("counts a project created as active as started that day", async () => {
+    const res = await as(ctx, ctx.admin, {
+      method: "POST",
+      url: "/api/projects",
+      payload: { name: "Running", status: "active", startDate: "2099-01-05", predictedEndDate: "2099-01-09" },
+    });
+    expect(res.json()).toMatchObject({ actualStartDate: new Date().toISOString().slice(0, 10) });
+  });
+
   it("transfers ownership and refuses to remove the owner", async () => {
     const alice = await createUser(ctx, "alice@example.com");
     const bob = await createUser(ctx, "bob@example.com");

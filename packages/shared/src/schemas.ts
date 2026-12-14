@@ -375,6 +375,7 @@ export const projectUpdateSchema = z
     status: projectStatus,
     ownerId: z.number().int().positive(),
     isPinned: z.boolean(),
+    actualStartDate: isoDate.nullable(),
     actualEndDate: isoDate.nullable(),
   })
   .partial();
