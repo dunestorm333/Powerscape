@@ -9,6 +9,7 @@ import { beginPhaseWrite, completePhaseWrite, loadPhaseDependencies, type PhaseS
 import { getProjectRow, updateProject, type ProjectRow } from "./projectService.js";
 import { compactPhaseOrder, getPhaseRow, getTaskRow, writePhaseRow, type PhaseRow, type TaskRow } from "./phaseService.js";
 import { applySiblingOrder, leaveLinked, planOrder, requireUnmirrored, saveTask } from "./taskCore.js";
+import { reopenDoneParent } from "./taskService.js";
 
 export interface TaskArchiveResult extends PhaseScheduleResult {
   batchId: string;
@@ -73,6 +74,8 @@ export async function restoreTask(db: DB, user: UserRow, taskId: number): Promis
       project_id: projectId,
       phase_id: phaseId,
     });
+    // An open sub-task back under a Done task sends it to Review, as a new one would.
+    if (home && before.status !== "done") await reopenDoneParent(tx, user.id, batchId, home.id);
     // Reopening work can block successors again.
     return { ...(await completePhaseWrite(w, { touched: [before.phase_id, phaseId] })), batchId };
   });

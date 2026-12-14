@@ -383,9 +383,9 @@ export async function updateTask(db: DB, user: UserRow, taskId: number, input: u
     if (isSub && data.status !== undefined && data.status !== "todo" && data.status !== "done") {
       throw badRequest("Sub-tasks are either To do or Done");
     }
-    // A parent task can only be completed once all of its sub-tasks are.
+    // A parent task can only be completed once all of its sub-tasks are (archived ones don't count).
     if (!isSub && data.status === "done" && before.status !== "done") {
-      const [open] = await tx`SELECT 1 FROM tasks WHERE parent_id = ${taskId} AND status <> 'done' LIMIT 1`;
+      const [open] = await tx`SELECT 1 FROM tasks WHERE parent_id = ${taskId} AND status <> 'done' AND archived_at IS NULL LIMIT 1`;
       if (open) throw badRequest("Complete all sub-tasks before completing this task");
     }
     // Its sub-tasks move with it; a linked partner (and its list) stays where it is.

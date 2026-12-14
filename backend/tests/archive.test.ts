@@ -78,6 +78,23 @@ describe("archived tasks", () => {
     expect((await live()).map((t) => [t.title, t.orderIndex])).toEqual([["Other", 0], ["Kid", 1]]);
   });
 
+  it("leave out an archived open sub-task when completing its parent, which reopens on restore", async () => {
+    const a = await task("A");
+    const sub = async (title: string) =>
+      ((await call(ctx.admin, "POST", `/api/projects/${pid}/tasks`, { phaseId: phase, title, parentId: a })).body as TaskResultDTO).task.id;
+    const open = await sub("Open");
+    const done = await sub("Done");
+    await call(ctx.admin, "PATCH", `/api/tasks/${done}`, { status: "done" });
+    expect((await call(ctx.admin, "PATCH", `/api/tasks/${a}`, { status: "done" })).status).toBe(400);
+
+    await call(ctx.admin, "POST", `/api/tasks/${open}/archive`);
+    expect((await call(ctx.admin, "PATCH", `/api/tasks/${a}`, { status: "done" })).status).toBe(200);
+
+    await call(ctx.admin, "POST", `/api/tasks/${open}/restore`);
+    const parent = (await get<TaskDTO[]>(ctx.admin, `/api/projects/${pid}/tasks`)).find((t) => t.id === a);
+    expect(parent?.status).toBe("review");
+  });
+
   it("restore a sub-task as a task of its own while its parent is archived", async () => {
     const a = await task("A");
     const kid = ((await call(ctx.admin, "POST", `/api/projects/${pid}/tasks`, { phaseId: phase, title: "Kid", parentId: a })).body as TaskResultDTO).task.id;
