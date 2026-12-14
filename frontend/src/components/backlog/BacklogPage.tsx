@@ -458,9 +458,14 @@ function Backlog({ flyout }: { flyout?: FlyoutControl }) {
             </div>
           </div>
         </div>
-        {/* The task panel lies over the grid's right side, as on the phase canvas: the grid keeps its
-            width, so its columns don't re-flow when a task is opened. */}
-        <div className={`${SHEET_STACK} min-h-0 flex-1`}>
+        {/* The grid floats in its own island like the roadmap's timeline: an 8px gap clear of the filter
+            card and the window's edges, frosted over the background (index.css). The task panel lies
+            over the grid's right side inside it, as on the phase canvas: the grid keeps its width, so
+            its columns don't re-flow when a task is opened. */}
+        <div
+          data-page-island
+          className={`${SHEET_STACK} relative mt-2 mr-2 mb-2 min-h-0 flex-1 rounded-xl border border-(--island-border) bg-zinc-950`}
+        >
           <div
             data-canvas-frame
             className={`${SHEET_STACK_CELL} relative isolate flex h-full min-h-0 min-w-0 flex-col`}
@@ -472,7 +477,7 @@ function Backlog({ flyout }: { flyout?: FlyoutControl }) {
                 past its right edge), so the cards under the panel can be brought clear of it. */}
             <div
               ref={gridRef}
-              className="h-scroll relative min-h-0 flex-1 overflow-y-auto pt-2 pr-2 pb-28"
+              className="h-scroll relative min-h-0 flex-1 overflow-y-auto rounded-[inherit] p-4 pb-28"
               style={sheetInset ? { scrollPaddingRight: sheetInset } : undefined}
             >
               {sheetInset > 0 && (
@@ -481,11 +486,9 @@ function Backlog({ flyout }: { flyout?: FlyoutControl }) {
               {error ? (
                 <ErrorText error={error} />
               ) : isLoading ? (
-                <p className="text-zinc-400"><span data-bg-label>Loading…</span></p>
+                <p className="text-zinc-400">Loading…</p>
               ) : shown.length === 0 && !adding ? (
-                <p className="px-4 py-8 text-center text-sm text-zinc-500">
-                  <span data-bg-label>The backlog is empty.</span>
-                </p>
+                <p className="px-4 py-8 text-center text-sm text-zinc-500">The backlog is empty.</p>
               ) : (
                 <ul
                   ref={listRef}

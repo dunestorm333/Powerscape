@@ -300,8 +300,8 @@
 
 /*
  * The background lies behind every page, so the other pages' surfaces frost over it too: the content
- * page islands (Settings, Profile, Team, Archived), loose content cards (.card: the empty states) and
- * the Backlog's filter card. Cards inside an island are already on its frost, so they keep their
+ * page islands (Settings, Profile, Team, Archived, the Backlog's grid), loose content cards (.card: the
+ * empty states) and the Backlog's filter card. Cards inside an island are already on its frost, so they keep their
  * own light surface instead of frosting again.
  * The blur sits on a ::before, as for the filter bar, so menus opened inside stay placed right.
  */
