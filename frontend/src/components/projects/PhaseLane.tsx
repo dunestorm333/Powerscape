@@ -2,6 +2,7 @@ import type { PhaseDTO, TaskDTO } from "@powerscape/shared";
 import { Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Ban, CalendarRange, CircleCheck, Ellipsis, FolderInput, FolderOutput, GripVertical, Link2, Pencil, SquareArrowOutUpRight, Trash2 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { phaseHeight } from "./canvas/useUniformPhaseHeight";
 import { progressLabel, subtasksByParent } from "../../lib/phaseCanvas";
 import { PHASE_MOVE_LABELS, phaseSlot, taskSlot } from "../../lib/phaseLayout";
 import { shortDate } from "../../lib/timelineScale";
@@ -65,7 +66,8 @@ export function PhaseLane({
   const asRows = c.layout === "rows";
   // In rows a phase with no cards stretches to the tallest phase on its line, its placeholder filling
   // the card strip, so the line keeps an even height; alone it is at least a card's height.
-  const emptyRow = asRows && tasks.length === 0;
+  // An empty phase keeps its note and list compact; it is still as tall as the others (phaseHeight).
+  const empty = tasks.length === 0;
   const moveLabels = PHASE_MOVE_LABELS;
   const subtasks = useMemo(() => subtasksByParent(c.tasks), [c.tasks]);
   const reduced = useReducedMotion() ?? false;
@@ -200,16 +202,19 @@ export function PhaseLane({
       // Styled like the sidebar: an island with a crisp outline, frosted over a background. Its fill (index.css)
       // wears the project's colour in a project, and is more see-through while unscheduled.
       data-unscheduled={unscheduled ? "" : undefined}
+      style={{ minHeight: phaseHeight(asRows) }}
       className={`relative flex shrink-0 flex-col rounded-xl border ${
-        /* Rows: as wide as its cards (at least one card and its header), up to the whole line, past which the cards scroll. */
-        asRows
-          ? `min-w-[min(20rem,100%)] max-w-full ${emptyRow ? "self-stretch" : ""}`
-          : "max-h-full w-[min(352px,calc(100vw-5rem))]"
+        /* Rows: as wide as its cards (at least one card and its header), up to the whole line, past which the cards scroll.
+           Columns: as tall as their cards, up to the canvas's height, past which the cards scroll.
+           Either way every phase is as tall as the tallest on the canvas (phaseHeight). */
+        asRows ? "min-w-[min(20rem,100%)] max-w-full" : "max-h-full w-[min(352px,calc(100vw-5rem))]"
       } ${
+        /* Only a project's unscheduled phase is dashed: a waiting phase says so in its header, and Team
+           Board's own phases are dateless by nature, never unscheduled. */
         complete
           ? "border-emerald-500/30"
-          : phase.isBlocked && !unscheduled
-            ? "border-zinc-700 border-dashed"
+          : unscheduled && (!c.teamBoard || phase.board?.project)
+            ? "border-dashed border-(--island-border)"
             : "border-(--island-border)"
       } ${c.drag?.kind === "phase" && c.drag.phaseId === phase.id ? "opacity-40" : ""} ${
         chainState === "over"
@@ -388,7 +393,9 @@ export function PhaseLane({
 
       {/* Positioned so absolute children (screen-reader text) are clipped here, not left to stretch the canvas.
           In columns the bottom padding keeps the last card clear of the floating task dock. */}
-      <div className={`relative p-2 ${asRows ? (emptyRow ? "flex flex-1 flex-col" : "") : "min-h-0 flex-1 overflow-y-auto pb-14"}`}>
+      <div data-phase-body className={`relative flex-1 p-2 ${asRows ? "" : `min-h-0 overflow-y-auto ${empty ? "" : "pb-14"}`}`}>
+        {/* The body's content at its natural height: what useUniformPhaseHeight measures. */}
+        <div data-phase-content>
         {/* Under the title and scrolling with the tasks: dates, progress and dependencies. */}
         <div className={asRows ? "flex flex-wrap items-center gap-x-6 gap-y-2 px-1 pt-1 pb-1" : "space-y-2 px-1 pt-1 pb-4"}>
         {!c.personal && !c.teamBoard && dates && (
@@ -452,7 +459,7 @@ export function PhaseLane({
         <ul
           ref={listRef}
           className={`flex min-h-10 rounded-lg ${
-            asRows ? `h-scroll -mx-2 flex-row items-start gap-4 overflow-x-auto px-4 pt-4 pb-4 ${emptyRow ? "flex-1" : ""}` : "flex-col gap-4 px-2 pb-2"
+            asRows ? `h-scroll -mx-2 flex-row items-start gap-4 overflow-x-auto px-4 ${empty ? "pt-1 pb-2" : "pt-4 pb-4"}` : "flex-col gap-4 px-2 pb-2"
           } ${draggingTask && dropIndex !== null ? "bg-indigo-500/5" : ""}`}
           aria-label={`${phase.name} tasks`}
           tabIndex={asRows ? 0 : undefined}
@@ -488,11 +495,12 @@ export function PhaseLane({
           })}
           {dropIndex !== null && dropIndex >= others.length && <DropLine kind="task" layout={c.layout} />}
           {tasks.length === 0 && dropIndex === null && !(asRows && adding) && (
-            <li className={`px-3 py-4 text-center text-xs text-zinc-500 ${asRows ? "flex min-h-24 w-72 shrink-0 items-center justify-center self-stretch" : ""}`}>
+            <li className={`px-1 py-2 text-xs text-zinc-500 ${asRows ? "flex w-72 shrink-0 items-center" : ""}`}>
               {hidden > 0 ? "All tasks hidden by filters" : "No tasks yet"}
             </li>
           )}
         </ul>
+        </div>
       </div>
     </section>
   );

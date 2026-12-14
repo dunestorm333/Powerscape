@@ -317,9 +317,10 @@ describe("the Team Board's columns from projects", () => {
     await waitFor(() => expect(document.querySelector('[data-phase-col="3"]')).not.toBeNull());
     const col = (id: number) => document.querySelector<HTMLElement>(`[data-phase-col="${id}"]`)!;
     const group = screen.getByRole("region", { name: "Project Apollo" });
-    // The project's phases sit in its box; a phase with no project stays outside every box.
+    // The project's phases sit in its box; a phase with no project sits in the board's own box.
     expect(group.contains(col(2)) && group.contains(col(3))).toBe(true);
     expect(col(1).closest("[data-phase-group]")).toBeNull();
+    expect(screen.getByRole("region", { name: "Team Board phases" }).contains(col(1))).toBe(true);
     expect(within(group).getByRole("button", { name: "Apollo" })).toBeTruthy();
     // A read-only project's column takes no new tasks and can't be moved; an editable one can.
     expect(screen.queryByRole("button", { name: "Add task to Later" })).toBeNull();

@@ -24,7 +24,8 @@ import { CanvasContext, type CanvasApi, type ChainDragState, type DragItem, type
 import { AddPhaseColumn } from "./PhaseDialogs";
 import { CanvasActionsMenu } from "./canvas/CanvasActionsMenu";
 import { CanvasColumnScope, CanvasLayoutScope } from "./canvas/CanvasScopes";
-import { LeaveProjectZone, ProjectGroup } from "./canvas/ProjectGroup";
+import { BoardGroup, LeaveProjectZone, ProjectGroup } from "./canvas/ProjectGroup";
+import { useUniformPhaseHeight } from "./canvas/useUniformPhaseHeight";
 import { useBoardView } from "./canvas/useBoardView";
 import { useTaskSheetRoute } from "./canvas/useTaskSheetRoute";
 import { useTaskActions } from "./canvas/useTaskActions";
@@ -110,6 +111,8 @@ export function PhaseCanvas({
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  // Every phase is as tall as the tallest (useUniformPhaseHeight sets the shared height on the scroller).
+  useUniformPhaseHeight(scroller);
   // A chain dragged from a phase handle: `chain` while it's held, `chainRun` until its
   // retract or connect animation ends.
   const [chain, setChain] = useState<ChainDragState | null>(null);
@@ -473,7 +476,7 @@ export function PhaseCanvas({
                              by the panel's width (SheetClearance), so the phases under it can be brought clear. */
                           `flex-wrap content-start items-start ${sheetInset ? "overflow-x-auto" : "overflow-x-hidden"} overflow-y-auto scroll-py-6 pr-2 pb-21 ${skipsColumns ? "pt-6 pl-12" : "pt-2"}`
                         : /* h-scroll keeps a grabbable sideways bar in the pb-3 */
-                          `h-scroll items-stretch overflow-x-auto overflow-y-hidden scroll-px-2 pr-2 pb-2 ${skipsColumns ? "pt-8" : "pt-2"}`
+                          `h-scroll items-start overflow-x-auto overflow-y-hidden scroll-px-2 pr-2 pb-2 ${skipsColumns ? "pt-8" : "pt-2"}`
                     }`}
                   >
                     {boardGroups.map((group) => {
@@ -510,7 +513,16 @@ export function PhaseCanvas({
                           ? [<ScheduleDivider key={`divider-${phase.id}`} rows={asRows} />, lane]
                           : [lane];
                       });
-                      if (group.project === null) return lanes;
+                      if (group.project === null) {
+                        // Team Board boxes its own phases too, so they match the projects' boxed phases.
+                        return teamBoard ? (
+                          <BoardGroup key="board-group" rows={asRows}>
+                            {lanes}
+                          </BoardGroup>
+                        ) : (
+                          lanes
+                        );
+                      }
                       const project = group.project;
                       const firstGroup = boardGroups.find((g) => g.project !== null) === group;
                       return (

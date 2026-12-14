@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { phaseHeight } from "./useUniformPhaseHeight";
 
 /** The divider's thickness, in px. */
 const DIVIDER_WIDTH = 3;
@@ -25,7 +26,7 @@ function startsNewLine(el: HTMLElement): boolean {
 /**
  * The line between scheduled and unscheduled phases on the canvas: a 3px rule in the theme's ink
  * (contrasting with the page and any background) in the gap
- * between them, as tall as the phases beside it, fading out at its top and bottom. Its negative
+ * between them, as tall as every phase (phaseHeight), fading out at its top and bottom. Its negative
  * margins take it out of the spacing, so the two phases sit one ordinary gap apart.
  *
  * In rows, where phases wrap, an unscheduled phase that starts a new line gets a horizontal rule
@@ -57,10 +58,11 @@ export function ScheduleDivider({ rows }: { rows: boolean }) {
       aria-orientation={across ? "horizontal" : "vertical"}
       aria-label="Unscheduled phases"
       data-schedule-divider={across ? "horizontal" : "vertical"}
+      style={across ? undefined : { height: phaseHeight(rows) }}
       className={
         across
           ? "h-[3px] w-full shrink-0 basis-full rounded-full bg-linear-to-r from-transparent via-zinc-100 to-transparent"
-          : "-mx-2.5 min-h-24 w-[3px] shrink-0 self-stretch rounded-full bg-linear-to-b from-transparent via-zinc-100 to-transparent"
+          : "-mx-2.5 w-[3px] shrink-0 rounded-full bg-linear-to-b from-transparent via-zinc-100 to-transparent"
       }
     />
   );

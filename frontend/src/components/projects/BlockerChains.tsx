@@ -134,7 +134,7 @@ function boxIn(r: DOMRect, o: DOMRect): Box {
  * its header, and each card where it shows (a card scrolled out of its column isn't in the way).
  */
 function measureScene(scroller: HTMLElement, o: DOMRect): RouteScene {
-  const phases = [...scroller.querySelectorAll<HTMLElement>("[data-phase-col], [data-phase-group]")].map((el) => {
+  const phases = [...scroller.querySelectorAll<HTMLElement>("[data-phase-col], [data-phase-group], [data-board-group]")].map((el) => {
     const header = el.querySelector<HTMLElement>(":scope > header");
     return { box: boxIn(el.getBoundingClientRect(), o), header: header ? boxIn(header.getBoundingClientRect(), o) : null };
   });
