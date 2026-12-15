@@ -1,15 +1,16 @@
 import { useProjectTags } from "../../queries/useProjectTags";
 import { useUsers } from "../../queries/useTeam";
 import { toggleId } from "../../lib/kanbanFilters";
-import { hasRoadmapFilters, NO_ROADMAP_FILTERS, type RoadmapFilterState } from "../../lib/roadmapFilters";
+import { PROJECT_STATUS_LABEL } from "@powerscape/shared";
+import { hasRoadmapFilters, NO_ROADMAP_FILTERS, ROADMAP_STATUSES, type RoadmapFilterState } from "../../lib/roadmapFilters";
 import { AddProjectTagButton } from "../board/FilterAdders";
 import { ChipSection, FilterScroller, NONE, useChipOverflow, type Chip } from "../board/KanbanFilters";
 import { Button } from "../shared/ui";
 import { CHIP_DRAG_TYPE, type ChipDrag } from "./chipDrag";
 
 /**
- * The roadmap's filter bar, on one row that scrolls sideways rather than wrapping: the Kanban filters' chip sections, Project tags and Members
- * (no Completion toggle). Chips filter the roadmap and, where `canDragTags` / `canDragMembers`, can
+ * The roadmap's filter bar, on one row that scrolls sideways rather than wrapping: Status (Planning,
+ * Active, Completed) and the Kanban filters' chip sections, Project tags and Members (no Completion toggle). Chips filter the roadmap and, where `canDragTags` / `canDragMembers`, can
  * be dragged onto a project to tag it or add a member. The Chains toggle is in the actions pill.
  */
 export function RoadmapFilters({
@@ -68,11 +69,27 @@ export function RoadmapFilters({
       drag: dragProps(canDragMembers, "member", u.id, u.displayName),
     }));
 
+  const statuses = value.statuses ?? [];
+  const statusChips: Chip[] = ROADMAP_STATUSES.map((status, i) => {
+    const label = PROJECT_STATUS_LABEL[status];
+    return {
+      key: `status-${status}`,
+      id: i,
+      name: label,
+      on: statuses.includes(status),
+      title: (on) => (on ? `Stop filtering by ${label}` : `Show only ${label.toLowerCase()} projects`),
+      toggle: () => onChange({ ...value, statuses: statuses.includes(status) ? statuses.filter((s) => s !== status) : [...statuses, status] }),
+      drag: {},
+    };
+  });
+
   // One row: the chips fold into their "+n" lists, and the row scrolls sideways when even that won't fit.
-  const { rootRef, measureRef, hidden } = useChipOverflow([tagChips, memberChips], hasRoadmapFilters(value));
+  const { rootRef, measureRef, hidden } = useChipOverflow([statusChips, tagChips, memberChips], hasRoadmapFilters(value));
 
   const pillContent = (hide: ReadonlySet<string>) => (
     <>
+      <ChipSection label="Status" chips={statusChips} hidden={hide} draggable={false} dragging={dragging} />
+      <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />
       <ChipSection label="Project tags" chips={tagChips} hidden={hide} draggable={canDragTags} dragging={dragging} action={<AddProjectTagButton />} />
       {memberChips.length > 0 && <span aria-hidden className="mx-1.5 h-4 w-px bg-zinc-700" />}
       <ChipSection label="Members" chips={memberChips} hidden={hide} draggable={canDragMembers} dragging={dragging} />
@@ -82,7 +99,7 @@ export function RoadmapFilters({
   return (
     <div ref={rootRef} role="search" aria-label="Filter projects" className="relative flex min-w-0 flex-1 items-center">
       <FilterScroller>
-        <div role="group" aria-label="Project tags and members" className="inline-flex shrink-0 items-center rounded-2xl border border-zinc-700 bg-zinc-950/60 p-1">
+        <div role="group" aria-label="Status, project tags and members" className="inline-flex shrink-0 items-center rounded-2xl border border-zinc-700 bg-zinc-950/60 p-1">
           {pillContent(hidden)}
         </div>
         {hasRoadmapFilters(value) && (

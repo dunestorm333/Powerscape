@@ -197,7 +197,7 @@ describe("roadmap filter bar", () => {
     const row = search.querySelector<HTMLElement>("[data-filter-scroller]")!;
     expect(row.className).toMatch(/\bflex-nowrap\b/);
     expect(row.className).toMatch(/\boverflow-x-auto\b/);
-    expect(screen.getByRole("group", { name: "Project tags and members" }).parentElement).toBe(row);
+    expect(screen.getByRole("group", { name: "Status, project tags and members" }).parentElement).toBe(row);
   });
 
   it("hides projects that don't match a tag, and their dependency arrows", async () => {

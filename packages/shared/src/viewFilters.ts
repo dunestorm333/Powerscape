@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { TASK_PRIORITIES } from "./phases.js";
+import { projectStatus } from "./schemas.js";
 
 /**
  * Which view a saved filter selection belongs to: a project's focus view, a workspace's backlog,
@@ -32,8 +33,10 @@ export const kanbanFiltersSchema = z
   })
   .strict();
 
-/** The roadmap's filters: project tags and members, and whether the chains between projects are hidden. */
-export const roadmapFiltersSchema = z.object({ tagIds: ids, memberIds: ids, hideChains: z.boolean().optional() }).strict();
+/** The roadmap's filters: project tags, members and statuses, and whether the chains between projects are hidden. */
+export const roadmapFiltersSchema = z
+  .object({ tagIds: ids, memberIds: ids, statuses: z.array(projectStatus).max(4).optional(), hideChains: z.boolean().optional() })
+  .strict();
 
 /** The filters saved for one view; the roadmap's have their own shape. */
 export function viewFiltersSchema(key: string) {

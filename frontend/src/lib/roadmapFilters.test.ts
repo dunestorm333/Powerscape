@@ -29,4 +29,16 @@ describe("roadmap filter matching", () => {
     expect(matchesRoadmapFilters(project, both, [])).toBe(false);
     expect(matchesRoadmapFilters({ tagIds: [5], ownerId: 10 }, both, [20])).toBe(false);
   });
+
+  it("shows only the picked statuses, together with the other sections", () => {
+    const planning = { tagIds: [1], ownerId: 10, status: "planning" as const };
+    const completed = { ...planning, status: "completed" as const };
+    const f = { tagIds: [], memberIds: [], statuses: ["planning", "active"] as const };
+    expect(hasRoadmapFilters(f)).toBe(true);
+    expect(matchesRoadmapFilters(planning, f)).toBe(true);
+    expect(matchesRoadmapFilters(completed, f)).toBe(false);
+    expect(matchesRoadmapFilters(planning, { ...f, tagIds: [9] })).toBe(false);
+    // Selections saved before the Status filter have no statuses: everything passes.
+    expect(matchesRoadmapFilters(completed, { tagIds: [], memberIds: [] })).toBe(true);
+  });
 });
