@@ -177,7 +177,9 @@ reordering or deleting a sub-task on one does it on all of them, while each task
 The task you link from becomes the link's root, and the root can be linked to as many tasks as you
 like (link a new task to the root to add it). A task linked to a root can't be linked to anything
 else. Unlinking a task gives it its own copy of the list; unlinking the root ends the link for
-every task, each keeping its own copy.
+every task, each keeping its own copy. **Make this a task** on a shared sub-task (or dragging it
+out between cards) turns the copy you picked into a task of its own and removes the sub-task from
+every linked task's list.
 
 **Blockers.** A task can wait on other tasks or on a whole phase, on any board or project you can
 see. It reads as blocked until each task it waits on is done, or every task in the phase is.

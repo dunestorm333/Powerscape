@@ -359,7 +359,8 @@ export const endpoints = {
   duplicateTask: (id: number) => api<TaskWriteResultDTO>(`/api/tasks/${id}/duplicate`, { method: "POST" }),
   /**
    * Promotes a sub-task to a top-level task, placed after its parent or at `place` (a phase and an
-   * index among its top-level tasks); the backend refuses a top-level task or a mirrored one.
+   * index among its top-level tasks); the backend refuses a top-level task, and a mirrored one leaves
+   * every linked task's list.
    */
   promoteTask: (id: number, place?: TaskPromoteInput) =>
     api<TaskWriteResultDTO>(`/api/tasks/${id}/promote`, { method: "POST", ...(place ? { body: place } : {}) }),

@@ -157,25 +157,47 @@ describe("POST /api/tasks/:id/promote", () => {
     expect((res.json() as { error: string }).error).toBe("Only a sub-task can be promoted");
   });
 
-  it("refuses a sub-task shared with a linked task, and works after the tasks are unlinked", async () => {
+  it("promotes a sub-task shared with linked tasks, taking its mirrors out of the other lists; undo puts them back", async () => {
     const topTask = await mk({ title: "Top" });
     const a = await mk({ title: "A", parentId: topTask.id });
     await mk({ title: "B", parentId: topTask.id });
     const other = await mk({ title: "Other" });
-    expect((await req("POST", `/api/tasks/${topTask.id}/link-subtasks`, { targetId: other.id })).statusCode).toBe(200);
-    // A (and its mirror) are un-promotable now.
+    const third = await mk({ title: "Third" });
+    for (const target of [other, third]) {
+      expect((await req("POST", `/api/tasks/${topTask.id}/link-subtasks`, { targetId: target.id })).statusCode).toBe(200);
+    }
+    const mirrorIds = async (head: number) =>
+      (await ctx.db.unsafe("SELECT id FROM tasks WHERE twin_id = $1 ORDER BY id", [head])).map((r) => r.id as number);
+    expect(await mirrorIds(a.id)).toHaveLength(2);
+
     const res = await promote(a.id);
-    expect(res.statusCode).toBe(400);
-    expect((res.json() as { error: string }).error).toContain("linked task");
-    expect((res.json() as { error: string }).error).toContain("Unlink sub-tasks");
-    // A is on the root, so its mirror points at it.
-    const twinId = await value(ctx.db.unsafe("SELECT id FROM tasks WHERE twin_id = $1", [a.id])) as number;
-    const mirror = (await all()).find((t) => t.id === twinId)!;
-    expect((await promote(mirror.id)).statusCode).toBe(400);
-    // Once the tasks are unlinked, promoting works: A lands after its former parent.
-    await req("POST", `/api/tasks/${topTask.id}/unlink-subtasks`);
-    expect((await promote(a.id)).statusCode).toBe(200);
-    expect(await names()).toEqual(["Top", "A", "Other"]);
+    expect(res.statusCode).toBe(200);
+    const { task, batchId } = res.json() as Promoted;
+    expect(task).toMatchObject({ id: a.id, parentId: null, linkRootId: null });
+    expect(await names()).toEqual(["Top", "A", "Other", "Third"]);
+    // Every card of the group keeps only B, at the top of its list.
+    for (const card of [topTask, other, third]) expect((await kids(card.id)).map((k) => [k.title, k.orderIndex])).toEqual([["B", 0]]);
+    expect(await mirrorIds(a.id)).toEqual([]);
+    // The group itself stays linked.
+    expect((await get(other.id)).linkRootId).toBe(topTask.id);
+
+    expect((await undo(batchId)).statusCode).toBe(200);
+    for (const card of [topTask, other, third]) expect((await kids(card.id)).map((k) => k.title)).toEqual(["A", "B"]);
+    expect(await mirrorIds(a.id)).toHaveLength(2);
+  });
+
+  it("promotes a member's mirror of a shared sub-task: the root's copy goes with the others", async () => {
+    const topTask = await mk({ title: "Top" });
+    const a = await mk({ title: "A", parentId: topTask.id });
+    const other = await mk({ title: "Other" });
+    expect((await req("POST", `/api/tasks/${topTask.id}/link-subtasks`, { targetId: other.id })).statusCode).toBe(200);
+    const mirrorId = (await value(ctx.db.unsafe("SELECT id FROM tasks WHERE twin_id = $1", [a.id]))) as number;
+    const res = await promote(mirrorId);
+    expect(res.statusCode).toBe(200);
+    expect(await names()).toEqual(["Top", "Other", "A"]);
+    expect(await kids(topTask.id)).toEqual([]);
+    expect(await kids(other.id)).toEqual([]);
+    expect(await value(ctx.db.unsafe("SELECT twin_id FROM tasks WHERE id = $1", [mirrorId]))).toBeNull();
   });
 
   it("needs editor access", async () => {

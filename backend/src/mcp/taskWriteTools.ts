@@ -478,7 +478,7 @@ const nestTaskTool = defineTool({
 
 const promoteTaskTool = defineTool({
   name: "promote_task",
-  description: describe("Promotes a sub-task to a top-level task: right after its former parent, or in phaseId at orderIndex."),
+  description: describe("Promotes a sub-task to a top-level task: right after its former parent, or in phaseId at orderIndex. A sub-task shared with linked tasks becomes a task of its own and is removed from every linked task's list."),
   input: z
     .object({
       taskId: taskId.describe("The sub-task to promote"),

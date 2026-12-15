@@ -22,7 +22,7 @@ import { CanvasContext, sheetSearch, type CanvasApi, type DragItem, type FlyoutC
 import { DelegateDialog } from "../projects/PhaseDialogs";
 import { LinkSubtasksDialog } from "../projects/LinkSubtasksDialog";
 import { NestTaskDialog } from "../projects/NestTaskDialog";
-import { canNestInto, isMirrored } from "../../lib/nestTask";
+import { canNestInto } from "../../lib/nestTask";
 import { unlinkedMessage } from "../../lib/linkSubtasks";
 import { TaskDock } from "../projects/TaskDock";
 import { SHEET_STACK, SHEET_STACK_CELL, TaskSheet } from "../projects/TaskSheet";
@@ -109,8 +109,9 @@ function Backlog({ flyout }: { flyout?: FlyoutControl }) {
   // Any drag on the grid: a task being reordered, or a tag/member chip from the filter bar.
   const [drag, setDrag] = useState<DragItem | null>(null);
   const dragging = drag?.kind === "task" ? drag.taskId : null;
-  // A sub-task dragged out of its card onto the grid becomes a backlog task there (not a mirrored one).
-  const lifting = drag?.kind === "subtask" && !isMirrored({ parentId: drag.parentId }, data?.tasks ?? []) ? drag.taskId : null;
+  // A sub-task dragged out of its card onto the grid becomes a backlog task there (a mirrored one
+  // leaving every linked task's list).
+  const lifting = drag?.kind === "subtask" ? drag.taskId : null;
   const [parenting, setParenting] = useState<TaskDTO | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);

@@ -10,7 +10,6 @@ import { InlineRename } from "../shared/InlineRename";
 import { Menu } from "../shared/Menu";
 import { PHASE_DRAG_TYPE, useCanvas } from "./canvasContext";
 import { useUiStore } from "../../stores/uiStore";
-import { isMirrored } from "../../lib/nestTask";
 import { PhaseDependencies } from "./PhaseDependencies";
 import { PhaseEscalationBadge } from "./PhaseEscalationBadge";
 import { AddTaskButton, AddTaskCollapse, AddTaskForm, AddTaskSideways } from "./TaskForm";
@@ -121,10 +120,9 @@ export function PhaseLane({
             ? "over"
             : "open";
 
-  // A card being moved, or a sub-task being dragged out of its card to become a task here. A
-  // sub-task mirrored in a linked partner's list can't leave it, so it isn't one.
-  const draggingTask =
-    c.drag?.kind === "task" || (c.drag?.kind === "subtask" && !isMirrored({ parentId: c.drag.parentId }, c.tasks)) ? c.drag : null;
+  // A card being moved, or a sub-task being dragged out of its card to become a task here (one
+  // mirrored in linked tasks' lists leaves them all).
+  const draggingTask = c.drag?.kind === "task" || c.drag?.kind === "subtask" ? c.drag : null;
   // Drop slots count the other tasks only: the dragged row stays (faded) where it was, so the
   // drag keeps its source element, but it isn't a slot of its own.
   const others = draggingTask ? tasks.filter((t) => t.id !== draggingTask.taskId) : tasks;

@@ -809,12 +809,10 @@ function SubtaskRow({
       : []),
     "separator",
     ...(c.canEdit ? [{ label: "Duplicate", icon: <Copy size={14} />, onSelect: () => c.duplicateTask(task) }] : []),
-    // Promoting resets a mirrored sub-task (its parent is a linked task), so it isn't offered there.
+    // Promoting a mirrored sub-task (its parent is a linked task) takes it out of every linked list.
+    ...(c.canEdit && task.parentId !== null ? [{ label: "Make this a task", icon: <CornerUpRight size={14} />, onSelect: () => c.promoteTask(task) }] : []),
     ...(c.canEdit && task.parentId !== null && !mirrored
-      ? [
-          { label: "Make this a task", icon: <CornerUpRight size={14} />, onSelect: () => c.promoteTask(task) },
-          { label: "Move to another task…", icon: <CornerDownRight size={14} />, onSelect: () => c.pickParent(task) },
-        ]
+      ? [{ label: "Move to another task…", icon: <CornerDownRight size={14} />, onSelect: () => c.pickParent(task) }]
       : []),
     ...(c.canEdit ? [{ label: "Delegate…", icon: <Forward size={14} />, onSelect: () => c.delegate(task) }] : []),
     // Moved or archived on its own, it becomes a task of its own there (not while mirrored in a linked list).

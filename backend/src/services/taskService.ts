@@ -273,7 +273,10 @@ export async function duplicateTask(db: DB, user: UserRow, taskId: number): Prom
  * and completed_at, tags and subscriber overrides; its simple To do / Done status maps directly
  * onto the full four-step one, and it can be set to in_progress / review like any task from then
  * on. Sub-tasks have no reminder, so it keeps having none. Phases own their dates now, so the
- * phase's dates are untouched. A sub-task shared with a linked task has to be unlinked first. One audit batch, so one undo puts it back under its parent.
+ * phase's dates are untouched. A sub-task shared with linked tasks leaves the shared list: the one
+ * promoted becomes a task of its own (no longer mirrored), and its mirrors are deleted from the
+ * other linked cards' lists. One audit batch, so one undo puts it back under its parent (and its
+ * mirrors back in theirs).
  */
 export async function promoteTask(db: DB, user: UserRow, taskId: number, input: unknown = {}): Promise<TaskResultDTO> {
   const data = taskPromoteSchema.parse(input ?? {});
@@ -282,11 +285,8 @@ export async function promoteTask(db: DB, user: UserRow, taskId: number, input: 
     await requireProjectRole(tx, user, sub.project_id, "editor");
     if (sub.parent_id === null) throw badRequest("Only a sub-task can be promoted");
     const parent = await getTaskRow(tx, sub.parent_id);
-    // Any sub-task of a linked task has mirrors; the parent check covers a link whose mirrors were
-    // somehow left behind.
-    if ((await twinsOf(tx, sub)).length > 0 || (await linkRootOf(tx, parent))) {
-      throw badRequest("This sub-task is shared with a linked task — use 'Unlink sub-tasks' on the task first");
-    }
+    // A sub-task of a linked task: its mirrors in the other linked cards' lists go.
+    const mirrors = await twinsOf(tx, sub);
     const phase = await getPhaseRow(tx, data.phaseId ?? sub.phase_id);
     if (phase.project_id !== sub.project_id) throw badRequest("That phase belongs to a different project");
     // A Done sub-task dropped into a blocked phase would be started work there (the To-do gate).
@@ -298,11 +298,19 @@ export async function promoteTask(db: DB, user: UserRow, taskId: number, input: 
     const index = data.orderIndex ?? (data.phaseId === undefined || data.phaseId === parent.phase_id ? parent.order_index + 1 : undefined);
     const { at, moves } = await planOrder(tx, phase.id, taskId, index, null);
     // It starts with no priority, as a sub-task has none.
-    await saveTask(tx, user.id, batchId, sub, { parent_id: null, phase_id: phase.id, order_index: at, priority: null });
+    await saveTask(tx, user.id, batchId, sub, { parent_id: null, phase_id: phase.id, order_index: at, priority: null, twin_id: null });
     await applySiblingOrder(tx, user.id, batchId, moves);
     // The sub-tasks it leaves behind close the gap, keeping their order.
     await applySiblingOrder(tx, user.id, batchId, (await planOrder(tx, parent.phase_id, null, undefined, parent.id)).moves);
-    const result = await completePhaseWrite(w, { touched: [sub.phase_id, phase.id] });
+    // Deleted after it is saved, each audited, so undo (which runs backwards) restores them first.
+    for (const mirror of mirrors) {
+      const current = await getTaskRow(tx, mirror.id);
+      await auditTaskSubscribersRemoved(tx, user.id, batchId, current);
+      await tx`DELETE FROM tasks WHERE id = ${mirror.id}`;
+      await writeAudit(tx, user.id, batchId, "task_deleted", "task", mirror.id, current, null);
+      await applySiblingOrder(tx, user.id, batchId, (await planOrder(tx, mirror.phase_id, null, undefined, mirror.parent_id)).moves);
+    }
+    const result = await completePhaseWrite(w, { touched: [sub.phase_id, phase.id, ...mirrors.map((m) => m.phase_id)] });
     return { task: await taskDTO(tx, taskId), ...result, batchId };
   });
 }
