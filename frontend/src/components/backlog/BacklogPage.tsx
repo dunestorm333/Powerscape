@@ -23,6 +23,7 @@ import { DelegateDialog } from "../projects/PhaseDialogs";
 import { LinkSubtasksDialog } from "../projects/LinkSubtasksDialog";
 import { NestTaskDialog } from "../projects/NestTaskDialog";
 import { canNestInto, isMirrored } from "../../lib/nestTask";
+import { unlinkedMessage } from "../../lib/linkSubtasks";
 import { TaskDock } from "../projects/TaskDock";
 import { SHEET_STACK, SHEET_STACK_CELL, TaskSheet } from "../projects/TaskSheet";
 import { TaskRow } from "../projects/TaskRow";
@@ -280,7 +281,7 @@ function Backlog({ flyout }: { flyout?: FlyoutControl }) {
     unlinkSubtasks: (target) => {
       endpoints
         .unlinkSubtasks(target.id)
-        .then((r) => backlogToast(`Unlinked sub-tasks of “${target.title}” and “${r.partner.title}”`, r.batchId))
+        .then((r) => backlogToast(unlinkedMessage(target, r.partners), r.batchId))
         .catch((err) => toast({ message: errorMessage(err), tone: "error" }))
         .finally(() => void invalidateBacklog(qc));
     },

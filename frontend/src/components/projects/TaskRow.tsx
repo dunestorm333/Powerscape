@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { TASK_TITLE_MAX, type TaskDTO } from "@powerscape/shared";
 import { Archive, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ArrowDown, ArrowRight, ArrowUp, Bell, CornerDownRight, CornerUpRight, Copy, Ellipsis, Forward, GripVertical, Inbox, KanbanSquare, LayoutDashboard, Link2, Link2Off, MessageSquare, Milestone, Pencil, Pin, TextCursorInput, Trash2 } from "lucide-react";
+import { canLinkMore } from "../../lib/linkSubtasks";
 import { motion, useReducedMotion } from "motion/react";
 import { isSubtaskDimmed } from "../../lib/kanbanFilters";
 import { exactTime, relativeTime } from "../../lib/activity";
@@ -82,14 +83,52 @@ function renameEntry(start: () => void): MenuEntry {
   return { label: "Rename", icon: <TextCursorInput size={14} />, onSelect: start };
 }
 
-/** The link badge of a task whose sub-task list is shared with another task; it names that task and opens it. */
-export function LinkedBadge({ task, c }: { task: TaskDTO; c: CanvasApi }) {
+/**
+ * The link badge of a task whose sub-task list is shared with other tasks. Linked to one task, it
+ * names that task and opens it. A root linked to several shows how many on a card (opening the
+ * task itself, whose sheet lists them); with `each`, as in the sheet, one badge per linked task.
+ */
+export function LinkedBadge({ task, c, each = false }: { task: TaskDTO; c: CanvasApi; each?: boolean }) {
+  if (task.linkRootId === null || task.linkedIds.length === 0) return null;
+  if (task.linkedIds.length === 1 || each) {
+    return (
+      <>
+        {task.linkedIds.map((id) => (
+          <OneLinkBadge key={id} otherId={id} isRoot={id === task.linkRootId} c={c} />
+        ))}
+      </>
+    );
+  }
+  const names = task.linkedIds.map((id) => c.findTask(id)?.title).filter((t): t is string => t !== undefined);
+  const label = `Sub-tasks linked with ${task.linkedIds.length} tasks${names.length > 0 ? `: ${names.map((n) => `“${n}”`).join(", ")}` : ""}. Open this task to see them`;
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      data-linked-badge
+      onClick={(e) => {
+        e.stopPropagation();
+        c.openTask(task);
+      }}
+      className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full bg-indigo-500/15 px-1.5 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-inset ring-indigo-500/30 hover:bg-indigo-500/25"
+    >
+      <Link2 size={11} aria-hidden className="shrink-0" /> <span className="truncate">{task.linkedIds.length} linked tasks</span>
+    </button>
+  );
+}
+
+/** One linked task's badge: its title, opening it. `isRoot` marks the group's root (which takes more links). */
+function OneLinkBadge({ otherId, isRoot, c }: { otherId: number; isRoot: boolean; c: CanvasApi }) {
   const scope = useBoardScope();
-  if (task.linkedWithId === null) return null;
-  const other = c.findTask(task.linkedWithId);
+  const other = c.findTask(otherId);
   // On Personal Board a partner out of sight lives in a workspace the task came from.
   const away = !other && scope === "personal";
-  const label = other ? `Sub-tasks linked with “${other.title}”. Open it` : away ? "Sub-tasks linked with a task in another workspace" : "Sub-tasks linked with another task";
+  const label = other
+    ? `Sub-tasks linked with “${other.title}”${isRoot ? " (the root of the link)" : ""}. Open it`
+    : away
+      ? "Sub-tasks linked with a task in another workspace"
+      : "Sub-tasks linked with another task";
   return (
     <button
       type="button"
@@ -360,16 +399,20 @@ function TaskSection({
       ? [
           { label: "Duplicate", icon: <Copy size={14} />, onSelect: () => c.duplicateTask(task) },
           // A linked task shares its list, so it is unlinked before it can become a sub-task.
-          ...(task.linkedWithId === null
+          ...(task.linkRootId === null
             ? [{ label: "Make sub-task of…", icon: <CornerDownRight size={14} />, onSelect: () => c.pickParent(task) }]
             : []),
-          ...(task.parentId !== null
-            ? []
-            : [
-                task.linkedWithId === null
-                  ? { label: "Link sub-tasks…", icon: <Link2 size={14} />, onSelect: () => c.linkSubtasks(task) }
-                  : { label: "Unlink sub-tasks", icon: <Link2Off size={14} />, onSelect: () => c.unlinkSubtasks(task) },
-              ]),
+          // Only an unlinked task or a link's root can be linked (again); unlinking the root unlinks everyone.
+          ...(canLinkMore(task) ? [{ label: "Link sub-tasks…", icon: <Link2 size={14} />, onSelect: () => c.linkSubtasks(task) }] : []),
+          ...(task.parentId === null && task.linkRootId !== null
+            ? [
+                {
+                  label: task.linkRootId === task.id && task.linkedIds.length > 1 ? "Unlink all sub-tasks" : "Unlink sub-tasks",
+                  icon: <Link2Off size={14} />,
+                  onSelect: () => c.unlinkSubtasks(task),
+                },
+              ]
+            : []),
           ...moveEntries(task, c),
         ]
       : []),
@@ -413,7 +456,7 @@ function TaskSection({
   };
 
   // The badges row shows when any badge applies; the reminder then sits on it, or alone on its own row.
-  const badgesShown = task.dueStatus !== null || openBlockers(task).length > 0 || task.linkedWithId !== null;
+  const badgesShown = task.dueStatus !== null || openBlockers(task).length > 0 || task.linkRootId !== null;
   const bodyShown = task.description.trim() !== "" || (task.latestComment !== null && descriptionOpen) || badgesShown || task.reminderAt !== null;
   return (
     <div

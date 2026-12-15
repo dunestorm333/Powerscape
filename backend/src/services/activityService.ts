@@ -371,6 +371,23 @@ class Reader {
     return changes;
   }
 
+  /**
+   * What a task's link row adds to the log of the root it joined or left: the root's own row
+   * doesn't change (members point at it), so its log names the member from theirs. Skipped when
+   * the root's row in the batch shows the link itself (links made before link groups were pairs).
+   */
+  memberLink(r: LogRow, rootId: number, batch: Batch): ActivityChange | null {
+    if (r.action !== "task_updated") return null;
+    const old = r.old_values.linked_with_id ?? null;
+    const now = r.new_values.linked_with_id ?? null;
+    if (old === now || (old !== rootId && now !== rootId)) return null;
+    const own = batch.rows.some(
+      (x) => x.entity_type === "task" && x.entity_id === rootId && x.action === "task_updated" && (x.old_values.linked_with_id ?? null) !== (x.new_values.linked_with_id ?? null),
+    );
+    if (own) return null;
+    return now === rootId ? { type: "linked", with: this.task(r.entity_id) } : { type: "unlinked", with: this.task(r.entity_id) };
+  }
+
   /** The summary line a sub-task's row adds to its parent's log, if any. */
   subtaskAction(r: LogRow, parentId: number, primary: boolean): SubtaskAction | null {
     const old = r.old_values;
@@ -695,6 +712,7 @@ export async function taskActivity(db: DB, user: UserRow, taskId: number, option
           (entity_type IN ('task', 'task_tags') AND entity_id = ${taskId})
           OR (entity_type IN ('task_subscriber', 'attachment') AND (COALESCE(new_values, old_values) ->> 'task_id')::int = ${taskId})
           OR (entity_type = 'task' AND ((old_values ->> 'parent_id')::int = ${taskId} OR (new_values ->> 'parent_id')::int = ${taskId}))
+          OR (entity_type = 'task' AND ((old_values ->> 'linked_with_id')::int = ${taskId} OR (new_values ->> 'linked_with_id')::int = ${taskId}))
         )`
     ).map((r) => r.batch_id);
     const subject: Subject = { type: "task", id: taskId };
@@ -709,14 +727,16 @@ export async function taskActivity(db: DB, user: UserRow, taskId: number, option
           } else if (row.entity_type === "task") {
             const action = read.subtaskAction(row, taskId, primary);
             if (action) out.add(batch, row, subject, [{ type: "subtask", action, subtask: read.task(row.entity_id) }]);
+            const link = read.memberLink(row, taskId, batch);
+            if (link) out.add(batch, row, subject, [link]);
           }
         }
       },
       options,
       (draft, primary) =>
         taskOf(primary) === taskId ||
-        // A summary line already names the sub-task that started it.
-        draft.changes.every((c) => c.type === "subtask"),
+        // A summary line already names the sub-task that started it, and a link the task it joined.
+        draft.changes.every((c) => c.type === "subtask" || c.type === "linked" || c.type === "unlinked"),
     );
   });
 }

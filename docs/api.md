@@ -250,8 +250,8 @@ Archived projects are restored and deleted under [Archive](#archive).
 | `POST /api/tasks/:id/nest` | `taskNestSchema`: `{ parentId, orderIndex? }` | `{ task, batchId, … }`: the task becomes a sub-task | editor |
 | `POST /api/tasks/:id/promote` | `taskPromoteSchema`: `{ phaseId?, orderIndex? }` | `{ task, batchId, … }`: a sub-task becomes a task | editor |
 | `GET /api/tasks/:id/link-candidates` | `?q=` | `LinkCandidateDTO[]` | editor |
-| `POST /api/tasks/:id/link-subtasks` | `taskLinkSchema`: `{ targetId, mode?: merge \| overwrite }` | `LinkResultDTO`: the two tasks now share one sub-task list | editor |
-| `POST /api/tasks/:id/unlink-subtasks` | | `LinkResultDTO`: each keeps its own copy | editor |
+| `POST /api/tasks/:id/link-subtasks` | `taskLinkSchema`: `{ targetId, mode?: merge \| overwrite }` | `LinkResultDTO` `{ task, partners, batchId, … }`: the tasks now share one sub-task list. Links form groups around one root (any number of tasks); a task linked to a root can't link elsewhere, and two groups never merge | editor |
+| `POST /api/tasks/:id/unlink-subtasks` | | `LinkResultDTO`: the task leaves its group with its own copy; unlinking the root dissolves the group | editor |
 | `POST /api/tasks/:id/blockers` | `taskBlockerAddSchema`: `{ blockerId }` (wait on a task) or `{ phaseId }` (wait on a phase) | `201` `TaskDTO`; links never loop | editor on the task, viewer on the blocker |
 | `DELETE /api/tasks/:id/blockers/:blockerId` | | `TaskDTO` | editor on either task |
 | `DELETE /api/tasks/:id/phase-blockers/:phaseId` | | `TaskDTO` | editor on the task or the phase's project |

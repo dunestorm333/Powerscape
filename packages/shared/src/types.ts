@@ -199,10 +199,13 @@ export interface TaskDTO {
    */
   keptTagIds: number[];
   /**
-   * The top-level task this one shares its sub-task list with (set on both tasks of a link, which
-   * stay separate cards on the same board); null when not linked. Always null for sub-tasks.
+   * The root of the link group this task shares its sub-task list with: its own id when it is the
+   * root, which any number of tasks can link to. Null when not linked, and always for sub-tasks.
+   * Linked tasks stay separate cards on the same board.
    */
-  linkedWithId: number | null;
+  linkRootId: number | null;
+  /** The other tasks of its link group, root first; empty when not linked. */
+  linkedIds: number[];
   /** The tasks this one waits on: it is blocked while any of them is open. */
   blockedBy: TaskBlockerRefDTO[];
   /** The phases this one waits on: it is blocked while any of them has an open task. */
@@ -625,6 +628,8 @@ export interface SubtasksConflictDetails {
   subtasks: SubtaskPreview[];
   /** The target's sub-tasks in order. */
   targetSubtasks: SubtaskPreview[];
+  /** The other tasks already sharing the target's list, which Merge or Overwrite change too. */
+  targetSharedWith: string[];
 }
 
 /** A sub-task as shown in the link prompt's preview: its title and current status. */
@@ -633,7 +638,7 @@ export interface SubtaskPreview {
   status: TaskStatus;
 }
 
-/** A task that can be linked to another: a top-level task on the same board, not linked yet. */
+/** A task that can be linked to another: a top-level task on the same board, unlinked or the root of a link group. */
 export interface LinkCandidateDTO {
   id: number;
   title: string;
@@ -642,4 +647,6 @@ export interface LinkCandidateDTO {
   ownerId: number | null;
   ownerName: string | null;
   subtaskCount: number;
+  /** How many tasks are linked to it (it is their root); 0 when it isn't linked. */
+  linkedCount: number;
 }

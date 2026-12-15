@@ -168,7 +168,8 @@ describe("POST /api/tasks/:id/promote", () => {
     expect(res.statusCode).toBe(400);
     expect((res.json() as { error: string }).error).toContain("linked task");
     expect((res.json() as { error: string }).error).toContain("Unlink sub-tasks");
-    const twinId = await value(ctx.db.unsafe("SELECT twin_id FROM tasks WHERE id = $1", [a.id])) as number;
+    // A is on the root, so its mirror points at it.
+    const twinId = await value(ctx.db.unsafe("SELECT id FROM tasks WHERE twin_id = $1", [a.id])) as number;
     const mirror = (await all()).find((t) => t.id === twinId)!;
     expect((await promote(mirror.id)).statusCode).toBe(400);
     // Once the tasks are unlinked, promoting works: A lands after its former parent.

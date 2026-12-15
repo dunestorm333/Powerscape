@@ -10,8 +10,9 @@ import { Button, ErrorText, Modal } from "../shared/ui";
 
 /**
  * The linking menu behind "Link sub-tasks…": the other top-level tasks on the same board (searchable
- * by title), each with its phase, owner and sub-task count. Picking one links the two tasks'
- * sub-task lists. When both already have sub-tasks the server answers 409 SUBTASKS_CONFLICT and the
+ * by title) that can be linked, each with its phase, owner, sub-task count and links. Picking one
+ * links the two tasks' sub-task lists. Links form groups around one root, which takes any number of
+ * tasks: picking a root joins its group, and a root links one more task to its own. When both already have sub-tasks the server answers 409 SUBTASKS_CONFLICT and the
  * dialog asks Merge, Overwrite or Cancel before retrying with that mode.
  */
 export function LinkSubtasksDialog({
@@ -30,7 +31,13 @@ export function LinkSubtasksDialog({
       open={task !== null}
       onOpenChange={(o) => !o && onClose()}
       title="Link sub-tasks"
-      description={task ? `Share the sub-tasks of “${task.title}” with another task on this board.` : undefined}
+      description={
+        task
+          ? task.linkRootId === task.id
+            ? `Share the sub-tasks of “${task.title}” with one more task on this board. It already shares them with ${task.linkedIds.length === 1 ? "1 task" : `${task.linkedIds.length} tasks`}.`
+            : `Share the sub-tasks of “${task.title}” with another task on this board.`
+          : undefined
+      }
       wide
     >
       {task && <LinkBody key={task.id} task={task} onClose={onClose} onLinked={onLinked} />}
@@ -89,6 +96,8 @@ function LinkBody({ task, onClose, onLinked }: { task: TaskDTO; onClose: () => v
   if (conflict) {
     const { target } = conflict;
     const busy = link.isPending;
+    // The target's list is shared with other tasks: Merge and Overwrite change theirs too.
+    const shared = conflict.targetSharedWith.length > 0 ? ` (and of ${conflict.targetSharedWith.map((t) => `“${t}”`).join(", ")}, which share them)` : "";
     const preview = previewResult(previewMode, conflict.subtasks, conflict.targetSubtasks);
     return (
       <div className="space-y-3 text-sm text-zinc-300" role="group" aria-label="Both tasks have sub-tasks">
@@ -97,10 +106,10 @@ function LinkBody({ task, onClose, onLinked }: { task: TaskDTO; onClose: () => v
         </p>
         <ul className="list-disc space-y-1 pl-5 text-zinc-400">
           <li>
-            <strong className="font-medium text-zinc-200">Merge</strong>: combines both lists, this task's sub-tasks first.
+            <strong className="font-medium text-zinc-200">Merge</strong>: combines both lists, this task's sub-tasks first, on every linked task.
           </li>
           <li>
-            <strong className="font-medium text-zinc-200">Overwrite</strong>: replaces the sub-tasks of “{target.title}” with this task's.
+            <strong className="font-medium text-zinc-200">Overwrite</strong>: replaces the sub-tasks of “{target.title}”{shared} with this task's.
           </li>
           <li>
             <strong className="font-medium text-zinc-200">Cancel</strong> changes nothing.
@@ -184,7 +193,9 @@ function LinkBody({ task, onClose, onLinked }: { task: TaskDTO; onClose: () => v
           ))}
         </ul>
       ) : (
-        <p className="py-6 text-center text-sm text-zinc-500">{q ? "No tasks match." : "No other tasks on this board can be linked."}</p>
+        <p className="py-6 text-center text-sm text-zinc-500">
+          {q ? "No tasks match." : "No other tasks on this board can be linked. Tasks already linked to another task can't be picked; pick the task they're linked to instead."}
+        </p>
       )}
       {link.isError && !subtasksConflict(link.error) && (
         <p role="alert" className="text-sm text-rose-300">

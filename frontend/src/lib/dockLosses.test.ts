@@ -24,7 +24,8 @@ function t(over: Partial<TaskDTO>): TaskDTO {
     completedAt: null,
     tagIds: [],
     keptTagIds: [],
-    linkedWithId: null,
+    linkRootId: null,
+    linkedIds: [],
     commentCount: 0,
     hasUnreadComments: false,
     latestComment: null,
@@ -78,8 +79,8 @@ describe("what a dock drop would change on a card", () => {
   });
 
   it("names the link that a move ends", () => {
-    const partner = t({ id: 20, title: "Twin", linkedWithId: 10 });
-    const card = t({ linkedWithId: 20 });
+    const partner = t({ id: 20, title: "Twin", linkRootId: 20, linkedIds: [10] });
+    const card = t({ linkRootId: 20, linkedIds: [20] });
     expect(moveLosses("team", card, ctx({ tasks: [card, partner] }))).toContain(
       "Its sub-task list is unlinked from “Twin” (each keeps a copy)",
     );

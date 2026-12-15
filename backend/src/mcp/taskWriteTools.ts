@@ -535,7 +535,7 @@ const setTaskTagsTool = defineTool({
 const linkTasksTool = defineTool({
   name: "link_tasks",
   description: describe(
-    "Links two top-level tasks on the same board so they share one sub-task list. When both have sub-tasks, mode picks merge (both lists, this task's first) or overwrite (the target's are replaced).",
+    "Links two top-level tasks on the same board so they share one sub-task list. Links form groups around one root task, which can be linked to any number of tasks; a task already linked to a root can't be linked to anything else (link the new task to the root instead), and two groups never merge. Linking two unlinked tasks makes taskId the root. When both sides have sub-tasks, mode picks merge (both lists, this task's first) or overwrite (the target side's are replaced on every task sharing them).",
   ),
   input: z.object({ taskId, ...taskLinkSchema.shape, ...confirmationInput }).strict(),
   readOnly: false,
@@ -549,7 +549,7 @@ const linkTasksTool = defineTool({
         tasks: async () => [tid, body.targetId],
         run: (tx) => linkSubtasks(tx, ctx.user, tid, body),
       }),
-      async (r) => ({ task: await shapeTask(ctx.db, r.task), partner: await shapeTask(ctx.db, r.partner), batchId: r.batchId }),
+      async (r) => ({ task: await shapeTask(ctx.db, r.task), partners: await Promise.all(r.partners.map((p) => shapeTask(ctx.db, p))), batchId: r.batchId }),
     ),
 });
 
@@ -595,7 +595,9 @@ const setTaskBlockerTool = defineTool({
 
 const unlinkTasksTool = defineTool({
   name: "unlink_tasks",
-  description: describe("Ends a task's link: it and its partner each keep their own copy of the sub-task list."),
+  description: describe(
+    "Takes a task out of its link group, keeping its own copy of the sub-task list. A linked task leaves alone; unlinking the group's root ends the link for every task in it, each keeping its own copy.",
+  ),
   input: z.object({ taskId, ...confirmationInput }).strict(),
   readOnly: false,
   handler: async (ctx, input) =>
@@ -604,14 +606,16 @@ const unlinkTasksTool = defineTool({
         ctx,
         tool: "unlink_tasks",
         input,
-        change: `Unlink the sub-tasks of task ${input.taskId} from its partner.`,
+        change: `Unlink the sub-tasks of task ${input.taskId} from its linked tasks.`,
         tasks: async (tx) => {
           const [row] = await tx<{ linked_with_id: number | null }[]>`SELECT linked_with_id FROM tasks WHERE id = ${input.taskId}`;
-          return [input.taskId, ...(row?.linked_with_id != null ? [row.linked_with_id] : [])];
+          if (row?.linked_with_id != null) return [input.taskId, row.linked_with_id];
+          const members = await tx<{ id: number }[]>`SELECT id FROM tasks WHERE linked_with_id = ${input.taskId} ORDER BY id`;
+          return [input.taskId, ...members.map((m) => m.id)];
         },
         run: (tx) => unlinkSubtasks(tx, ctx.user, input.taskId),
       }),
-      async (r) => ({ task: await shapeTask(ctx.db, r.task), partner: await shapeTask(ctx.db, r.partner), batchId: r.batchId }),
+      async (r) => ({ task: await shapeTask(ctx.db, r.task), partners: await Promise.all(r.partners.map((p) => shapeTask(ctx.db, p))), batchId: r.batchId }),
     ),
 });
 

@@ -134,26 +134,32 @@ export function moveSubtaskInList<L extends { tasks: TaskDTO[] }>(list: L, taskI
   const from = subtaskPosition(list.tasks, moving).index;
   reorder(moving.parentId, from);
   const parent = list.tasks.find((t) => t.id === moving.parentId);
-  const partner = parent?.linkedWithId ?? null;
-  // The mirrors sit at the same places in both lists.
-  if (partner !== null && list.tasks.filter((t) => t.parentId === partner).length === subtaskPosition(list.tasks, moving).count) {
-    reorder(partner, from);
+  // The mirrors sit at the same places in every linked task's list.
+  const count = subtaskPosition(list.tasks, moving).count;
+  for (const partner of parent?.linkedIds ?? []) {
+    if (list.tasks.filter((t) => t.parentId === partner).length === count) reorder(partner, from);
   }
   return { ...list, tasks: list.tasks.map((t) => (order.has(t.id) ? { ...t, orderIndex: order.get(t.id)! } : t)) };
 }
 
 /**
- * Removes a task from the cached list with its sub-tasks. A linked partner keeps its own copy of the
- * sub-tasks and is no longer linked.
+ * Removes a task from the cached list with its sub-tasks, and from its link group: removing the
+ * root dissolves the group (each task keeps its own copy of the sub-tasks); a group left with only
+ * its root is unlinked.
  */
 export function removeTask(list: PhaseListDTO, taskId: number): PhaseListDTO {
   const gone = list.tasks.find((t) => t.id === taskId);
-  const partner = gone?.linkedWithId ?? null;
+  const group = new Set(gone?.linkedIds ?? []);
+  const dissolved = gone !== undefined && (gone.linkRootId === gone.id || group.size === 1);
   return withDerived({
     ...list,
     tasks: list.tasks
       .filter((t) => t.id !== taskId && t.parentId !== taskId)
-      .map((t) => (t.id === partner ? { ...t, linkedWithId: null } : t)),
+      .map((t) => {
+        if (!group.has(t.id)) return t;
+        if (dissolved) return { ...t, linkRootId: null, linkedIds: [] };
+        return { ...t, linkedIds: t.linkedIds.filter((id) => id !== taskId) };
+      }),
   });
 }
 

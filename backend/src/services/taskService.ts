@@ -24,8 +24,9 @@ import {
   ownerOk,
   planOrder,
   saveTask,
-  linkedPartner,
-  twinOf,
+  linkRootOf,
+  linkedPartners,
+  twinsOf,
 } from "./taskCore.js";
 import {
   backlogProjects,
@@ -33,6 +34,7 @@ import {
   completionPatch,
   getPhaseRow,
   getTaskRow,
+  loadLinkGroups,
   loadTaskTagIds,
   taskDTO,
   toTaskDTO,
@@ -72,6 +74,37 @@ const fresh = (row: TaskRow): TaskRow => ({ ...row, id: null as unknown as numbe
 
 const children = (db: DB, parentId: number) =>
   db<TaskRow[]>`SELECT * FROM tasks WHERE parent_id = ${parentId} ORDER BY order_index, id`;
+
+/**
+ * Mirrors `sub`, just added to `parent`'s list, into the lists of every other card of `parent`'s
+ * link group: `copy` makes each card's copy, and the copies are pointed at the root's one (the
+ * entry's head). Returns the cards that got a copy; none when `parent` isn't linked.
+ */
+async function mirrorNewSub(
+  db: DB,
+  userId: number,
+  batchId: string,
+  parent: TaskRow,
+  sub: TaskRow,
+  copy: (card: TaskRow) => Promise<TaskRow>,
+): Promise<TaskRow[]> {
+  const partners = await linkedPartners(db, parent);
+  if (partners.length === 0) return [];
+  const subs = [sub];
+  for (const card of partners) subs.push(await copy(card));
+  await pointAtHead(db, userId, batchId, parent.linked_with_id ?? parent.id, subs);
+  return partners;
+}
+
+/** Points the mirrors of one shared-list entry at the root's sub-task among them (the head), which points at nothing. */
+async function pointAtHead(db: DB, userId: number, batchId: string, rootId: number, subs: readonly TaskRow[]): Promise<void> {
+  const head = subs.find((s) => s.parent_id === rootId);
+  for (const s of subs) {
+    const twinId = s.id === head?.id ? null : (head?.id ?? null);
+    const row = await getTaskRow(db, s.id);
+    if (row.twin_id !== twinId) await saveTask(db, userId, batchId, row, { twin_id: twinId });
+  }
+}
 
 export async function createTask(db: DB, user: UserRow, projectId: number, input: unknown): Promise<TaskResultDTO> {
   const data = taskCreateSchema.parse(input);
@@ -120,25 +153,23 @@ export async function createTask(db: DB, user: UserRow, projectId: number, input
     };
     Object.assign(base, completionPatch({ status: "todo" }, base));
     let created = await insertAuditedTask(tx, user.id, batchId, base);
-    // A sub-task of a linked task is mirrored into the partner's list (To do there).
-    const partner = parent ? await linkedPartner(tx, parent) : undefined;
-    if (partner) {
-      const mirror = await planOrder(tx, partner.phase_id, null, undefined, partner.id);
-      const twin = await insertAuditedTask(tx, user.id, batchId, {
-        ...base,
-        parent_id: partner.id,
-        phase_id: partner.phase_id,
-        order_index: mirror.at,
-        status: "todo",
-        completed_at: null,
-        twin_id: created.id,
-      });
-      created = await saveTask(tx, user.id, batchId, created, { twin_id: twin.id });
-    }
-    if (data.status === "todo") {
-      await reopenDoneParent(tx, user.id, batchId, parent?.id ?? null);
-      await reopenDoneParent(tx, user.id, batchId, partner?.id ?? null);
-    }
+    // A sub-task of a linked task is mirrored into the other linked cards' lists (To do there).
+    const partners = parent
+      ? await mirrorNewSub(tx, user.id, batchId, parent, created, async (card) => {
+          const mirror = await planOrder(tx, card.phase_id, null, undefined, card.id);
+          return insertAuditedTask(tx, user.id, batchId, {
+            ...base,
+            parent_id: card.id,
+            phase_id: card.phase_id,
+            order_index: mirror.at,
+            status: "todo",
+            completed_at: null,
+          });
+        })
+      : [];
+    if (partners.length > 0) created = await getTaskRow(tx, created.id);
+    if (data.status === "todo") await reopenDoneParent(tx, user.id, batchId, parent?.id ?? null);
+    for (const card of partners) await reopenDoneParent(tx, user.id, batchId, card.id);
     await applySiblingOrder(tx, user.id, batchId, moves);
     // Giving a new task to someone else tells them, like handing over an existing one.
     if (ownerId !== user.id) {
@@ -164,7 +195,7 @@ export async function createTask(db: DB, user: UserRow, projectId: number, input
       );
     }
     // A new open task in a completed phase re-blocks its successors.
-    const result = await completePhaseWrite(w, { touched: [phase.id] });
+    const result = await completePhaseWrite(w, { touched: [phase.id, ...partners.map((p) => p.phase_id)] });
     return { task: await taskDTO(tx, created.id), ...result, batchId };
   });
 }
@@ -193,7 +224,7 @@ export async function insertCopy(db: DB, userId: number, batchId: string, src: T
 /**
  * Copies a task (or a sub-task) with its sub-tasks and tags, directly after the original among
  * its siblings. The copies start fresh (To do, not completed); subscriber overrides and history
- * are not copied. Duplicating a sub-task of a linked task adds the copy to the partner's list too; a duplicate of a linked task itself is not linked.
+ * are not copied. Duplicating a sub-task of a linked task adds the copy to every linked card's list too; a duplicate of a linked task itself is not linked.
  * One audit batch, so one undo removes everything.
  */
 export async function duplicateTask(db: DB, user: UserRow, taskId: number): Promise<TaskResultDTO> {
@@ -203,6 +234,7 @@ export async function duplicateTask(db: DB, user: UserRow, taskId: number): Prom
     const batchId = randomUUID();
     const w = await beginPhaseWrite(tx, user.id, batchId, original.project_id);
 
+    const touched = new Set([original.phase_id]);
     // Insert after the original: planOrder with a stand-in id shifts the later siblings down.
     const { at, moves } = await planOrder(tx, original.phase_id, -1, original.order_index + 1, original.parent_id);
     let copy = await insertCopy(tx, user.id, batchId, original, { title: copyTitle(original.title), order_index: at });
@@ -211,19 +243,25 @@ export async function duplicateTask(db: DB, user: UserRow, taskId: number): Prom
         await insertCopy(tx, user.id, batchId, child, { parent_id: copy.id, order_index: i });
       }
     } else {
-      const twin = await twinOf(tx, original);
-      if (twin) {
+      // Every mirror of it gets its own copy next to it, and the copies mirror each other.
+      const copies = [copy];
+      for (const twin of await twinsOf(tx, original)) {
         const mirror = await planOrder(tx, twin.phase_id, -1, twin.order_index + 1, twin.parent_id);
-        const twinCopy = await insertCopy(tx, user.id, batchId, twin, { title: copyTitle(twin.title), order_index: mirror.at });
+        copies.push(await insertCopy(tx, user.id, batchId, twin, { title: copyTitle(twin.title), order_index: mirror.at }));
         await applySiblingOrder(tx, user.id, batchId, mirror.moves);
-        await saveTask(tx, user.id, batchId, twinCopy, { twin_id: copy.id });
-        copy = await saveTask(tx, user.id, batchId, copy, { twin_id: twinCopy.id });
         await reopenDoneParent(tx, user.id, batchId, twin.parent_id);
+        touched.add(twin.phase_id);
+      }
+      if (copies.length > 1) {
+        const head = original.twin_id ?? original.id;
+        const [headRow] = await tx<TaskRow[]>`SELECT * FROM tasks WHERE id = ${head}`;
+        await pointAtHead(tx, user.id, batchId, headRow!.parent_id!, copies);
+        copy = await getTaskRow(tx, copy.id);
       }
       await reopenDoneParent(tx, user.id, batchId, original.parent_id);
     }
     await applySiblingOrder(tx, user.id, batchId, moves);
-    const result = await completePhaseWrite(w, { touched: [original.phase_id] });
+    const result = await completePhaseWrite(w, { touched: [...touched] });
     return { task: await taskDTO(tx, copy.id), ...result, batchId };
   });
 }
@@ -244,9 +282,9 @@ export async function promoteTask(db: DB, user: UserRow, taskId: number, input: 
     await requireProjectRole(tx, user, sub.project_id, "editor");
     if (sub.parent_id === null) throw badRequest("Only a sub-task can be promoted");
     const parent = await getTaskRow(tx, sub.parent_id);
-    // Any sub-task of a linked task has a twin; the parent check covers a link whose mirrors were
+    // Any sub-task of a linked task has mirrors; the parent check covers a link whose mirrors were
     // somehow left behind.
-    if ((await twinOf(tx, sub)) || (await linkedPartner(tx, parent))) {
+    if ((await twinsOf(tx, sub)).length > 0 || (await linkRootOf(tx, parent))) {
       throw badRequest("This sub-task is shared with a linked task — use 'Unlink sub-tasks' on the task first");
     }
     const phase = await getPhaseRow(tx, data.phaseId ?? sub.phase_id);
@@ -277,7 +315,7 @@ export async function promoteTask(db: DB, user: UserRow, taskId: number, input: 
  * its title, description, owner, pin and subscriber overrides (its priority goes), and its tags, which stay inert (not
  * shown as active, filtered or searched on) until it is promoted again. A sub-task given here moves to the
  * other task's list as it is. A linked task, or a sub-task mirrored in one, has to be unlinked
- * first; nesting into a linked task mirrors the new sub-task into its partner's list, as adding
+ * first; nesting into a linked task mirrors the new sub-task into the other linked cards' lists, as adding
  * one does. A Done parent that gains an open sub-task falls back to Review. One audit batch, so
  * one undo puts everything back.
  */
@@ -291,10 +329,10 @@ export async function nestTask(db: DB, user: UserRow, taskId: number, input: unk
     if (parent.project_id !== task.project_id) throw badRequest("Tasks can only become sub-tasks within the same board");
     if (parent.parent_id !== null) throw badRequest("Sub-tasks can't have sub-tasks");
     if (parent.archived_at !== null || task.archived_at !== null) throw badRequest("Archived tasks can't be moved");
-    if (task.parent_id === null && task.linked_with_id !== null) {
+    if (task.parent_id === null && (await linkRootOf(tx, task))) {
       throw badRequest("This task shares its sub-tasks with a linked task — use 'Unlink sub-tasks' first");
     }
-    if (task.parent_id !== null && task.twin_id !== null) {
+    if (task.parent_id !== null && (await twinsOf(tx, task)).length > 0) {
       throw badRequest("This sub-task is shared with a linked task — use 'Unlink sub-tasks' on the task first");
     }
     if (task.parent_id === data.parentId) throw badRequest("It is already a sub-task of that task");
@@ -332,25 +370,23 @@ export async function nestTask(db: DB, user: UserRow, taskId: number, input: unk
     // The list it left closes the gap: the phase's top-level tasks, or its former parent's sub-tasks.
     await applySiblingOrder(tx, user.id, batchId, (await planOrder(tx, task.phase_id, null, undefined, task.parent_id)).moves);
 
-    // Nesting into a linked task adds the sub-task to the partner's shared list too (To do there).
-    const partner = await linkedPartner(tx, parent);
-    if (partner) {
-      const mirror = await planOrder(tx, partner.phase_id, -1, at, partner.id);
+    // Nesting into a linked task adds the sub-task to the other linked cards' lists too (To do there).
+    const partners = await mirrorNewSub(tx, user.id, batchId, parent, nested, async (card) => {
+      const mirror = await planOrder(tx, card.phase_id, -1, at, card.id);
       const twin = await insertCopy(tx, user.id, batchId, nested, {
-        parent_id: partner.id,
-        phase_id: partner.phase_id,
+        parent_id: card.id,
+        phase_id: card.phase_id,
         order_index: mirror.at,
         is_pinned: false,
         reminder_at: null,
       });
       await applySiblingOrder(tx, user.id, batchId, mirror.moves);
-      await saveTask(tx, user.id, batchId, twin, { twin_id: nested.id });
-      await saveTask(tx, user.id, batchId, nested, { twin_id: twin.id });
-      await reopenDoneParent(tx, user.id, batchId, partner.id);
-    }
+      return twin;
+    });
+    for (const card of partners) await reopenDoneParent(tx, user.id, batchId, card.id);
     if (status === "todo") await reopenDoneParent(tx, user.id, batchId, parent.id);
 
-    const touched = [task.phase_id, phase.id, ...(partner ? [partner.phase_id] : [])];
+    const touched = [task.phase_id, phase.id, ...partners.map((p) => p.phase_id)];
     const result = await completePhaseWrite(w, { touched });
     return { task: await taskDTO(tx, taskId), ...result, batchId };
   });
@@ -362,7 +398,7 @@ export async function updateTask(db: DB, user: UserRow, taskId: number, input: u
     const before = await getTaskRow(tx, taskId);
     await requireProjectRole(tx, user, before.project_id, "editor");
     const isSub = before.parent_id !== null;
-    const twin = isSub ? await twinOf(tx, before) : undefined;
+    const twins = isSub ? await twinsOf(tx, before) : [];
     const isBacklog = (await backlogProjects(tx, [before.project_id])).has(before.project_id);
     if (isSub && data.reminderAt !== undefined && data.reminderAt !== null) throw badRequest("Sub-tasks don't have a reminder");
     if (isSub && data.priority !== undefined && data.priority !== null) throw badRequest(SUBTASK_PRIORITY);
@@ -432,13 +468,13 @@ export async function updateTask(db: DB, user: UserRow, taskId: number, input: u
     // Reopening a sub-task sends its Done task back to Review.
     if (isSub && before.status === "done" && status === "todo") await reopenDoneParent(tx, user.id, batchId, before.parent_id);
 
-    // Replicated sub-task edits: the partner's twin follows (but keeps its own status).
-    if (twin) {
+    // Replicated sub-task edits: every mirror follows (but keeps its own status).
+    for (const twin of twins) {
       const mirrored: Partial<TaskRow> = {};
       if (data.title !== undefined) mirrored.title = data.title;
       if (data.description !== undefined) mirrored.description = data.description;
       if (data.ownerId !== undefined) mirrored.owner_id = data.ownerId;
-      // The pin stays on the side it was set on, so the Pinned list shows the sub-task once.
+      // The pin stays on the card it was set on, so the Pinned list shows the sub-task once.
       if (Object.keys(mirrored).length > 0) await saveTask(tx, user.id, batchId, twin, mirrored);
       if (data.orderIndex !== undefined) {
         const mirror = await planOrder(tx, twin.phase_id, twin.id, data.orderIndex, twin.parent_id);
@@ -484,7 +520,7 @@ export async function deleteTask(db: DB, user: UserRow, taskId: number): Promise
     await requireProjectRole(tx, user, before.project_id, "editor");
     const batchId = randomUUID();
     const w = await beginPhaseWrite(tx, user.id, batchId, before.project_id);
-    // A linked task is unlinked first; its partner keeps its own copy of the sub-tasks.
+    // A linked task leaves its link group first (the root dissolves it); the others keep their copies of the sub-tasks.
     const unlinked = before.parent_id === null ? await leaveLinked(tx, user.id, batchId, before) : new Set<number>();
     // Its sub-tasks are deleted first, each audited, so undo (which runs backwards) restores the
     // parent before them. Subscriber overrides go with their task (cascade); audit them too.
@@ -493,9 +529,8 @@ export async function deleteTask(db: DB, user: UserRow, taskId: number): Promise
       await tx`DELETE FROM tasks WHERE id = ${child.id}`;
       await writeAudit(tx, user.id, batchId, "task_deleted", "task", child.id, child, null);
     }
-    // A sub-task of a linked task is deleted from the partner's list as well.
-    const twin = before.parent_id !== null ? await twinOf(tx, before) : undefined;
-    const removed = twin ? [before, twin] : [before];
+    // A sub-task of a linked task is deleted from the other linked cards' lists as well.
+    const removed = before.parent_id !== null ? [before, ...(await twinsOf(tx, before))] : [before];
     for (const row of removed) {
       const current = await getTaskRow(tx, row.id);
       await auditTaskSubscribersRemoved(tx, user.id, batchId, current);
@@ -506,7 +541,8 @@ export async function deleteTask(db: DB, user: UserRow, taskId: number): Promise
       await applySiblingOrder(tx, user.id, batchId, (await planOrder(tx, row.phase_id, null, undefined, row.parent_id)).moves);
     }
     // Deleting the last open task can complete the phase and unblock its successors.
-    return { ...(await completePhaseWrite(w, { touched: [before.phase_id, ...unlinked] })), batchId };
+    const touched = [before.phase_id, ...unlinked, ...removed.map((r) => r.phase_id)];
+    return { ...(await completePhaseWrite(w, { touched })), batchId };
   });
 }
 
@@ -570,10 +606,12 @@ export async function listPinnedTasks(db: DB, user: UserRow): Promise<PinnedTask
     const tags = await loadTaskTagIds(db, rows.map((r) => r.id));
     const comments = await loadCommentSummaries(db, rows, user.id);
     const projects = await taskProjectContext(db, rows.map((r) => r.project_id));
+    const links = await loadLinkGroups(db, rows);
     return rows.map(({ project_name, is_personal, workspace_name, ...row }) => {
       const p = projects.get(row.project_id);
       return {
         ...toTaskDTO(row, tags.get(row.id) ?? [], p?.now, p?.isBacklog ?? false, comments.get(row.id), p?.workspaceId ?? null),
+        ...links.get(row.id),
         projectName: project_name,
         isPersonal: is_personal,
         workspaceName: workspace_name,

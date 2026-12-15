@@ -363,7 +363,7 @@ describe("the Team Board's columns from projects", () => {
   it("deletes a project's phase, moving its tasks to another phase of the project by default or archiving them", async () => {
     mockApi([fromProject(2, "Later", true), fromProject(3, "Ideas", true)]);
     const list = (tasks: PhaseListDTO["tasks"]) => ({ phases: [fromProject(2, "Later", true), fromProject(3, "Ideas", true)], dependencies: [], tasks, progress: { done: 0, total: 0, percent: null } });
-    vi.mocked(endpoints.phases).mockResolvedValue(list([{ id: 50, phaseId: 3, parentId: null, projectId: 9, title: "Moon base", description: "", status: "todo", ownerId: 1, priority: null, isPinned: false, reminderAt: null, linkedWithId: null, orderIndex: 0, tagIds: [], blockedBy: [], blockedByPhases: [], blocks: [], latestComment: null, commentCount: 0 } as never]));
+    vi.mocked(endpoints.phases).mockResolvedValue(list([{ id: 50, phaseId: 3, parentId: null, projectId: 9, title: "Moon base", description: "", status: "todo", ownerId: 1, priority: null, isPinned: false, reminderAt: null, linkRootId: null, linkedIds: [], orderIndex: 0, tagIds: [], blockedBy: [], blockedByPhases: [], blocks: [], latestComment: null, commentCount: 0 } as never]));
     renderCanvas(true);
     await waitFor(() => expect(document.querySelector('[data-phase-col="3"]')).not.toBeNull());
     const remove = vi.spyOn(endpoints, "deletePhase").mockResolvedValue({ batchId: "b", phaseChanges: [] } as never);
@@ -385,7 +385,7 @@ describe("the Team Board's columns from projects", () => {
   it("archives a phase with its tasks after a confirmation that says it can be restored", async () => {
     mockApi([fromProject(2, "Later", true), fromProject(3, "Ideas", true)]);
     const list = (tasks: PhaseListDTO["tasks"]) => ({ phases: [fromProject(2, "Later", true), fromProject(3, "Ideas", true)], dependencies: [], tasks, progress: { done: 0, total: 0, percent: null } });
-    vi.mocked(endpoints.phases).mockResolvedValue(list([{ id: 50, phaseId: 3, parentId: null, projectId: 9, title: "Moon base", description: "", status: "todo", ownerId: 1, priority: null, isPinned: false, reminderAt: null, linkedWithId: null, orderIndex: 0, tagIds: [], blockedBy: [], blockedByPhases: [], blocks: [], latestComment: null, commentCount: 0 } as never]));
+    vi.mocked(endpoints.phases).mockResolvedValue(list([{ id: 50, phaseId: 3, parentId: null, projectId: 9, title: "Moon base", description: "", status: "todo", ownerId: 1, priority: null, isPinned: false, reminderAt: null, linkRootId: null, linkedIds: [], orderIndex: 0, tagIds: [], blockedBy: [], blockedByPhases: [], blocks: [], latestComment: null, commentCount: 0 } as never]));
     renderCanvas(true);
     await waitFor(() => expect(document.querySelector('[data-phase-col="3"]')).not.toBeNull());
     const archive = vi.spyOn(endpoints, "archivePhase").mockResolvedValue({ batchId: "b", phaseChanges: [] } as never);

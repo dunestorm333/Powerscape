@@ -8,7 +8,7 @@ import type { UserRow } from "./authService.js";
 import { beginPhaseWrite, completePhaseWrite, loadPhaseDependencies, type PhaseScheduleResult } from "./phaseSchedule.js";
 import { getProjectRow, updateProject, type ProjectRow } from "./projectService.js";
 import { compactPhaseOrder, getPhaseRow, getTaskRow, writePhaseRow, type PhaseRow, type TaskRow } from "./phaseService.js";
-import { applySiblingOrder, leaveLinked, planOrder, requireUnmirrored, saveTask } from "./taskCore.js";
+import { applySiblingOrder, leaveLinked, linkGroup, planOrder, requireUnmirrored, saveTask } from "./taskCore.js";
 import { reopenDoneParent } from "./taskService.js";
 
 export interface TaskArchiveResult extends PhaseScheduleResult {
@@ -177,7 +177,9 @@ export async function archivePhase(db: DB, user: UserRow, phaseId: number): Prom
       SELECT * FROM tasks WHERE phase_id = ${phaseId} AND parent_id IS NULL AND archived_at IS NULL ORDER BY order_index, id`;
     const inPhase = new Set(cards.map((c) => c.id));
     for (const card of cards) {
-      if (card.linked_with_id !== null && !inPhase.has(card.linked_with_id)) {
+      // A link stays only when its whole group is archived together.
+      const group = await linkGroup(tx, card);
+      if (group.some((t) => !inPhase.has(t.id))) {
         for (const id of await leaveLinked(tx, user.id, batchId, card)) touched.add(id);
       }
     }

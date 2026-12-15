@@ -26,7 +26,7 @@ function withQueries(ui: ReactNode, qc = queries()) {
   return <QueryClientProvider client={qc}>{ui}</QueryClientProvider>;
 }
 
-const sub = { id: 2, parentId: 1, title: "Sub", status: "todo", tagIds: [], linkedWithId: null } as unknown as TaskDTO;
+const sub = { id: 2, parentId: 1, title: "Sub", status: "todo", tagIds: [], linkRootId: null, linkedIds: [] } as unknown as TaskDTO;
 
 function showDock(over: Partial<CanvasApi> = {}) {
   const c = {
@@ -106,7 +106,7 @@ describe("dragging a sub-task onto the dock", () => {
   });
 
   it("dims and refuses the moves for a sub-task mirrored in a linked task's list", () => {
-    const parent = { id: 1, parentId: null, title: "Parent", linkedWithId: 9 } as unknown as TaskDTO;
+    const parent = { id: 1, parentId: null, title: "Parent", linkRootId: 9, linkedIds: [9] } as unknown as TaskDTO;
     const c = showDock({ tasks: [parent, sub] });
     for (const name of ["Backlog", "Archive", "Team Board"]) {
       const el = target(new RegExp(`^${name}: unlink`));
@@ -153,7 +153,7 @@ describe("dragging a sub-task onto the dock", () => {
   });
 });
 
-const task = { id: 7, parentId: null, status: "todo", isBacklog: false, tagIds: [], linkedWithId: null } as unknown as TaskDTO;
+const task = { id: 7, parentId: null, status: "todo", isBacklog: false, tagIds: [], linkRootId: null, linkedIds: [] } as unknown as TaskDTO;
 
 /** A canvas with the given fields; every other action is a spy. */
 function spyCanvas(over: Partial<CanvasApi>): CanvasApi {
@@ -255,7 +255,8 @@ const card = {
   reminderAt: "2030-02-01T09:00",
   isBacklog: false,
   tagIds: [],
-  linkedWithId: null,
+  linkRootId: null,
+  linkedIds: [],
 } as unknown as TaskDTO;
 
 const ROADMAP_PROJECT = { id: 7, name: "Apollo", myRole: "editor", status: "active" };
@@ -487,7 +488,7 @@ describe("a dock too narrow for all its targets", () => {
   it("opens the folded targets with their labels when a card is dragged onto More", () => {
     narrow(5);
     // A sub-task mirrored in a linked task's list can't be archived on its own.
-    showDock({ tasks: [{ id: 1, parentId: null, title: "Parent", linkedWithId: 9 } as unknown as TaskDTO, sub] });
+    showDock({ tasks: [{ id: 1, parentId: null, title: "Parent", linkRootId: 9, linkedIds: [9] } as unknown as TaskDTO, sub] });
     fireEvent.dragOver(within(screen.getByRole("group", { name: "Task actions" })).getByRole("button", { name: "More targets" }), { dataTransfer: { dropEffect: "" } });
     const list = screen.getByRole("group", { name: "More targets" });
     const archive = within(list).getByTitle(/^Archive/);

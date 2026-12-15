@@ -142,7 +142,10 @@ export interface TaskResult {
   dueStatus: TaskDTO["dueStatus"];
   isPinned: boolean;
   isBacklog: boolean;
-  linkedWithId: number | null;
+  /** The root of the link group sharing this task's sub-task list (its own id on the root); null when not linked. */
+  linkRootId: number | null;
+  /** The other tasks of its link group, root first; empty when not linked. */
+  linkedIds: number[];
   /** The tasks this one waits on, when there are any: it is blocked while any of them is open. */
   blockedBy?: BlockerResult[];
   /** The phases this one waits on, when there are any: it is blocked while any of them has an open task. */
@@ -227,7 +230,8 @@ export function shapeTasks(
     dueStatus: t.dueStatus,
     isPinned: t.isPinned,
     isBacklog: t.isBacklog,
-    linkedWithId: t.linkedWithId,
+    linkRootId: t.linkRootId,
+    linkedIds: t.linkedIds,
     ...(t.blockedBy.length > 0 ? { blockedBy: blockerRefs(t.blockedBy) } : {}),
     ...(t.blockedByPhases.length > 0 ? { blockedByPhases: phaseBlockerRefs(t.blockedByPhases) } : {}),
     ...(t.blocking.length > 0 ? { blocking: blockerRefs(t.blocking) } : {}),

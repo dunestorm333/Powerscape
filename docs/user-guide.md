@@ -148,8 +148,12 @@ input to create one per line (ticked items arrive Done). Sub-tasks are To do or 
 reordered, dragged into another task, turned into a task (**Make this a task**), and show as
 progress on the card. A task can't be marked Done while one of its sub-tasks is open.
 
-**Linked tasks.** **Link sub-tasks…** makes two tasks share one sub-task list, so ticking a
-sub-task on one ticks it on both. Unlinking gives each its own copy.
+**Linked tasks.** **Link sub-tasks…** makes tasks share one sub-task list: adding, renaming,
+reordering or deleting a sub-task on one does it on all of them, while each task ticks its own.
+The task you link from becomes the link's root, and the root can be linked to as many tasks as you
+like (link a new task to the root to add it). A task linked to a root can't be linked to anything
+else. Unlinking a task gives it its own copy of the list; unlinking the root ends the link for
+every task, each keeping its own copy.
 
 **Blockers.** A task can wait on other tasks or on a whole phase, on any board or project you can
 see. It reads as blocked until each task it waits on is done, or every task in the phase is.
