@@ -9,6 +9,18 @@ export interface ScheduledProject {
   endDate: ISODate;
   /** Pinned projects are never moved by auto-shift; violations are reported as conflicts. */
   isPinned: boolean;
+  /**
+   * The day a completed project actually finished. Its dependents are scheduled from this day
+   * rather than its planned `endDate`, so a chain moves up when work finishes early.
+   */
+  completedOn?: ISODate | null;
+  /** Under way (Active): projects waiting on it can't be moved to start before it ends. */
+  inProgress?: boolean;
+}
+
+/** The day a project's dependents count from: when it actually finished, else its planned end. */
+function chainEnd(p: ScheduledProject): ISODate {
+  return p.completedOn ?? p.endDate;
 }
 
 export interface ScheduleDependency {
@@ -31,6 +43,12 @@ export interface DateChange {
 export interface Conflict {
   projectId: ProjectId;
   requiredStart: ISODate;
+  /**
+   * Set when the moved project itself would start before `waitsOn`, a project it waits on that is
+   * under way (its planned end) or completed (the day it really finished): work can't be planned
+   * before what it waits on is done.
+   */
+  waitsOn?: ProjectId;
 }
 
 export interface ShiftResult {
@@ -84,7 +102,7 @@ export function autoShift(
   }
   const ready = [...affected].filter((id) => inDegree.get(id) === 0);
 
-  const dates = new Map([...projects].map(([id, p]) => [id, { start: p.startDate, end: p.endDate }]));
+  const dates = new Map([...projects].map(([id, p]) => [id, { start: p.startDate, end: chainEnd(p) }]));
   const changes = new Map<ProjectId, DateChange>();
   const conflicts: Conflict[] = [];
   let processed = 0;
@@ -139,6 +157,114 @@ export function autoShift(
 }
 
 /**
+ * Whether a link holds between a predecessor's and a successor's dates, as autoShift reads it: FS
+ * any start after the predecessor's end (plus lag), SS a start on or after its start (plus lag),
+ * FF an end on or after its end (plus lag).
+ */
+export function linkMet(
+  d: Pick<ScheduleDependency, "type" | "lagDays">,
+  pred: { start: ISODate; end: ISODate },
+  succ: { start: ISODate; end: ISODate },
+  cal: WorkingCalendar,
+): boolean {
+  if (d.type === "FS") return succ.start > cal.addWorkingDays(pred.end, d.lagDays);
+  if (d.type === "SS") return succ.start >= cal.addWorkingDays(pred.start, d.lagDays);
+  return succ.end >= cal.addWorkingDays(pred.end, d.lagDays);
+}
+
+/** Everything downstream of `fromId`, each after all of its downstream predecessors. */
+function downstreamInOrder(fromId: ProjectId, dependencies: readonly ScheduleDependency[]): ProjectId[] {
+  const outgoing = groupBy(dependencies, (d) => d.sourceProjectId);
+  const affected = new Set<ProjectId>();
+  const stack = [fromId];
+  while (stack.length > 0) {
+    for (const d of outgoing.get(stack.pop()!) ?? []) {
+      if (!affected.has(d.targetProjectId)) {
+        affected.add(d.targetProjectId);
+        stack.push(d.targetProjectId);
+      }
+    }
+  }
+  if (affected.has(fromId)) throw new Error("Dependency cycle detected");
+  const inDegree = new Map<ProjectId, number>();
+  for (const id of affected) inDegree.set(id, 0);
+  for (const d of dependencies) if (affected.has(d.targetProjectId) && affected.has(d.sourceProjectId)) inDegree.set(d.targetProjectId, inDegree.get(d.targetProjectId)! + 1);
+  const ready = [...affected].filter((id) => inDegree.get(id) === 0);
+  const order: ProjectId[] = [];
+  while (ready.length > 0) {
+    const id = ready.shift()!;
+    order.push(id);
+    for (const d of outgoing.get(id) ?? []) {
+      inDegree.set(d.targetProjectId, inDegree.get(d.targetProjectId)! - 1);
+      if (inDegree.get(d.targetProjectId) === 0) ready.push(d.targetProjectId);
+    }
+  }
+  if (order.length !== affected.size) throw new Error("Dependency cycle detected");
+  return order;
+}
+
+/**
+ * Moves the chain downstream of `fromId` earlier after its dates moved up, typically because it
+ * was completed before its planned end (`before` has the dates it was scheduled from, `projects`
+ * the dates it is scheduled from now). Each project in `movable` moves up by as much as the
+ * earliest start its predecessors allow moved up, so any gap it was planned with is kept, and
+ * never before `notBefore`. Others keep their dates but their dependents still follow. Only ever
+ * pulls earlier; pushes later are autoShift's.
+ */
+export function pullChainEarlier(
+  fromId: ProjectId,
+  before: ReadonlyMap<ProjectId, ScheduledProject>,
+  projects: ReadonlyMap<ProjectId, ScheduledProject>,
+  dependencies: readonly ScheduleDependency[],
+  movable: ReadonlySet<ProjectId>,
+  notBefore: ISODate,
+  cal: WorkingCalendar,
+): Map<ProjectId, DateChange> {
+  const incoming = groupBy(dependencies, (d) => d.targetProjectId);
+  const span = (p: ScheduledProject) => ({ start: p.startDate, end: chainEnd(p) });
+  const oldDates = new Map([...before].map(([id, p]) => [id, span(p)]));
+  const newDates = new Map([...projects].map(([id, p]) => [id, span(p)]));
+  const floor = cal.isWorkingDay(notBefore) ? notBefore : cal.addWorkingDays(notBefore, 1);
+
+  // The earliest start each of a project's links allows, given its predecessors' dates.
+  const earliest = (id: ProjectId, dates: Map<ProjectId, { start: ISODate; end: ISODate }>, duration: number): ISODate | null => {
+    let required: ISODate | null = null;
+    for (const d of incoming.get(id) ?? []) {
+      const pred = dates.get(d.sourceProjectId);
+      if (!pred) throw new Error(`Unknown project ${d.sourceProjectId} in dependencies`);
+      const r =
+        d.type === "FS"
+          ? cal.addWorkingDays(pred.end, 1 + d.lagDays)
+          : d.type === "SS"
+            ? cal.addWorkingDays(pred.start, d.lagDays)
+            : cal.addWorkingDays(pred.end, d.lagDays - duration);
+      if (required === null || r > required) required = r;
+    }
+    return required;
+  };
+
+  const changes = new Map<ProjectId, DateChange>();
+  for (const id of downstreamInOrder(fromId, dependencies)) {
+    const p = projects.get(id);
+    if (!p) throw new Error(`Unknown project ${id} in dependencies`);
+    if (!movable.has(id) || p.isPinned) continue;
+    const duration = cal.workingDaysBetween(p.startDate, p.endDate);
+    const was = earliest(id, oldDates, duration);
+    const now = earliest(id, newDates, duration);
+    if (was === null || now === null || now >= was) continue;
+    let start = cal.addWorkingDays(p.startDate, -cal.workingDaysBetween(now, was));
+    if (start < now) start = now;
+    if (start < floor) start = floor;
+    if (!cal.isWorkingDay(start)) start = cal.addWorkingDays(start, 1);
+    if (start >= p.startDate) continue;
+    const end = cal.addWorkingDays(start, duration);
+    newDates.set(id, { start, end: p.completedOn ?? end });
+    changes.set(id, { oldStart: p.startDate, oldEnd: p.endDate, newStart: start, newEnd: end });
+  }
+  return changes;
+}
+
+/**
  * Applies a user move to `movedId` and runs auto-shift. The returned changes include
  * the moved project itself (first), followed by shifted dependents in schedule order.
  */
@@ -155,12 +281,49 @@ export function previewMove(
   const withMove = new Map(projects);
   withMove.set(movedId, { ...moved, startDate: newStart, endDate: newEnd });
   const result = autoShift(movedId, withMove, dependencies, cal);
+  const conflicts = [...finishedBefore(moved, newStart, newEnd, projects, dependencies, cal), ...result.conflicts];
   const changes = new Map<ProjectId, DateChange>();
   if (moved.startDate !== newStart || moved.endDate !== newEnd) {
     changes.set(movedId, { oldStart: moved.startDate, oldEnd: moved.endDate, newStart, newEnd });
   }
   for (const [id, change] of result.changes) changes.set(id, change);
-  return { changes, conflicts: result.conflicts };
+  return { changes, conflicts };
+}
+
+/**
+ * The links from active or completed projects that moving `moved` earlier would break: it can't
+ * start (or, FF, finish) before each ends, which for a completed one is the day it really
+ * finished. Only a move earlier is refused, so a project already in the way can still be moved later.
+ */
+function finishedBefore(
+  moved: ScheduledProject,
+  newStart: ISODate,
+  newEnd: ISODate,
+  projects: ReadonlyMap<ProjectId, ScheduledProject>,
+  dependencies: readonly ScheduleDependency[],
+  cal: WorkingCalendar,
+): Conflict[] {
+  if (newStart >= moved.startDate && newEnd >= moved.endDate) return [];
+  const duration = cal.workingDaysBetween(newStart, newEnd);
+  const conflicts: Conflict[] = [];
+  for (const d of dependencies) {
+    if (d.targetProjectId !== moved.id) continue;
+    const pred = projects.get(d.sourceProjectId);
+    if (!pred || (!pred.completedOn && !pred.inProgress)) continue;
+    const end = chainEnd(pred);
+    let required: ISODate;
+    if (d.type === "FS") {
+      // As in autoShift: any start after the finish (plus lag) meets it, weekends included.
+      if (newStart > cal.addWorkingDays(end, d.lagDays)) continue;
+      required = cal.addWorkingDays(end, 1 + d.lagDays);
+    } else if (d.type === "SS") {
+      required = cal.addWorkingDays(pred.startDate, d.lagDays);
+    } else {
+      required = cal.addWorkingDays(end, d.lagDays - duration);
+    }
+    if (newStart < required) conflicts.push({ projectId: moved.id, requiredStart: required, waitsOn: pred.id });
+  }
+  return conflicts;
 }
 
 /** True if adding predecessor → successor would create a cycle (including a self-link). */

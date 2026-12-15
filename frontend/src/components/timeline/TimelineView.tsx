@@ -31,7 +31,7 @@ import { TimelineControls } from "./TimelineControls";
 import { TimelineHeader } from "./TimelineHeader";
 import { TimelineLabels } from "./TimelineLabels";
 import { TimelineGridLayer } from "./TimelineGridLayer";
-import { useSchedulePreview } from "./useSchedulePreview";
+import { useSchedulePreview, type DisplayDates } from "./useSchedulePreview";
 import { useTimelinePan } from "./useTimelinePan";
 import { useBarDrag } from "./useBarDrag";
 import { useChipDrop } from "./useChipDrop";
@@ -242,6 +242,12 @@ function TimelineCanvas({
   );
 
   const { statuses, display, conflictIds } = useSchedulePreview({ allProjects, dependencies, byId, drag, held: move.held, today, cal });
+  // Chains run from and to the bars as drawn: a project started or finished early at its real dates.
+  const drawn = (p: ProjectListItemDTO): DisplayDates => {
+    const dates = display(p);
+    const early = earlyDates(p, dates.start, dates.end);
+    return { ...dates, start: early.start ?? dates.start, end: early.end ?? dates.end };
+  };
 
   const chains = useProjectChains({
     allProjects,
@@ -249,7 +255,7 @@ function TimelineCanvas({
     byId,
     layout,
     scale,
-    display,
+    display: drawn,
     reduced,
     hideChains,
     bodyRef,
@@ -393,7 +399,7 @@ function TimelineCanvas({
               byId={byId}
               layout={layout}
               scale={scale}
-              display={display}
+              display={drawn}
               hideChains={hideChains}
               instantly={drag !== null || paused}
               hoverChain={chains.hoverChain}
@@ -462,7 +468,7 @@ function TimelineCanvas({
               byId={byId}
               layout={layout}
               scale={scale}
-              display={display}
+              display={drawn}
               hideChains={hideChains}
               drag={drag}
               locked={locked}

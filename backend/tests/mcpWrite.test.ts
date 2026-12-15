@@ -234,8 +234,9 @@ describe("archive and restore tasks", () => {
 describe("moves: preview and apply", () => {
   it("refuses the apply while the preview's conflicts remain", async () => {
     const beta = await createProject(ctx, alex.cookie, "Beta", "2030-04-01", "2030-05-31");
-    await toolOk(ctx, alex.key, "add_project_dependency", { projectId: beta, predecessorId: pid });
+    // Completed before it is linked: once linked, it couldn't be completed ahead of Alpha.
     await toolOk(ctx, alex.key, "update_project", { projectId: beta, status: "completed" });
+    await toolOk(ctx, alex.key, "add_project_dependency", { projectId: beta, predecessorId: pid });
 
     const preview = await toolOk(ctx, alex.key, "preview_project_move", { projectId: pid, startDate: "2030-01-07", predictedEndDate: "2030-04-30" });
     expect(preview.conflicts).toEqual([{ project: { id: beta, name: "Beta" }, requiredStart: expect.any(String) }]);

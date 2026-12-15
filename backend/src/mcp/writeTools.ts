@@ -179,7 +179,7 @@ const createProjectTool = defineTool({
 const updateProjectTool = defineTool({
   name: "update_project",
   description: describe(
-    "Updates a project's name, description, status, owner (project admins), pin or actual start and end dates, and adds or removes its project tags (project admins), in one call. Start and end dates change through preview_project_move and apply_project_move.",
+    "Updates a project's name, description, status, owner (project admins), pin or actual start and end dates, and adds or removes its project tags (project admins), in one call. Start and end dates change through preview_project_move and apply_project_move. Starting or completing a project is refused while it waits on unfinished projects, or while a project waiting on it is under way, completed or pinned but starts before it ends, unless breakChains is true, which removes those links.",
     { dates: true },
   ),
   input: z
@@ -312,13 +312,17 @@ const previewProjectMoveTool = defineTool({
   handler: async ({ db, user }, { projectId: pid, ...dates }) => {
     const preview = await previewProjectMove(db, user, pid, dates);
     const taskIds = preview.conflicts.length === 0 ? await projectMoveShiftedTaskIds(db, user, pid, dates) : [];
-    const conflictRefs = await projectRefs(db, user, preview.conflicts.map((c) => c.projectId));
+    const conflictRefs = await projectRefs(db, user, preview.conflicts.flatMap((c) => (c.waitsOn === undefined ? [c.projectId] : [c.projectId, c.waitsOn])));
     return {
       changes: await shapeChanges(db, user, preview.changes),
-      conflicts: preview.conflicts.map((c) => ({ project: conflictRefs.get(c.projectId)!, requiredStart: c.requiredStart })),
+      conflicts: preview.conflicts.map((c) => ({
+        project: conflictRefs.get(c.projectId)!,
+        requiredStart: c.requiredStart,
+        ...(c.waitsOn === undefined ? {} : { waitsOnCompleted: conflictRefs.get(c.waitsOn) }),
+      })),
       shiftedPhases: preview.shiftedPhases,
       shiftedTasks: await shiftedTasks(db, user, taskIds),
-      ...(preview.conflicts.length > 0 ? { canApply: false, whyNot: "Resolve the conflicts first: unpin those projects or pick other dates." } : await datePermission(db, user, pid)),
+      ...(preview.conflicts.length > 0 ? { canApply: false, whyNot: "Resolve the conflicts first: unpin those projects or pick other dates (a project can't start before an active or completed project it waits on ends)." } : await datePermission(db, user, pid)),
     };
   },
 });

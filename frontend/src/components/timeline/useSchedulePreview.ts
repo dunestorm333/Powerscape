@@ -69,6 +69,8 @@ export function useSchedulePreview({
             startDate: p.startDate,
             endDate: p.predictedEndDate,
             isPinned: p.isPinned || p.status === "completed" || p.status === "archived",
+            completedOn: p.status === "completed" || p.status === "archived" ? p.actualEndDate : null,
+            inProgress: p.status === "active",
           },
         ]),
       ),

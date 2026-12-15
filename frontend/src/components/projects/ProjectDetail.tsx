@@ -1,9 +1,9 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { SYSTEM_ROLE_LABELS, wouldCreateCycle } from "@powerscape/shared";
-import type { DependencyType, ProjectDetailDTO, ProjectDTO, ProjectRole, ProjectStatus, SystemRole } from "@powerscape/shared";
+import type { DependencyType, ChainBlocksStartDetails, ProjectDetailDTO, ProjectDTO, ProjectRole, ProjectStatus, SystemRole } from "@powerscape/shared";
 import { Archive, Crown, Link2, MailPlus, Trash2, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { errorMessage } from "../../api/client";
+import { ApiError, errorMessage } from "../../api/client";
 import { useMoveProject } from "../../hooks/useMoveProject";
 import { scheduleRowsOf } from "../../lib/phaseSchedule";
 import { canReschedule, RESCHEDULE_NOTE } from "../../lib/reschedule";
@@ -111,6 +111,8 @@ function DetailsCard({ project, canEdit, isAdmin }: { project: ProjectDTO; canEd
     ownerId: project.ownerId,
     isPinned: project.isPinned,
   });
+  // Starting a project whose chain is out of order (see ChainBlocksStartDetails) needs those links broken first.
+  const [blocking, setBlocking] = useState<ChainBlocksStartDetails["links"] | null>(null);
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((f) => ({ ...f, [key]: value }));
   const dirty =
     form.name !== project.name ||
@@ -119,12 +121,29 @@ function DetailsCard({ project, canEdit, isAdmin }: { project: ProjectDTO; canEd
     form.ownerId !== project.ownerId ||
     form.isPinned !== project.isPinned;
 
+  function save(breakChains: boolean) {
+    update.mutate(
+      { ...form, ownerId: form.ownerId !== project.ownerId ? form.ownerId : undefined, ...(breakChains ? { breakChains } : {}) },
+      {
+        onSuccess: () => {
+          const broken = breakChains ? blocking : null;
+          setBlocking(null);
+          toast({ message: broken?.length ? `Saved, and broke the chain to ${names(broken)}` : "Saved" });
+        },
+        onError: (err) => {
+          if (err instanceof ApiError && err.status === 409 && err.code === "CHAIN_BLOCKS_START") {
+            setBlocking((err.details as ChainBlocksStartDetails | undefined)?.links ?? []);
+          } else {
+            setBlocking(null);
+          }
+        },
+      },
+    );
+  }
+
   function submit(e: FormEvent) {
     e.preventDefault();
-    update.mutate(
-      { ...form, ownerId: form.ownerId !== project.ownerId ? form.ownerId : undefined },
-      { onSuccess: () => toast({ message: "Saved" }) },
-    );
+    save(false);
   }
 
   return (
@@ -174,7 +193,8 @@ function DetailsCard({ project, canEdit, isAdmin }: { project: ProjectDTO; canEd
           Pinned: auto-shift won't move this project
         </label>
       </fieldset>
-      <ErrorText error={update.error} />
+      {/* A refusal to start shows as the dialog below, not as an error. */}
+      {!blocking && <ErrorText error={update.error} />}
       {canEdit && (
         <div className="flex justify-end">
           <Button type="submit" variant="primary" disabled={!dirty || update.isPending}>
@@ -182,8 +202,36 @@ function DetailsCard({ project, canEdit, isAdmin }: { project: ProjectDTO; canEd
           </Button>
         </div>
       )}
+      <ConfirmDialog
+        open={blocking !== null}
+        title="Break the chain?"
+        message={chainMessage(project.name, form.status === "completed" ? "completed" : "started", blocking ?? [])}
+        confirmLabel="Break chain and save"
+        busy={update.isPending}
+        onConfirm={() => save(true)}
+        onCancel={() => setBlocking(null)}
+      />
     </form>
   );
+}
+
+/** "A", "A and B", "A, B and C". */
+function names(links: ChainBlocksStartDetails["links"]): string {
+  const all = links.map((l) => l.name);
+  return all.length <= 1 ? (all[0] ?? "") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
+}
+
+/** Why the project can't be started yet, and that breaking the chain lets it. */
+function chainMessage(name: string, verb: "started" | "completed", links: ChainBlocksStartDetails["links"]): string {
+  const waitsOn = links.filter((l) => l.direction === "waitsOn");
+  const waitedOnBy = links.filter((l) => l.direction === "waitedOnBy");
+  const reasons = [
+    ...(waitsOn.length ? [`${name} waits on ${names(waitsOn)}, which ${waitsOn.length === 1 ? "isn't" : "aren't"} completed yet.`] : []),
+    ...(waitedOnBy.length
+      ? [`${names(waitedOnBy)} ${waitedOnBy.length === 1 ? "waits" : "wait"} on ${name} but already ${waitedOnBy.length === 1 ? "starts" : "start"} before it ends, and can't be pushed back.`]
+      : []),
+  ];
+  return `${reasons.join(" ") || "Its chain is out of order."} It can only be ${verb} once the chain is broken.`;
 }
 
 function ScheduleCard({ project, canReschedule }: { project: ProjectDTO; canReschedule: boolean }) {

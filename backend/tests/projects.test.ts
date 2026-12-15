@@ -375,3 +375,94 @@ describe("dependencies and auto-shift", () => {
     });
   });
 });
+
+describe("waiting on predecessors", () => {
+  const patch = (id: number, payload: Record<string, unknown>) => as(ctx, ctx.admin, { method: "PATCH", url: `/api/projects/${id}`, payload });
+
+  it("won't start a project until the projects it depends on are completed", async () => {
+    const a = await createProject(ctx, ctx.admin, "A", "2099-01-05", "2099-01-09");
+    const b = await createProject(ctx, ctx.admin, "B", "2099-01-12", "2099-01-16");
+    await link(ctx.admin, a, b);
+    for (const status of ["active", "completed"]) {
+      const res = await patch(b, { status });
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({ error: expect.stringContaining('waits on "A", which isn\'t completed') });
+    }
+    await patch(a, { status: "active" });
+    expect((await patch(b, { status: "active" })).statusCode).toBe(409);
+    expect((await patch(a, { status: "completed", actualEndDate: "2099-01-09" })).statusCode).toBe(200);
+    expect((await patch(b, { status: "active" })).statusCode).toBe(200);
+  });
+
+  it("names the unfinished links, and starts the project once told to break them", async () => {
+    const a = await createProject(ctx, ctx.admin, "A", "2099-01-05", "2099-01-09");
+    const done = await createProject(ctx, ctx.admin, "Done", "2099-01-05", "2099-01-09");
+    const b = await createProject(ctx, ctx.admin, "B", "2099-01-12", "2099-01-16");
+    await link(ctx.admin, a, b);
+    await link(ctx.admin, done, b);
+    await patch(done, { status: "completed", actualEndDate: "2099-01-09" });
+    const refused = await patch(b, { status: "active" });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ code: "CHAIN_BLOCKS_START", details: { links: [{ projectId: a, name: "A", direction: "waitsOn" }] } });
+
+    const res = await patch(b, { status: "active", breakChains: true });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ status: "active" });
+    // Only the link to the unfinished project went; the completed one still holds.
+    const deps = (await as(ctx, ctx.admin, { method: "GET", url: `/api/projects/${b}` })).json().dependencies as { sourceProjectId: number }[];
+    expect(deps.map((d) => d.sourceProjectId)).toEqual([done]);
+  });
+
+  it("won't start a project while one waiting on it is under way before it ends, until the chain is broken", async () => {
+    const a = await createProject(ctx, ctx.admin, "A", "2099-01-05", "2099-01-16");
+    const b = await createProject(ctx, ctx.admin, "B", "2099-01-19", "2099-01-23");
+    await link(ctx.admin, a, b);
+    // Started out of order: B's link to A broken, B started, then relinked as it was.
+    const { dependencies } = (await as(ctx, ctx.admin, { method: "GET", url: `/api/projects/${b}` })).json() as { dependencies: { id: number }[] };
+    await ctx.db`DELETE FROM dependencies WHERE id = ${dependencies[0]!.id}`;
+    await patch(b, { status: "active" });
+    await ctx.db`UPDATE projects SET start_date = '2099-01-12', predicted_end_date = '2099-01-16' WHERE id = ${b}`;
+    await ctx.db`INSERT INTO dependencies (source_project_id, target_project_id, dependency_type, lag_days) VALUES (${a}, ${b}, 'FS', 0)`;
+
+    const refused = await patch(a, { status: "active" });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ code: "CHAIN_BLOCKS_START", details: { links: [{ projectId: b, direction: "waitedOnBy" }] } });
+    expect(await getProject(ctx.admin, a)).toMatchObject({ status: "planning" });
+
+    expect((await patch(a, { status: "active", breakChains: true })).statusCode).toBe(200);
+    expect((await as(ctx, ctx.admin, { method: "GET", url: `/api/projects/${a}` })).json().dependencies).toEqual([]);
+  });
+
+  it("pushes back a project not yet started that begins before the one it waits on ends, when that starts", async () => {
+    const a = await createProject(ctx, ctx.admin, "A", "2099-01-05", "2099-01-16");
+    const b = await createProject(ctx, ctx.admin, "B", "2099-01-19", "2099-01-23");
+    await link(ctx.admin, a, b);
+    await ctx.db`UPDATE projects SET start_date = '2099-01-12', predicted_end_date = '2099-01-16' WHERE id = ${b}`;
+    expect((await patch(a, { status: "active" })).statusCode).toBe(200);
+    expect(await getProject(ctx.admin, b)).toMatchObject({ startDate: "2099-01-19", predictedEndDate: "2099-01-23" });
+  });
+
+  it("moves the chain up when a project finishes early, and back when it is reopened", async () => {
+    const a = await createProject(ctx, ctx.admin, "A", "2099-01-05", "2099-01-16");
+    const b = await createProject(ctx, ctx.admin, "B", "2099-01-19", "2099-01-23");
+    const c = await createProject(ctx, ctx.admin, "C", "2099-01-26", "2099-01-30");
+    await link(ctx.admin, a, b);
+    await link(ctx.admin, b, c);
+    await patch(a, { status: "completed", actualEndDate: "2099-01-09" });
+    expect(await getProject(ctx.admin, b)).toMatchObject({ startDate: "2099-01-12", predictedEndDate: "2099-01-16" });
+    expect(await getProject(ctx.admin, c)).toMatchObject({ startDate: "2099-01-19", predictedEndDate: "2099-01-23" });
+
+    // Reopened, A runs to its planned end again and pushes the chain back after it.
+    await patch(a, { status: "active" });
+    expect(await getProject(ctx.admin, b)).toMatchObject({ startDate: "2099-01-19", predictedEndDate: "2099-01-23" });
+    expect(await getProject(ctx.admin, c)).toMatchObject({ startDate: "2099-01-26", predictedEndDate: "2099-01-30" });
+  });
+
+  it("pushes the chain back when a project finishes late", async () => {
+    const a = await createProject(ctx, ctx.admin, "A", "2099-01-05", "2099-01-09");
+    const b = await createProject(ctx, ctx.admin, "B", "2099-01-12", "2099-01-16");
+    await link(ctx.admin, a, b);
+    await patch(a, { status: "completed", actualEndDate: "2099-01-13" });
+    expect(await getProject(ctx.admin, b)).toMatchObject({ startDate: "2099-01-14", predictedEndDate: "2099-01-20" });
+  });
+});

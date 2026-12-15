@@ -377,8 +377,23 @@ export const projectUpdateSchema = z
     isPinned: z.boolean(),
     actualStartDate: isoDate.nullable(),
     actualEndDate: isoDate.nullable(),
+    /**
+     * Starting (or completing) a project is refused with 409 CHAIN_BLOCKS_START while it waits on
+     * unfinished projects, or a project waiting on it already starts before it ends and can't be
+     * pushed back; true removes those links instead, in the same change.
+     */
+    breakChains: z.boolean(),
   })
   .partial();
+
+/**
+ * The details of a 409 "CHAIN_BLOCKS_START": the links that must be broken to start the project.
+ * "waitsOn": a project it waits on isn't completed. "waitedOnBy": a project waiting on it starts
+ * before it ends and is under way, completed or pinned, so it can't be pushed back.
+ */
+export interface ChainBlocksStartDetails {
+  links: { dependencyId: number; projectId: number; name: string; direction: "waitsOn" | "waitedOnBy" }[];
+}
 
 export const moveSchema = z
   .object({

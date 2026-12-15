@@ -3,6 +3,7 @@ import { addDays, createWorkingCalendar } from "./calendar.js";
 import {
   autoShift,
   previewMove,
+  pullChainEarlier,
   wouldCreateCycle,
   type DependencyType,
   type ScheduleDependency,
@@ -147,5 +148,47 @@ describe("wouldCreateCycle", () => {
   it("allows links that keep the graph acyclic", () => {
     expect(wouldCreateCycle(deps, 1, 3)).toBe(false);
     expect(wouldCreateCycle(deps, 4, 1)).toBe(false);
+  });
+});
+
+describe("chains after a completed project", () => {
+  const done = (projects: Map<number, ScheduledProject>, id: number, completedOn: string) => {
+    const next = new Map(projects);
+    next.set(id, { ...projects.get(id)!, isPinned: true, completedOn });
+    return next;
+  };
+
+  it("lets a successor be moved up to the day after its predecessor really finished", () => {
+    const projects = done(schedule([1, "2026-01-05", "2026-01-16"], [2, "2026-01-19", "2026-01-23"]), 1, "2026-01-09");
+    expect(previewMove(2, "2026-01-12", "2026-01-16", projects, [dep(1, 2)], cal).changes.size).toBe(1);
+    // Before the day it finished is too early: the move is refused.
+    const early = previewMove(2, "2026-01-08", "2026-01-14", projects, [dep(1, 2)], cal);
+    expect(early.conflicts).toEqual([{ projectId: 2, requiredStart: "2026-01-12", waitsOn: 1 }]);
+    // Nor before an active predecessor's planned end; one not yet started doesn't hold it up.
+    const unfinished = schedule([1, "2026-01-05", "2026-01-16"], [2, "2026-01-19", "2026-01-23"]);
+    const active = new Map(unfinished).set(1, { ...unfinished.get(1)!, inProgress: true });
+    expect(previewMove(2, "2026-01-14", "2026-01-20", active, [dep(1, 2)], cal).conflicts).toEqual([{ projectId: 2, requiredStart: "2026-01-19", waitsOn: 1 }]);
+    expect(previewMove(2, "2026-01-08", "2026-01-14", unfinished, [dep(1, 2)], cal).conflicts).toEqual([]);
+    // Nor when the move is later.
+    const behind = done(schedule([1, "2026-01-05", "2026-01-16"], [2, "2026-01-05", "2026-01-09"]), 1, "2026-01-16");
+    expect(previewMove(2, "2026-01-07", "2026-01-13", behind, [dep(1, 2)], cal).conflicts).toEqual([]);
+  });
+
+  it("pulls the chain up by as much as the predecessor finished early", () => {
+    const before = schedule([1, "2026-01-05", "2026-01-16"], [2, "2026-01-19", "2026-01-23"], [3, "2026-01-26", "2026-01-30"]);
+    const changes = pullChainEarlier(1, before, done(before, 1, "2026-01-09"), [dep(1, 2), dep(2, 3)], new Set([2, 3]), "2026-01-01", cal);
+    expect(changes.get(2)).toMatchObject({ newStart: "2026-01-12", newEnd: "2026-01-16" });
+    expect(changes.get(3)).toMatchObject({ newStart: "2026-01-19", newEnd: "2026-01-23" });
+  });
+
+  it("keeps a planned gap, waits on other predecessors and never starts before the given day", () => {
+    const before = schedule([1, "2026-01-05", "2026-01-16"], [2, "2026-01-21", "2026-01-23"], [4, "2026-01-05", "2026-01-13"]);
+    const now = done(before, 1, "2026-01-09");
+    expect(pullChainEarlier(1, before, now, [dep(1, 2)], new Set([2]), "2026-01-01", cal).get(2)?.newStart).toBe("2026-01-14");
+    // Project 4 still runs to the 13th, so the earliest start moves up 3 days (19th to 14th), not 5.
+    expect(pullChainEarlier(1, before, now, [dep(1, 2), dep(4, 2)], new Set([2]), "2026-01-01", cal).get(2)?.newStart).toBe("2026-01-16");
+    expect(pullChainEarlier(1, before, now, [dep(1, 2)], new Set([2]), "2026-01-17", cal).get(2)?.newStart).toBe("2026-01-19");
+    // Projects already under way keep their dates.
+    expect(pullChainEarlier(1, before, now, [dep(1, 2)], new Set(), "2026-01-01", cal).size).toBe(0);
   });
 });

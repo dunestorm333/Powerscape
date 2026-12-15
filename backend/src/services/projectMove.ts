@@ -18,8 +18,8 @@ import type { ProjectRow } from "./projectService.js";
 
 /** The whole graph, regardless of who can see it: the server is the source of truth. */
 export async function loadSchedule(db: DB): Promise<{ projects: Map<ProjectId, ScheduledProject>; dependencies: ScheduleDependency[] }> {
-  const rows = await db<Pick<ProjectRow, "id" | "start_date" | "predicted_end_date" | "is_pinned" | "status">[]>`
-    SELECT id, start_date, predicted_end_date, is_pinned, status FROM projects WHERE personal_owner_id IS NULL`;
+  const rows = await db<Pick<ProjectRow, "id" | "start_date" | "predicted_end_date" | "actual_end_date" | "is_pinned" | "status">[]>`
+    SELECT id, start_date, predicted_end_date, actual_end_date, is_pinned, status FROM projects WHERE personal_owner_id IS NULL`;
   const projects = new Map(
     rows.map((r) => [
       r.id,
@@ -29,6 +29,9 @@ export async function loadSchedule(db: DB): Promise<{ projects: Map<ProjectId, S
         endDate: r.predicted_end_date,
         // Finished or archived work is history; treat it as fixed.
         isPinned: r.is_pinned || r.status === "completed" || r.status === "archived",
+        // Dependents of finished work follow the day it really finished.
+        completedOn: r.status === "completed" || r.status === "archived" ? r.actual_end_date : null,
+        inProgress: r.status === "active",
       },
     ]),
   );
@@ -73,7 +76,11 @@ export async function applyDateChanges(db: DB, userId: number, batchId: string, 
 }
 
 export function conflictError(result: ShiftResult) {
-  return conflict("This change would move a pinned or completed project. Unpin it or adjust the dates first.", {
+  const waiting = result.conflicts.find((c) => c.waitsOn !== undefined);
+  const message = waiting
+    ? `This project waits on a project that is under way or completed, so it can't start before ${waiting.requiredStart}. Pick a later start date.`
+    : "This change would move a pinned or completed project. Unpin it or adjust the dates first.";
+  return conflict(message, {
     conflicts: result.conflicts,
   });
 }

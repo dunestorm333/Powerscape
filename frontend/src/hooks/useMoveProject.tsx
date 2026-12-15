@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import type { ISODate, MoveResultDTO, ProjectDTO } from "@powerscape/shared";
-import { AlertTriangle, ArrowRight, Pin } from "lucide-react";
+import { AlertTriangle, ArrowRight, Link2, Pin } from "lucide-react";
 import { useState } from "react";
 import { ApiError, errorMessage } from "../api/client";
 import { endpoints } from "../api/endpoints";
@@ -98,7 +98,9 @@ export function useMoveProject() {
       title={pending?.preview.conflicts.length ? "This move is blocked" : "Confirm schedule change"}
       description={
         pending
-          ? pending.preview.conflicts.length
+          ? pending.preview.conflicts.some((c) => c.waitsOn !== undefined)
+            ? "This project can't start before a project it waits on, under way or completed, is done."
+            : pending.preview.conflicts.length
             ? "Moving this project would push a pinned or completed project."
             : `This will move ${pending.preview.changes.length} projects.`
           : undefined
@@ -127,10 +129,13 @@ export function useMoveProject() {
             {pending.preview.conflicts.map((c) => (
               <li key={`conflict-${c.projectId}`} className="flex items-center justify-between gap-3 bg-rose-950/40 px-3 py-2">
                 <span className="flex items-center gap-2 truncate font-medium text-rose-200">
-                  <Pin size={13} /> {nameOf(c.projectId)}
+                  {c.waitsOn === undefined ? <Pin size={13} /> : <Link2 size={13} />} {nameOf(c.projectId)}
                 </span>
                 <span className="flex shrink-0 items-center gap-1.5 text-xs text-rose-300">
-                  <AlertTriangle size={12} /> would need to start {formatDate(c.requiredStart)}
+                  <AlertTriangle size={12} />
+                  {c.waitsOn === undefined
+                    ? `would need to start ${formatDate(c.requiredStart)}`
+                    : `waits on ${nameOf(c.waitsOn)}, so can't start before ${formatDate(c.requiredStart)}`}
                 </span>
               </li>
             ))}

@@ -22,6 +22,7 @@ import { administersWorkspace, entersWorkspace, rejectPersonalProject, requirePr
 import { writeAudit } from "./auditService.js";
 import type { UserRow } from "./authService.js";
 import { notifyProjectStatusChange } from "./notificationService.js";
+import { requireChainClear, rescheduleChainFrom } from "./projectChain.js";
 import { loadProjectTagInfo, NO_TAGS, type ProjectTagInfo } from "./projectTagService.js";
 import { requireWorkspaceUser, resolveWorkspace } from "./workspaceService.js";
 import { loadCalendar, requireWorkingDates } from "./workspaceSettingsService.js";
@@ -296,6 +297,7 @@ export async function updateProject(db: DB, user: UserRow, projectId: number, in
     // Starting or completing a project records the day it happened; moving it back clears that day,
     // so the roadmap draws it at its planned dates again. An explicit date in the update wins.
     const today = nowISO().slice(0, 10);
+    const starting = (data.status === "active" || data.status === "completed") && before.status === "planning";
     if (data.status !== undefined && data.status !== before.status) {
       if (data.actualStartDate === undefined) {
         if (data.status === "active" && before.status === "planning" && !before.actual_start_date) changes.actual_start_date = today;
@@ -311,7 +313,15 @@ export async function updateProject(db: DB, user: UserRow, projectId: number, in
       await tx`UPDATE projects SET ${tx(changes, Object.keys(changes))} WHERE id = ${projectId}`;
     }
     const after = await getProjectRow(tx, projectId);
+    // Checked with its new dates (the day it was completed); a refusal rolls the change back.
+    if (starting) await requireChainClear(tx, user, batchId, after, data.breakChains === true);
     await writeAudit(tx, user.id, batchId, "project_updated", "project", projectId, toProjectDTO(before, role), toProjectDTO(after, role));
+    // Dependents follow the day it really finished: completing it, reopening it or changing that day
+    // moves them. Starting it pushes back those not yet started that begin before it ends.
+    const finishedOn = (r: ProjectRow) => (r.status === "completed" ? r.actual_end_date : null);
+    if ((starting || finishedOn(before) !== finishedOn(after)) && after.status !== "archived") {
+      await rescheduleChainFrom(tx, user.id, batchId, projectId, before);
+    }
     await notifyProjectStatusChange(tx, user.id, before, after);
     return loadProjectDTO(tx, after, await requireProjectRole(tx, user, projectId, "viewer"));
   });
