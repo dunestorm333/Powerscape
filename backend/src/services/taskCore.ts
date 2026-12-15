@@ -21,47 +21,79 @@ export async function insertAuditedTask(db: DB, userId: number, batchId: string,
   return created;
 }
 
-/** The top-level task this one is linked to (sharing a sub-task list), if any. */
-export async function linkedPartner(db: DB, task: Pick<TaskRow, "linked_with_id" | "parent_id">): Promise<TaskRow | undefined> {
-  if (task.linked_with_id === null || task.parent_id !== null) return undefined;
-  const [partner] = await db<TaskRow[]>`SELECT * FROM tasks WHERE id = ${task.linked_with_id}`;
-  return partner;
+/*
+ * Linked tasks form a group around one root: a top-level task that any number of other top-level
+ * tasks of the same board (its members) link to. Every card of a group shows one shared sub-task
+ * list. A member's `linked_with_id` is the root's id; the root's own is null, and it counts as
+ * linked while some member points at it. Only the root can take more members: a member can't link
+ * anywhere else. The sub-tasks mirror the same way: each member's copy of an entry has `twin_id` =
+ * the root's sub-task (the entry's head), and the head's own `twin_id` is null.
+ */
+
+/** The root of the group a top-level task belongs to, or undefined when it isn't linked. */
+export async function linkRootOf(db: DB, task: Pick<TaskRow, "id" | "linked_with_id" | "parent_id">): Promise<TaskRow | undefined> {
+  if (task.parent_id !== null) return undefined;
+  if (task.linked_with_id !== null) return getTaskRow(db, task.linked_with_id);
+  const [member] = await db`SELECT 1 FROM tasks WHERE linked_with_id = ${task.id} LIMIT 1`;
+  return member ? getTaskRow(db, task.id) : undefined;
 }
 
-/** A sub-task's mirror in the linked partner's list, if it has one. */
-export async function twinOf(db: DB, task: Pick<TaskRow, "twin_id">): Promise<TaskRow | undefined> {
-  if (task.twin_id === null) return undefined;
-  const [twin] = await db<TaskRow[]>`SELECT * FROM tasks WHERE id = ${task.twin_id}`;
-  return twin;
+/** The members of the group rooted at `rootId` (not the root), oldest link first. */
+export async function linkMembers(db: DB, rootId: number): Promise<TaskRow[]> {
+  return db<TaskRow[]>`SELECT * FROM tasks WHERE linked_with_id = ${rootId} AND parent_id IS NULL ORDER BY id`;
+}
+
+/** Every card of the group `task` belongs to, root first; empty when it isn't linked. */
+export async function linkGroup(db: DB, task: Pick<TaskRow, "id" | "linked_with_id" | "parent_id">): Promise<TaskRow[]> {
+  const root = await linkRootOf(db, task);
+  return root ? [root, ...(await linkMembers(db, root.id))] : [];
+}
+
+/** The other cards sharing a sub-task list with `task` (empty when it isn't linked). */
+export async function linkedPartners(db: DB, task: Pick<TaskRow, "id" | "linked_with_id" | "parent_id">): Promise<TaskRow[]> {
+  return (await linkGroup(db, task)).filter((t) => t.id !== task.id);
+}
+
+/** A sub-task's mirrors in the other linked cards' lists (empty when it has none). */
+export async function twinsOf(db: DB, sub: Pick<TaskRow, "id" | "twin_id">): Promise<TaskRow[]> {
+  const head = sub.twin_id ?? sub.id;
+  return db<TaskRow[]>`SELECT * FROM tasks WHERE (id = ${head} OR twin_id = ${head}) AND id <> ${sub.id} ORDER BY (id = ${head}) DESC, id`;
 }
 
 /**
- * Refuses to take a sub-task out of its list on its own while that list is shared with a linked
- * task: the partner's mirror of it would be left behind.
+ * Refuses to take a sub-task out of its list on its own while that list is shared with linked
+ * tasks: their mirrors of it would be left behind.
  */
 export async function requireUnmirrored(db: DB, task: TaskRow): Promise<void> {
   if (task.parent_id === null) return;
   const parent = await getTaskRow(db, task.parent_id);
-  if (task.twin_id !== null || parent.linked_with_id !== null) {
+  if ((await twinsOf(db, task)).length > 0 || (await linkRootOf(db, parent))) {
     throw badRequest("This sub-task is shared with a linked task — use 'Unlink sub-tasks' on the task first");
   }
 }
 
 /**
- * Ends a task's link inside the caller's audit batch: both tasks lose `linked_with_id` and their
- * sub-tasks lose their mirrors, so each keeps its own copy of the list with its own statuses. Used
- * by Unlink, and when a linked task is deleted or moved off its board. Does nothing for a task that
- * isn't linked. Returns the phases whose tasks changed.
+ * Takes a task out of its link group inside the caller's audit batch, its sub-tasks losing their
+ * mirrors so it keeps its own copy of the list with its own statuses. A member leaves alone (the
+ * rest stay linked, and a root left without members is simply unlinked); the root leaving
+ * dissolves the whole group, every card keeping its own copy. Used by Unlink, and when a linked
+ * task is deleted, archived or moved off its board. Does nothing for a task that isn't linked.
+ * Returns the phases whose tasks changed.
  */
 export async function leaveLinked(db: DB, userId: number, batchId: string, task: TaskRow): Promise<Set<number>> {
   const touched = new Set<number>();
-  if (task.parent_id !== null || task.linked_with_id === null) return touched;
-  const partner = await linkedPartner(db, task);
-  for (const card of partner ? [task, partner] : [task]) {
+  const current = await getTaskRow(db, task.id);
+  const group = await linkGroup(db, current);
+  if (group.length === 0) return touched;
+  const root = group[0]!;
+  const leaving = current.id === root.id ? group : [current];
+  if (leaving.length === group.length - 1) leaving.push(root); // the last member left: the root is alone
+  for (const card of leaving) {
     touched.add(card.phase_id);
     const kids = await db<TaskRow[]>`SELECT * FROM tasks WHERE parent_id = ${card.id} AND twin_id IS NOT NULL ORDER BY id`;
     for (const kid of kids) await saveTask(db, userId, batchId, kid, { twin_id: null });
-    await saveTask(db, userId, batchId, await getTaskRow(db, card.id), { linked_with_id: null });
+    const row = await getTaskRow(db, card.id);
+    if (row.linked_with_id !== null) await saveTask(db, userId, batchId, row, { linked_with_id: null });
   }
   return touched;
 }

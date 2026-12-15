@@ -6,6 +6,7 @@ import { confirmBlockedMove } from "../../../lib/blockers";
 import { celebrate } from "../../../lib/confetti";
 import { toFullIndex } from "../../../lib/kanbanFilters";
 import { canNestInto } from "../../../lib/nestTask";
+import { unlinkedMessage } from "../../../lib/linkSubtasks";
 import { completesPhase, subtaskPosition, toggledStatus } from "../../../lib/phaseCanvas";
 import { useMoveToBacklog } from "../../../queries/useBacklog";
 import { useMoveToBoard, useMoveToTeamBoard } from "../../../queries/usePersonalBoard";
@@ -239,7 +240,7 @@ export function useTaskActions({
     unlinkSubtasks: (task) =>
       endpoints
         .unlinkSubtasks(task.id)
-        .then((result) => writeToast(`Unlinked sub-tasks of “${task.title}” and “${result.partner.title}”`, result))
+        .then((result) => writeToast(unlinkedMessage(task, result.partners), result))
         .catch(fail)
         .finally(() => void invalidateProject(qc, projectId)),
     moveToBoard: (task) => moveToMine.mutate({ id: task.id }, { onSuccess: () => sheetTaskId === task.id && closeTask(), onError: fail }),

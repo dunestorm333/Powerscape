@@ -62,7 +62,7 @@ describe("splitHidden and toFullIndex", () => {
   });
 
   it("judges a linked task on its own card", () => {
-    const linked = [{ ...t(10, "todo", [1]), linkedWithId: 11 }, { ...t(11, "done", [2]), linkedWithId: 10 }];
+    const linked = [{ ...t(10, "todo", [1]), linkRootId: 10, linkedIds: [11] }, { ...t(11, "done", [2]), linkRootId: 10, linkedIds: [10] }];
     expect(splitHidden(linked, { ...NO_FILTERS, tagIds: [1] }).visible.map((x) => x.id)).toEqual([10]);
     expect(splitHidden(linked, { ...NO_FILTERS, completion: "done" }).visible.map((x) => x.id)).toEqual([11]);
   });

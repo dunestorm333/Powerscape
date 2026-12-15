@@ -508,7 +508,7 @@ function TaskSheetBody({
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
             <DueBadge task={task} />
-            <LinkedBadge task={task} c={c} />
+            <LinkedBadge task={task} c={c} each />
             <ReminderChip task={task} />
             <span>
               {TASK_STATUS_LABEL[task.status]} · {owner}

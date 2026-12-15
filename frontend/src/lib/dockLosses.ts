@@ -54,9 +54,13 @@ function leaving(task: TaskDTO, ctx: LossContext, moveWithoutParent: boolean): s
     const board = ctx.source === "mine" ? "the Personal Board" : "the Team Board";
     out.push(phase ? `Leaves the column ${quote(phase)} on ${board}` : `Leaves ${board}`);
   }
-  if (task.linkedWithId !== null) {
-    const partner = ctx.tasks.find((t) => t.id === task.linkedWithId);
-    out.push(`Its sub-task list is unlinked from ${partner ? quote(partner.title) : "its linked task"} (each keeps a copy)`);
+  if (task.linkRootId !== null) {
+    if (task.linkRootId === task.id && task.linkedIds.length > 1) {
+      out.push(`Its sub-task list is unlinked from the ${task.linkedIds.length} tasks linked to it (each keeps a copy)`);
+    } else {
+      const partner = ctx.tasks.find((t) => t.id === task.linkedIds[0]);
+      out.push(`Its sub-task list is unlinked from ${partner ? quote(partner.title) : "its linked task"} (each keeps a copy)`);
+    }
   }
   return out;
 }
@@ -139,7 +143,7 @@ export function moveLosses(to: DockDestination, task: TaskDTO, ctx: LossContext)
       out.push("Taken off the board and archived");
       if (subtasks.length > 0) out.push(`Its ${plural(subtasks.length, "sub-task")} ${subtasks.length === 1 ? "is" : "are"} archived with it`);
       if (task.isPinned && task.status !== "done") out.push("Drops out of the Pinned list");
-      if (task.linkedWithId !== null) out.push(...leaving(task, ctx, false).filter((l) => l.startsWith("Its sub-task list")));
+      if (task.linkRootId !== null) out.push(...leaving(task, ctx, false).filter((l) => l.startsWith("Its sub-task list")));
       break;
     case "eliminate":
       out.push("Deleted, with its comments");

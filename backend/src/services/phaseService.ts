@@ -75,9 +75,12 @@ export interface TaskRow {
   reminder_at: string | null;
   /** The reminder_at value that already notified the owner; a different reminder arms it again. */
   reminder_sent_for: string | null;
-  /** The task this one shares its sub-task list with (set on both tasks of a link); null when not linked. */
+  /**
+   * The root of the link group this task belongs to (it shares the root's sub-task list); null on
+   * the root itself and on unlinked tasks. See taskCore for link groups.
+   */
   linked_with_id: number | null;
-  /** The mirrored sub-task in the linked partner's list (sub-tasks of linked tasks only). */
+  /** The root's sub-task this one mirrors (sub-tasks of a linked task that isn't the root only). */
   twin_id: number | null;
   completed_at: string | null;
   /** Set while the task is archived (sub-tasks share their parent's); archived tasks are off every board. */
@@ -234,6 +237,25 @@ export async function loadTaskTagIds(db: DB, taskIds: readonly number[]): Promis
   return byTask;
 }
 
+/** Per linked top-level task among `rows`: its group's root and the group's other cards (root first). */
+export async function loadLinkGroups(db: DB, rows: readonly TaskRow[]): Promise<Map<number, Pick<TaskDTO, "linkRootId" | "linkedIds">>> {
+  const result = new Map<number, Pick<TaskDTO, "linkRootId" | "linkedIds">>();
+  const top = rows.filter((r) => r.parent_id === null);
+  if (top.length === 0) return result;
+  const rootIds = [...new Set(top.map((r) => r.linked_with_id ?? r.id))];
+  const members = await db<{ id: number; linked_with_id: number }[]>`
+    SELECT id, linked_with_id FROM tasks WHERE linked_with_id = ANY(${rootIds}::int[]) AND parent_id IS NULL ORDER BY id`;
+  const groups = new Map<number, number[]>();
+  for (const m of members) groups.set(m.linked_with_id, [...(groups.get(m.linked_with_id) ?? []), m.id]);
+  for (const r of top) {
+    const rootId = r.linked_with_id ?? r.id;
+    const ms = groups.get(rootId);
+    if (!ms) continue;
+    result.set(r.id, { linkRootId: rootId, linkedIds: [rootId, ...ms].filter((id) => id !== r.id) });
+  }
+  return result;
+}
+
 /**
  * DTOs for many tasks with their tags, backlog placement and comment state batch-loaded. Comment
  * unread state is for the request's signed-in user (`currentViewerId`), or `viewerId` when given.
@@ -243,9 +265,14 @@ export async function toTaskDTOs(db: DB, rows: readonly TaskRow[], viewerId: num
   const projects = await taskProjectContext(db, rows.map((r) => r.project_id));
   const comments = await loadCommentSummaries(db, rows, viewerId);
   const blockers = await loadBlockerRefs(db, rows.map((r) => r.id), viewerId);
+  const links = await loadLinkGroups(db, rows);
   return rows.map((r) => {
     const p = projects.get(r.project_id);
-    return { ...toTaskDTO(r, tags.get(r.id) ?? [], p?.now, p?.isBacklog ?? false, comments.get(r.id), p?.workspaceId ?? null), ...blockers.get(r.id) };
+    return {
+      ...toTaskDTO(r, tags.get(r.id) ?? [], p?.now, p?.isBacklog ?? false, comments.get(r.id), p?.workspaceId ?? null),
+      ...blockers.get(r.id),
+      ...links.get(r.id),
+    };
   });
 }
 
@@ -309,7 +336,9 @@ export function toTaskDTO(
     // A sub-task's tags are kept from when it was a task, inert until it is promoted again.
     tagIds: row.parent_id === null ? tagIds : [],
     keptTagIds: row.parent_id === null ? [] : tagIds,
-    linkedWithId: row.parent_id === null ? row.linked_with_id : null,
+    // A member knows its root from the row; the root and everyone's partners come from loadLinkGroups.
+    linkRootId: row.parent_id === null ? row.linked_with_id : null,
+    linkedIds: row.parent_id === null && row.linked_with_id !== null ? [row.linked_with_id] : [],
     blockedBy: [],
     blockedByPhases: [],
     blocking: [],

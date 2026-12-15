@@ -4,7 +4,8 @@ import { canNestInto, isMirrored, nestLosses } from "./nestTask";
 const t = (over: Partial<Parameters<typeof canNestInto>[0]> = {}) => ({
   id: 1,
   parentId: null,
-  linkedWithId: null,
+  linkRootId: null,
+  linkedIds: [],
   status: "todo" as const,
   reminderAt: null,
   isPinned: false,
@@ -22,8 +23,8 @@ describe("canNestInto", () => {
     expect(canNestInto(t({ id: 1, parentId: 2 }), t({ id: 2 }), [])).toBe(false);
   });
   it("refuses a linked task and a mirrored sub-task, but moves a plain sub-task", () => {
-    const linkedParent = t({ id: 5, linkedWithId: 6 });
-    expect(canNestInto(t({ id: 1, linkedWithId: 9 }), t({ id: 2 }), [])).toBe(false);
+    const linkedParent = t({ id: 5, linkRootId: 6 });
+    expect(canNestInto(t({ id: 1, linkRootId: 9 }), t({ id: 2 }), [])).toBe(false);
     expect(canNestInto(t({ id: 1, parentId: 5 }), t({ id: 2 }), [linkedParent])).toBe(false);
     expect(canNestInto(t({ id: 1, parentId: 7 }), t({ id: 2 }), [t({ id: 7 })])).toBe(true);
     expect(isMirrored({ parentId: 5 }, [linkedParent])).toBe(true);

@@ -127,7 +127,8 @@ export interface TaskWriteResultDTO extends PhaseWriteResultDTO {
 
 /** POST /api/tasks/:id/link-subtasks and /unlink-subtasks: the task acted on and its (former) partner. */
 export interface LinkResultDTO extends TaskWriteResultDTO {
-  partner: TaskDTO;
+  /** The other tasks whose link changed: the target (and its group) when linking, those left behind when unlinking. */
+  partners: TaskDTO[];
 }
 
 /** POST /api/phases/:id/move(/preview): the shift, the touched phases as they are (or would be). */

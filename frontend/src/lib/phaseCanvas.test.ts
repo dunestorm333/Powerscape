@@ -55,7 +55,8 @@ function task(id: number, phaseId: number, orderIndex: number, overrides: Partia
     workspaceId: 1,
     phaseId,
     parentId: null,
-    linkedWithId: null,
+    linkRootId: null,
+    linkedIds: [],
     blockedBy: [],
     blockedByPhases: [],
     blocking: [],
@@ -277,8 +278,8 @@ describe("phase canvas logic", () => {
       ...list(),
       tasks: [
         task(9, 1, 0),
-        task(10, 1, 1, { linkedWithId: 11 }),
-        task(11, 1, 2, { linkedWithId: 10, status: "done" }),
+        task(10, 1, 1, { linkRootId: 10, linkedIds: [11] }),
+        task(11, 1, 2, { linkRootId: 10, linkedIds: [10], status: "done" }),
         task(12, 1, 3),
         task(30, 1, 0, { parentId: 10 }),
         task(31, 1, 0, { parentId: 11, status: "done" }),
@@ -298,8 +299,24 @@ describe("phase canvas logic", () => {
 
     it("removing one task unlinks the other, which keeps its sub-tasks", () => {
       const next = removeTask(linkedList(), 10);
-      expect(next.tasks.find((t) => t.id === 11)).toMatchObject({ linkedWithId: null });
+      expect(next.tasks.find((t) => t.id === 11)).toMatchObject({ linkRootId: null, linkedIds: [] });
       expect(next.tasks.map((t) => t.id)).toEqual([9, 11, 12, 31, 20]);
+    });
+
+    it("in a group of three, removing a member leaves the rest linked; removing the root dissolves it", () => {
+      const group = (): PhaseListDTO => ({
+        ...list(),
+        tasks: [
+          task(10, 1, 0, { linkRootId: 10, linkedIds: [11, 12] }),
+          task(11, 1, 1, { linkRootId: 10, linkedIds: [10, 12] }),
+          task(12, 1, 2, { linkRootId: 10, linkedIds: [10, 11] }),
+        ],
+      });
+      const member = removeTask(group(), 12);
+      expect(member.tasks.find((t) => t.id === 10)).toMatchObject({ linkRootId: 10, linkedIds: [11] });
+      expect(member.tasks.find((t) => t.id === 11)).toMatchObject({ linkRootId: 10, linkedIds: [10] });
+      const root = removeTask(group(), 10);
+      for (const id of [11, 12]) expect(root.tasks.find((t) => t.id === id)).toMatchObject({ linkRootId: null, linkedIds: [] });
     });
 
     it("counts each task and sub-task once in progress", () => {
@@ -376,7 +393,7 @@ describe("reordering sub-tasks", () => {
     const l = family();
     l.tasks = l.tasks
       .filter((t) => t.parentId !== 30)
-      .map((t) => (t.id === 10 ? { ...t, linkedWithId: 30 } : t.id === 30 ? { ...t, linkedWithId: 10 } : t));
+      .map((t) => (t.id === 10 ? { ...t, linkRootId: 10, linkedIds: [30] } : t.id === 30 ? { ...t, linkRootId: 10, linkedIds: [10] } : t));
     l.tasks.push(task(41, 1, 0, { parentId: 30 }), task(42, 1, 1, { parentId: 30 }), task(43, 1, 2, { parentId: 30 }), task(44, 1, 3, { parentId: 30 }));
     const next = moveSubtaskInList(l, 21, 3);
     expect(order(next, 10)).toEqual([22, 23, 24, 21]);

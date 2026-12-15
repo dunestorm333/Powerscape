@@ -5,21 +5,21 @@ import type { TaskDTO } from "@powerscape/shared";
  * sub-task list) and back. No React, so it is unit-tested directly.
  */
 
-type Nestable = Pick<TaskDTO, "id" | "parentId" | "linkedWithId" | "status" | "reminderAt" | "isPinned" | "title">;
+type Nestable = Pick<TaskDTO, "id" | "parentId" | "linkRootId" | "status" | "reminderAt" | "isPinned" | "title">;
 
 /** Whether `task` may become a sub-task of `parent` (the server enforces the same rules). */
 export function canNestInto(task: Nestable, parent: Nestable, tasks: readonly Nestable[]): boolean {
   if (task.id === parent.id || parent.parentId !== null) return false;
   if (task.parentId === parent.id) return false; // already there: a drop in its own list is a reorder
   // A linked task shares its list, and a sub-task of one is mirrored in its partner: unlink first.
-  if (task.parentId === null) return task.linkedWithId === null;
+  if (task.parentId === null) return task.linkRootId === null;
   return !isMirrored(task, tasks);
 }
 
-/** A sub-task of a linked task, mirrored in its partner's list: it can't leave its list until they are unlinked. */
-export function isMirrored(task: Pick<TaskDTO, "parentId">, tasks: readonly Pick<TaskDTO, "id" | "linkedWithId">[]): boolean {
+/** A sub-task of a linked task, mirrored in the other linked tasks' lists: it can't leave its list until they are unlinked. */
+export function isMirrored(task: Pick<TaskDTO, "parentId">, tasks: readonly Pick<TaskDTO, "id" | "linkRootId">[]): boolean {
   if (task.parentId === null) return false;
-  return (tasks.find((t) => t.id === task.parentId)?.linkedWithId ?? null) !== null;
+  return (tasks.find((t) => t.id === task.parentId)?.linkRootId ?? null) !== null;
 }
 
 /** What a top-level task loses by becoming a sub-task; empty when nothing is lost (and for a sub-task moving lists). */

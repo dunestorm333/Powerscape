@@ -332,7 +332,7 @@ describe("dragging a chain from a phase handle", () => {
 
   it("drops a chain on a task, which then waits on the phase, and refuses a task in the phase itself", async () => {
     const card = (id: number, phaseId: number): TaskDTO => ({
-      id, projectId: PROJECT_ID, workspaceId: 1, phaseId, parentId: null, linkedWithId: null, blockedBy: [], blockedByPhases: [], blocking: [],
+      id, projectId: PROJECT_ID, workspaceId: 1, phaseId, parentId: null, linkRootId: null, linkedIds: [], blockedBy: [], blockedByPhases: [], blocking: [],
       orderIndex: id, ownerId: me.id, tagIds: [], keptTagIds: [], title: `Task ${id}`, description: "", status: "todo", priority: null,
       reminderAt: null, isPinned: false, isBacklog: false, dueStatus: null, completedAt: null, commentCount: 0, hasUnreadComments: false,
       latestComment: null, createdAt: "", updatedAt: "",
@@ -535,7 +535,7 @@ describe("reduced motion", () => {
 
   it("shows a task chain's break button while the pointer is anywhere on the chain", async () => {
     const card = (id: number, phaseId: number, over: Partial<TaskDTO> = {}): TaskDTO => ({
-      id, projectId: PROJECT_ID, workspaceId: 1, phaseId, parentId: null, linkedWithId: null, blockedBy: [], blockedByPhases: [], blocking: [],
+      id, projectId: PROJECT_ID, workspaceId: 1, phaseId, parentId: null, linkRootId: null, linkedIds: [], blockedBy: [], blockedByPhases: [], blocking: [],
       orderIndex: id, ownerId: me.id, tagIds: [], keptTagIds: [], title: `Task ${id}`, description: "", status: "todo", priority: null,
       reminderAt: null, isPinned: false, isBacklog: false, dueStatus: null, completedAt: null, commentCount: 0, hasUnreadComments: false,
       latestComment: null, createdAt: "", updatedAt: "", ...over,
