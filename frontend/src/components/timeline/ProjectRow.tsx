@@ -1,5 +1,5 @@
 import type { ProjectListItemDTO } from "@powerscape/shared";
-import { ChevronDown, ChevronRight, CircleCheck, Lock, Pin, Tag, Users, X } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleCheck, CirclePlay, Construction, Lock, Pin, Tag, Users, X, type LucideIcon } from "lucide-react";
 import { motion, type Transition } from "motion/react";
 import { memo, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -417,15 +417,25 @@ export const ProjectBar = memo(function ProjectBar({
   const transition = following || reduced ? instant : shiftTransition(shiftOrder);
   // `x` and `width` are the planned dates (what a drag moves). The solid bar stops early on a project
   // completed early; time outside it (the rest of the plan, or an early start) is a dotted outline.
+  // A completed project is solid over the days it really ran, early start included, so one done
+  // before its plan even began still shows where the work happened.
+  const done = p.status === "completed";
   const startedEarly = extendLeft > 0.5;
   const finishedEarly = trimRight > 0.5;
   const overdue = !finishedEarly && extendRight > 0.5;
-  const solidW = width - (finishedEarly ? trimRight : 0);
+  const solidX = done && startedEarly ? -extendLeft : 0;
+  const solidEnd = width - (finishedEarly ? trimRight : 0);
+  const solidW = Math.max(solidEnd - solidX, 0);
   const labelInside = solidW > 90;
   const color = projectColor(p);
   const neutral = isNeutralProject(p);
   const filled = fillWidth(solidW, p.progress);
-  const done = p.status === "completed";
+  // Not started yet: drawn under construction, with diagonal stripes across its title strip.
+  const planning = p.status === "planning";
+  const stripesId = `bar-stripes-${p.id}`;
+  // Completed: a finish-line check across its title strip, over the progress bar.
+  const checksId = `bar-checks-${p.id}`;
+  const StatusIcon = planning ? Construction : done ? CircleCheck : p.status === "active" ? CirclePlay : null;
   const showPercent = p.progress.percent !== null && solidW > 150;
   const clipId = `bar-clip-${p.id}`;
   const movable = editable && !locked;
@@ -434,6 +444,7 @@ export const ProjectBar = memo(function ProjectBar({
   const showEdges = movable && onEdgePointerDown !== undefined && width >= 2 * EDGE_W + 8;
   const label = [
     `${p.name}, ${p.startDate} to ${p.predictedEndDate}`,
+    planning ? "planning" : done ? "completed" : p.status === "active" ? "active" : null,
     startedEarly && p.actualStartDate ? `started early on ${p.actualStartDate}` : null,
     finishedEarly && p.actualEndDate ? `completed early on ${p.actualEndDate}` : null,
     overdue ? "still open past its planned end" : null,
@@ -489,85 +500,126 @@ export const ProjectBar = memo(function ProjectBar({
             <clipPath id={clipId}>
               <motion.rect initial={false} animate={{ width: solidW, height: blockHeight }} transition={transition} rx={7} />
             </clipPath>
+            {planning && (
+              <pattern id={stripesId} width={10} height={10} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <rect width={4} height={10} fill={color} fillOpacity={0.55} />
+              </pattern>
+            )}
+            {done && (
+              <pattern id={checksId} width={20} height={20} patternUnits="userSpaceOnUse">
+                <rect width={10} height={10} fill="white" fillOpacity={0.22} />
+                <rect x={10} y={10} width={10} height={10} fill="white" fillOpacity={0.22} />
+              </pattern>
+            )}
           </defs>
-          {/* The whole bar (the focus view zooms out of this rect): the unfilled part. */}
-          <motion.rect
-            data-project-bar={p.id}
-            data-neutral={neutral || undefined}
-            initial={false}
-            animate={{ width: solidW, height: blockHeight }}
-            transition={transition}
-            rx={7}
-            fill={color}
-            fillOpacity={done ? 0.2 : 0.42}
-          />
-          {/* Done share, solid: on the title strip only, so expanded phases stay readable below it. */}
-          <motion.rect
-            initial={false}
-            animate={{ width: filled }}
-            transition={reduced ? instant : transition}
-            height={BAR_H}
-            clipPath={`url(#${clipId})`}
-            fill={color}
-            fillOpacity={done ? 0.45 : 0.95}
-            pointerEvents="none"
-          />
-          <motion.rect
-            initial={false}
-            animate={{ width: solidW, height: blockHeight }}
-            transition={transition}
-            rx={7}
-            fill="none"
-            // Every block gets a border in its own colour; pinned blocks swap it for a dashed
-            // light one, and a conflict for a heavier red one.
-            stroke={color}
-            className={conflict ? "stroke-rose-400" : p.isPinned ? "stroke-zinc-50" : undefined}
-            strokeOpacity={conflict ? 1 : p.isPinned ? 0.5 : done ? 0.5 : 0.9}
-            strokeWidth={conflict ? 2 : 1.5}
-            strokeDasharray={p.isPinned && !conflict ? "3 2" : neutral && !conflict ? "2 3" : undefined}
-            pointerEvents="none"
-          />
-          {/* Completed early, the rest of the planned dates; or overdue, the days since the planned end:
-              a dotted outline open on the bar's side. */}
-          <motion.path
-            data-planned-end={p.id}
-            initial={false}
-            animate={{
-              d: outlinePath(solidW, overdue ? width + extendRight : width, blockHeight),
-              opacity: finishedEarly || overdue ? 1 : 0,
-            }}
-            transition={transition}
-            fill="none"
-            stroke={color}
-            strokeOpacity={0.7}
-            strokeWidth={1.5}
-            strokeDasharray="1 3"
-            strokeLinecap="round"
-            pointerEvents="none"
-          />
-          {/* Started early: the days before its planned start, as a dotted outline open on the bar's side. */}
-          <motion.path
-            data-actual-start={p.id}
-            initial={false}
-            animate={{ d: outlinePath(0, -extendLeft, blockHeight), opacity: startedEarly ? 1 : 0 }}
-            transition={transition}
-            fill="none"
-            stroke={color}
-            strokeOpacity={0.7}
-            strokeWidth={1.5}
-            strokeDasharray="1 3"
-            strokeLinecap="round"
-            pointerEvents="none"
-          />
+          <g>
+            <motion.g initial={false} animate={{ x: solidX }} transition={transition}>
+              {/* The whole bar (the focus view zooms out of this rect): the unfilled part. */}
+              <motion.rect
+                data-project-bar={p.id}
+                data-neutral={neutral || undefined}
+                initial={false}
+                animate={{ width: solidW, height: blockHeight }}
+                transition={transition}
+                rx={7}
+                fill={color}
+                fillOpacity={done ? 0.32 : planning ? 0.22 : 0.42}
+              />
+              {planning && (
+                <motion.rect
+                  data-under-construction={p.id}
+                  initial={false}
+                  animate={{ width: solidW }}
+                  transition={transition}
+                  height={BAR_H}
+                  clipPath={`url(#${clipId})`}
+                  fill={`url(#${stripesId})`}
+                  pointerEvents="none"
+                />
+              )}
+              {/* The progress bar, along the top: the done share on the title strip only, so expanded phases
+                  stay readable below it. Rounded at its leading end too, and full strength whatever the status. */}
+              <motion.rect
+                data-progress={p.id}
+                initial={false}
+                animate={{ width: filled }}
+                transition={reduced ? instant : transition}
+                height={BAR_H}
+                rx={7}
+                clipPath={`url(#${clipId})`}
+                fill={color}
+                fillOpacity={0.95}
+                pointerEvents="none"
+              />
+              {done && (
+                <motion.rect
+                  data-finished={p.id}
+                  initial={false}
+                  animate={{ width: solidW }}
+                  transition={transition}
+                  height={BAR_H}
+                  clipPath={`url(#${clipId})`}
+                  fill={`url(#${checksId})`}
+                  pointerEvents="none"
+                />
+              )}
+              <motion.rect
+                initial={false}
+                animate={{ width: solidW, height: blockHeight }}
+                transition={transition}
+                rx={7}
+                fill="none"
+                // Every block gets a border in its own colour; pinned blocks swap it for a dashed
+                // light one, and a conflict for a heavier red one.
+                stroke={color}
+                className={conflict ? "stroke-rose-400" : p.isPinned ? "stroke-zinc-50" : undefined}
+                strokeOpacity={conflict ? 1 : p.isPinned ? 0.5 : done ? 0.8 : 0.9}
+                strokeWidth={conflict ? 2 : 1.5}
+                strokeDasharray={p.isPinned && !conflict ? "3 2" : neutral && !conflict ? "2 3" : undefined}
+                pointerEvents="none"
+              />
+            </motion.g>
+            {/* Completed early, the rest of the planned dates; or overdue, the days since the planned end:
+                a dotted outline open on the bar's side. */}
+            <motion.path
+              data-planned-end={p.id}
+              initial={false}
+              animate={{
+                d: outlinePath(solidEnd, overdue ? width + extendRight : width, blockHeight),
+                opacity: finishedEarly || overdue ? 1 : 0,
+              }}
+              transition={transition}
+              fill="none"
+              stroke={color}
+              strokeOpacity={0.7}
+              strokeWidth={1.5}
+              strokeDasharray="1 3"
+              strokeLinecap="round"
+              pointerEvents="none"
+            />
+            {/* Started early: the days before its planned start, as a dotted outline open on the bar's side. */}
+            <motion.path
+              data-actual-start={p.id}
+              initial={false}
+              animate={{ d: outlinePath(0, -extendLeft, blockHeight), opacity: startedEarly && solidX === 0 ? 1 : 0 }}
+              transition={transition}
+              fill="none"
+              stroke={color}
+              strokeOpacity={0.7}
+              strokeWidth={1.5}
+              strokeDasharray="1 3"
+              strokeLinecap="round"
+              pointerEvents="none"
+            />
+          </g>
         </motion.g>
         {/* The keyboard focus ring, just outside the bar; hidden until the bar has visible focus. */}
         <motion.rect
           aria-hidden
           className="bar-focus-ring stroke-indigo-400 opacity-0"
-          x={-3}
           y={-3}
           initial={false}
-          animate={{ width: solidW + 6, height: blockHeight + 6 }}
+          animate={{ x: solidX - 3, width: solidW + 6, height: blockHeight + 6 }}
           transition={transition}
           rx={9}
           fill="none"
@@ -577,10 +629,10 @@ export const ProjectBar = memo(function ProjectBar({
         {labelInside ? (
           // The label is drawn twice: white over the solid (done) part and in the theme's text
           // colour over the pale (open) part, each clipped to its side, so it reads in both themes.
-          <foreignObject x={0} y={0} width={solidW} height={BAR_H} pointerEvents="none">
+          <foreignObject x={solidX} y={0} width={solidW} height={BAR_H} pointerEvents="none">
             <div className="relative h-full text-xs font-semibold">
-              <BarLabel name={p.name} percent={showPercent ? p.progress.percent : null} className="text-zinc-50" clip={`inset(0 0 0 ${filled}px)`} />
-              <BarLabel name={p.name} percent={showPercent ? p.progress.percent : null} className="text-white" clip={`inset(0 ${solidW - filled}px 0 0)`} />
+              <BarLabel name={p.name} icon={StatusIcon} percent={showPercent ? p.progress.percent : null} className="text-zinc-50" clip={`inset(0 0 0 ${filled}px)`} />
+              <BarLabel name={p.name} icon={StatusIcon} percent={showPercent ? p.progress.percent : null} className="text-white" clip={`inset(0 ${solidW - filled}px 0 0)`} />
             </div>
           </foreignObject>
         ) : (
@@ -597,6 +649,7 @@ export const ProjectBar = memo(function ProjectBar({
         )}
         {dropState !== "none" && (
           <rect
+            x={solidX}
             width={solidW}
             height={blockHeight}
             rx={7}
@@ -608,7 +661,7 @@ export const ProjectBar = memo(function ProjectBar({
             pointerEvents="none"
           />
         )}
-        {status.behind && <BehindBadge x={solidW - 4} y={-4} reason={status.reason} />}
+        {status.behind && <BehindBadge x={solidX + solidW - 4} y={-4} reason={status.reason} />}
       </motion.g>
     </g>
   );
@@ -653,9 +706,23 @@ function EdgeHandle({
   );
 }
 
-function BarLabel({ name, percent, className, clip }: { name: string; percent: number | null; className: string; clip: string }) {
+function BarLabel({
+  name,
+  icon: Icon,
+  percent,
+  className,
+  clip,
+}: {
+  name: string;
+  /** Planning (under construction), active (under way) or completed. */
+  icon: LucideIcon | null;
+  percent: number | null;
+  className: string;
+  clip: string;
+}) {
   return (
     <div className={`absolute inset-0 flex items-center gap-2 px-2.5 ${className}`} style={{ clipPath: clip }} aria-hidden>
+      {Icon && <Icon size={13} className="-mr-0.5 shrink-0" />}
       <span className="truncate">{name}</span>
       {percent !== null && <span className="ml-auto shrink-0 tabular-nums">{percent}%</span>}
     </div>

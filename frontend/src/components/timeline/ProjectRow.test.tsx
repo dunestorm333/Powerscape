@@ -319,6 +319,25 @@ describe("expanded label tags", () => {
 
 const opacity = (el: Element | null) => Number((el as SVGElement | null)?.style.opacity ?? NaN);
 
+describe("project bar status", () => {
+  it("draws a project in planning under construction, striped", () => {
+    const { container } = bar("#22c55e", true, { project: { status: "planning" } });
+    expect(container.querySelector("[data-under-construction]")).not.toBeNull();
+    expect(screen.getByRole("listitem").getAttribute("aria-label")).toContain("planning");
+    expect(container.querySelector("[data-finished]")).toBeNull();
+  });
+
+  it("checks a completed project's title strip like a finish line, keeps its rounded progress bar full strength, and drops the stripes", () => {
+    const { container } = bar("#22c55e", true, { project: { status: "completed" } });
+    expect(container.querySelector("[data-under-construction]")).toBeNull();
+    expect(container.querySelector("[data-finished]")).not.toBeNull();
+    const progress = container.querySelector("[data-progress]");
+    expect(progress?.getAttribute("fill-opacity")).toBe("0.95");
+    expect(progress?.getAttribute("rx")).toBe("7");
+    expect(screen.getByRole("listitem").getAttribute("aria-label")).toContain("completed");
+  });
+});
+
 describe("project bar started or completed early", () => {
   it("runs to the day it was completed, with the rest of its plan dotted", () => {
     const { container } = bar("#22c55e", true, { trimRight: 100, project: { status: "completed", actualEndDate: "2030-05-20" } });
@@ -337,6 +356,18 @@ describe("project bar started or completed early", () => {
     expect(container.querySelector("[data-actual-start]")?.getAttribute("d")).toMatch(/^M 0 0 H -43 /);
     expect(opacity(container.querySelector("[data-planned-end]"))).toBe(0);
     expect(screen.getByRole("listitem").getAttribute("aria-label")).toContain("started early on 2029-12-20");
+  });
+
+  it("is solid over the days it really ran when completed before its plan began", () => {
+    // Started 60px and finished 40px before the planned start: 20px of real work.
+    const { container } = bar("#22c55e", true, {
+      extendLeft: 60,
+      trimRight: 340,
+      project: { status: "completed", actualStartDate: "2029-12-01", actualEndDate: "2029-12-10" },
+    });
+    expect(parseFloat(container.querySelector("[data-project-bar]")?.getAttribute("width") ?? "")).toBe(20);
+    expect(opacity(container.querySelector("[data-actual-start]"))).toBe(0);
+    expect(container.querySelector("[data-planned-end]")?.getAttribute("d")).toMatch(/^M -40 0 /);
   });
 
   it("runs a dotted outline on to today while it is open past its planned end", () => {
