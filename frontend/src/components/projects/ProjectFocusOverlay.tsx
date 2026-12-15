@@ -5,7 +5,8 @@ import { AnimatePresence, motion, useReducedMotion, type Transition, type Varian
 import { useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { contrastText } from "../../lib/color";
 import { barSpring, crossFade, instant, pageIn, pageOut } from "../../lib/animations";
-import { viewFilterKey } from "@powerscape/shared";
+import { todayISO, viewFilterKey, type ProjectDTO } from "@powerscape/shared";
+import { SCHEDULE_LABEL, scheduleState, type ScheduleState } from "../../lib/actualDates";
 import { useLowPower } from "../../lib/lowPower";
 import { progressLabel } from "../../lib/phaseCanvas";
 import { usePersonalProject } from "../../queries/usePersonalBoard";
@@ -182,7 +183,7 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
   const close = () => void navigate({ to: "/" });
   const zoom: ZoomContext = { projectId, reduced };
 
-  // The project's title bar: status, dates, owner, role, progress, the Phases/Details switch, Archive
+  // The project's title bar: status, schedule, dates, owner, role, progress, the Phases/Details switch, Archive
   // and close. One slim row; as the room narrows the details drop out: role, owner, dates, then
   // progress. It floats: on the Phases tab at the top of the canvas's filter card (above a divider),
   // elsewhere in a card of its own.
@@ -193,9 +194,12 @@ export function ProjectFocusOverlay({ projectId }: { projectId: number }) {
         <Dialog.Title className="sr-only">{project?.name ?? "Loading…"}</Dialog.Title>
         {project && (
           <>
+            {/* Dropped first on a narrow title bar: the badges read on their own. */}
+            <span className="-mr-1.5 hidden shrink-0 text-xs whitespace-nowrap opacity-85 @min-[560px]:inline">Status:</span>
             <span className="shrink-0 rounded-full bg-zinc-800 px-2 py-0.5 text-xs font-semibold whitespace-nowrap">
               {STATUS_LABEL[project.status]}
             </span>
+            <ScheduleBadge project={project} reduced={reduced} />
             {project.isPinned && (
               <span className="inline-flex shrink-0 items-center gap-1 text-xs opacity-85" title="Pinned">
                 <Pin size={13} aria-label="Pinned" />
@@ -424,5 +428,47 @@ function FloatingTitleBar({ children }: { children: ReactNode }) {
     <div data-filter-bounds data-project-card className="relative mt-2 mr-2 shrink-0 rounded-xl border border-(--island-border) bg-zinc-950 px-4 py-1.5">
       {children}
     </div>
+  );
+}
+
+const SCHEDULE_DOT: Record<ScheduleState, string> = {
+  "on-target": "bg-sky-400",
+  overrunning: "bg-rose-400",
+  "completed-early": "bg-emerald-400",
+  "completed-late": "bg-amber-400",
+};
+
+/** How the project is doing against its planned end: on target, overrunning, or completed early or late. */
+function ScheduleBadge({ project, reduced }: { project: ProjectDTO; reduced: boolean }) {
+  const state = scheduleState(project, todayISO());
+  if (state === null) return null;
+  const planned = formatDate(project.predictedEndDate);
+  const title =
+    state === "overrunning"
+      ? `Planned to end ${planned}`
+      : project.status === "completed" && project.actualEndDate
+        ? `Completed ${formatDate(project.actualEndDate)}, planned for ${planned}`
+        : `Planned to end ${planned}`;
+  return (
+    <>
+      {/* Divides it from the status badge before it; goes with it for an archived project. */}
+      <span aria-hidden className="-mx-1.5 h-4 w-px shrink-0 bg-zinc-700" />
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span
+          key={state}
+          data-schedule={state}
+          title={`${SCHEDULE_LABEL[state]}: ${title}`}
+          initial={{ opacity: 0, scale: reduced ? 1 : 0.9 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: reduced ? 1 : 0.9 }}
+          transition={crossFade}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-zinc-800 px-1.5 py-1.5 @min-[480px]:px-2 @min-[480px]:py-0.5 text-xs font-semibold whitespace-nowrap text-zinc-100"
+        >
+          <span className={`size-1.5 rounded-full ${SCHEDULE_DOT[state]}`} aria-hidden />
+          {/* A narrow title bar keeps the dot; the label is in the tooltip and read out. */}
+          <span className="sr-only @min-[480px]:not-sr-only">{SCHEDULE_LABEL[state]}</span>
+        </motion.span>
+      </AnimatePresence>
+    </>
   );
 }

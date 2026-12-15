@@ -26,3 +26,35 @@ export function earlyDates(
   // A bar keeps at least its first day, even if it was completed before the (moved) plan began.
   return { start: early, end: finished === null ? null : finished < from ? from : finished };
 }
+
+/** A project not yet completed (Planning or Active) after its planned `end`, so its bar's outline runs on to today. */
+export function isOverdue(p: { status: ProjectStatus }, end: ISODate, today: ISODate): boolean {
+  return (p.status === "planning" || p.status === "active") && today > end;
+}
+
+/** How a project is doing against its planned end date, for the badge in its header. */
+export type ScheduleState = "on-target" | "overrunning" | "completed-early" | "completed-late";
+
+export const SCHEDULE_LABEL: Record<ScheduleState, string> = {
+  "on-target": "On Target",
+  overrunning: "Overrunning",
+  // Shown beside the Completed status badge, so they don't repeat it.
+  "completed-early": "Early",
+  "completed-late": "Late",
+};
+
+/**
+ * Overrunning: not completed (Planning or Active) after its planned end. A completed project was
+ * early or late by its actual end date. Anything else is on target. Archived projects have none.
+ */
+export function scheduleState(
+  p: { status: ProjectStatus; predictedEndDate: ISODate; actualEndDate: ISODate | null },
+  today: ISODate,
+): ScheduleState | null {
+  if (p.status === "archived") return null;
+  if (p.status === "completed") {
+    if (p.actualEndDate === null || p.actualEndDate === p.predictedEndDate) return "on-target";
+    return p.actualEndDate < p.predictedEndDate ? "completed-early" : "completed-late";
+  }
+  return isOverdue(p, p.predictedEndDate, today) ? "overrunning" : "on-target";
+}

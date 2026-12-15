@@ -370,6 +370,7 @@ export const ProjectBar = memo(function ProjectBar({
   ghostWidth,
   extendLeft = 0,
   trimRight = 0,
+  extendRight = 0,
   conflict,
   dragging,
   following,
@@ -389,10 +390,12 @@ export const ProjectBar = memo(function ProjectBar({
   width: number;
   ghostX: number | null;
   ghostWidth: number;
-  /** Pixels the bar reaches left of `x` because the project started early (its planned start stays dotted). */
+  /** Pixels left of `x` the project really started (it started early): drawn as a dotted outline before the bar. */
   extendLeft?: number;
   /** Pixels short of `x + width` the bar stops because the project was completed early (the rest of its plan is dotted). */
   trimRight?: number;
+  /** Pixels right of `x + width` an uncompleted project runs on past its planned end (to today): drawn as a dotted outline after the bar. */
+  extendRight?: number;
   conflict: boolean;
   /** Being dragged (moved past the click threshold). */
   dragging: boolean;
@@ -412,11 +415,12 @@ export const ProjectBar = memo(function ProjectBar({
   dropState?: DropState;
 }) {
   const transition = following || reduced ? instant : shiftTransition(shiftOrder);
-  // `x` and `width` are the planned dates (what a drag moves); the solid bar covers the actual ones.
+  // `x` and `width` are the planned dates (what a drag moves). The solid bar stops early on a project
+  // completed early; time outside it (the rest of the plan, or an early start) is a dotted outline.
   const startedEarly = extendLeft > 0.5;
   const finishedEarly = trimRight > 0.5;
-  const left = startedEarly ? -extendLeft : 0;
-  const solidW = width - left - (finishedEarly ? trimRight : 0);
+  const overdue = !finishedEarly && extendRight > 0.5;
+  const solidW = width - (finishedEarly ? trimRight : 0);
   const labelInside = solidW > 90;
   const color = projectColor(p);
   const neutral = isNeutralProject(p);
@@ -432,6 +436,7 @@ export const ProjectBar = memo(function ProjectBar({
     `${p.name}, ${p.startDate} to ${p.predictedEndDate}`,
     startedEarly && p.actualStartDate ? `started early on ${p.actualStartDate}` : null,
     finishedEarly && p.actualEndDate ? `completed early on ${p.actualEndDate}` : null,
+    overdue ? "still open past its planned end" : null,
     progressText(p.progress),
     status.reason ? `behind: ${status.reason}` : null,
     p.isPinned ? "pinned" : null,
@@ -482,7 +487,7 @@ export const ProjectBar = memo(function ProjectBar({
         >
           <defs>
             <clipPath id={clipId}>
-              <motion.rect initial={false} animate={{ attrX: left, width: solidW, height: blockHeight }} transition={transition} rx={7} />
+              <motion.rect initial={false} animate={{ width: solidW, height: blockHeight }} transition={transition} rx={7} />
             </clipPath>
           </defs>
           {/* The whole bar (the focus view zooms out of this rect): the unfilled part. */}
@@ -490,7 +495,7 @@ export const ProjectBar = memo(function ProjectBar({
             data-project-bar={p.id}
             data-neutral={neutral || undefined}
             initial={false}
-            animate={{ attrX: left, width: solidW, height: blockHeight }}
+            animate={{ width: solidW, height: blockHeight }}
             transition={transition}
             rx={7}
             fill={color}
@@ -499,7 +504,7 @@ export const ProjectBar = memo(function ProjectBar({
           {/* Done share, solid: on the title strip only, so expanded phases stay readable below it. */}
           <motion.rect
             initial={false}
-            animate={{ attrX: left, width: filled }}
+            animate={{ width: filled }}
             transition={reduced ? instant : transition}
             height={BAR_H}
             clipPath={`url(#${clipId})`}
@@ -509,7 +514,7 @@ export const ProjectBar = memo(function ProjectBar({
           />
           <motion.rect
             initial={false}
-            animate={{ attrX: left, width: solidW, height: blockHeight }}
+            animate={{ width: solidW, height: blockHeight }}
             transition={transition}
             rx={7}
             fill="none"
@@ -522,11 +527,15 @@ export const ProjectBar = memo(function ProjectBar({
             strokeDasharray={p.isPinned && !conflict ? "3 2" : neutral && !conflict ? "2 3" : undefined}
             pointerEvents="none"
           />
-          {/* Completed early: the rest of the planned dates, as a dotted outline open on the bar's side. */}
+          {/* Completed early, the rest of the planned dates; or overdue, the days since the planned end:
+              a dotted outline open on the bar's side. */}
           <motion.path
             data-planned-end={p.id}
             initial={false}
-            animate={{ d: plannedEndPath(left + solidW, width, blockHeight), opacity: finishedEarly ? 1 : 0 }}
+            animate={{
+              d: outlinePath(solidW, overdue ? width + extendRight : width, blockHeight),
+              opacity: finishedEarly || overdue ? 1 : 0,
+            }}
             transition={transition}
             fill="none"
             stroke={color}
@@ -536,17 +545,15 @@ export const ProjectBar = memo(function ProjectBar({
             strokeLinecap="round"
             pointerEvents="none"
           />
-          {/* Started early: a dotted line where it was planned to start. */}
-          <motion.line
-            data-planned-start={p.id}
-            x1={0}
-            x2={0}
-            y1={0}
+          {/* Started early: the days before its planned start, as a dotted outline open on the bar's side. */}
+          <motion.path
+            data-actual-start={p.id}
             initial={false}
-            animate={{ y2: blockHeight, opacity: startedEarly ? 1 : 0 }}
+            animate={{ d: outlinePath(0, -extendLeft, blockHeight), opacity: startedEarly ? 1 : 0 }}
             transition={transition}
+            fill="none"
             stroke={color}
-            strokeOpacity={0.8}
+            strokeOpacity={0.7}
             strokeWidth={1.5}
             strokeDasharray="1 3"
             strokeLinecap="round"
@@ -557,9 +564,10 @@ export const ProjectBar = memo(function ProjectBar({
         <motion.rect
           aria-hidden
           className="bar-focus-ring stroke-indigo-400 opacity-0"
+          x={-3}
           y={-3}
           initial={false}
-          animate={{ attrX: left - 3, width: solidW + 6, height: blockHeight + 6 }}
+          animate={{ width: solidW + 6, height: blockHeight + 6 }}
           transition={transition}
           rx={9}
           fill="none"
@@ -569,14 +577,14 @@ export const ProjectBar = memo(function ProjectBar({
         {labelInside ? (
           // The label is drawn twice: white over the solid (done) part and in the theme's text
           // colour over the pale (open) part, each clipped to its side, so it reads in both themes.
-          <foreignObject x={left} y={0} width={solidW} height={BAR_H} pointerEvents="none">
+          <foreignObject x={0} y={0} width={solidW} height={BAR_H} pointerEvents="none">
             <div className="relative h-full text-xs font-semibold">
               <BarLabel name={p.name} percent={showPercent ? p.progress.percent : null} className="text-zinc-50" clip={`inset(0 0 0 ${filled}px)`} />
               <BarLabel name={p.name} percent={showPercent ? p.progress.percent : null} className="text-white" clip={`inset(0 ${solidW - filled}px 0 0)`} />
             </div>
           </foreignObject>
         ) : (
-          <text x={width + 8} y={BAR_H / 2 + 4} className="pointer-events-none fill-zinc-300 text-xs font-medium">
+          <text x={width + (overdue ? extendRight : 0) + 8} y={BAR_H / 2 + 4} className="pointer-events-none fill-zinc-300 text-xs font-medium">
             {p.name}
             {p.progress.percent !== null ? ` · ${p.progress.percent}%` : ""}
           </text>
@@ -589,7 +597,6 @@ export const ProjectBar = memo(function ProjectBar({
         )}
         {dropState !== "none" && (
           <rect
-            x={left}
             width={solidW}
             height={blockHeight}
             rx={7}
@@ -601,20 +608,22 @@ export const ProjectBar = memo(function ProjectBar({
             pointerEvents="none"
           />
         )}
-        {status.behind && <BehindBadge x={left + solidW - 4} y={-4} reason={status.reason} />}
+        {status.behind && <BehindBadge x={solidW - 4} y={-4} reason={status.reason} />}
       </motion.g>
     </g>
   );
 });
 
 /**
- * The outline of a bar's planned days after it was completed: top, rounded right end and bottom,
- * from `from` to `to`, with no left side so it reads as the bar's continuation. Always the same
- * commands, so it animates as the bar shrinks or grows.
+ * A dotted outline beside a bar, from the bar's edge at `from` out to `to` (either side): top,
+ * rounded far end and bottom, with no side along the bar so it reads as its continuation. Always
+ * the same commands, so it animates as it grows or shrinks.
  */
-function plannedEndPath(from: number, to: number, height: number): string {
-  const r = Math.max(0, Math.min(7, to - from, height / 2));
-  return `M ${from} 0 H ${to - r} A ${r} ${r} 0 0 1 ${to} ${r} V ${height - r} A ${r} ${r} 0 0 1 ${to - r} ${height} H ${from}`;
+function outlinePath(from: number, to: number, height: number): string {
+  const dir = to < from ? -1 : 1;
+  const r = Math.max(0, Math.min(7, Math.abs(to - from), height / 2));
+  const sweep = dir === 1 ? 1 : 0;
+  return `M ${from} 0 H ${to - dir * r} A ${r} ${r} 0 0 ${sweep} ${to} ${r} V ${height - r} A ${r} ${r} 0 0 ${sweep} ${to - dir * r} ${height} H ${from}`;
 }
 
 /** A bar's edge handle: a thin strip on its start or end that drags that date. */

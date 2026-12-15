@@ -25,7 +25,7 @@ import { useIsMobile } from "../../lib/responsive";
 import { Button, ErrorText } from "../shared/ui";
 import { BlockedHatch, PhaseSubBars } from "./PhaseSubBars";
 import { ProjectBar, ProjectLabel } from "./ProjectRow";
-import { earlyDates } from "../../lib/actualDates";
+import { earlyDates, isOverdue } from "../../lib/actualDates";
 import { canDropOnProject, type ChipDrag } from "./chipDrag";
 import { TimelineControls } from "./TimelineControls";
 import { TimelineHeader } from "./TimelineHeader";
@@ -408,6 +408,8 @@ function TimelineCanvas({
               const early = earlyDates(p, dates.start, dates.end);
               const actualFrom = early.start ? scale.x(early.start) : geometry.x;
               const actualTo = early.end ? scale.bar(early.end, early.end).x + scale.pxPerDay : geometry.x + geometry.width;
+              // Not completed by its planned end: the bar's outline runs on to the today line.
+              const overdue = isOverdue(p, dates.end, today);
               const isDragging = drag?.projectId === p.id;
               const state = phaseLists.get(p.id);
               return (
@@ -421,6 +423,7 @@ function TimelineCanvas({
                     ghostWidth={original.width}
                     extendLeft={geometry.x - actualFrom}
                     trimRight={geometry.x + geometry.width - actualTo}
+                    extendRight={overdue ? Math.max(0, todayX - geometry.x - geometry.width) : 0}
                     conflict={conflictIds.has(p.id)}
                     dragging={isDragging && drag.moved}
                     following={isDragging}

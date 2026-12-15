@@ -38,13 +38,14 @@ function project(color: string | null): ProjectListItemDTO {
 
 const handlers = { onPointerDown: vi.fn(), onPointerMove: vi.fn(), onPointerUp: vi.fn(), onPointerCancel: vi.fn(), onKeyDown: vi.fn(), onClick: vi.fn() };
 
-function bar(color: string | null, editable = true, early: { extendLeft?: number; trimRight?: number; project?: Partial<ProjectListItemDTO> } = {}) {
+function bar(color: string | null, editable = true, early: { extendLeft?: number; trimRight?: number; extendRight?: number; project?: Partial<ProjectListItemDTO> } = {}) {
   return render(
     <svg>
       <ProjectBar
         project={{ ...project(color), ...early.project }}
         extendLeft={early.extendLeft}
         trimRight={early.trimRight}
+        extendRight={early.extendRight}
         y={0}
         x={0}
         width={300}
@@ -323,24 +324,33 @@ describe("project bar started or completed early", () => {
     const { container } = bar("#22c55e", true, { trimRight: 100, project: { status: "completed", actualEndDate: "2030-05-20" } });
     expect(parseFloat(container.querySelector("[data-project-bar]")?.getAttribute("width") ?? "")).toBe(200);
     expect(opacity(container.querySelector("[data-planned-end]"))).toBe(1);
-    expect(opacity(container.querySelector("[data-planned-start]"))).toBe(0);
+    expect(opacity(container.querySelector("[data-actual-start]"))).toBe(0);
     expect(screen.getByRole("listitem").getAttribute("aria-label")).toContain("completed early on 2030-05-20");
   });
 
-  it("runs from the day it was started, with its planned start dotted", () => {
+  it("keeps its planned start, with the days it started early dotted", () => {
     const { container } = bar("#22c55e", true, { extendLeft: 50, project: { actualStartDate: "2029-12-20" } });
     const solid = container.querySelector("[data-project-bar]");
-    expect(parseFloat(solid?.getAttribute("x") ?? "")).toBe(-50);
-    expect(parseFloat(solid?.getAttribute("width") ?? "")).toBe(350);
-    expect(opacity(container.querySelector("[data-planned-start]"))).toBe(1);
+    expect(solid?.getAttribute("x")).toBeNull();
+    expect(parseFloat(solid?.getAttribute("width") ?? "")).toBe(300);
+    expect(opacity(container.querySelector("[data-actual-start]"))).toBe(1);
+    expect(container.querySelector("[data-actual-start]")?.getAttribute("d")).toMatch(/^M 0 0 H -43 /);
     expect(opacity(container.querySelector("[data-planned-end]"))).toBe(0);
     expect(screen.getByRole("listitem").getAttribute("aria-label")).toContain("started early on 2029-12-20");
+  });
+
+  it("runs a dotted outline on to today while it is open past its planned end", () => {
+    const { container } = bar("#22c55e", true, { extendRight: 80 });
+    expect(parseFloat(container.querySelector("[data-project-bar]")?.getAttribute("width") ?? "")).toBe(300);
+    expect(opacity(container.querySelector("[data-planned-end]"))).toBe(1);
+    expect(container.querySelector("[data-planned-end]")?.getAttribute("d")).toMatch(/^M 300 0 H 373 /);
+    expect(screen.getByRole("listitem").getAttribute("aria-label")).toContain("still open past its planned end");
   });
 
   it("draws neither marker on schedule", () => {
     const { container } = bar("#22c55e");
     expect(parseFloat(container.querySelector("[data-project-bar]")?.getAttribute("width") ?? "")).toBe(300);
     expect(opacity(container.querySelector("[data-planned-end]"))).toBe(0);
-    expect(opacity(container.querySelector("[data-planned-start]"))).toBe(0);
+    expect(opacity(container.querySelector("[data-actual-start]"))).toBe(0);
   });
 });
